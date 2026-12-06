@@ -547,15 +547,16 @@ table.stand.career td.l { text-align: left; }
 .mtch .mh.bye .tn { color: var(--dim); flex: none; font-size: 11px; }
 /* 轮空席位（预览/未开赛）：白字 +「轮空」标；开赛后恢复现状（V0.30.1） */
 .mtch .mh.bye-seat .tn { color: #fff; font-weight: 700; }
-/* 比分胜负着色（V0.30.1）：胜方=绿、负方=暗白（盘分线/行内比分/对阵盒比分通用） */
+/* 比分胜负着色（V0.30.1）：胜方=绿、负方=暗白（盘分线/行内比分/对阵盒比分通用）
+   败方暗白亮度由全局设置滑杆控制（--lose-a，默认 .38，10–100 → .10–1.00） */
 .mw { color: var(--win); }
-.ml { color: rgba(232, 237, 247, .38); }
+.ml { color: rgba(232, 237, 247, var(--lose-a, .38)); }
 .score .sc.win, .mtch .sc.win { color: var(--win); font-weight: 700; }
-.score .sc.lose, .mtch .sc.lose { color: rgba(232, 237, 247, .38); font-weight: 400; }
+.score .sc.lose, .mtch .sc.lose { color: rgba(232, 237, 247, var(--lose-a, .38)); font-weight: 400; }
 .mapdetail .mw { font-weight: 700; }
 /* 覆盖 .mapdetail b 的本色（特异性同级、靠后取胜） */
 .mapdetail b.mw { color: var(--win); }
-.mapdetail b.ml { color: rgba(232, 237, 247, .38); }
+.mapdetail b.ml { color: rgba(232, 237, 247, var(--lose-a, .38)); }
 .bytetag {
   font-size: 10px; line-height: 1.6; color: #fff;
   background: rgba(255, 255, 255, .12); border: 1px solid rgba(255, 255, 255, .45);
