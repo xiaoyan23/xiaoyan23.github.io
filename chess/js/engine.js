@@ -361,7 +361,9 @@ var Engine = (function () {
     else if (cfg.redIsHuman === true) humanSide = 'r';
     else if (cfg.redIsHuman === false) humanSide = 'b';
     else humanSide = 'r';
-    if (cfg.mode === 'pvp') humanSide = null;   /* 双人热座：双方都是人 */
+    var mode = cfg.mode === 'pvp' ? 'pvp' : 'ai';
+    var difficulty = ['easy', 'normal', 'hard'].indexOf(cfg.difficulty) >= 0 ? cfg.difficulty : 'normal';
+    if (mode === 'pvp') humanSide = null;   /* 双人热座：双方都是人 */
 
     G = {
       board: INITIAL.slice(),
@@ -370,11 +372,9 @@ var Engine = (function () {
       over: false, winner: null, reason: null,
       history: [], positions: [], lastMove: null, noCapture: 0,
       started: true, recorded: false,
-      cfg: {
-        mode: cfg.mode === 'pvp' ? 'pvp' : 'ai',
-        difficulty: ['easy', 'normal', 'hard'].indexOf(cfg.difficulty) >= 0 ? cfg.difficulty : 'normal',
-        humanSide: humanSide
-      }
+      /* 顶层与 cfg 双份暴露，UI 直接读取 */
+      mode: mode, humanSide: humanSide, difficulty: difficulty,
+      cfg: { mode: mode, difficulty: difficulty, humanSide: humanSide }
     };
     G.positions.push(hashPos(G));
     return G;
@@ -383,6 +383,8 @@ var Engine = (function () {
   /* 测试 / 调试用：直接摆子 */
   function setPosition(board, turn) {
     var b = board.slice();
+    var old = G;
+    var cfg = (old && old.cfg) ? old.cfg : { mode: 'ai', difficulty: 'normal', humanSide: 'r' };
     G = {
       board: b,
       kings: findKings(b),
@@ -390,7 +392,8 @@ var Engine = (function () {
       over: false, winner: null, reason: null,
       history: [], positions: [], lastMove: null, noCapture: 0,
       started: true, recorded: false,
-      cfg: (G && G.cfg) ? G.cfg : { mode: 'ai', difficulty: 'normal', humanSide: 'r' }
+      mode: cfg.mode, humanSide: cfg.humanSide, difficulty: cfg.difficulty,
+      cfg: cfg
     };
     G.positions.push(hashPos(G));
     return G;
