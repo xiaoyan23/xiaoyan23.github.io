@@ -40,12 +40,18 @@ var App = (function () {
   }
 
   function load() {
-    try { S = Object.assign({}, DEFAULTS, JSON.parse(localStorage.getItem(SET_KEY) || '{}')); }
-    catch (e) { S = clone(DEFAULTS); }
+    /* 注意：S / stats 的引用在模块创建时就已导出给 UI，这里必须原地更新，不能重新赋值 */
+    var s = clone(DEFAULTS);
+    try { Object.assign(s, JSON.parse(localStorage.getItem(SET_KEY) || '{}')); } catch (e) {}
+    Object.keys(S).forEach(function (k) { delete S[k]; });
+    Object.assign(S, s);
     sanitizeSettings();
-    try { stats = Object.assign({}, STAT_DEF, JSON.parse(localStorage.getItem(STAT_KEY) || '{}')); }
-    catch (e) { stats = clone(STAT_DEF); }
-    if (typeof stats.hands !== 'number') stats = clone(STAT_DEF);
+
+    var st = clone(STAT_DEF);
+    try { Object.assign(st, JSON.parse(localStorage.getItem(STAT_KEY) || '{}')); } catch (e) {}
+    if (typeof st.hands !== 'number') st = clone(STAT_DEF);
+    Object.keys(stats).forEach(function (k) { delete stats[k]; });
+    Object.assign(stats, st);
   }
 
   function saveSet() { try { localStorage.setItem(SET_KEY, JSON.stringify(S)); } catch (e) {} }
