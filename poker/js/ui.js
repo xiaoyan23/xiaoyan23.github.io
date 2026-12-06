@@ -604,7 +604,7 @@ var UI = (function () {
     var G = Engine.state();
     var R = G.result;
     if (!R) return;
-    beep(R.winners.some(function (w) { return w.winners.some(function (x) { return x.id === 0; }); }) ? 700 : 300,
+    beep(R.pots.some(function (w) { return w.winners.some(function (x) { return x.id === 0; }); }) ? 700 : 300,
       0.14, 'triangle', 0.04);
 
     var body = '';
