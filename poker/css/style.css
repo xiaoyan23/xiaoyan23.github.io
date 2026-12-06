@@ -165,6 +165,11 @@ input[type="range"] { width: 100%; accent-color: var(--gold); }
 }
 .board { display: flex; gap: 7px; justify-content: center; min-height: 62px; }
 .board .pcard { width: 50px; height: 70px; font-size: 17px; }
+@keyframes cardIn {
+  from { opacity: 0; transform: translateY(-18px) scale(.9); }
+  to { opacity: 1; transform: none; }
+}
+.board .pcard.deal-in { animation: cardIn .28s ease-out; }
 .pot-line { margin-top: 9px; display: flex; gap: 10px; justify-content: center; align-items: center; flex-wrap: wrap; }
 .pot-chip {
   background: rgba(0,0,0,.5); border: 1px solid rgba(255,255,255,.14);
@@ -328,6 +333,13 @@ input[type="range"] { width: 100%; accent-color: var(--gold); }
 .switch.on { background: #6b5424; border-color: var(--gold); }
 .switch.on::after { left: 20px; background: var(--gold); }
 
+/* ---------- 概率调节 ---------- */
+.prob-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 6px 18px; margin-top: 10px; }
+.prob-row { display: flex; align-items: center; gap: 8px; }
+.prob-row .pr-n { width: 76px; font-size: 13px; flex: none; }
+.prob-row input { width: 100px; padding: 5px 8px; font-size: 13px; }
+.prob-row .pr-u { color: var(--dim); font-size: 12px; }
+
 /* ---------- 移动端 ---------- */
 @media (max-width: 900px) {
   .game-main { flex-direction: column; padding: 10px; }
@@ -346,4 +358,5 @@ input[type="range"] { width: 100%; accent-color: var(--gold); }
   .actionbar { flex-direction: column; align-items: stretch; }
   .act-btns .btn { flex: 1; min-width: 0; }
   .raise-box { min-width: 0; }
+  .prob-grid { grid-template-columns: 1fr; }
 }
