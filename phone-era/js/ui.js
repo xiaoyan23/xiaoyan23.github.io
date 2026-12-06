@@ -1,0 +1,4952 @@
+/* 手机时代 · 界面层 */
+(function () {
+  'use strict';
+  var PE = window.PE;
+  var D = PE.data, S = PE.sim;
+
+  var st = null;
+  var ui = {
+    view: 'dash',
+    pace: 7,
+    draft: null,
+    chat: [],
+    busy: false,
+    undo: [],
+    compareId: '',
+    delta: null,
+    sel: { origin: 'small', diff: 'normal', style: 'geek', year: 2010, color: '#4aa3ff', trait: 'none' }
+  };
+  var SAVE_KEY = 'phone_era_save_v1';
+  var LLM_KEY = 'phone_era_llm_v1';
+  var AI_KEY = 'phone_era_ai_v1';
+  var LLM_BRIEF_KEY = 'phone_era_llmbrief_v1';
+  var llm = { enabled: false, baseUrl: 'https://api.openai.com/v1', key: '', model: 'gpt-4o-mini' };
+  // V3.4.0：AI 自动提醒 / LLM 自动简报（默认都开），只存 localStorage，不进存档
+  var aiCfg = { remind: true, brief: true };
+  var llmBrief = { list: [], picks: [], day: -999 };   // LLM 自动简报结果（内存）
+  var llmBriefRec = { sig: '', day: -999 };            // 请求节流：同一局面 7 天内不重复
+  var llmBriefBusy = false;                           // 请求进行中，防止并发
+  var compMemo = {};                                   // 竞品价格基线，用来发现降价
+
+  PE.app = { get state() { return st; }, ui: ui };
+
+  /* ---------------- 小工具 ---------------- */
+  function $(id) { return document.getElementById(id); }
+  function esc(s) {
+    return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+    });
+  }
+  var m = S.fmtMoney;
+  function un(v) {
+    v = v || 0;
+    if (v >= 1e8) return (v / 1e8).toFixed(2) + '亿';
+    if (v >= 1e4) return (v / 1e4).toFixed(1) + '万';
+    return Math.round(v) + '';
+  }
+  function comma(v) { return Math.round(v || 0).toLocaleString('zh-CN'); }
+  function pct(v) { return (v * 100).toFixed(2) + '%'; }
+  function dateShort() {
+    var d = S.dateOf(st.day);
+    return d.year + '.' + String(d.month).padStart(2, '0') + '.' + String(d.dom).padStart(2, '0');
+  }
+
+  function toast(msg) {
+    var t = $('toast');
+    t.textContent = msg;
+    t.hidden = false;
+    clearTimeout(t._tm);
+    t._tm = setTimeout(function () { t.hidden = true; }, 2600);
+  }
+
+  function openModal(html, opts) {
+    var root = $('modalRoot');
+    root.innerHTML = '<div class="modal-mask"><div class="modal">' + html + '</div></div>';
+    if (opts && opts.onMount) opts.onMount(root.querySelector('.modal'));
+  }
+  function closeModal() { $('modalRoot').innerHTML = ''; }
+
+  function shade(hex, f) {
+    var c = hex.replace('#', '');
+    if (c.length === 3) c = c[0] + c[0] + c[1] + c[1] + c[2] + c[2];
+    var r = Math.round(parseInt(c.slice(0, 2), 16) * f);
+    var g = Math.round(parseInt(c.slice(2, 4), 16) * f);
+    var b = Math.round(parseInt(c.slice(4, 6), 16) * f);
+    return 'rgb(' + Math.min(255, r) + ',' + Math.min(255, g) + ',' + Math.min(255, b) + ')';
+  }
+
+  /* ---------------- 手机图形 ---------------- */
+  function phoneSVG(spec, color, w) {
+    w = w || 150;
+    var shp = S.get(D.SHAPES, spec.shp) || D.SHAPES[0];
+    var form = S.get(D.FORMS, spec.form) || D.FORMS[0];
+    var isTablet = form.id === 'tablet';
+    var isFold = form.id === 'fold';
+    var isFlip = form.id === 'flip';
+    var id = 'g' + Math.random().toString(36).slice(2, 8);
+    var bezel = 9;
+    var chin = 14;
+    if (shp.id === 'shp3' || shp.id === 'shp4') { bezel = 6; chin = 8; }
+    if (shp.id === 'shp5' || shp.id === 'shp6') { bezel = 4; chin = 6; }
+    if (shp.id === 'shp7' || shp.id === 'shp8') { bezel = 3; chin = 4; }
+
+    var x = 14, y = 6, bw = 92, bh = 248, r = 13;
+    if (isTablet) { x = 9; y = 28; bw = 102; bh = 204; r = 10; bezel = 6; chin = 8; }
+    if (isFold) { x = 10; y = 6; bw = 100; bh = 248; r = 12; bezel = 5; chin = 6; }
+    if (isFlip) { x = 14; y = 6; bw = 92; bh = 248; r = 13; }
+
+    var sx = x + bezel, sy = y + bezel, sw = bw - bezel * 2, sh = bh - bezel - chin;
+
+    var notch = '';
+    if (!isTablet) {
+      if (shp.id === 'shp5') notch = '<rect x="' + (x + bw / 2 - 18) + '" y="' + sy + '" width="36" height="7" rx="3.5" fill="#05070a"/>';
+      if (shp.id === 'shp6') notch = '<ellipse cx="' + (x + bw / 2) + '" cy="' + (sy + 2) + '" rx="8" ry="5" fill="#05070a"/>';
+      if (shp.id === 'shp7') notch = '<circle cx="' + (x + bw / 2) + '" cy="' + (sy + 7) + '" r="4" fill="#05070a"/>';
+      if (shp.id === 'shp8') notch = '<rect x="' + (x + bw / 2 - 10) + '" y="' + sy + '" width="20" height="5" rx="2.5" fill="#05070a"/>';
+    }
+
+    var hinge = '';
+    if (isFold) {
+      hinge = '<rect x="' + (x + bw / 2 - 0.8) + '" y="' + sy + '" width="1.6" height="' + sh + '" fill="rgba(255,255,255,.10)"/>';
+    }
+    if (isFlip) {
+      hinge = '<rect x="' + sx + '" y="' + (y + bh * 0.62) + '" width="' + sw + '" height="1.4" fill="rgba(255,255,255,.10)"/>';
+    }
+
+    return '<svg width="' + w + '" viewBox="0 0 120 260" xmlns="http://www.w3.org/2000/svg">' +
+      '<defs>' +
+      '<linearGradient id="' + id + 'b" x1="0" y1="0" x2="1" y2="1">' +
+      '<stop offset="0%" stop-color="' + shade(color, 1.35) + '"/>' +
+      '<stop offset="55%" stop-color="' + color + '"/>' +
+      '<stop offset="100%" stop-color="' + shade(color, 0.55) + '"/>' +
+      '</linearGradient>' +
+      '<linearGradient id="' + id + 's" x1="0" y1="0" x2="1" y2="1">' +
+      '<stop offset="0%" stop-color="#0b1a2e"/>' +
+      '<stop offset="50%" stop-color="#14284a"/>' +
+      '<stop offset="100%" stop-color="#241a3d"/>' +
+      '</linearGradient>' +
+      '</defs>' +
+      '<rect x="' + (x - 2) + '" y="' + (y - 2) + '" width="' + (bw + 4) + '" height="' + (bh + 4) + '" rx="' + (r + 2) + '" fill="#05070a"/>' +
+      '<rect x="' + x + '" y="' + y + '" width="' + bw + '" height="' + bh + '" rx="' + r + '" fill="url(#' + id + 'b)"/>' +
+      '<rect x="' + (x + 1.5) + '" y="' + (y + 1.5) + '" width="' + (bw - 3) + '" height="' + (bh - 3) + '" rx="' + (r - 1.5) + '" fill="none" stroke="rgba(255,255,255,.16)"/>' +
+      '<rect x="' + sx + '" y="' + sy + '" width="' + sw + '" height="' + sh + '" rx="4" fill="url(#' + id + 's)"/>' +
+      hinge + notch +
+      (isTablet ? '' : '<rect x="' + (x - 2) + '" y="' + (y + 62) + '" width="2" height="24" rx="1" fill="' + shade(color, 0.6) + '"/>' +
+        '<rect x="' + (x - 2) + '" y="' + (y + 94) + '" width="2" height="34" rx="1" fill="' + shade(color, 0.6) + '"/>' +
+        '<rect x="' + (x + bw) + '" y="' + (y + 78) + '" width="2" height="44" rx="1" fill="' + shade(color, 0.6) + '"/>') +
+      '</svg>';
+  }
+
+  function colorFor(spec) {
+    var yr = Math.max(2010, Math.min(2027, st ? st.year : 2010));
+    var keys = Object.keys(D.COLORS).map(Number).sort(function (a, b) { return a - b; });
+    var pick = keys[0];
+    keys.forEach(function (k) { if (k <= yr) pick = k; });
+    var list = D.COLORS[pick];
+    var idx = (spec && spec.shp ? spec.shp.charCodeAt(spec.shp.length - 1) : 0) % list.length;
+    return list[idx][1];
+  }
+
+  /* ---------------- 图表 ---------------- */
+  function drawChart(cv, pts, color, opts) {
+    if (!cv) return;
+    opts = opts || {};
+    var dpr = window.devicePixelRatio || 1;
+    var W = cv.clientWidth, H = cv.clientHeight;
+    if (!W || !H) return;
+    cv.width = W * dpr; cv.height = H * dpr;
+    var c = cv.getContext('2d');
+    c.setTransform(dpr, 0, 0, dpr, 0, 0);
+    c.clearRect(0, 0, W, H);
+    if (!pts.length) return;
+
+    var padL = 6, padR = 6, padT = 10, padB = 18;
+    var w = W - padL - padR, h = H - padT - padB;
+    var max = -Infinity, min = Infinity;
+    pts.forEach(function (p) { if (p.y > max) max = p.y; if (p.y < min) min = p.y; });
+    if (max === min) { max = max + 1; min = min - 1; }
+    if (opts.zero) min = 0;
+    var span = max - min || 1;
+
+    // 横向网格
+    c.strokeStyle = 'rgba(255,255,255,.05)';
+    c.lineWidth = 1;
+    for (var i = 0; i <= 4; i++) {
+      var gy = padT + (h / 4) * i;
+      c.beginPath(); c.moveTo(padL, gy); c.lineTo(padL + w, gy); c.stroke();
+    }
+
+    function X(i) { return padL + (w * i) / Math.max(1, pts.length - 1); }
+    function Y(v) { return padT + h - ((v - min) / span) * h; }
+
+    // 面积
+    var grad = c.createLinearGradient(0, padT, 0, padT + h);
+    grad.addColorStop(0, color + '55');
+    grad.addColorStop(1, color + '00');
+    c.beginPath();
+    c.moveTo(X(0), Y(pts[0].y));
+    pts.forEach(function (p, i) { c.lineTo(X(i), Y(p.y)); });
+    c.lineTo(X(pts.length - 1), padT + h);
+    c.lineTo(X(0), padT + h);
+    c.closePath();
+    c.fillStyle = grad;
+    c.fill();
+
+    // 线
+    c.beginPath();
+    pts.forEach(function (p, i) { i ? c.lineTo(X(i), Y(p.y)) : c.moveTo(X(i), Y(p.y)); });
+    c.strokeStyle = color;
+    c.lineWidth = 1.8;
+    c.lineJoin = 'round';
+    c.stroke();
+
+    // 末点
+    var lastX = X(pts.length - 1), lastY = Y(pts[pts.length - 1].y);
+    c.beginPath();
+    c.arc(lastX, lastY, 3, 0, Math.PI * 2);
+    c.fillStyle = color;
+    c.fill();
+
+    // 轴标
+    c.fillStyle = '#5f6b7c';
+    c.font = '10px ui-monospace, monospace';
+    c.fillText(opts.fmt ? opts.fmt(max) : Math.round(max), padL, padT - 1);
+    c.fillText(opts.fmt ? opts.fmt(min) : Math.round(min), padL, padT + h + 12);
+  }
+
+  /* ---------------- 顶栏 ---------------- */
+  function renderTop() {
+    var tb = $('topbar');
+    if (!st) { tb.innerHTML = ''; return; }
+    var d = S.dateOf(st.day);
+    var share = st.regions[0].share || 0;
+    var cashCls = st.cash < 0 ? 'bad' : (st.cash > st.credit ? '' : 'warn');
+    tb.innerHTML =
+      '<div class="brand-mark">' +
+        '<div class="brand-logo">' + esc(st.brandName.slice(0, 1)) + '</div>' +
+        '<div><div class="brand-name">' + esc(st.brandName) + '</div>' +
+        '<div class="brand-sub">' + esc(st.origin.name) + ' · ' + esc(st.difficulty.name) + '</div></div>' +
+      '</div>' +
+      '<div class="stat"><div class="k">日期</div><div class="v">' + dateShort() + '</div></div>' +
+      '<div class="stat"><div class="k">现金</div><div class="v ' + cashCls + '">' + m(st.cash) + '</div></div>' +
+      '<div class="stat"><div class="k">品牌值</div><div class="v">' + st.brand.toFixed(1) + '</div></div>' +
+      '<div class="stat"><div class="k">中国份额</div><div class="v">' + pct(share) + '</div></div>' +
+      '<div class="spacer"></div>' +
+      '<div class="pace-wrap">' +
+        '<span class="hint">每回合</span>' +
+        '<select class="pace-select" id="paceSel">' +
+          [1, 2, 3, 4, 5, 6, 7, 15, 30].map(function (n) {
+            return '<option value="' + n + '"' + (ui.pace === n ? ' selected' : '') + '>' + n + ' 天</option>';
+          }).join('') +
+        '</select>' +
+        '<button class="btn primary advance-btn" data-action="advance">推进 ' + ui.pace + ' 天</button>' +
+      '</div>';
+  }
+
+  /* ---------------- 侧栏 ---------------- */
+  var RAIL = [
+    { id: 'dash', ico: '▤', name: '概览' },
+    { id: 'designer', ico: '✚', name: '立项' },
+    { id: 'rd', ico: '⚗', name: '研发' },
+    { id: 'lineup', ico: '▦', name: '机型' },
+    { id: 'market', ico: '◎', name: '市场' },
+    { id: 'brand', ico: '◈', name: '品牌' },
+    { id: 'reviews', ico: '✎', name: '口碑' },
+    { id: 'advisor', ico: '✦', name: '顾问' },
+    { id: 'settings', ico: '⚙', name: '设置' },
+    { id: 'about', ico: 'ⓘ', name: '关于' },
+    { id: 'help', ico: '?', name: '玩法' }
+  ];
+  function renderRail() {
+    $('rail').innerHTML = RAIL.map(function (r) {
+      return '<button class="rail-item' + (ui.view === r.id ? ' active' : '') + '" data-action="go" data-view="' + r.id + '">' +
+        '<span class="ico">' + r.ico + '</span><span>' + r.name + '</span></button>';
+    }).join('');
+  }
+
+  /* ---------------- 主动提醒 ---------------- */
+  function activeAlerts() {
+    var out = [];
+    var active = st.products.filter(function (p) { return p.active && !p.discontinued; });
+    var stockout = active.filter(function (p) { return p.stockoutDays > 2; })
+      .sort(function (a, b) { return b.stockoutDays - a.stockoutDays; })[0];
+    if (stockout) {
+      out.push({ tone: 'bad', w: 100, text: '「' + stockout.name + '」连续缺货 ' + stockout.stockoutDays + ' 天，正在漏单', action: 'capacity', label: '扩产 2000 台/天' });
+    }
+    var overstock = active.filter(function (p) { return p.lastSales > 0 && p.stock / p.lastSales > 45; })[0];
+    if (overstock) {
+      out.push({ tone: 'warn', w: 70, text: '「' + overstock.name + '」库存压了 ' + Math.round(overstock.stock / overstock.lastSales) + ' 天', action: 'pricecut', label: '全系降价 300' });
+    }
+    var burn = S.fixedOpex(st) + st.marketing.daily;
+    if (st.cash > 0 && burn > 0 && st.cash / burn < 90) {
+      out.push({ tone: 'bad', w: 90, text: '现金只够 ' + Math.round(st.cash / burn) + ' 天', action: 'loan', label: '去贷款' });
+    }
+    if ((st.rd || []).length === 0 && st.year >= 2016 && st.cash > 5e8) {
+      out.push({ tone: '', w: 40, text: '研发中心空着，对手可没闲着', action: 'rd', label: '去研发' });
+    }
+    out.sort(function (a, b) { return b.w - a.w; });
+    return out.slice(0, 2);
+  }
+
+  function execAlert(kind) {
+    if (kind === 'capacity') {
+      if (!S.buyCapacity(st, 2000)) return '现金不足';
+    } else if (kind === 'pricecut') {
+      st.products.forEach(function (p) {
+        if (p.active && !p.discontinued) S.applyPrice(st, p, Math.max(199, p.price - 300));
+      });
+    } else if (kind === 'loan') { askLoan(); return 'modal'; }
+    else if (kind === 'rd') { ui.view = 'rd'; renderAll(); return 'nav'; }
+    else if (kind === 'designer') { ui.view = 'designer'; if (!ui.draft) makeDraft(); renderAll(); return 'nav'; }
+    else if (kind === 'lineup') { ui.view = 'lineup'; renderAll(); return 'nav'; }
+    else return 'unknown';
+    save();
+    renderAll();
+    return 'done';
+  }
+
+  function renderAlerts() {
+    var list = activeAlerts();
+    if (!list.length) return '';
+    return '<div style="display:grid;gap:8px;margin-bottom:16px">' + list.map(function (a) {
+      return '<div class="alert ' + a.tone + '"><span>' + esc(a.text) + '</span>' +
+        '<button class="btn small" data-action="alert-act" data-kind="' + a.action + '">' + a.label + '</button></div>';
+    }).join('') + '</div>';
+  }
+
+  /* ---------------- 概览 ---------------- */
+  function viewDash() {
+    if (st.finished) return viewFinish();
+    if (st.gameOver) return viewGameOver();
+    var active = st.products.filter(function (p) { return p.active && !p.discontinued; });
+    var share = st.regions[0].share || 0;
+    var h = st.history.slice(-180);
+    var sales = h.map(function (x) { return { y: x.sales }; });
+    var cash = h.map(function (x) { return { y: x.cash }; });
+
+    var kpis =
+      '<div class="kpis">' +
+        '<div class="kpi"><div class="k">现金</div><div class="v">' + m(st.cash) + '</div><div class="s">授信额度 ' + m(st.credit) + '</div></div>' +
+        '<div class="kpi"><div class="k">品牌值</div><div class="v">' + st.brand.toFixed(1) + '</div><div class="s">' + brandWord(st.brand) + '</div></div>' +
+        '<div class="kpi"><div class="k">中国份额</div><div class="v">' + pct(share) + '</div><div class="s">在售 ' + active.length + ' 款</div></div>' +
+        '<div class="kpi"><div class="k">累计销量</div><div class="v">' + un(st.stats.units) + '</div><div class="s">累计营收 ' + m(st.stats.revenue) + '</div></div>' +
+      '</div>';
+
+    var chartPanel =
+      '<div class="panel">' +
+        '<div class="panel-title"><span class="t">近 180 天销量</span><span class="hint">单位：台 / 天</span></div>' +
+        '<div class="chart-box"><canvas id="chartSales"></canvas></div>' +
+      '</div>' +
+      '<div class="panel">' +
+        '<div class="panel-title"><span class="t">现金曲线</span><span class="hint">单位：元</span></div>' +
+        '<div class="chart-box"><canvas id="chartCash"></canvas></div>' +
+      '</div>';
+
+    var list = active.length
+      ? active.map(productCard).join('')
+      : '<div class="hint" style="padding:18px 0">还没有在售机型。去「立项」设计第一款手机。</div>';
+
+    var side =
+      '<div class="panel">' +
+        '<div class="panel-title"><span class="t">在售机型</span><span class="hint">' + active.length + ' 款</span></div>' +
+        '<div class="grid" style="gap:12px">' + list + '</div>' +
+      '</div>' +
+      '<div class="panel">' +
+        '<div class="panel-title"><span class="t">运营</span></div>' +
+        '<div class="stat-list">' +
+          statLine('产能', comma(st.capacity) + ' 台/天', '') +
+          statLine('产能利用率', st.capacity > 0 ? Math.min(100, Math.round((S.forecastProduction(st) || 0) / st.capacity * 100)) + '%' : '—', '') +
+          statLine('营销预算', m(st.marketing.daily) + ' / 天', '') +
+          statLine('渠道结算', Math.round(S.channelRate(st) * 100) + '%', '') +
+          statLine('负债', m(st.debt || 0) + ' / 授信 ' + m(S.loanLimit(st)), (st.debt || 0) > S.loanLimit(st) * 0.7 ? 'warn' : '') +
+        '</div>' +
+        '<div class="divider"></div>' +
+        '<div class="row wrap" style="gap:8px;margin-top:10px">' +
+          '<button class="btn small" data-action="capacity">调整产能</button>' +
+          '<button class="btn small" data-action="marketing">调整营销</button>' +
+          '<button class="btn small" data-action="loan">贷款 / 还款</button>' +
+        '</div>' +
+        '<div class="row wrap" style="gap:8px;margin-top:8px">' +
+          '<button class="btn small ' + (st.autoProduction ? 'good' : '') + '" data-action="toggle-auto" data-key="autoProduction">自动生产 ' + (st.autoProduction ? '开' : '关') + '</button>' +
+          '<button class="btn small ' + (st.autoPrice ? 'good' : '') + '" data-action="toggle-auto" data-key="autoPrice">自动定价 ' + (st.autoPrice ? '开' : '关') + '</button>' +
+        '</div>' +
+      '</div>' +
+      '<div class="panel">' +
+        '<div class="panel-title"><span class="t">动态</span></div>' +
+        '<div class="news">' + newsList(8) + '</div>' +
+        '<div class="hint" style="margin-top:8px">💡 ' + esc(D.HINTS[(st.day + 3) % D.HINTS.length]) + '</div>' +
+      '</div>';
+
+    return renderAlerts() + goalPanelHTML() + kpis +
+      '<div class="grid g-dash">' +
+        '<div class="grid" style="gap:16px">' + chartPanel + '</div>' +
+        '<div class="grid" style="gap:16px">' + side + '</div>' +
+      '</div>';
+  }
+
+  /* 年度目标面板（V3.6.0）：未选时三选一，选了显示进度，跨年由 sim 结算 */
+  function goalPanelHTML() {
+    if (!st || st.finished || st.gameOver) return '';
+    if ((!st.yearGoals || st.yearGoals.year !== st.year) && st.year <= D.END_YEAR) S.rollYearGoals(st);
+    var yg = st.yearGoals;
+    if (!yg) return '';
+    function valTxt(g, v) {
+      if (g.fmt === 'cash') return m(v);
+      if (g.fmt === 'num') return un(Math.round(v)) + ' 台';
+      return String(Math.round(v));
+    }
+    var lg = st.lastGoal;
+    var lastHtml = lg ? '<div class="hint" style="margin-top:8px">' + (lg.ok ? '<span class="goal-done">✓</span>' : '<span class="goal-fail">✗</span>') +
+      ' 上一次目标「' + esc(lg.name) + '」' + (lg.ok ? '已达成，奖励到手' : '未达成') + '</div>' : '';
+    if (!yg.picked) {
+      return '<div class="panel" id="goalPanel"><div class="panel-title"><span class="t">' + yg.year + ' 年度目标</span>' +
+        '<span class="hint">三选一，年底自动结算，达成拿奖励（选了还能换）</span></div>' +
+        '<div class="grid g-3" style="gap:10px">' + yg.options.map(function (o) {
+          return '<div class="panel goal-card" style="padding:10px;margin:0">' +
+            '<div style="font-weight:600">' + esc(o.name) + '</div>' +
+            '<div class="hint">' + esc(o.desc) + '</div>' +
+            '<div class="goal-reward">奖励：' + (o.rewardCash ? m(o.rewardCash) : '') +
+              (o.rewardBrand ? (o.rewardCash ? ' · ' : '') + '品牌 +' + o.rewardBrand : '') + '</div>' +
+            '<button class="btn small primary" data-action="goal-pick" data-id="' + o.id + '">选择</button></div>';
+        }).join('') + '</div>' + lastHtml + '</div>';
+    }
+    var g = yg.picked;
+    var cur = S.goalCur(st, g);
+    var pctv = g.target > 0 ? Math.max(0, Math.min(100, Math.round(cur / g.target * 100))) : 0;
+    return '<div class="panel" id="goalPanel"><div class="panel-title"><span class="t">' + yg.year + ' 年度目标 · ' + esc(g.name) + '</span>' +
+      '<span class="hint">年底自动结算，随时可以换目标</span></div>' +
+      '<div class="hint" style="margin-bottom:4px">' + esc(g.desc) + '</div>' +
+      '<div class="stat-line"><span class="lab">进度</span><span class="val ' + (cur >= g.target ? 'good' : '') + '">' +
+        valTxt(g, cur) + ' / ' + valTxt(g, g.target) + '</span></div>' +
+      '<div class="goal-progress"><i style="width:' + pctv + '%"></i></div>' +
+      '<div class="hint" style="margin-top:6px">奖励：' + (g.rewardCash ? m(g.rewardCash) : '') +
+        (g.rewardBrand ? (g.rewardCash ? ' · ' : '') + '品牌 +' + g.rewardBrand : '') + '</div>' +
+      '<div class="row" style="margin-top:8px"><button class="btn small ghost" data-action="goal-unpick">换目标</button></div>' +
+      lastHtml + '</div>';
+  }
+
+  function brandWord(v) {
+    if (v < 10) return '无人知晓';
+    if (v < 25) return '小有名气';
+    if (v < 45) return '区域品牌';
+    if (v < 65) return '全国知名';
+    if (v < 85) return '一线品牌';
+    return '行业标杆';
+  }
+
+  function statLine(lab, val, cls) {
+    return '<div class="stat-line"><span class="lab">' + lab + '</span><span class="val ' + (cls || '') + '">' + val + '</span></div>';
+  }
+
+  function productCard(p) {
+    var eraMax = S.eraMaxRaw(st.year);
+    var specN = p.rawScore / eraMax;
+    var margin = netUnitPrice(p) - p.unitCost;
+    var ratingCls = p.rating >= 80 ? 'good' : p.rating >= 68 ? '' : 'bad';
+    var stockDays = p.lastSales > 0 ? Math.round(p.stock / Math.max(1, p.lastSales)) : 0;
+    return '<div class="product">' +
+      '<div class="product-top">' +
+        '<div><div class="product-name">' + esc(p.name) + '</div>' +
+        '<div class="hint">' + esc(p.specName) + '</div></div>' +
+        '<div class="right"><div class="product-price">¥' + comma(p.price) + '</div>' +
+        '<div class="hint">毛利 ¥' + comma(margin) + '</div></div>' +
+      '</div>' +
+      '<div class="bars">' +
+        bar('性能', specN, Math.round(specN * 100)) +
+        bar('设计', p.designN, Math.round(p.designN * 100)) +
+        bar('口碑', p.rating / 100, Math.round(p.rating)) +
+      '</div>' +
+      '<div class="row wrap" style="gap:6px">' +
+        (p.signature ? p.signature.map(function (t) { return '<span class="tag good">' + esc(t) + '</span>'; }).join('') : '') +
+        '<span class="tag ' + (ratingCls === 'good' ? 'good' : ratingCls === 'bad' ? 'bad' : '') + '">口碑 ' + Math.round(p.rating) + '</span>' +
+        '<span class="tag">日销 ' + comma(p.lastSales || 0) + '</span>' +
+        '<span class="tag">库存 ' + comma(p.stock) + '</span>' +
+        (stockDays > 40 ? '<span class="tag warn">库存偏高</span>' : '') +
+        (p.stockoutDays > 2 ? '<span class="tag bad">缺货</span>' : '') +
+      '</div>' +
+      '<div class="row" style="gap:6px;margin-top:2px">' +
+        '<button class="btn small" data-action="price" data-id="' + p.id + '">调价</button>' +
+        '<button class="btn small danger" data-action="kill" data-id="' + p.id + '">停产</button>' +
+      '</div>' +
+    '</div>';
+  }
+
+  function bar(lab, v, num) {
+    v = Math.max(0, Math.min(1, v || 0));
+    return '<div class="bar-row"><span>' + lab + '</span><span class="bar"><i style="width:' + (v * 100) + '%"></i></span><span class="n">' + num + '</span></div>';
+  }
+
+  function newsList(n) {
+    return st.news.slice(0, n).map(function (x) {
+      return '<div class="news-item ' + (x.type || '') + '"><span class="news-day">' + S.dateString(x.day).replace(/ 年 | 月 /g, '.').replace(' 日', '') + '</span>' + esc(x.text) + '</div>';
+    }).join('') || '<div class="hint">暂无</div>';
+  }
+
+  /* ---------------- 立项 ---------------- */
+  function defaultSpec() {
+    var y = st.year;
+    var last = st.products[st.products.length - 1];
+    if (last && last.spec) {
+      var ok = true;
+      Object.keys(last.spec).forEach(function (k) {
+        if (k === 'features') return;
+        var list = SPEC_LISTS[k];
+        if (!list) return;
+        var c = S.get(list, last.spec[k]);
+        if (!c || c.year > y) ok = false;
+      });
+      if (ok) return JSON.parse(JSON.stringify(last.spec));
+    }
+    var soc = pickMid(S.available(D.SOCS, y));
+    var ram = pickMid(S.available(D.RAMS, y));
+    var sto = pickMid(S.available(D.STORAGES, y));
+    var scr = pickMid(S.available(D.SCREENS, y));
+    var cam = pickMid(S.available(D.CAMERAS, y));
+    var bat = pickMid(S.available(D.BATTERIES, y));
+    var mat = pickMid(S.available(D.MATERIALS, y));
+    var shp = S.available(D.SHAPES, y)[0];
+    var cut2 = S.available(D.CUTOUTS, y).slice(-1)[0];
+    return {
+      ram: ram.id, sto: sto.id,
+      soc: soc.id,
+      scr: scr.id, cam: cam.id, cutout: cut2 ? cut2.id : 'none',
+      bat: bat.id, mat: mat.id, shp: shp.id,
+      lenses: [], lightness: 'std', features: [], sellpoints: []
+    };
+  }
+
+  var SPEC_LISTS = { soc: D.SOCS, ram: D.RAMS, sto: D.STORAGES, scr: D.SCREENS, cam: D.CAMERAS, bat: D.BATTERIES, mat: D.MATERIALS, shp: D.SHAPES, cutout: D.CUTOUTS };
+
+  function pickMid(list) { return list[Math.floor((list.length - 1) * 0.5)] || list[0]; }
+
+  /* 自动命名：代数 = 当前年份 − 起始年份 + 1，用数字表示（如「知未 3」，同年多款同名，V3.6.0） */
+  function autoModelName() {
+    var gen = st.year - S.startYear(st) + 1;
+    if (!(gen >= 1)) gen = 1;
+    return st.brandName + ' ' + Math.floor(gen);
+  }
+
+  function makeDraft() {
+    var spec = defaultSpec();
+    if (!spec.color && st.color) spec.color = st.color;
+    if (!spec.sellpoints) spec.sellpoints = [];
+    var stat = S.phoneStats(spec, st.year, S.modifiers(st, 'main'));
+    var rec = stat ? Math.round((stat.bom * 1.55 + 260) / 100) * 100 - 1 : 1999;
+    var list = S.buildSkus(st, spec, rec, true);
+    ui.draft = {
+      spec: spec, name: autoModelName(),
+      price: Math.min.apply(null, list.map(function (s) { return s.price; })),
+      extras: { warranty: 1, care: false, accessories: [] },
+      buzz: 0.5, brandId: 'main', skus: list
+    };
+    clearUndo();
+    ui.compareId = '';
+    ui.delta = null;
+  }
+
+  /* ---------------- 撤销 / 变更差值（V3.3.0） ---------------- */
+  var inputSnap = null;
+
+  function cloneDraft() { return JSON.parse(JSON.stringify(ui.draft)); }
+
+  // 把「改动前」的草稿压进撤销栈，最多保留 30 步
+  function pushUndo(snap) {
+    if (!snap && inputSnap) { snap = inputSnap; inputSnap = null; }
+    if (!snap) { if (!ui.draft) return; snap = cloneDraft(); }
+    if (!ui.undo) ui.undo = [];
+    ui.undo.push(snap);
+    if (ui.undo.length > 30) ui.undo.shift();
+  }
+
+  // 输入框：第一次 input 时抓快照，change（失焦/回车）时才压栈，避免每敲一个字符压一栈
+  function beginInputSnap() { if (ui.draft && !inputSnap) inputSnap = cloneDraft(); }
+  function endInputSnap() {
+    if (!inputSnap) return false;
+    var s = inputSnap;
+    inputSnap = null;
+    pushUndo(s);
+    return true;
+  }
+  function clearUndo() { ui.undo = []; inputSnap = null; }
+
+  function draftStat(d) {
+    d = d || ui.draft;
+    if (!d || !st) return null;
+    try { return S.phoneStats(d.spec, st.year, S.modifiers(st, d.brandId || 'main'), st); }
+    catch (e) { return null; }
+  }
+
+  function signedTxt(d, dec, pre, suf) {
+    var v = Math.abs(d);
+    return (d > 0 ? '+' : '−') + (pre || '') + (dec ? v.toFixed(dec) : String(Math.round(v))) + (suf || '');
+  }
+
+  // a=改动前 b=改动后，只挑有变化的项
+  function statDiffParts(a, b) {
+    if (!a || !b) return [];
+    var parts = [];
+    function add(lab, av, bv, dec, pre, suf, higherBetter) {
+      var d = bv - av;
+      d = dec ? Math.round(d * 10) / 10 : Math.round(d);
+      if (!d) return;
+      var better = higherBetter ? d > 0 : d < 0;
+      parts.push({ lab: lab, txt: signedTxt(d, dec, pre, suf), cls: better ? 'good' : 'bad' });
+    }
+    add('性能', Math.round(a.specN * 100), Math.round(b.specN * 100), 0, '', '', true);
+    add('设计', Math.round(a.designN * 100), Math.round(b.designN * 100), 0, '', '', true);
+    add('特性', Math.round(a.featN * 100), Math.round(b.featN * 100), 0, '', '', true);
+    add('成本', a.bom, b.bom, 0, '¥', '', false);
+    add('厚度', a.thickness, b.thickness, 1, '', 'mm', false);
+    add('重量', a.weight, b.weight, 0, '', 'g', false);
+    return parts;
+  }
+
+  function applyDelta(label, before) {
+    if (!ui.draft) return;
+    var parts = statDiffParts(before, draftStat(ui.draft));
+    ui.delta = { label: label, parts: parts };
+    if (parts.length) {
+      toast(label + '：' + parts.map(function (p) { return p.lab + ' ' + p.txt; }).join(' · '));
+    } else {
+      toast('配置已更新（数值无变化）');
+    }
+  }
+
+  function deltaBarHTML() {
+    var d = ui.delta;
+    var body = !d ? '<span class="d-delta-part">尚无改动</span>'
+      : (d.parts.length
+        ? d.parts.map(function (p) { return '<span class="d-delta-part ' + p.cls + '">' + esc(p.lab + ' ' + p.txt) + '</span>'; })
+          .join('<span class="d-delta-sep">·</span>')
+        : '<span class="d-delta-part">配置已更新（数值无变化）</span>');
+    var lab = d ? '<span class="d-delta-label">' + esc(d.label) + '</span>' : '';
+    return '<span class="d-delta-title">最近改动</span>' + lab + body;
+  }
+
+  function pickLabel(g) {
+    var grp = GROUPS.filter(function (x) { return x.k === g; })[0];
+    if (grp) return grp.name + '变更';
+    if (g === 'form') return '产品品类变更';
+    if (g === 'lightness') return '结构变更';
+    return '配置变更';
+  }
+
+  // 改起售价 → 以最低价版本为锚点，其余版本按同差价平移
+  function syncPriceToSkus(np) {
+    var d = ui.draft;
+    if (!d || !d.skus || !d.skus.length) return;
+    var cur = Math.min.apply(null, d.skus.map(function (s) { return s.price; }));
+    var delta = np - cur;
+    if (!delta) return;
+    d.skus.forEach(function (s) { s.price = Math.max(199, Math.round(s.price + delta)); });
+    var minS = d.skus.reduce(function (a, b) { return a.price <= b.price ? a : b; });
+    var fix = np - minS.price;
+    if (fix) minS.price += fix;
+    var inputs = document.querySelectorAll('.sku-price');
+    for (var i = 0; i < inputs.length; i++) {
+      if (d.skus[i]) inputs[i].value = d.skus[i].price;
+    }
+  }
+
+  // 改版本价格 / 增删版本之后，把起售价同步回最低那一版
+  function syncPriceFromSkus() {
+    var d = ui.draft;
+    if (!d || !d.skus || !d.skus.length) return;
+    d.price = Math.min.apply(null, d.skus.map(function (s) { return s.price; }));
+    var el = $('dPrice');
+    if (el) el.value = d.price;
+  }
+
+  function startDraft() {
+    makeDraft();
+    ui.view = 'designer';
+    renderAll();
+  }
+
+  function fmtMeta(group, c) {
+    if (group === 'soc') return '性能 ' + c.perf + ' · 成本 ¥' + c.cost;
+    if (group === 'ram') return c.gb + 'GB · ¥' + c.cost;
+    if (group === 'sto') return c.name + ' · ¥' + c.cost;
+    if (group === 'combo') return '内存 ' + c.ramGb + 'GB · 存储 ' + c.stoGb + 'GB · ¥' + c.cost;
+    if (group === 'scr') return c.res + ' · ' + (c.hz || 60) + 'Hz · ' + (c.nits || 400) + 'nit · ¥' + c.cost;
+    if (group === 'cam') return '影像 ' + c.score + (c.ois === false ? '' : ' · OIS') + (c.sensor > 1 ? ' · 大底' : '') + ' · ¥' + c.cost;
+    if (group === 'bat') return c.mah + 'mAh · ' + (c.watt || 10) + 'W · ¥' + c.cost;
+    if (group === 'mat') return '设计 +' + c.design + ' · ¥' + c.cost;
+    if (group === 'cutout') return '设计 +' + c.design + (c.cost ? ' · ¥' + c.cost : ' · 免费');
+    if (group === 'shp') return '设计 +' + c.design;
+    return '';
+  }
+
+  var GROUPS = [
+    { k: 'soc', name: '处理器', list: 'SOCS' },
+    { k: 'ram', name: '运行内存', list: 'RAMS' },
+    { k: 'sto', name: '存储', list: 'STORAGES' },
+    { k: 'scr', name: '屏幕', list: 'SCREENS' },
+    { k: 'cutout', name: '屏幕形态', list: 'CUTOUTS' },
+    { k: 'cam', name: '相机', list: 'CAMERAS' },
+    { k: 'bat', name: '电池', list: 'BATTERIES' },
+    { k: 'mat', name: '材质', list: 'MATERIALS' },
+    { k: 'shp', name: '外观', list: 'SHAPES' }
+  ];
+
+  function screenPool(formId) {
+    var list = S.partsOf(st, 'screen', D.SCREENS, st.year);
+    if (formId === 'tablet') return list.filter(function (c) { return c.inch >= 7.5; });
+    if (formId === 'fold') return list.filter(function (c) { return c.inch >= 7.0; });
+    return list.filter(function (c) { return c.inch < 7.5; });
+  }
+
+  /* 卖点定位（V3.5.0）：最多 3 个，超选自动踢掉最早选的 */
+  function sellpointSectionHTML(stat) {
+    var d = ui.draft;
+    var sel = (d.spec && d.spec.sellpoints) || [];
+    var parts = S.sellParts(st, d.spec, stat) || [];
+    function pctOf(id) {
+      for (var i = 0; i < parts.length; i++) if (parts[i].id === id) return '+' + parts[i].pct + '%';
+      return '';
+    }
+    var opts = D.SELLPOINTS.map(function (sp) {
+      var on = sel.indexOf(sp.id) >= 0;
+      var meta = on ? '需求 ' + pctOf(sp.id) : sp.desc;
+      return '<button class="opt sell-opt' + (on ? ' selected' : '') + '" data-action="sellpoint" data-id="' + sp.id + '">' +
+        '<span class="o-name">' + esc(sp.name) + '</span>' +
+        '<span class="o-meta">' + esc(meta) + '</span></button>';
+    }).join('');
+    return '<div class="spec-group sell-group"><h4>卖点定位 <span class="hint">最多 3 个，超选会踢掉最早选的</span></h4>' +
+      '<div class="opt-list sell-list">' + opts + '</div>' +
+      '<span class="hint">按对应维度给需求加成：单项 +3%~6%，合计上限 +15%</span></div>';
+  }
+
+  /* 机身配色（V3.5.0）：预设色板 + 自定义取色，写入 spec.color */
+  function colorSectionHTML(spec) {
+    var cur = spec.color || colorFor(spec);
+    var sw = D.PHONE_COLORS.map(function (c) {
+      return '<button class="swatch' + (String(c).toLowerCase() === String(cur).toLowerCase() ? ' on' : '') +
+        '" data-action="pick-color" data-id="' + c + '" style="background:' + c + '" title="' + c + '"></button>';
+    }).join('');
+    return '<div class="spec-group color-group"><h4>机身配色 <span class="hint">写进机型存档，改款继承</span></h4>' +
+      '<div class="swatches color-swatches">' + sw + '</div>' +
+      '<div class="color-custom"><input type="color" id="dColor" value="' + esc(cur) + '">' +
+      '<span class="hint">自定义色值，选完即生效</span></div></div>';
+  }
+
+  function viewDesigner() {
+    if (!ui.draft) makeDraft();
+    var d = ui.draft;
+    if (!d.skus || !d.skus.length) d.skus = S.buildSkus(st, d.spec, d.price || 1999, true);
+    if (!d.extras) d.extras = { warranty: 1, care: false };
+    if (!d.extras.accessories) d.extras.accessories = [];
+    if (d.spec && !d.spec.lenses) d.spec.lenses = [];
+    if (d.spec && !d.spec.lightness) d.spec.lightness = 'std';
+    if (d.spec && !d.spec.cutout) d.spec.cutout = 'none';
+    if (d.spec && !d.spec.features) d.spec.features = [];
+    if (d.spec && !d.spec.sellpoints) d.spec.sellpoints = [];
+    var spec = d.spec;
+    if (!spec.form) spec.form = 'bar';
+    if (!spec.tune) spec.tune = 'std';
+    if (!d.brandId) d.brandId = 'main';
+    var pool = screenPool(spec.form);
+    if (pool.length && !pool.some(function (c) { return c.id === spec.scr; })) spec.scr = pool[0].id;
+
+    var stat = S.phoneStats(spec, st.year, S.modifiers(st, d.brandId), st);
+    if (!stat) return '<div class="panel">参数不完整</div>';
+
+    var formOpts = S.available(D.FORMS, st.year).map(function (f) {
+      return '<button class="opt' + (spec.form === f.id ? ' selected' : '') + '" data-action="pick" data-group="form" data-id="' + f.id + '">' +
+        '<span class="o-name">' + esc(f.name) + '</span>' +
+        '<span class="o-meta">成本 ×' + f.bom.toFixed(2) + ' · 需求 ' + Math.round(f.demand * 100) + '%</span></button>';
+    }).join('');
+
+    var brandList = [{ id: 'main', name: st.brandName + '（主品牌）' }].concat((st.subBrands || []).map(function (sb) {
+      return { id: sb.id, name: sb.name };
+    }));
+    var brandOpts = brandList.map(function (b) {
+      return '<button class="opt' + (d.brandId === b.id ? ' selected' : '') + '" data-action="pick-brand" data-id="' + b.id + '">' +
+        '<span class="o-name">' + esc(b.name) + '</span>' +
+        '<span class="o-meta">品牌值 ' + S.brandValue(st, b.id).toFixed(0) + '</span></button>';
+    }).join('');
+
+    function optListHtml(groupKey, list, metaFn) {
+      return list.map(function (c) {
+        var sel = groupKey === 'lens' ? (spec.lenses || []).indexOf(c.id) >= 0
+          : groupKey === 'feat' ? spec.features.indexOf(c.id) >= 0
+            : spec[groupKey] === c.id;
+        var act = groupKey === 'lens' ? 'lens' : groupKey === 'feat' ? 'feat' : 'pick';
+        return '<button class="opt' + (sel ? ' selected' : '') + '" data-action="' + act + '" data-group="' + groupKey + '" data-id="' + c.id + '">' +
+          '<span class="o-name">' + (c.custom ? '★ ' : '') + esc(c.name) + '</span>' +
+          '<span class="o-meta">' + esc(metaFn(c)) + '</span></button>';
+      }).join('');
+    }
+
+    function groupList(g) {
+      if (g.k === 'scr') return pool;
+      if (g.k === 'cam') return S.partsOf(st, 'camera', D.CAMERAS, st.year);
+      if (g.k === 'bat') return S.partsOf(st, 'battery', D.BATTERIES, st.year);
+      if (g.k === 'soc') return S.partsOf(st, 'soc', D.SOCS, st.year);
+      if (g.k === 'ram') return S.partsOf(st, 'ram', D.RAMS, st.year);
+      if (g.k === 'sto') return S.partsOf(st, 'sto', D.STORAGES, st.year);
+      return S.available(D[g.list], st.year);
+    }
+
+    /* 三级菜单：分组内按档位筛选（全部 / 旗舰 / 主流 / 入门） */
+    var TIER_KEYS = { soc: 'perf', ram: 'score', sto: 'score', scr: 'score', cam: 'score', bat: 'mah', mat: 'cost' };
+    function applyTier(k, list) {
+      var key = TIER_KEYS[k];
+      var t = (ui.partTier || {})[k];
+      if (!key || !t || t === 'all' || list.length < 6) return list;
+      var selId = ui.draft && ui.draft.spec ? ui.draft.spec[k] : null;
+      var sorted = list.slice().sort(function (a, b) { return (b[key] || 0) - (a[key] || 0); });
+      var n = sorted.length, topN = Math.ceil(n / 3), midN = Math.ceil(n * 2 / 3);
+      var keep = {};
+      sorted.forEach(function (c, i) { keep[c.id] = i < topN ? 'top' : (i < midN ? 'mid' : 'low'); });
+      return list.filter(function (c) { return keep[c.id] === t || c.id === selId; });
+    }
+    function tierChips(k, list) {
+      if (!TIER_KEYS[k] || list.length < 6) return '';
+      var cur = (ui.partTier || {})[k] || 'all';
+      var labs = { all: '全部', top: '旗舰', mid: '主流', low: '入门' };
+      return '<span class="tier-chips">' + ['all', 'top', 'mid', 'low'].map(function (t) {
+        return '<button class="btn small' + (t === cur ? ' primary' : ' ghost') + '" data-action="part-tier" data-group="' + k +
+          '" data-tier="' + t + '">' + labs[t] + '</button>';
+      }).join('') + '</span>';
+    }
+
+    var sec = {};
+    GROUPS.forEach(function (g) {
+      var full = groupList(g);
+      var list = applyTier(g.k, full);
+      sec[g.k] = '<div class="spec-group"><h4>' + g.name + '<span class="hint">' + list.length + '/' + full.length + ' 项可选</span></h4>' +
+        tierChips(g.k, full) +
+        '<div class="opt-list">' + optListHtml(g.k, list, function (c) { return fmtMeta(g.k, c); }) + '</div></div>';
+    });
+
+    var lensList = S.available(D.LENSES, st.year);
+    sec.lens = lensList.length ? '<div class="spec-group"><h4>副摄 <span class="hint">可多选，更厚更重</span></h4>' +
+      '<div class="opt-list">' + optListHtml('lens', lensList, function (l) {
+        return '影像 +' + Math.round(l.score * 100) + '% · 厚 +' + l.thick + 'mm · +' + l.weight + 'g';
+      }) + '</div></div>' : '';
+
+    sec.light = '<div class="spec-group"><h4>结构 <span class="hint">想轻薄就得加钱</span></h4>' +
+      '<div class="opt-list">' + D.LIGHTNESS.map(function (l) {
+        var sel = (spec.lightness || 'std') === l.id;
+        return '<button class="opt' + (sel ? ' selected' : '') + '" data-action="pick" data-group="lightness" data-id="' + l.id + '">' +
+          '<span class="o-name">' + esc(l.name) + '</span>' +
+          '<span class="o-meta">成本 ×' + l.costK.toFixed(2) + ' · ' + (l.weight ? l.weight + 'g / ' + l.thick + 'mm' : '标准') + '</span></button>';
+      }).join('') + '</div></div>';
+
+    // 整机调校（V3.9.0 自定义）：性能 ↔ 省电的性格取向
+    var TUNES = [
+      { id: 'perf', name: '性能调校', meta: '性能 +6% · 成本 +2% · 高负载发热' },
+      { id: 'std', name: '均衡（默认）', meta: '原厂平衡，不出错' },
+      { id: 'eco', name: '省电调校', meta: '性能 −6% · 发热更少、口碑更稳' }
+    ];
+    sec.tune = '<div class="spec-group"><h4>整机调校 <span class="hint">给这台机器自己的性格</span></h4>' +
+      '<div class="opt-list">' + TUNES.map(function (t) {
+        var sel = (spec.tune || 'std') === t.id;
+        return '<button class="opt' + (sel ? ' selected' : '') + '" data-action="pick" data-group="tune" data-id="' + t.id + '">' +
+          '<span class="o-name">' + esc(t.name) + '</span>' +
+          '<span class="o-meta">' + esc(t.meta) + '</span></button>';
+      }).join('') + '</div></div>';
+
+    sec.feat = '<div class="spec-group"><h4>特性<span class="hint">' + spec.features.length + ' 项已选</span></h4>' +
+      '<div class="opt-list">' + optListHtml('feat', S.partsOf(st, 'feature', D.FEATURES, st.year), function (f) {
+        return '¥' + f.cost + ' · 加分 ' + f.wow;
+      }) + '</div></div>';
+
+    var TABS = [
+      { id: 'core', name: '核心', secs: ['soc', 'ram', 'sto'] },
+      { id: 'display', name: '显示', secs: ['scr', 'cutout', 'shp', 'mat'] },
+      { id: 'camera', name: '影像', secs: ['cam', 'lens'] },
+      { id: 'body', name: '整机', secs: ['bat', 'light', 'tune'] },
+      { id: 'feat', name: '特性', secs: ['feat'] }
+    ];
+    if (!ui.designTab) ui.designTab = 'core';
+    if (!ui.designSub) ui.designSub = {};
+    var activeTab = TABS.filter(function (t) { return t.id === ui.designTab; })[0] || TABS[0];
+    var tabBar = TABS.map(function (t) {
+      return '<button class="btn small ' + (ui.designTab === t.id ? 'primary' : '') + '" data-action="design-tab" data-id="' + t.id + '">' + t.name + '</button>';
+    }).join('');
+    // 二级菜单：页签内的分段（处理器 / 内存 / 存储 …）
+    var SEC_NAMES = {
+      soc: '处理器', ram: '运行内存', sto: '存储', scr: '屏幕', cutout: '屏幕形态',
+      shp: '外观', mat: '材质', cam: '相机', lens: '副摄', bat: '电池', light: '结构',
+      tune: '调校', feat: '特性'
+    };
+    var subKey = activeTab.secs.indexOf(ui.designSub[activeTab.id]) >= 0 ? ui.designSub[activeTab.id] : activeTab.secs[0];
+    ui.designSub[activeTab.id] = subKey;
+    var subBar = activeTab.secs.length > 1
+      ? '<div class="row wrap" style="gap:6px;margin-bottom:10px">' + activeTab.secs.map(function (k) {
+        return '<button class="btn small' + (k === subKey ? ' primary' : '') + '" data-action="design-sub" data-id="' + k + '">' +
+          (SEC_NAMES[k] || k) + '</button>';
+      }).join('') + '</div>'
+      : '';
+    var bodySecs = sec[subKey] || '';
+
+    var color = spec.color || colorFor(spec);   // 自定义配色优先（V3.5.0），老存档没选色时按年份兜底
+
+    return '<div class="designer">' +
+      '<div>' +
+        (d.editId ? '<div class="panel" style="border-color:#5a4520;background:#1d1710;margin-bottom:12px">' +
+          '<div class="hint" style="color:var(--warn)">正在改款：「' + esc((st.products.filter(function (x) { return x.id === d.editId; })[0] || {}).name || '') +
+          '」。确认后会按新配置重新起算成本，改款费用约为新机研发的 45%。</div>' +
+          '<div class="row" style="margin-top:8px"><button class="btn small ghost" data-action="cancel-refit">取消改款</button>' +
+          '<span class="hint">取消后回到机型管理，原机型不受影响</span></div></div>' : '') +
+        '<div class="row wrap" style="gap:8px;margin-bottom:12px">' +
+          '<button class="btn small" data-action="undo"' + (ui.undo && ui.undo.length ? '' : ' disabled') + '>↩ 撤销</button>' +
+          '<button class="btn small" data-action="auto-spec">自动配置一套</button>' +
+          '<button class="btn small good" data-action="ai-optimize">AI 优化配置</button>' +
+          '<button class="btn small" data-action="clone-last">沿用上一代</button>' +
+          (function () {
+            var opts = st.products.filter(function (p) { return !p.discontinued; }).map(function (p) {
+              return '<option value="' + p.id + '">' + esc(p.name) + '</option>';
+            }).join('');
+            return opts ? '<select id="dImport" class="pace-select"><option value="">导入已发布机型…</option>' + opts + '</select>' : '';
+          })() +
+          (st.year >= 2014
+            ? '<button class="btn small good" data-action="gen-part" data-kind="screen">AI 研发屏幕</button>' +
+              '<button class="btn small good" data-action="gen-part" data-kind="camera">AI 研发影像</button>' +
+              '<button class="btn small good" data-action="gen-part" data-kind="battery">AI 研发电池</button>'
+            : '') +
+        '</div>' +
+        (st.year >= 2014 ? '<div class="hint" style="margin:-6px 0 10px">AI 研发每次 3500 万，产出的配件会永久进入可用列表（带 ★）。</div>' : '') +
+        '<div class="panel">' +
+          '<div class="row wrap" style="gap:6px;margin-bottom:12px">' + tabBar + '</div>' +
+          subBar +
+          (ui.designTab === 'core'
+            ? '<div class="spec-group"><h4>产品品类<span class="hint">决定成本结构与市场容量</span></h4>' +
+              '<div class="opt-list">' + formOpts + '</div></div>' +
+              (brandList.length > 1
+                ? '<div class="spec-group"><h4>归属品牌<span class="hint">子品牌有独立的品牌值与受众</span></h4><div class="opt-list">' + brandOpts + '</div></div>'
+                : '')
+            : '') +
+          bodySecs +
+          sellpointSectionHTML(stat) +
+          colorSectionHTML(spec) +
+          researchLinkHTML(stat) +
+        '</div>' +
+      '</div>' +
+      '<div class="designer-side">' +
+        '<div class="panel">' +
+          '<div class="phone-stage">' + phoneSVG(spec, color, 112) + '</div>' +
+          '<div id="dDelta" class="d-delta">' + deltaBarHTML() + '</div>' +
+          '<div id="dStats" style="margin-top:14px">' + designerStats(stat) + '</div>' +
+          '<div class="divider" style="margin:12px 0"></div>' +
+          '<div id="dEstimate">' + designerEstimate(stat) + '</div>' +
+          '<div class="divider" style="margin:12px 0"></div>' +
+          '<div id="dSim">' + designerSim(stat) + '</div>' +
+        '</div>' +
+        '<div class="panel">' +
+          '<div class="panel-title"><span class="t">价格模拟器</span><span class="hint">日销（蓝）· 日毛利（绿）</span></div>' +
+          '<div class="chart-box"><canvas id="priceChart"></canvas></div>' +
+          '<div class="hint">点击曲线任意位置即可把起售价定在那里，白色虚线是当前价。改配置或改价会自动重算。</div>' +
+        '</div>' +
+        comparePanelHTML() +
+        '<div class="panel">' +
+          '<label class="field"><span class="field-label">机型名称</span>' +
+            '<input id="dName" type="text" maxlength="18" value="' + esc(d.name) + '"></label>' +
+          '<label class="field" style="margin-top:10px"><span class="field-label">起售价（元）<em>即版本里最低的那一档</em></span>' +            '<input id="dPrice" type="number" min="199" step="100" value="' + d.price + '"></label>' +
+          '<div class="row" style="margin-top:-4px;gap:8px"><button class="btn small good" data-action="ai-price">AI 定价建议</button>' +
+          '<span class="hint">按成本、品牌和当年行情估</span></div>' +
+          '<div class="spec-group" style="margin-top:12px"><h4>版本 <span class="hint">最多 5 个，各自定价</span></h4>' +
+            '<div id="skuEditor">' + skuEditorHTML() + '</div>' +
+            '<div class="row wrap" style="gap:6px;margin-top:8px">' +
+              '<button class="btn small" data-action="add-sku">+ 添加版本</button>' +
+              '<button class="btn small" data-action="auto-skus">自动生成三档</button>' +
+            '</div>' +
+          '</div>' +
+          '<label class="field" style="margin-top:10px"><span class="field-label">发布会投入 <em>影响首发热度</em></span>' +
+            '<input id="dBuzz" type="range" min="0" max="1" step="0.05" value="' + d.buzz + '">' +
+            '<span class="hint" id="dBuzzTxt">' + buzzWord(d.buzz) + '</span></label>' +
+          '<div class="field" style="margin-top:6px"><span class="field-label">包装与售后 <em>加成本换口碑</em></span>' +
+            '<div class="row wrap" style="gap:6px">' +
+              [1, 2, 3].map(function (y) {
+                var on = (d.extras.warranty || 1) === y;
+                return '<button class="btn small ' + (on ? 'primary' : '') + '" data-action="extras-warranty" data-n="' + y + '">保修 ' + y + ' 年</button>';
+              }).join('') +
+              '<button class="btn small ' + (d.extras.care ? 'primary' : '') + '" data-action="extras-care">碎屏险</button>' +
+            '</div>' +
+            '<span class="hint" style="margin-top:4px">每加一年保修 +¥45 成本 · 碎屏险 +¥60</span>' +
+            '<div class="row wrap" style="gap:6px;margin-top:6px">' +
+              D.ACCESSORIES.map(function (ac) {
+                var accOn = (d.extras.accessories || []).indexOf(ac.id) >= 0;
+                return '<button class="btn small acc-item' + (accOn ? ' primary' : '') + '" data-action="extra-acc" data-id="' +
+                  ac.id + '" title="' + esc(ac.desc) + '">' + (accOn ? '✓ ' : '') + esc(ac.name) + '</button>';
+              }).join('') +
+            '</div>' +
+            '<span class="hint acc-hint" style="margin-top:4px">配件包（单台收入按销量每天结算）：' +
+              D.ACCESSORIES.map(function (ac) {
+                return esc(ac.name) + ' 成本 +¥' + ac.cost + ' · 单台 +¥' + ac.income + ' · 口碑 +' + ac.rating;
+              }).join('；') + '</span>' +
+          '</div>' +
+          '<button class="btn primary big" style="width:100%;margin-top:14px" data-action="launch">' + (d.editId ? '确认改款' : '发布这款手机') + '</button>' +
+        '</div>' +
+      '</div>' +
+    '</div>';
+  }
+
+  function buzzWord(v) {
+    if (v < 0.2) return '几乎零宣传（省钱）';
+    if (v < 0.45) return '常规发布会';
+    if (v < 0.7) return '大型发布会';
+    if (v < 0.9) return '全网刷屏级';
+    return '烧钱级营销';
+  }
+
+  /* 分项成本明细（V3.9.0 参数透明化）：零件成本怎么组成的 */
+  function costBreakdownHTML(stat) {
+    var d = ui.draft;
+    if (!d || !stat) return '';
+    var spec = d.spec;
+    var cut = S.get(D.CUTOUTS, spec.cutout || 'none') || { cost: 0 };
+    var memCost = stat.combo ? stat.combo.cost : ((stat.ram && stat.ram.cost || 0) + (stat.sto && stat.sto.cost || 0));
+    var lensCost = (stat.lenses || []).reduce(function (a, l) { return a + l.costK; }, 0);
+    var camCost = stat.cam.cost * (1 + lensCost);
+    var featCost = (stat.feats || []).reduce(function (a, f) { return a + f.cost; }, 0);
+    var rows = [
+      ['处理器', stat.soc.cost],
+      ['内存 + 存储', memCost],
+      ['屏幕', stat.scr.cost],
+      ['影像（含副摄）', Math.round(camCost)],
+      ['电池', stat.bat.cost],
+      ['材质 + 开孔', stat.mat.cost + (cut.cost || 0)],
+      ['特性', featCost]
+    ];
+    var sum = rows.reduce(function (a, r) { return a + r[1]; }, 0) || 1;
+    var max = Math.max.apply(null, rows.map(function (r) { return r[1]; })) || 1;
+    return '<div class="divider" style="margin:10px 0"></div>' +
+      '<div class="panel-title" style="margin:0 0 6px"><span class="hint">成本构成 · 占零件成本</span></div>' +
+      rows.map(function (r) {
+        return '<div class="stat-line"><span class="lab">' + r[0] + '</span>' +
+          '<span class="val">¥' + comma(r[1]) + ' · ' + Math.round(r[1] / sum * 100) + '%</span></div>' +
+          '<div class="bar" style="height:4px;margin:-4px 0 7px"><i style="width:' + Math.round(r[1] / max * 100) + '%"></i></div>';
+      }).join('') +
+      '<div class="hint">结构 ×' + (stat.lightness ? stat.lightness.costK.toFixed(2) : '1.00') +
+      ' · 品类 ×' + stat.form.bom.toFixed(2) + ' → 总物料 ¥' + comma(stat.bom) + '</div>';
+  }
+
+  function designerStats(stat) {
+    return '<div class="stat-list">' +
+      statLine('品类', stat.form.name + '（市场容量 ' + Math.round(stat.formDemand * 100) + '%）', stat.formDemand < 0.2 ? 'warn' : '') +
+      statLine('物料成本', '¥' + comma(stat.bom), '') +
+      statLine('尺寸', stat.thickness + ' mm · ' + stat.weight + ' g', stat.thickness > 9.5 || stat.weight > 240 ? 'warn' : 'good') +
+      statLine('影像', stat.camName, '') +
+      statLine('性能综合分', Math.round(stat.specN * 100) + ' / 100', stat.specN > 0.85 ? 'good' : '') +
+      statLine('设计分', Math.round(stat.designN * 100), stat.designN > 0.7 ? 'good' : '') +
+      statLine('特性分', Math.round(stat.featN * 100), '') +
+      (stat.tuneNote ? '<div class="hint" style="color:var(--good);margin-top:4px">⚙ ' + esc(stat.tuneNote) + '</div>' : '') +
+      (stat.flawNotes.length ? '<div class="divider"></div><div class="hint" style="color:var(--warn)">短板：' + esc(stat.flawNotes.join('；')) + '</div>' : '') +
+      costBreakdownHTML(stat) +
+    '</div>';
+  }
+
+  /* ---------------- 研究联动（V3.9.0） ----------------
+   * 立项页直接看研发进度，并把「更强的自研件」一键装上 */
+  function fitPlan() {
+    var plan = [];
+    if (!ui.draft || !st) return plan;
+    var spec = ui.draft.spec;
+    var fieldOf = { soc: 'soc', screen: 'scr', camera: 'cam', battery: 'bat', ram: 'ram', sto: 'sto' };
+    var listOf = { soc: D.SOCS, screen: D.SCREENS, camera: D.CAMERAS, battery: D.BATTERIES, ram: D.RAMS, sto: D.STORAGES };
+    function val(kind, p) {
+      if (!p) return -1;
+      if (kind === 'soc') return p.perf || 0;
+      if (kind === 'battery') return p.mah || 0;
+      if (kind === 'ram' || kind === 'sto') return p.gb || 0;
+      return p.score || p.wow || 0;                 // screen / camera / feature
+    }
+    Object.keys(st.customParts || {}).forEach(function (kind) {
+      var list = (st.customParts[kind] || []).filter(function (p) { return p.year <= st.year; });
+      if (!list.length) return;
+      if (kind === 'feature') {
+        list.forEach(function (p) {
+          if ((spec.features || []).indexOf(p.id) < 0) plan.push({ kind: 'feature', id: p.id });
+        });
+        return;
+      }
+      var field = fieldOf[kind];
+      if (!field) return;
+      if (spec.combo && (field === 'ram' || field === 'sto')) return;   // 老存档的组合内存不拆（V3.10.0 守卫）
+      var best = list.slice().sort(function (a, b) { return val(kind, b) - val(kind, a); })[0];
+      if (spec[field] === best.id) return;
+      if (kind === 'screen') {
+        var pool = screenPool(spec.form);
+        if (pool.length && !pool.some(function (c) { return c.id === best.id; })) return;   // 尺寸不符当前品类
+      }
+      if (val(kind, best) > val(kind, S.get(listOf[kind], spec[field]))) {
+        plan.push({ kind: kind, field: field, id: best.id, name: best.name });
+      }
+    });
+    return plan;
+  }
+
+  function applyBestCustom() {
+    if (!ui.draft) return;
+    var plan = fitPlan();
+    if (!plan.length) { toast('没有比你在用更强的自研件'); return; }
+    pushUndo(cloneDraft());
+    plan.forEach(function (f) {
+      if (f.field) ui.draft.spec[f.field] = f.id;
+      else if ((ui.draft.spec.features || []).indexOf(f.id) < 0) ui.draft.spec.features.push(f.id);
+    });
+    renderAll();
+    toast('已装上 ' + plan.length + ' 个自研件：' + plan.slice(0, 3).map(function (f) { return f.name || '特性'; }).join('、'));
+  }
+
+  function researchLinkHTML(stat) {
+    if (!st) return '';
+    var running = st.rd || [];
+    var fastest = -1;
+    running.forEach(function (p) { if (fastest < 0 || p.left < fastest) fastest = p.left; });
+    var customN = 0;
+    Object.keys(st.customParts || {}).forEach(function (k) { customN += (st.customParts[k] || []).length; });
+    var plan = fitPlan();
+    var short = stat && stat.flawNotes && stat.flawNotes.length ? stat.flawNotes[0] : '无明显短板';
+    return '<div class="spec-group" id="dResearch" style="margin-top:6px"><h4>研究联动 <span class="hint">研发成果一键装机</span></h4>' +
+      '<div class="stat-list">' +
+        statLine('在研项目', running.length ? running.length + ' 项 · 最快 ' + fastest + ' 天出结果' : '暂无（去研发中心开新项目）', running.length ? '' : 'warn') +
+        statLine('自研零件', customN + ' 件' + (plan.length ? ' · ' + plan.length + ' 处可升级' : ''), plan.length ? 'good' : '') +
+        statLine('当前短板', short, stat && stat.flawNotes && stat.flawNotes.length ? 'warn' : 'good') +
+      '</div>' +
+      '<div class="row wrap" style="gap:6px;margin-top:8px">' +
+        '<button class="btn small good" data-action="fit-custom"' + (plan.length ? '' : ' disabled') + '>把自研成果装上（' + plan.length + '）</button>' +
+        '<button class="btn small" data-action="go" data-view="rd">去研发中心</button>' +
+      '</div></div>';
+  }
+
+  /* 机型详情（V3.10.0）：销量曲线 + 生命周期数据 */
+  function showProductDetail(pid) {
+    if (!st) return;
+    var p = st.products.filter(function (x) { return x.id === pid; })[0];
+    if (!p) return;
+    var log = p.salesLog || [];
+    var peak = log.length ? Math.max.apply(null, log) : 0;
+    var recent = log.slice(-30);
+    var avg30 = recent.length ? recent.reduce(function (a, b) { return a + b; }, 0) / recent.length : 0;
+    var days = Math.max(0, st.day - (p.launchDay || 0));
+    var margin = netUnitPrice(p) - (p.unitCost || 0);
+    var accNames = (p.accIds || []).map(function (aid) {
+      var a = D.ACCESSORIES.filter(function (x) { return x.id === aid; })[0];
+      return a ? a.name : aid;
+    });
+    var html = '<h3>' + esc(p.name) + '</h3>' +
+      '<p class="hint">' + esc(p.specName) + ' · ' + (p.discontinued ? '已停产' : p.active ? '在售' : '停产') +
+      (p.promo ? ' · 促销中' : '') + '</p>' +
+      '<div class="stat-list">' +
+        statLine('上市天数', days + ' 天', '') +
+        statLine('累计销量', un(p.sold || 0) + ' 台', '') +
+        statLine('峰值日销', comma(peak) + ' 台', '') +
+        statLine('近 30 天日均', comma(Math.round(avg30)) + ' 台', avg30 >= peak * 0.5 ? 'good' : 'warn') +
+        statLine('当前日销 / 库存', comma(p.lastSales || 0) + ' 台 · ' + comma(p.stock || 0) + ' 台', '') +
+        statLine('单台毛利', '¥' + comma(Math.round(margin)), margin > 0 ? 'good' : 'bad') +
+        statLine('口碑 / 改款', Math.round(p.rating) + ' 分 · 改款 ' + (p.refitCount || 0) + ' 次', '') +
+        statLine('售后', '保修 ' + (p.warranty || 1) + ' 年' + (p.care ? ' + 碎屏险' : '') + (accNames.length ? ' · ' + accNames.join(' + ') : ''), '') +
+      '</div>' +
+      (log.length > 1
+        ? '<div class="panel-title" style="margin:12px 0 6px"><span class="hint">日销曲线（最近 ' + log.length + ' 天）</span></div>' +
+          '<div class="chart-box" style="height:140px"><canvas id="pDetailChart"></canvas></div>'
+        : '<div class="hint" style="margin-top:10px">销量数据还没攒够（推进一天后出现曲线）。</div>') +
+      '<div class="modal-options"><button class="btn primary" data-action="close">关闭</button></div>';
+    openModal(html);
+    if (log.length > 1) {
+      requestAnimationFrame(function () {
+        drawChart($('pDetailChart'), log.map(function (y) { return { y: y }; }), '#4ea1ff',
+          { zero: true, fmt: function (v) { return un(v); } });
+      });
+    }
+  }
+
+  function designerEstimate(stat) {
+    var d = ui.draft;
+    var price = Number(d.price) || 0;
+    var est = S.estimate(st, d.spec, price, d.buzz, d.brandId);
+    if (!est) return '';
+    var unitCost = Math.round(stat.bom * st.difficulty.cost * st.origin.supply);
+    var net = price * S.channelRate(st);
+    var margin = net - unitCost;
+    var rd = S.launchCost(st, d.spec, d.brandId) + d.buzz * 3e7;
+    var payback = est.unitsPerDay > 0 && margin > 0 ? Math.round(rd / (est.unitsPerDay * margin)) : -1;
+    var cls = margin > 0 ? (margin > unitCost * 0.35 ? 'good' : '') : 'bad';
+
+    var sb = S.subBrand(st, d.brandId);
+    var capPrice = sb && sb.priceCap ? sb.priceCap * S.refPrice(st.year) : 0;
+    var over = capPrice > 0 && price > capPrice ? (price - capPrice) / capPrice : 0;
+    var overMsg = '';
+    if (over > 0) {
+      overMsg = '<div class="hint" style="color:var(--warn);margin-top:6px">超出「' + esc(sb.name) + '」定位价位上限 ¥' +
+        comma(capPrice) + ' 约 ' + Math.round(over * 100) + '%，能卖，但销量和口碑会打折。</div>';
+    }
+    var ovMsg = '';
+    if (sb && sb.overseas && !st.regions.some(function (r) { return r.entered && r.id !== 'cn'; })) {
+      ovMsg = '<div class="hint" style="color:var(--bad);margin-top:6px">这是海外子品牌，只在海外销售。你还没进入任何海外市场。</div>';
+    }
+
+    var sellParts = S.sellParts(st, d.spec, stat) || [];
+    var sellTrend = sellParts.length
+      ? '<div class="hint sell-trend" style="margin-top:6px">预期倾向：' +
+        esc(sellParts.map(function (x) { return x.name + ' +' + x.pct + '%'; }).join(' · ')) +
+        '<span class="hint">（合计 +' + sellParts.reduce(function (a, x) { return a + x.pct; }, 0) + '%，上限 15%）</span></div>'
+      : '<div class="hint sell-trend" style="margin-top:6px">预期倾向：未设置卖点</div>';
+
+    return '<div class="stat-list">' +
+      statLine('单台毛利', '¥' + comma(margin), cls) +
+      statLine('成本占售价', price > 0 ? Math.round(unitCost / price * 100) + '%' : '—', unitCost / price > 0.65 ? 'warn' : '') +
+      statLine('预计日销', comma(est.unitsPerDay), '') +
+      sellTrend +
+      statLine('研发+发布投入', m(rd), '') +
+      statLine('回本周期', payback > 0 ? '约 ' + payback + ' 天' : '——', payback > 0 && payback < 90 ? 'good' : '') +
+      '<div class="hint" style="margin-top:6px">同价位段对手 ' + bandPeerCount(price) + ' 款</div>' +
+      overMsg + ovMsg +
+    '</div>';
+  }
+
+  function bandPeerCount(price) {
+    var b = S.bandOf(price, st.year);
+    var n = 0;
+    st.competitors.forEach(function (c) {
+      if (!c.active) return;
+      c.phones.forEach(function (cp) { if (S.bandOf(cp.price, st.year).id === b.id) n++; });
+    });
+    return n;
+  }
+
+  /* ---------------- 参数对比（当前草稿 vs 对照机型） ---------------- */
+  function cmpDiffTxt(av, bv, dec, pre, suf, mode) {
+    var d = av - bv;
+    d = dec ? Math.round(d * 10) / 10 : Math.round(d);
+    if (!d) return { txt: '0', cls: 'cmp-flat' };
+    var cls = 'cmp-flat';
+    if (mode === 'up') cls = d > 0 ? 'cmp-good' : 'cmp-bad';
+    else if (mode === 'down') cls = d < 0 ? 'cmp-good' : 'cmp-bad';
+    return { txt: signedTxt(d, dec, pre, suf), cls: cls };
+  }
+
+  function cmpRow(lab, aTxt, bTxt, d) {
+    return '<tr><td class="cmp-lab">' + esc(lab) + '</td>' +
+      '<td class="num">' + aTxt + '</td>' +
+      '<td class="num">' + bTxt + '</td>' +
+      '<td class="num ' + d.cls + '">' + d.txt + '</td></tr>';
+  }
+
+  function compareBodyHTML() {
+    var d = ui.draft;
+    if (!d) return '<div class="hint">当前没有草稿</div>';
+    if (!ui.compareId) return '<div class="hint">选择机型后，这里会逐项对比草稿与它的参数</div>';
+    var p = st.products.filter(function (x) { return x.id === ui.compareId; })[0];
+    if (!p) return '<div class="hint">对照机型已不存在</div>';
+    var a = draftStat(d);
+    var b = null;
+    try { b = S.phoneStats(p.spec, st.year, S.modifiers(st, p.brandId || 'main'), st); } catch (e) { b = null; }
+    if (!a || !b) return '<div class="hint">参数不完整，暂时无法对比</div>';
+
+    var perfA = Math.round(a.specN * 100), perfB = Math.round(b.specN * 100);
+    var desA = Math.round(a.designN * 100), desB = Math.round(b.designN * 100);
+    var fA = Math.round(a.featN * 100), fB = Math.round(b.featN * 100);
+    var pA = Number(d.price) || 0, pB = Number(p.price) || 0;
+
+    return '<table class="tbl cmp-tbl">' +
+      '<thead><tr><th>项目</th><th class="num">当前草稿</th><th class="num">' + esc(p.name) + '</th><th class="num">差值</th></tr></thead>' +
+      '<tbody>' +
+        cmpRow('起售价', '¥' + comma(pA), '¥' + comma(pB), cmpDiffTxt(pA, pB, 0, '¥', '', 'flat')) +
+        cmpRow('物料成本', '¥' + comma(a.bom), '¥' + comma(b.bom), cmpDiffTxt(a.bom, b.bom, 0, '¥', '', 'down')) +
+        cmpRow('性能综合分', String(perfA), String(perfB), cmpDiffTxt(perfA, perfB, 0, '', '', 'up')) +
+        cmpRow('设计分', String(desA), String(desB), cmpDiffTxt(desA, desB, 0, '', '', 'up')) +
+        cmpRow('特性分', String(fA), String(fB), cmpDiffTxt(fA, fB, 0, '', '', 'up')) +
+        cmpRow('厚度', a.thickness.toFixed(1) + 'mm', b.thickness.toFixed(1) + 'mm', cmpDiffTxt(a.thickness, b.thickness, 1, '', 'mm', 'down')) +
+        cmpRow('重量', a.weight + 'g', b.weight + 'g', cmpDiffTxt(a.weight, b.weight, 0, '', 'g', 'down')) +
+        cmpRow('影像', esc(a.camName), esc(b.camName), { txt: '—', cls: 'cmp-flat' }) +
+      '</tbody></table>' +
+      '<div class="hint" style="margin-top:6px">绿=比对照更好，橙=更差；价格不分好坏，只看差值。</div>';
+  }
+
+  function comparePanelHTML() {
+    var list = st.products.filter(function (p) { return !p.discontinued; });
+    if (ui.compareId && !list.some(function (p) { return p.id === ui.compareId; })) ui.compareId = '';
+    var opts = '<option value=""' + (ui.compareId ? '' : ' selected') + '>不对比</option>' +
+      list.map(function (p) {
+        return '<option value="' + p.id + '"' + (ui.compareId === p.id ? ' selected' : '') + '>' +
+          esc(p.name) + ' · ¥' + comma(p.price) + '</option>';
+      }).join('');
+    return '<div class="panel">' +
+      '<div class="field-label">参数对比 <em>当前草稿 vs 已发布机型</em></div>' +
+      '<select id="dCompare" class="pace-select" style="width:100%;margin-top:6px">' + opts + '</select>' +
+      '<div id="dCompareBody" style="margin-top:8px">' + compareBodyHTML() + '</div>' +
+    '</div>';
+  }
+
+  function refreshCompare() {
+    var b = $('dCompareBody');
+    if (b) b.innerHTML = compareBodyHTML();
+  }
+
+  /* 版本显示名：别名优先，留空回退自动 tag（V3.5.0） */
+  function skuLabel(s) {
+    if (s && s.alias && String(s.alias).trim()) return String(s.alias).trim();
+    return (s && s.tag) || '版本';
+  }
+
+  function skuEditorHTML() {
+    var d = ui.draft;
+    if (!d || !d.skus) return '';
+    var rams = S.partsOf(st, 'ram', D.RAMS, st.year);
+    var stos = S.partsOf(st, 'sto', D.STORAGES, st.year);
+    return d.skus.map(function (s, i) {
+      var ro = rams.map(function (r) { return '<option value="' + r.id + '"' + (r.id === s.ram ? ' selected' : '') + '>' + esc(r.name) + '</option>'; }).join('');
+      var so = stos.map(function (r) { return '<option value="' + r.id + '"' + (r.id === s.sto ? ' selected' : '') + '>' + esc(r.name) + '</option>'; }).join('');
+      return '<div class="sku-row">' +
+        '<select class="sku-ram" data-i="' + i + '">' + ro + '</select>' +
+        '<select class="sku-sto" data-i="' + i + '">' + so + '</select>' +
+        '<input class="sku-price" data-i="' + i + '" type="number" step="50" min="199" value="' + s.price + '">' +
+        (d.skus.length > 1 ? '<button class="sku-del" data-action="del-sku" data-i="' + i + '">×</button>' : '<span></span>') +
+        '<input class="sku-alias" data-i="' + i + '" type="text" maxlength="8" placeholder="版本别名（留空用 ' + esc(s.tag || '版本') + '）" value="' + esc(s.alias || '') + '">' +
+        '</div>';
+    }).join('');
+  }
+
+  function skuPreview() {
+    var d = ui.draft;
+    if (!d) return '';
+    var price = Number(d.price) || 0;
+    var stat = S.phoneStats(d.spec, st.year, S.modifiers(st, d.brandId), st);
+    if (!stat) return '';
+    var list = S.buildSkus(st, d.spec, price, d.multi);
+    return list.map(function (s) {
+      var ram = S.get(D.RAMS, s.ram), sto = S.get(D.STORAGES, s.sto);
+      var c = S.skuCost(st, stat, s);
+      return '<div class="stat-line"><span class="lab">' + esc(skuLabel(s)) + ' · ' + (ram ? ram.name : '') + ' + ' + (sto ? sto.name : '') +
+        '</span><span class="val">¥' + comma(s.price) + ' <span class="hint" style="font-size:11px">成本 ¥' + comma(c) + '</span></span></div>';
+    }).join('');
+  }
+
+  /* ---------------- 上市模拟（V3.8.0） ----------------
+   * 段内竞争力（胜率估计）+ 90 天销量/毛利模拟 + 上一款对比 + 设计诊断 */
+  function designerSim(stat) {
+    var d = ui.draft;
+    if (!d || !stat) return '';
+    var spec = d.spec;
+    var price = Number(d.price) || 0;
+    var band = S.bandOf(price, st.year);
+    var eraMax = S.eraMaxRaw(st.year);
+    var peers = [];
+    st.competitors.forEach(function (c) {
+      if (!c.active) return;
+      c.phones.forEach(function (cp) {
+        if (S.bandOf(cp.price, st.year).id === band.id) peers.push(cp);
+      });
+    });
+    var avgSpec = 0, avgPrice = 0;
+    peers.forEach(function (p) {
+      avgSpec += Math.max(0, Math.min(1.2, p.rawScore / eraMax));
+      avgPrice += p.price;
+    });
+    if (peers.length) { avgSpec /= peers.length; avgPrice /= peers.length; }
+
+    // 90 天模拟：首月带上市冲刺（×1.15），之后按稳态日销
+    var est = S.estimate(st, spec, price, d.buzz, d.brandId);
+    var u = est ? est.unitsPerDay : 0;
+    var m1 = u * 30 * 1.15;
+    var t90 = m1 + u * 60;
+    var net = price * S.channelRate(st);
+    var unitCost = Math.round(stat.bom * st.difficulty.cost * st.origin.supply);
+    var rev90 = t90 * net;
+    var profit90 = t90 * (net - unitCost);
+
+    // 上一款对比
+    var prev = st.products.slice().sort(function (a, b) { return (b.launchDay || 0) - (a.launchDay || 0); })[0];
+
+    // 段内胜率（逻辑斯蒂）：性能 + 设计 - 价格位置
+    var winP = -1, specGap = 0, priceGap = 0;
+    if (peers.length) {
+      specGap = Math.round((stat.specN - avgSpec) * 100);
+      priceGap = Math.round((price - avgPrice) / Math.max(1, avgPrice) * 100);
+      var myU = stat.specN + stat.designN * 0.4 - price / Math.max(1, avgPrice) * 0.6;
+      var avgU = avgSpec + 0.55 * 0.4 - 0.6;
+      winP = Math.round(1 / (1 + Math.exp(-(myU - avgU) * 3)) * 100);
+    }
+
+    var html = '<div class="stat-list">';
+    html += statLine('价位段', band.name + (peers.length ? ' · 段内 ' + peers.length + ' 款对手' : ' · 段内暂无对手'), '');
+    if (peers.length) {
+      html += statLine('段内胜率（估）', winP + '%', winP >= 60 ? 'good' : winP >= 40 ? '' : 'warn');
+      html += statLine('性能 vs 段均', (specGap >= 0 ? '+' : '') + specGap, specGap >= 0 ? 'good' : 'warn');
+      html += statLine('价格 vs 段均', (priceGap >= 0 ? '+' : '') + priceGap + '%（段均 ¥' + comma(avgPrice) + '）', priceGap <= 0 ? 'good' : 'warn');
+    }
+    html += '</div><div class="stat-list" style="margin-top:8px">';
+    html += statLine('预计日销', comma(Math.round(u)) + ' 台', '');
+    html += statLine('首月（含上市冲刺）', un(Math.round(m1)) + ' 台', '');
+    html += statLine('90 天累计', un(Math.round(t90)) + ' 台 · 营收 ' + m(rev90), '');
+    html += statLine('90 天毛利', m(profit90), profit90 > 0 ? 'good' : 'bad');
+    if (prev) {
+      var vsPrev = (prev.sold || 0) > 0 ? Math.round((t90 / Math.max(1, prev.sold) - 1) * 100) : null;
+      html += statLine('对比上一款「' + esc(prev.name) + '」',
+        '累计 ' + un(prev.sold || 0) + ' 台' + (vsPrev !== null ? ' · 本款 90 天 ' + (vsPrev >= 0 ? '+' : '') + vsPrev + '%' : ''),
+        vsPrev !== null && vsPrev >= 0 ? 'good' : '');
+    }
+    html += '</div>';
+
+    // 设计诊断
+    var tips = [];
+    if (peers.length) {
+      if (priceGap > 8 && specGap <= 0) tips.push(['bad', '价格比段均高 ' + priceGap + '%，性能却没跟上——性价比失衡，首发会很难卖']);
+      else if (priceGap < -8 && specGap > 5) tips.push(['good', '定价比段均低 ' + Math.abs(priceGap) + '% 而性能高 ' + specGap + '%——性价比碾压，可以再往上探 5% 试水']);
+      if (winP >= 0 && winP < 40) tips.push(['warn', '段内胜率只有 ' + winP + '%：换更强的芯片/影像，或把价格拉到段均以下']);
+    }
+    var bat = S.get(D.BATTERIES, spec.bat);
+    var batMax = 0;
+    D.BATTERIES.forEach(function (b) { if (b.year <= st.year && b.mah > batMax) batMax = b.mah; });
+    if (bat && batMax && bat.mah < batMax * 0.6) {
+      tips.push(['warn', '电池 ' + bat.mah + 'mAh 只有当年最大的 ' + Math.round(bat.mah / batMax * 100) + '%——续航是差评重灾区']);
+    }
+    if (stat.designN < 0.55) tips.push(['warn', '设计分只有 ' + Math.round(stat.designN * 100) + '，同价位外观党会犹豫']);
+    if (stat.featN < 0.3) tips.push(['', '特性分偏低——同价位对手功能更多，建议补 2~3 个特性']);
+    if (d.buzz < 0.3) tips.push(['', '发布会投入过低（' + buzzWord(d.buzz) + '），首发热度吃亏']);
+    if (!tips.length) tips.push(['good', '没有明显短板，配置与定价在段内站得住']);
+    html += '<div class="divider" style="margin:10px 0"></div>' +
+      '<div class="panel-title" style="margin:0 0 6px"><span class="hint">设计诊断</span></div>' +
+      tips.slice(0, 3).map(function (t) {
+        var col = t[0] ? ';color:var(--' + (t[0] === 'bad' ? 'bad' : t[0] === 'good' ? 'good' : 'warn') + ')' : '';
+        return '<div class="hint" style="margin-bottom:4px' + col + '">· ' + esc(t[1]) + '</div>';
+      }).join('');
+    return html;
+  }
+
+  /* 价格模拟器数据（V3.8.0）：0.7×~1.4× 当前价区间上取 25 点，算日销与日毛利 */
+  function priceCurve() {
+    var d = ui.draft;
+    if (!d || !st) return [];
+    var stat = S.phoneStats(d.spec, st.year, S.modifiers(st, d.brandId || 'main'), st);
+    if (!stat) return [];
+    var price = Number(d.price) || 1999;
+    var lo = Math.max(199, Math.round(price * 0.7 / 100) * 100);
+    var hi = Math.round(price * 1.4 / 100) * 100;
+    if (hi <= lo) hi = lo + 500;
+    var unitCost = stat.bom * st.difficulty.cost * st.origin.supply;
+    var net = S.channelRate(st);
+    var pts = [];
+    var N = 24;
+    for (var i = 0; i <= N; i++) {
+      var p = Math.round(lo + (hi - lo) * i / N);
+      var est = S.estimate(st, d.spec, p, d.buzz, d.brandId);
+      var uu = est ? est.unitsPerDay : 0;
+      pts.push({ price: p, u: uu, profit: uu * (p * net - unitCost) });
+    }
+    return pts;
+  }
+
+  function drawPriceChart() {
+    var cv = $('priceChart');
+    if (!cv || ui.view !== 'designer' || !ui.draft) return;
+    var pts = priceCurve();
+    cv._pts = pts;
+    if (!pts.length) return;
+    // 点击曲线定价（进撤销栈）：先挂处理器，画图无尺寸时也能响应
+    cv.onclick = function (ev) {
+      if (!ui.draft) return;
+      var rect = cv.getBoundingClientRect();
+      var x = ev.clientX - rect.left;
+      var w2 = Math.max(1, (cv.clientWidth || 0) - 12);
+      var idx = Math.round((x - 6) / w2 * (pts.length - 1));
+      idx = Math.max(0, Math.min(pts.length - 1, idx));
+      var np = pts[idx].price;
+      if (np === Number(ui.draft.price)) return;
+      pushUndo(cloneDraft());
+      syncPriceToSkus(np);
+      ui.draft.price = np;
+      renderAll();
+      toast('定价 ¥' + comma(np) + '（预计日销 ' + comma(Math.round(pts[idx].u)) + ' 台）');
+    };
+    var W = cv.clientWidth, H = cv.clientHeight;
+    if (!W || !H) return;
+    var dpr = window.devicePixelRatio || 1;
+    cv.width = W * dpr; cv.height = H * dpr;
+    var c = cv.getContext('2d');
+    c.setTransform(dpr, 0, 0, dpr, 0, 0);
+    c.clearRect(0, 0, W, H);
+    var padL = 6, padR = 6, padT = 12, padB = 20;
+    var w = W - padL - padR, h = H - padT - padB;
+    var maxU = 0, minPf = 0, maxPf = 0;
+    pts.forEach(function (p) {
+      if (p.u > maxU) maxU = p.u;
+      if (p.profit < minPf) minPf = p.profit;
+      if (p.profit > maxPf) maxPf = p.profit;
+    });
+    if (maxU <= 0) maxU = 1;
+    if (maxPf - minPf < 1) maxPf = minPf + 1;
+    function X(i) { return padL + w * i / (pts.length - 1); }
+    // 毛利零线
+    if (minPf < 0) {
+      var zy = padT + h * (1 - maxPf / (maxPf - minPf));
+      c.strokeStyle = 'rgba(255,255,255,.18)'; c.setLineDash([4, 4]); c.lineWidth = 1;
+      c.beginPath(); c.moveTo(padL, zy); c.lineTo(padL + w, zy); c.stroke(); c.setLineDash([]);
+    }
+    // 日销（蓝）
+    c.strokeStyle = '#4ea1ff'; c.lineWidth = 2; c.beginPath();
+    pts.forEach(function (p, i) {
+      var y = padT + h * (1 - p.u / maxU);
+      if (i) c.lineTo(X(i), y); else c.moveTo(X(i), y);
+    });
+    c.stroke();
+    // 日毛利（绿）
+    c.strokeStyle = '#3ddc97'; c.lineWidth = 2; c.beginPath();
+    pts.forEach(function (p, i) {
+      var y = padT + h * (1 - (p.profit - minPf) / (maxPf - minPf));
+      if (i) c.lineTo(X(i), y); else c.moveTo(X(i), y);
+    });
+    c.stroke();
+    // 当前价虚线
+    var price = Number(ui.draft.price) || 0;
+    var bestI = 0, bestD = Infinity;
+    pts.forEach(function (p, i) {
+      var dd = Math.abs(p.price - price);
+      if (dd < bestD) { bestD = dd; bestI = i; }
+    });
+    c.strokeStyle = 'rgba(255,255,255,.55)'; c.setLineDash([3, 3]); c.lineWidth = 1;
+    c.beginPath(); c.moveTo(X(bestI), padT); c.lineTo(X(bestI), padT + h); c.stroke(); c.setLineDash([]);
+    // 轴标
+    c.fillStyle = '#8b98aa'; c.font = '10px sans-serif';
+    c.fillText('¥' + comma(pts[0].price), padL, H - 6);
+    c.fillText('¥' + comma(pts[pts.length - 1].price), Math.max(padL, padL + w - 46), H - 6);
+  }
+
+  function updateDesignerNumbers() {
+    if (!ui.draft) return;
+    var stat = S.phoneStats(ui.draft.spec, st.year, S.modifiers(st, ui.draft.brandId), st);
+    if (!stat) return;
+    var a = $('dStats'), b = $('dEstimate');
+    if (a) a.innerHTML = designerStats(stat);
+    if (b) b.innerHTML = designerEstimate(stat);
+    var ds = $('dSim');
+    if (ds) ds.innerHTML = designerSim(stat);
+    if (ui.view === 'designer') drawPriceChart();
+    var dd = $('dDelta');
+    if (dd) dd.innerHTML = deltaBarHTML();
+    refreshCompare();
+    var s = $('dSkus');
+    if (s) s.innerHTML = skuPreview();
+    var t = $('dBuzzTxt');
+    if (t) t.textContent = buzzWord(ui.draft.buzz);
+  }
+
+  function dot(id) {
+    var c = { cn: '#e05a5a', in: '#e0a24a', sea: '#3ddc97', eu: '#4ea1ff' }[id] || '#8b98aa';
+    return '<span class="rdot" style="background:' + c + '"></span>';
+  }
+
+  /* ---------------- 市场 ---------------- */
+  function viewMarket() {
+    var eraMax = S.eraMaxRaw(st.year);
+    var regions = st.regions.map(function (r) {
+      var def = D.REGIONS.filter(function (x) { return x.id === r.id; })[0];
+      var units = S.marketUnits(def, st.year);
+      if (r.entered) {
+        return '<div class="region in"><div class="r-head"><span class="r-name">' + dot(r.id) + def.name + '</span>' +
+          '<span class="tag good">已进入</span></div>' +
+          '<div class="r-sub">' + def.base + '</div>' +
+          '<div class="stat-list">' + statLine('年市场规模', un(units) + ' 台', '') +
+          statLine('本地份额', pct(r.share || 0), '') +
+          statLine('渠道爬坡', Math.round((r.ramp || 1) * 100) + '%', '') + '</div></div>';
+      }
+      var can = st.cash >= def.entryCost;
+      return '<div class="region"><div class="r-head"><span class="r-name">' + dot(r.id) + def.name + '</span>' +
+        '<span class="tag">未进入</span></div>' +
+        '<div class="r-sub">' + def.base + '</div>' +
+        '<div class="stat-list">' + statLine('年市场规模', un(units) + ' 台', '') +
+        statLine('进入成本', m(def.entryCost), can ? '' : 'bad') + '</div>' +
+        '<button class="btn small" ' + (can ? '' : 'disabled') + ' data-action="enter" data-id="' + r.id + '">进入市场</button></div>';
+    }).join('');
+
+    var rows = [];
+    st.competitors.forEach(function (c) {
+      if (!c.active) return;
+      var top = c.phones.slice().sort(function (a, b) { return b.rawScore - a.rawScore; })[0];
+      rows.push({
+        me: false,
+        name: c.name, country: c.country, tier: c.tier, aware: c.aware,
+        phone: top ? top.name : '—',
+        price: top ? top.price : 0,
+        spec: top ? top.rawScore / eraMax : 0,
+        n: c.phones.length,
+        score: c.tier * 0.65 + c.aware * 0.35
+      });
+    });
+    var myActive = st.products.filter(function (p) { return p.active && !p.discontinued; });
+    var myTop = myActive.slice().sort(function (a, b) { return (b.lastSales || 0) - (a.lastSales || 0); })[0];
+    rows.push({
+      me: true, name: st.brandName, country: '你',
+      tier: st.brand / 100, aware: st.brand / 100,
+      phone: myTop ? myTop.name : '—', price: myTop ? myTop.price : 0,
+      spec: myTop ? myTop.rawScore / eraMax : 0, n: myActive.length,
+      score: (st.brand / 100) * 0.8 + Math.min(0.2, (st.regions[0].share || 0) * 4)
+    });
+    rows.sort(function (a, b) { return b.score - a.score; });
+
+    var table = '<table class="tbl"><thead><tr><th>#</th><th>厂商</th><th>地区</th><th>主力机型</th><th class="num">价格</th><th class="num">实力</th><th class="num">在售</th></tr></thead><tbody>' +
+      rows.map(function (r, i) {
+        return '<tr class="' + (r.me ? 'me' : '') + '"><td class="num muted">' + (i + 1) + '</td>' +
+          '<td>' + (r.me ? '<b>' + esc(r.name) + '（你）</b>' : esc(r.name)) + '</td>' +
+          '<td class="muted">' + esc(r.country) + '</td><td>' + esc(r.phone) + '</td>' +
+          '<td class="num">¥' + comma(r.price) + '</td>' +
+          '<td class="num">' + Math.round(r.tier * 100) + '</td>' +
+          '<td class="num">' + r.n + '</td></tr>';
+      }).join('') + '</tbody></table>';
+
+    var rankList = rows.map(function (r, i) {
+      var cls = r.me ? 'good' : '';
+      return '<div class="stat-line"><span class="lab">' + (i + 1) + '. ' +
+        esc(r.name) + (r.me ? '（你）' : '') + '</span>' +
+        '<span class="val ' + cls + '">' + Math.round(r.score * 100) + '</span></div>';
+    }).join('');
+
+    var bands = S.bands(st.year).map(function (b) {
+      return '<div class="stat-line"><span class="lab">' + b.name + '（< ¥' + (b.max === Infinity ? '∞' : comma(b.max)) + '）</span>' +
+        '<span class="val">' + Math.round(b.share * 100) + '%</span></div>';
+    }).join('');
+
+    var myRank = rows.findIndex(function (r) { return r.me; }) + 1;
+
+    return '<div class="grid" style="gap:16px">' +
+      '<div class="panel"><div class="panel-title"><span class="t">渠道策略</span><span class="hint">影响首发热度、单台成本和固定开支</span></div>' +
+        '<div class="grid g-3">' + D.CHANNELS.map(function (c) {
+          var on = (st.channel || 'online') === c.id;
+          return '<button class="card' + (on ? ' selected' : '') + '" data-action="channel" data-id="' + c.id + '">' +
+            '<div class="card-title">' + esc(c.name) + '</div>' +
+            '<div class="card-desc">' + esc(c.desc) + '</div>' +
+            '<div class="hint" style="margin-top:6px">热度 ×' + c.buzzMult + ' · 成本 ×' + c.costMult +
+            (c.opex ? ' · 开支 +' + (c.opex / 1e4) + '万/天' : '') + '</div></button>';
+        }).join('') + '</div></div>' +
+      '<div class="panel"><div class="panel-title"><span class="t">地区市场</span><span class="hint">进入新市场需要一次性投入，之后 4 个月爬坡</span></div>' +
+        '<div class="grid g-3">' + regions + '</div></div>' +
+      '<div class="panel"><div class="panel-title"><span class="t">市场份额结构</span><span class="hint">' + st.year + ' 年</span></div>' + bands + '</div>' +
+      '<div class="panel"><div class="panel-title"><span class="t">市场排名</span><span class="hint">你目前第 ' + myRank + ' 名</span></div>' + table + '</div>' +
+      '<div class="panel"><div class="panel-title"><span class="t">公司排名</span><span class="hint">综合品牌力与市场存在感</span></div>' + rankList + '</div>' +
+      intelPanel() +
+    '</div>';
+  }
+
+  /* 行业情报（V3.7.0 活的对手）：对手人格、威胁度、下次发布与「正在针对你」 */
+  function intelPanel() {
+    var cpOn = st.aiRivals && st.rivalCounterplay !== false;   // V3.8.0 开关：关掉就不显示性格与针对
+    var rows = st.competitors.filter(function (c) { return c.active; }).map(function (c) {
+      var mind = cpOn ? (c.mind || null) : null;
+      var threat = Math.round((c.tier * 0.65 + c.aware * 0.35) * 100);
+      var inDays = Math.max(0, c.nextRelease - st.day);
+      var targeting = cpOn && c.lastCounter && st.day - c.lastCounter <= 60;
+      return '<div style="margin-bottom:10px">' +
+        '<div class="row" style="gap:6px;align-items:center;flex-wrap:wrap">' +
+          '<b>' + esc(c.name) + '</b>' +
+          (mind ? '<span class="tag' + (mind.aggr >= 0.45 ? ' warn' : '') + '">' + esc(mind.name) + '</span>' : '') +
+          (targeting ? '<span class="tag bad">正在针对你</span>' : '') +
+          '<span class="hint">威胁 ' + threat + ' · 新机约 ' + inDays + ' 天</span>' +
+        '</div>' +
+        '<div class="hint">' + esc(mind ? mind.desc : '对手按自己的节奏经营，没有针对动作') +
+          (c.lastCounter && cpOn ? '（上次出手：' + (st.day - c.lastCounter) + ' 天前）' : '') + '</div>' +
+      '</div>';
+    }).join('');
+    return '<div class="panel" id="intelPanel"><div class="panel-title"><span class="t">行业情报</span>' +
+      '<span class="hint">' + (cpOn ? '对手的性格与动向 · 每 30 天更新' : '对手反制已关闭 · 只显示基本动向') + '</span></div>' +
+      (rows || '<div class="hint">暂无活跃对手。</div>') + '</div>';
+  }
+
+  /* ---------------- 研发 ---------------- */
+  function viewResearch() {
+    var running = st.rd || [];
+    var kinds = D.RD_KINDS.map(function (k) {
+      var tiers = D.RD_TIERS.map(function (t) {
+        var cost = Math.round(k.base * t.mult);
+        var can = st.cash >= cost;
+        return '<button class="btn small" ' + (can ? '' : 'disabled') +
+          ' data-action="research" data-kind="' + k.id + '" data-tier="' + t.id + '">' +
+          t.name + ' ' + m(cost) + ' · ' + t.days + '天</button>';
+      }).join('');
+      return '<div class="region">' +
+        '<div class="r-head"><span class="r-name">' + esc(k.name) + '</span><span class="tag">' + m(k.base) + ' 起</span></div>' +
+        '<div class="r-sub">' + esc(k.desc) + '</div>' +
+        '<div class="row wrap" style="gap:6px;margin-top:8px">' + tiers + '</div></div>';
+    }).join('');
+
+    var prog = running.length ? running.map(function (p) {
+      var pct = Math.round((1 - p.left / p.total) * 100);
+      return '<div class="product" style="margin-bottom:10px"><div class="product-top"><div class="product-name">' + esc(p.name) + '</div>' +
+        '<div class="right"><div class="product-price">' + pct + '%</div><div class="hint">还剩 ' + p.left + ' 天</div></div></div>' +
+        '<div class="bar"><i style="width:' + pct + '%"></i></div></div>';
+    }).join('') : '<div class="hint">没有进行中的项目。</div>';
+
+    var got = [];
+    Object.keys(st.customParts || {}).forEach(function (k) {
+      (st.customParts[k] || []).forEach(function (p) { if (p.breakthrough) got.push(p); });
+    });
+    var gotHtml = got.length ? got.map(function (p) {
+      return '<div class="stat-line"><span class="lab">' + esc(p.name) + '</span><span class="val">' + p.year + ' 年</span></div>';
+    }).join('') : '<div class="hint">还没有突破性成果。研发成功后会出现在这里，并进入立项的可选列表（带 ★）。</div>';
+
+    return '<div class="grid" style="gap:16px">' +
+      '<div class="panel"><div class="panel-title"><span class="t">研发中心</span><span class="hint">投入越大，越可能做出超越当代的零件</span></div>' +
+        '<div class="grid g-3">' + kinds + '</div></div>' +
+      '<div class="panel"><div class="panel-title"><span class="t">进行中</span><span class="hint">' + running.length + ' 个项目</span></div>' + prog + '</div>' +
+      '<div class="panel"><div class="panel-title"><span class="t">突破性成果</span><span class="hint">可让综合分突破 100</span></div>' + gotHtml + '</div>' +
+      patentPanel() +
+    '</div>';
+  }
+
+  /* 专利战面板（V3.7.0）：突破性研发攒专利，够厚就能起诉竞品收钱 */
+  function patentPanel() {
+    var n = st.patents || 0;
+    var def = S.patentDefense(st);
+    var rows = st.competitors.filter(function (c) { return c.active; }).map(function (c) {
+      var cd = (st.patentCd || {})[c.id] || 0;
+      var cooling = cd > st.day;
+      var winP = Math.round(Math.max(0.10, Math.min(0.90, 0.30 + (n - def) * 0.02)) * 100);
+      var can = n >= 5 && !cooling && st.cash >= 3e7;
+      return '<div class="stat-line"><span class="lab">' + esc(c.name) +
+        ' <span class="hint">壁垒 ' + def + ' · 预估胜率 ' + winP + '%</span></span>' +
+        '<span class="val">' + (cooling ? '<span class="hint">审理中 ' + (cd - st.day) + ' 天</span>' :
+          '<button class="btn small" ' + (can ? '' : 'disabled') +
+          ' data-action="sue" data-id="' + c.id + '">起诉 3000 万</button>') + '</span></div>';
+    }).join('');
+    return '<div class="panel" id="patentPanel"><div class="panel-title"><span class="t">专利战</span>' +
+      '<span class="hint">突破性研发顺便攒专利</span></div>' +
+      '<div class="stat-list">' +
+      statLine('你的专利池', n + ' 件', n >= 5 ? 'good' : 'warn') +
+      statLine('竞品专利壁垒', def + ' 件（随年份变厚）', '') +
+      statLine('起诉成本', '3000 万 / 案 · 冷却 240 天', '') +
+      '</div>' +
+      (n < 5 ? '<div class="hint" style="margin-top:6px">专利不足 5 件不能起诉——先做突破性研发攒专利。</div>' : '') +
+      (rows ? '<div class="divider" style="margin:10px 0"></div>' + rows : '') +
+      '<div class="hint" style="margin-top:6px">胜率 10%~90%，随专利差扩大；胜诉获赔并削弱对方，败诉共花 4000 万。被大厂起诉时，专利够厚可在事件里「反诉」。</div></div>';
+  }
+
+  /* ---------------- 机型 ---------------- */
+  var lineupFilter = 'all';
+  var lineupSort = 'date';
+
+  function catOf(p) {
+    if (p.form === 'tablet') return 'tablet';
+    if (p.form === 'fold') return 'foldbig';
+    if (p.form === 'flip') return 'foldsmall';
+    if (p.form === 'wide') return 'foldwide';
+    var inch = (p.specs && p.specs.scr) ? p.specs.scr.inch : 6;
+    return inch >= 6.5 ? 'big' : 'small';
+  }
+  function catName(c) {
+    return { tablet: '平板', foldbig: '大折叠', foldsmall: '小折叠', foldwide: '阔折叠', big: '大直板', small: '小直板' }[c] || '手机';
+  }
+
+  function viewLineup() {
+    var all = st.products.filter(function (p) { return !p.discontinued; });
+    var list = all.filter(function (p) {
+      if (lineupFilter === 'all') return true;
+      if (lineupFilter === 'phone') return catOf(p) !== 'tablet';
+      return catOf(p) === lineupFilter;
+    });
+    list.sort(function (a, b) {
+      if (lineupSort === 'name') return String(a.name).localeCompare(String(b.name), 'zh');
+      if (lineupSort === 'price') return b.price - a.price;
+      if (lineupSort === 'sales') return (b.lastSales || 0) - (a.lastSales || 0);
+      return b.launchDay - a.launchDay;
+    });
+
+    var totalDaily = all.reduce(function (a, p) { return a + (p.lastSales || 0); }, 0);
+    var totalStock = all.reduce(function (a, p) { return a + (p.stock || 0); }, 0);
+
+    var tabs = [
+      ['all', '全部'], ['phone', '手机'], ['tablet', '平板'],
+      ['foldbig', '大折叠'], ['foldsmall', '小折叠'], ['foldwide', '阔折叠'],
+      ['big', '大直板'], ['small', '小直板']
+    ].map(function (t) {
+      return '<button class="btn small ' + (lineupFilter === t[0] ? 'primary' : '') + '" data-action="lineup-filter" data-id="' + t[0] + '">' + t[1] + '</button>';
+    }).join('');
+
+    var sorts = [['date', '发布时间'], ['name', '名称'], ['price', '价格'], ['sales', '日销']].map(function (s) {
+      return '<option value="' + s[0] + '"' + (lineupSort === s[0] ? ' selected' : '') + '>' + s[1] + '</option>';
+    }).join('');
+
+    var rows = list.map(function (p) {
+      var margin = netUnitPrice(p) - p.unitCost;
+      var cat = catOf(p);
+      var brand = p.brandId === 'main' ? st.brandName : S.brandLabel(st, p.brandId);
+      var promoLeft = p.promo ? Math.max(0, p.promo.untilDay - st.day) : 0;   // 促销倒计时（V3.5.0）
+      var accNames = (p.accIds || []).map(function (aid) {
+        var a = D.ACCESSORIES.filter(function (x) { return x.id === aid; })[0];
+        return a ? a.name : aid;
+      });
+      return '<tr class="' + (p.brandId !== 'main' ? 'me' : '') + '">' +
+        '<td><div style="font-weight:600">' +
+            (p.spec && p.spec.color ? '<span class="sku-color-dot" style="background:' + p.spec.color + '"></span>' : '') +
+            esc(p.name) +
+            (p.promo ? ' <span class="tag warn promo-tag">促销 剩 ' + promoLeft + ' 天</span>' : '') + '</div>' +
+          '<div class="hint" style="font-size:11px">' + esc(p.specName) + '</div>' +
+          '<div class="hint" style="font-size:11px">' + esc(brand) + ' · ' + catName(cat) +
+            (p.skus && p.skus.length > 1 ? ' · ' + p.skus.length + ' 个版本' : '') +
+            (accNames.length ? ' · 配件：' + esc(accNames.join(' + ')) : '') + '</div></td>' +
+        '<td class="num">¥' + comma(p.price) +
+          (p.promo ? '<div class="hint promo-left" style="font-size:10px">促销价 · ' +
+            Math.round(p.promo.rate * 10) + ' 折</div>' : '') +
+          (p.skus && p.skus.length > 1 ? '<div class="hint" style="font-size:10px">起</div>' : '') + '</td>' +
+        '<td class="num">' + comma(p.lastSales || 0) + '</td>' +
+        '<td class="num">' + comma(p.stock || 0) + '</td>' +
+        '<td class="num" style="white-space:nowrap">' + (p.thickness || 0) + 'mm · ' + (p.weight || 0) + 'g</td>' +
+        '<td class="num">' + Math.round(p.rating) + '</td>' +
+        '<td class="num ' + (margin < 0 ? 'bad' : '') + '">' + (margin < 0 ? '-' : '') + '¥' + comma(Math.abs(margin)) + '</td>' +
+        '<td class="num">×' + (p.prodShare === undefined ? 1 : p.prodShare) + '</td>' +
+        '<td class="right" style="white-space:nowrap">' +
+          '<button class="btn small" data-action="detail" data-id="' + p.id + '">详情</button> ' +
+          '<button class="btn small" data-action="price" data-id="' + p.id + '">调价</button> ' +
+          '<button class="btn small" data-action="prod" data-id="' + p.id + '">产量</button> ' +
+          '<button class="btn small good" data-action="stockpile" data-id="' + p.id + '">备货</button> ' +
+          (p.promo
+            ? '<button class="btn small warn promo-cancel-btn" data-action="promo-cancel" data-id="' + p.id + '">取消促销</button> '
+            : '<button class="btn small promo-btn" data-action="promo" data-id="' + p.id + '">促销</button> ') +
+          '<button class="btn small" data-action="refit" data-id="' + p.id + '">改配置</button> ' +
+          '<button class="btn small danger" data-action="kill" data-id="' + p.id + '">停产</button>' +
+        '</td></tr>';
+    }).join('');
+
+    return '<div class="grid" style="gap:16px">' +
+      '<div class="panel">' +
+        '<div class="panel-title"><span class="t">机型管理</span><span class="hint">在售 ' + all.length + ' 款 · 日销 ' + comma(totalDaily) + ' · 库存 ' + comma(totalStock) + '</span></div>' +
+        '<div class="row wrap" style="gap:8px;margin-bottom:12px">' + tabs +
+          '<span class="spacer" style="flex:1"></span>' +
+          '<select id="lineupSort" class="pace-select">' + sorts + '</select>' +
+        '</div>' +
+        (list.length
+          ? '<table class="tbl"><thead><tr><th>机型</th><th class="num">价格</th><th class="num">日销</th><th class="num">库存</th><th class="num">尺寸</th><th class="num">口碑</th><th class="num">单台毛利</th><th class="num">产量</th><th></th></tr></thead><tbody>' + rows + '</tbody></table>'
+          : '<div class="hint" style="padding:16px 0">这个分类下没有在售机型。</div>') +
+      '</div>' +
+    '</div>';
+  }
+
+  /* ---------------- 关于 ---------------- */
+  function viewAbout() {
+    var log = D.CHANGELOG.map(function (c, i) {
+      return '<div style="border-left:2px solid ' + (i === 0 ? 'var(--accent)' : 'var(--line-2)') + ';padding:2px 0 2px 12px;margin-bottom:16px">' +
+        '<div class="row" style="gap:8px;align-items:baseline"><b>' + c.v + '</b>' +
+        '<span class="hint" style="font-family:var(--mono)">' + c.date + ' ' + c.time + '</span></div>' +
+        '<ul style="margin:6px 0 0;padding-left:18px;color:var(--dim);font-size:12.5px;line-height:1.8">' +
+        c.items.map(function (t) { return '<li>' + esc(t) + '</li>'; }).join('') +
+        '</ul></div>';
+    }).join('');
+
+    return '<div class="grid g-2" style="align-items:start">' +
+      '<div class="panel"><div class="panel-title"><span class="t">关于</span><span class="hint">' + D.VERSION + '</span></div>' +
+        '<p class="muted">《手机时代》是一款关于亚洲手机行业的单机模拟经营游戏。从 2010 年的一间办公室开始，设计、定价、量产、铺渠道，每一步都会被真实的市场模型检验。</p>' +
+        '<div class="stat-list" style="margin-top:12px">' +
+          statLine('版本', D.VERSION, 'good') +
+          statLine('作者', D.AUTHOR, '') +
+          statLine('当前存档种子', String(st.seed), '') +
+        '</div>' +
+        '<div class="divider" style="margin:14px 0"></div>' +
+        '<p class="muted">全网账号：<b>xy / 小严23</b></p>' +
+        '<p class="hint">游戏内所有厂商与事件均为游戏化演绎，不是市场预测。</p>' +
+      '</div>' +
+      '<div class="panel"><div class="panel-title"><span class="t">更新日志</span><span class="hint">最新在上</span></div>' + log + '</div>' +
+    '</div>';
+  }
+
+  /* ---------------- 品牌 ---------------- */
+  function viewBrand() {
+    var subs = st.subBrands || [];
+    var all = st.products.filter(function (p) { return p.active && !p.discontinued; });
+    function countOf(id) { return all.filter(function (p) { return (p.brandId || 'main') === id; }).length; }
+
+    var main = '<div class="product" style="border-color:var(--line-2)">' +
+      '<div class="product-top"><div>' +
+        '<div class="product-name">' + esc(st.brandName) + ' <span class="tag">主品牌</span></div>' +
+        '<div class="hint">' + esc(st.style ? st.style.name : '') + ' · 在售 ' + countOf('main') + ' 款</div>' +
+      '</div><div class="right"><div class="product-price">' + st.brand.toFixed(0) + '</div><div class="hint">品牌值</div></div></div>' +
+      '<div class="bars">' + bar('认知', st.brand / 100, Math.round(st.brand)) + '</div>' +
+      (st.style ? '<div class="hint">' + esc(st.style.desc) + '</div>' : '') +
+    '</div>';
+
+    var subCards = subs.map(function (sb) {
+      var tpl = D.SUBBRANDS.filter(function (t) { return t.id === sb.tplId; })[0] || { desc: '' };
+      return '<div class="product" style="border-color:#2a4a3a">' +
+        '<div class="product-top"><div>' +
+          '<div class="product-name">' + esc(sb.name) + ' <span class="tag good">子品牌</span></div>' +
+          '<div class="hint">' + esc(tpl.desc || '') + '</div>' +
+        '</div><div class="right"><div class="product-price">' + sb.brand.toFixed(0) + '</div><div class="hint">品牌值</div></div></div>' +
+        '<div class="bars">' + bar('认知', sb.brand / 100, Math.round(sb.brand)) + '</div>' +
+        '<div class="row wrap" style="gap:6px"><span class="tag">在售 ' + countOf(sb.id) + ' 款</span>' +
+        (sb.overseas ? '<span class="tag warn">只做海外</span>' : '') +
+        '<span class="tag">价位上限 ¥' + comma(S.refPrice(st.year) * sb.priceCap) + '</span></div>' +
+        '<div class="row wrap" style="gap:6px;margin-top:6px">' +
+        '<span class="tag good">研发 Lv.' + (sb.rdLevel || 0) + '</span>' +
+        '<button class="btn small" data-action="up-sub" data-id="' + sb.id + '">升级研发（' + m(1.2e8 * ((sb.rdLevel || 0) + 1)) + '）</button>' +
+        '</div>' +
+      '</div>';
+    }).join('');
+
+    var tplCards = D.SUBBRANDS.map(function (t) {
+      var chk = S.canCreateSubBrand(st, t.id);
+      return '<div class="region">' +
+        '<div class="r-head"><span class="r-name">' + esc(t.name) + '</span><span class="tag">' + m(t.cost) + '</span></div>' +
+        '<div class="r-sub">' + esc(t.desc) + '</div>' +
+        '<div class="stat-list">' + statLine('品牌起点', t.brandStart, '') + statLine('增长倍率', '×' + t.growth.toFixed(2), '') +
+        statLine('价位上限', '¥' + comma(S.refPrice(st.year) * t.priceCap), '') +
+        (t.overseas ? statLine('销售范围', '仅海外', 'warn') : '') + '</div>' +
+        '<button class="btn small" ' + (chk.ok ? '' : 'disabled') + ' data-action="create-sub" data-tpl="' + t.id + '">创建子品牌</button>' +
+        (chk.ok ? '' : '<div class="hint">' + esc(chk.msg) + '</div>') +
+      '</div>';
+    }).join('');
+
+    return '<div class="grid" style="gap:16px">' +
+      '<div class="panel"><div class="panel-title"><span class="t">主品牌</span><span class="hint">' + esc(st.style ? st.style.name : '') + '</span></div>' + main + '</div>' +
+      '<div class="panel"><div class="panel-title"><span class="t">子品牌</span><span class="hint">' + subs.length + ' / 3</span></div>' +
+        (subs.length ? '<div class="grid g-3">' + subCards + '</div>' : '<div class="hint" style="padding:10px 0">还没有子品牌。子品牌有独立的品牌值，可以用更低的定位去打性价比市场，不会拉低主品牌调性。</div>') +
+      '</div>' +
+      '<div class="panel"><div class="panel-title"><span class="t">创建子品牌</span><span class="hint">需要主品牌值达标，并支付一次性费用</span></div>' +
+        '<div class="grid g-3">' + tplCards + '</div></div>' +
+    '</div>';
+  }
+
+  /* ---------------- 体验与评论 ---------------- */
+  var RV_GOOD = [
+    '用了两周，续航比想象中好，一天一充够了',
+    '这个价位能买到这样的屏幕，值',
+    '拍照直出很讨喜，随手拍都好看',
+    '系统挺干净，没有乱七八糟的广告',
+    '手感不错，重量控制得住',
+    '给家里老人买的，说很好用',
+    '信号比我上一台强不少',
+    '屏幕看着舒服，晚上不刺眼',
+    '充电很快，二十分钟就一半了',
+    '这个价格买到旗舰芯片，真香'
+  ];
+  var RV_MID = [
+    '整体还行，就是有点重',
+    '性能没问题，发热控制一般',
+    '外观好看，但系统有些小 bug',
+    '信号偶尔会掉，希望后续更新修复',
+    '性价比可以，就是充电速度一般',
+    '拍照白天不错，晚上一般',
+    '音量偏小，外放一般',
+    '系统更新之后好了一些'
+  ];
+  var RV_BAD = [
+    '发热严重，玩一会就烫手',
+    '用了一个月就卡了，失望',
+    '屏幕有绿边，售后推来推去',
+    '电池掉得太快，一天两充',
+    '系统广告太多，体验差',
+    '更新之后更卡了，劝退',
+    '拍照偏色严重，不如上一代',
+    '信号差到打电话都断'
+  ];
+
+  function hashStr(s) {
+    var h = 2166136261;
+    for (var i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); }
+    return h >>> 0;
+  }
+
+  function productComments(p) {
+    var h = hashStr(String(p.id || p.name));
+    var r = Math.max(0, Math.min(100, p.rating || 60));
+    // 好评率随评分走：60 分约 27%，75 分约 54%，90 分约 81%
+    var goodPct = Math.max(4, Math.min(95, (r - 45) * 1.8));
+    var badPct = Math.max(2, Math.min(55, (100 - r) * 0.9));
+    var n = 5;
+    var goodN = Math.round(n * goodPct / 100);
+    var badN = Math.round(n * badPct / 100);
+    var midN = Math.max(0, n - goodN - badN);
+    var kinds = [];
+    for (var g = 0; g < goodN; g++) kinds.push('good');
+    for (var m = 0; m < midN; m++) kinds.push('mid');
+    for (var b = 0; b < badN; b++) kinds.push('bad');
+    var out = kinds.map(function (kind, i) {
+      var seed = (h + i * 977 + (kind === 'good' ? 11 : kind === 'bad' ? 29 : 47)) % 100000;
+      var pool = kind === 'good' ? RV_GOOD : kind === 'bad' ? RV_BAD : RV_MID;
+      return { kind: kind, text: pool[seed % pool.length] };
+    });
+    if (p.flawNotes && p.flawNotes.length && r < 74) {
+      var bi = -1;
+      out.forEach(function (c, i) { if (c.kind === 'bad') bi = i; });
+      if (bi >= 0) out[bi] = { kind: 'bad', text: p.flawNotes[0] + '，这点比较劝退' };
+    }
+    return out;
+  }
+
+  function viewReviews() {
+    var active = st.products.filter(function (p) { return p.active && !p.discontinued; })
+      .sort(function (a, b) { return b.launchDay - a.launchDay; });
+    if (!active.length) {
+      return '<div class="panel"><div class="panel-title"><span class="t">体验与评论</span></div>' +
+        '<div class="hint" style="padding:20px 0">还没有在售机型，也就没人评价你。先发布一款。</div></div>';
+    }
+    var avg = active.reduce(function (a, p) { return a + p.rating; }, 0) / active.length;
+    var good = Math.round(avg * 0.86);
+    var bad = Math.max(2, Math.round((100 - avg) * 0.55));
+    var mid = Math.max(0, 100 - good - bad);
+
+    var cards = active.map(function (p) {
+      var cm = productComments(p);
+      var stars = (p.rating / 20).toFixed(1);
+      return '<div class="product" style="margin-bottom:12px">' +
+        '<div class="product-top"><div><div class="product-name">' + esc(p.name) + '</div>' +
+        '<div class="hint">' + esc(p.specName) + '</div></div>' +
+        '<div class="right"><div class="product-price">' + stars + ' 星</div>' +
+        '<div class="hint">' + Math.round(p.rating) + ' 分 · 媒体 ' + (p.mediaScore || 0).toFixed(1) + '</div></div></div>' +
+        '<div class="grid" style="gap:6px;margin-top:8px">' + cm.map(function (c) {
+          var cls = c.kind === 'good' ? 'good' : c.kind === 'bad' ? 'bad' : 'warn';
+          return '<div class="row" style="gap:8px;align-items:flex-start">' +
+            '<span class="tag ' + cls + '">' + (c.kind === 'good' ? '好评' : c.kind === 'bad' ? '差评' : '中评') + '</span>' +
+            '<span class="hint" style="flex:1">' + esc(c.text) + '</span></div>';
+        }).join('') + '</div></div>';
+    }).join('');
+
+    var media = active.slice(0, 3).map(function (p) {
+      return '<div class="stat-line"><span class="lab">' + esc(p.name) + '</span><span class="val">' +
+        (p.mediaScore || 0).toFixed(1) + ' / 10</span></div>';
+    }).join('');
+
+    return '<div class="grid" style="gap:16px">' +
+      '<div class="kpis">' +
+        '<div class="kpi"><div class="k">综合满意度</div><div class="v">' + Math.round(avg) + '%</div><div class="s">' + (avg >= 85 ? '口碑很好' : avg >= 70 ? '中规中矩' : '需要重视') + '</div></div>' +
+        '<div class="kpi"><div class="k">好评</div><div class="v">' + good + '%</div><div class="s">来自 ' + active.length + ' 款在售</div></div>' +
+        '<div class="kpi"><div class="k">中评</div><div class="v">' + mid + '%</div><div class="s">可争取</div></div>' +
+        '<div class="kpi"><div class="k">差评</div><div class="v">' + bad + '%</div><div class="s">' + (bad > 15 ? '会把新用户吓跑' : '可控') + '</div></div>' +
+      '</div>' +
+      '<div class="grid g-2" style="align-items:start">' +
+        '<div class="panel"><div class="panel-title"><span class="t">用户评价</span><span class="hint">按发布时间排</span></div>' + cards + '</div>' +
+        '<div class="panel"><div class="panel-title"><span class="t">媒体评分</span><span class="hint">最近发布的机型</span></div>' + media +
+          '<div class="divider" style="margin:12px 0"></div>' +
+          '<div class="hint">媒体分在发布那一刻定下来，之后不会变；用户评分会随口碑和降价浮动。</div></div>' +
+        '<div class="panel" style="grid-column:1 / -1"><div class="panel-title"><span class="t">谁在买</span><span class="hint">按机型定位估算，不是精确数据</span></div>' +
+          active.slice(0, 3).map(function (p) {
+            var age = p.price > 4000 ? '25–35 岁 · 一线城市' : p.price > 2000 ? '18–30 岁 · 学生与白领' : '35 岁以上 · 三四线';
+            var focus = (p.specs && p.specs.camScore > 88) ? '最在意影像' : p.price < 1500 ? '最在意价格' : '最在意流畅度';
+            var tone = p.rating >= 82 ? 'good' : p.rating >= 70 ? 'warn' : 'bad';
+            return '<div class="stat-line"><span class="lab">' + esc(p.name) + '</span>' +
+              '<span class="val">' + age + ' · ' + focus + ' · <span class="tag ' + tone + '">' + Math.round(p.rating) + ' 分</span></span></div>';
+          }).join('') +
+          '<div class="divider" style="margin:12px 0"></div>' +
+          '<div class="hint">口碑来自三处：机器本身的短板（发热、续航、重量）、定价是否厚道、以及售后是否省心。降价能短期拉分，但压不住差评里提到的硬伤。</div>' +
+        '</div>' +
+      '</div>' +
+    '</div>';
+  }
+
+  /* ---------------- 顾问 ---------------- */
+  function bandSnapshot(price) {
+    var eraMax = S.eraMaxRaw(st.year);
+    var band = S.bandOf(price, st.year);
+    var peers = [];
+    st.competitors.forEach(function (c) {
+      if (!c.active) return;
+      c.phones.forEach(function (cp) {
+        if (S.bandOf(cp.price, st.year).id !== band.id) return;
+        peers.push({ name: c.name + ' ' + cp.name, price: cp.price, spec: cp.rawScore / eraMax, brand: c.aware, rating: cp.rating });
+      });
+    });
+    var avgPrice = peers.length ? peers.reduce(function (a, p) { return a + p.price; }, 0) / peers.length : 0;
+    var avgSpec = peers.length ? peers.reduce(function (a, p) { return a + p.spec; }, 0) / peers.length : 0;
+    peers.sort(function (a, b) { return b.spec - a.spec; });
+    return { band: band, peers: peers, avgPrice: avgPrice, avgSpec: avgSpec };
+  }
+
+  function netUnitPrice(p) {
+    // 渠道结算比例：线上直营几乎不打折，线下要给经销商让利，全渠道居中
+    var cid = st.channel;
+    if (typeof cid === 'object' && cid) cid = cid.id;
+    var rate = cid === 'offline' ? 0.80 : cid === 'omni' ? 0.88 : 0.96;
+    return p.price * rate;
+  }
+
+  function buildAdvice() {
+    var out = [];
+    var active = st.products.filter(function (p) { return p.active && !p.discontinued; });
+    var eraMax = S.eraMaxRaw(st.year);
+    var dailySales = active.reduce(function (a, p) { return a + (p.lastSales || 0); }, 0);
+    var bands = S.bands(st.year);
+
+    function add(w, tone, t, b) { out.push({ w: w, tone: tone, t: t, b: b }); }
+
+    if (!active.length) {
+      add(120, 'warn', '先立项，别空转',
+        '账上 ' + m(st.cash) + '，固定开支一天 ' + m(S.fixedOpex(st)) + '。' + st.year + ' 年入门机在 ¥' + comma(bands[0].max) +
+        ' 以内，中高端到 ¥' + comma(bands[2].max) + '。先做一台能打的，再谈其他。');
+      return out;
+    }
+
+    active.forEach(function (p) {
+      var snap = bandSnapshot(p.price);
+      var specN = p.rawScore / eraMax;
+      var net = netUnitPrice(p);
+      var margin = net - p.unitCost;
+      var marginPct = net > 0 ? margin / net : 0;
+      var med = snap.avgPrice;
+      var gap = med > 0 ? (p.price - med) / med : 0;
+      var cheaperStronger = snap.peers.filter(function (x) { return x.price < p.price * 0.98 && x.spec > specN; }).length;
+      var myBrand = S.brandValue(st, p.brandId);
+
+      if (margin < 0) {
+        add(96, 'bad', '「' + p.name + '」每卖一台亏 ¥' + comma(-margin),
+          '售价 ¥' + comma(p.price) + '，物料 ¥' + comma(p.unitCost) + '，扣掉渠道后到手 ¥' + comma(Math.round(net)) +
+          '。卖得越多亏得越多，先调价或者直接停产。');
+      } else if (marginPct < 0.08) {
+        add(62, 'warn', '「' + p.name + '」毛利只有 ' + Math.round(marginPct * 100) + '%',
+          '一台赚 ¥' + comma(margin) + '，扣掉营销和固定开支基本白干。要么提价，要么换更便宜的物料。');
+      }
+
+      if (gap > 0.12) {
+        add(76, 'warn', '「' + p.name + '」比同价位均价高 ' + Math.round(gap * 100) + '%',
+          '这个价位段均价 ¥' + comma(med) + '，你卖 ¥' + comma(p.price) + '。品牌值 ' + Math.round(myBrand) +
+          ' 撑不起这个溢价——要么降价，要么把卖点做窄。');
+      } else if (cheaperStronger >= 2) {
+        add(72, 'warn', '有 ' + cheaperStronger + ' 款比「' + p.name + '」更便宜还更强',
+          '同段均价 ¥' + comma(med) + '，你的性能分 ' + Math.round(specN * 100) + '、价格 ¥' + comma(p.price) + '。这个位置很难受。');
+      } else if (cheaperStronger === 0) {
+        add(38, 'good', '「' + p.name + '」在同价位站得住',
+          '性能分 ' + Math.round(specN * 100) + '，同段均价 ¥' + comma(med) + '。剩下的就是声量和产能。');
+      }
+
+      if (p.overPrice > 0) {
+        var sb = S.subBrand(st, p.brandId);
+        add(66, 'warn', '「' + p.name + '」卖超了品牌定位',
+          '「' + (sb ? sb.name : '') + '」的价格带在 ¥' + comma(S.refPrice(st.year) * (sb ? sb.priceCap : 1)) +
+          ' 以内，你卖到 ¥' + comma(p.price) + '。能卖，但消费者会觉得「你凭什么」，销量和口碑都在打折。');
+      }
+
+      if (p.stockoutDays > 2) {
+        add(92, 'bad', '「' + p.name + '」连续缺货 ' + p.stockoutDays + ' 天',
+          '大概漏了 ' + un(p.lostSales || 0) + ' 台。产能 ' + comma(st.capacity) + ' 台/天，预测需求 ' + comma(S.forecastProduction(st)) +
+          ' 台/天。扩产按 1500 元/(台·天) 算，到货还要等。');
+      } else if (p.lastSales > 0 && p.stock / p.lastSales > 45) {
+        add(56, 'warn', '「' + p.name + '」库存压了 ' + Math.round(p.stock / p.lastSales) + ' 天',
+          '仓里 ' + un(p.stock) + ' 台，按现在日销要卖一个半月。压货的资金成本比你想的贵，考虑降一批价清掉。');
+      }
+    });
+
+    var interest = (st.debt || 0) * (st.debtRate || 0.11) / 365;
+    var burn = S.fixedOpex(st) + st.marketing.daily + interest;
+    var runway = burn > 0 ? Math.round(st.cash / burn) : 999;
+    if (st.cash < 0) {
+      add(110, 'bad', '现金已经为负', '账上 ' + m(st.cash) + '，靠授信和贷款撑着。先看哪款机在亏钱，该停就停。');
+    } else if (runway < 90) {
+      add(86, 'warn', '现金只够 ' + runway + ' 天',
+        '每天净支出 ' + m(burn) + '。要么把毛利做正，要么去贷款，年化 ' + Math.round((st.debtRate || 0.11) * 100) + '%。');
+    }
+    if ((st.debt || 0) > S.loanLimit(st) * 0.7) {
+      add(58, 'warn', '负债已经用掉授信的 ' + Math.round(st.debt / S.loanLimit(st) * 100) + '%',
+        '欠 ' + m(st.debt) + '，一年利息大约 ' + m(st.debt * (st.debtRate || 0.11)) + '。再借的空间不多了。');
+    }
+
+    if (st.brand < 25 && st.marketing.daily < 2e5 && dailySales > 0) {
+      add(48, 'warn', '品牌值只有 ' + Math.round(st.brand),
+        '日销 ' + comma(dailySales) + ' 台在跑，但很多人根本不认识你。每天 20 万以上的持续投放才会明显改变认知。');
+    }
+
+    var old = active.filter(function (p) { return p.age > 240; }).sort(function (a, b) { return b.age - a.age; })[0];
+    if (old) {
+      add(44, '', '「' + old.name + '」已经上市 ' + old.age + ' 天',
+        '热度基本走完了。要么降价续命，要么准备换代——同价位的新机每三个月就换一批。');
+    }
+
+    // 价位段覆盖
+    if (active.length) {
+      var bd = S.bands(st.year);
+      var covered = {};
+      active.forEach(function (p) { covered[S.bandOf(p.price, st.year).id] = true; });
+      var missing = bd.filter(function (b) { return !covered[b.id]; });
+      if (missing.length) {
+        add(64, '', '还有 ' + missing.length + ' 个价位段是空的',
+          '你现在覆盖了 ' + (bd.length - missing.length) + '/' + bd.length + ' 个价位段，' +
+          missing.map(function (b) { return b.name; }).join('、') +
+          ' 没有产品，等于把这块市场白让给对手。');
+      }
+    }
+
+    var ovSubs = (st.subBrands || []).filter(function (s) { return s.overseas; });
+    if (ovSubs.length && !st.regions.some(function (r) { return r.entered && r.id !== 'cn'; })) {
+      add(82, 'bad', '海外子品牌没有市场可卖',
+        '「' + ovSubs[0].name + '」的机型不在国内卖，但你还没进任何海外市场。去「市场」页开一个。');
+    }
+
+    if (st.year >= 2011 && st.regions.filter(function (r) { return r.entered; }).length === 1 && st.cash > 6e8) {
+      add(34, '', '可以琢磨出海了', '国内太挤，印度和东南亚还在长。注意那边的价格敏感度大约是中国的 1.5 倍。');
+    }
+
+    if (!out.length) add(10, 'good', '暂时没有窟窿', '盯着竞品的新品节奏，别让主力机型老得太快。');
+
+    out.sort(function (a, b) { return b.w - a.w; });
+    return out;
+  }
+
+  function overallEval() {
+    var active = st.products.filter(function (p) { return p.active && !p.discontinued; });
+    var eraMax = S.eraMaxRaw(st.year) || 1;
+    var avgSpec = active.length ? active.reduce(function (a, p) { return a + (p.rawScore || 0) / eraMax; }, 0) / active.length : 0;
+    var avgRating = active.length ? active.reduce(function (a, p) { return a + (p.rating || 0); }, 0) / active.length : 50;
+    var prodScore = Math.min(100, avgSpec * 55 + avgRating * 0.35);
+    var brandScore = Math.max(0, Math.min(100, st.brand));
+    var entered = st.regions.filter(function (r) { return r.entered; }).length;
+    var chanScore = Math.min(100, entered / st.regions.length * 70 + Math.min(30, (st.regions[0].share || 0) * 600));
+    var burn = S.fixedOpex(st) + st.marketing.daily;
+    var runway = burn > 0 ? st.cash / burn : 999;
+    var finScore = Math.min(100, Math.min(60, runway / 6) + Math.min(40, st.cash / 3e8));
+    var total = Math.round(prodScore * 0.3 + brandScore * 0.3 + chanScore * 0.2 + finScore * 0.2);
+    var grade = total >= 85 ? 'S' : total >= 72 ? 'A' : total >= 58 ? 'B' : total >= 42 ? 'C' : 'D';
+    return {
+      total: total, grade: grade,
+      dims: [['产品力', Math.round(prodScore)], ['品牌', Math.round(brandScore)],
+        ['渠道', Math.round(chanScore)], ['财务', Math.round(finScore)]]
+    };
+  }
+
+  /* ================= AI 规则评估引擎（V3.4.0） =================
+   * 每回合只做小规模纯数值遍历：现金 / 库存产能 / 品牌 / 价位段 /
+   * 研发 / 地区 / 子品牌价位 / 竞品动作 / 贷款利息 九维评分 + 排序建议。 */
+
+  function activeProds() {
+    return st.products.filter(function (p) { return p.active && !p.discontinued; });
+  }
+
+  /* 现金：优先用最近 30 天真实现金变化算日均净流出 */
+  function cashMetrics() {
+    var interest = (st.debt || 0) * (st.debtRate || 0.11) / 365;
+    var fixed = S.fixedOpex(st) + st.marketing.daily + interest;
+    var h = st.history || [];
+    var trend = 0;
+    if (h.length >= 8) {
+      var span = Math.min(30, h.length - 1);
+      trend = (h[h.length - 1].cash - h[h.length - 1 - span].cash) / span;
+    }
+    var netOut = trend < 0 ? Math.max(fixed, -trend) : fixed;
+    var runway = 999;
+    if (st.cash <= 0) runway = 0;
+    else if (trend > 0) runway = 999;
+    else if (netOut > 0) runway = Math.floor(st.cash / netOut);
+    return { interest: interest, fixed: fixed, trend: trend, netOut: netOut, runway: runway };
+  }
+
+  /* 竞品压力：同价位新机 + 降价（价格基线存 compMemo，跨调用复用） */
+  function compPressure() {
+    var live = activeProds();
+    var year = st.year;
+    var myBand = {}, myPrice = [];
+    live.forEach(function (p) {
+      myBand[S.bandOf(p.price, year).id] = 1;
+      myPrice.push(p.price);
+    });
+    var fresh = [], drops = [];
+    st.competitors.forEach(function (c) {
+      if (!c.active) return;
+      c.phones.forEach(function (cp) {
+        var prev = compMemo[cp.id];
+        if (prev !== undefined && cp.price < prev - 1) {
+          drops.push(c.name + ' ' + cp.name + ' 降 ' + Math.round((1 - cp.price / prev) * 100) + '%');
+        }
+        compMemo[cp.id] = cp.price;
+        if (myBand[S.bandOf(cp.price, year).id] && st.day - cp.launchDay <= 60) {
+          for (var i = 0; i < myPrice.length; i++) {
+            if (myPrice[i] > 0 && Math.abs(cp.price - myPrice[i]) / myPrice[i] < 0.3) {
+              fresh.push(c.name + ' ' + cp.name + ' ¥' + comma(cp.price));
+              break;
+            }
+          }
+        }
+      });
+    });
+    if (Object.keys(compMemo).length > 400) compMemo = {};
+    return { fresh: fresh, drops: drops };
+  }
+
+  function evalDims() {
+    var live = activeProds();
+    var dims = [];
+    var cm = cashMetrics();
+    function push(k, score, note) {
+      dims.push({ k: k, score: Math.max(0, Math.min(100, Math.round(score))), note: note });
+    }
+
+    // 1 现金安全度
+    if (st.cash <= 0) push('现金安全', 0, '账上 ' + m(st.cash) + '，靠授信撑着');
+    else if (cm.trend > 0) push('现金安全', 100, '现金流转正，日均 +' + m(cm.trend));
+    else push('现金安全', cm.runway / 1.2, '净流出 ' + m(cm.netOut) + '/天，够 ' + cm.runway + ' 天');
+
+    // 2 库存 / 产能
+    var soN = 0, worstOver = 0;
+    live.forEach(function (p) {
+      if (p.stockoutDays > 2) soN++;
+      if (p.lastSales > 0) worstOver = Math.max(worstOver, p.stock / p.lastSales);
+    });
+    var util = st.capacity > 0 ? S.forecastProduction(st) / st.capacity : 0;
+    push('库存产能', 100 - soN * 25 - (worstOver > 45 ? 15 : 0) - (util > 0.95 ? 15 : 0),
+      '利用率 ' + Math.round(util * 100) + '%，缺货 ' + soN + ' 款，积压最深 ' + Math.round(worstOver) + ' 天');
+
+    // 3 品牌趋势
+    var h = st.history || [];
+    var bOld = h.length >= 60 ? h[h.length - 60].brand : st.brand;
+    var dB = st.brand - bOld;
+    push('品牌趋势', st.brand + (dB < -2 ? -20 : dB > 2 ? 10 : 0),
+      '品牌 ' + st.brand.toFixed(1) + '（近 60 天 ' + (dB >= 0 ? '+' : '') + dB.toFixed(1) + '），日投放 ' + m(st.marketing.daily));
+
+    // 4 产品线价位段
+    var bands = S.bands(st.year), cov = {}, miss = [];
+    live.forEach(function (p) { cov[S.bandOf(p.price, st.year).id] = 1; });
+    bands.forEach(function (b) { if (!cov[b.id]) miss.push(b.name); });
+    push('价位段', live.length ? (bands.length - miss.length) / bands.length * 100 : 0,
+      live.length ? '覆盖 ' + (bands.length - miss.length) + '/' + bands.length + ' 段' +
+        (miss.length ? '，缺 ' + miss.join('、') : '，全段都有人守') : '还没有在售机型');
+
+    // 5 研发进度与待定型
+    var rd = st.rd || [];
+    if (st.pendingResearch) {
+      var part = (st.customParts[st.pendingResearch.kind] || []).filter(function (x) { return x.id === st.pendingResearch.id; })[0];
+      push('研发进度', 100, '「' + (part ? part.name : '自研零件') + '」已完成待定型');
+    } else if (rd.length) {
+      var minLeft = rd[0].left;
+      rd.forEach(function (r) { minLeft = Math.min(minLeft, r.left); });
+      push('研发进度', 100 - minLeft / 1.2, rd.length + ' 项在研，最快 ' + minLeft + ' 天出结果');
+    } else {
+      push('研发进度', 0, '研发中心空着（账上 ' + m(st.cash) + ' 可立项）');
+    }
+
+    // 6 地区市场机会
+    var entered = st.regions.filter(function (r) { return r.entered; }).length;
+    var opp = null;
+    st.regions.forEach(function (r) {
+      if (r.entered || opp) return;
+      var def = D.REGIONS.filter(function (x) { return x.id === r.id; })[0];
+      if (def && st.year >= def.unlock && st.cash > def.entryCost * 1.5) opp = def;
+    });
+    push('地区机会', entered / st.regions.length * 100,
+      '已进 ' + entered + '/' + st.regions.length + ' 个市场' + (opp ? '，' + opp.name + '可进（入场 ' + m(opp.entryCost) + '）' : ''));
+
+    // 7 子品牌价位违规
+    var overP = live.filter(function (p) { return p.overPrice > 0; });
+    push('子品牌价位', 100 - overP.length * 30,
+      overP.length ? overP.length + ' 款超定位，「' + overP[0].name + '」高 ' + Math.round(overP[0].overPrice * 100) + '%'
+        : '都在品牌价位带内');
+
+    // 8 竞品动作
+    var cp = compPressure();
+    var nAct = cp.fresh.length + cp.drops.length;
+    push('竞品压力', 100 - cp.fresh.length * 18 - cp.drops.length * 22,
+      nAct ? '近 60 天同段新机 ' + cp.fresh.length + ' 款、降价 ' + cp.drops.length + ' 款' : '对手近 60 天没动作');
+
+    // 9 贷款利息压力
+    var debt = st.debt || 0, limit = S.loanLimit(st);
+    if (!debt) push('贷款利息', 100, '没有负债');
+    else {
+      var yearly = debt * (st.debtRate || 0.11);
+      push('贷款利息', 100 - (limit > 0 ? debt / limit * 60 : 0) - Math.min(30, yearly / Math.max(1, cm.fixed) * 30),
+        '欠 ' + m(debt) + '，年息 ' + m(yearly) + '（占授信 ' + Math.round(debt / limit * 100) + '%）');
+    }
+    return dims;
+  }
+
+  /* 排序建议：最有价值的排第一，每条带「为什么 + 怎么做 + 预计花多少/赚多少」 */
+  function ruleBrief() {
+    var live = activeProds();
+    var dims = evalDims();
+    var picks = [];
+    function add(w, tone, t, b, est, kind) { picks.push({ w: w, tone: tone, t: t, b: b, est: est || '', act: kind || null }); }
+    var cm = cashMetrics();
+    var eraMax = S.eraMaxRaw(st.year) || 1;
+    var bands = S.bands(st.year);
+    var daily = 0;
+    live.forEach(function (p) { daily += p.lastSales || 0; });
+
+    // 毛利为负
+    live.forEach(function (p) {
+      var net = netUnitPrice(p);
+      var margin = net - p.unitCost;
+      if (margin < 0) {
+        add(97, 'bad', '「' + p.name + '」每卖一台亏 ¥' + comma(-margin),
+          '售价 ¥' + comma(p.price) + '，物料 ¥' + comma(p.unitCost) + '，渠道到手 ¥' + comma(Math.round(net)) + '。',
+          '日销 ' + comma(p.lastSales || 0) + ' 台 ≈ 每天倒亏 ' + m(-margin * (p.lastSales || 0)), 'lineup');
+      }
+    });
+
+    // 断货缺货
+    var worst = null;
+    live.forEach(function (p) {
+      if (p.stockoutDays > 2 && (!worst || p.stockoutDays > worst.stockoutDays)) worst = p;
+    });
+    if (worst) {
+      var fc = S.forecastProduction(st);
+      var utilN = st.capacity > 0 ? Math.round(fc / st.capacity * 100) : 0;
+      var mW = netUnitPrice(worst) - worst.unitCost;
+      add(95, 'bad', '「' + worst.name + '」缺货 ' + worst.stockoutDays + ' 天，已漏 ' + un(worst.lostSales || 0) + ' 台',
+        '产能 ' + comma(st.capacity) + ' 台/天，预测需求 ' + comma(fc) + ' 台/天（利用率 ' + utilN + '%）。',
+        '扩产 2000 台/天要 ¥300 万，漏掉的每台毛利 ¥' + comma(Math.round(mW)) +
+        '，累计约 ' + m(Math.max(0, mW) * (worst.lostSales || 0)), 'capacity');
+    }
+
+    // 现金
+    if (st.cash <= 0) {
+      add(96, 'bad', '现金为负 ' + m(st.cash),
+        '日均固定支出 ' + m(cm.fixed) + '，每天利息 ' + m(cm.interest) + '。先停亏损机型或去贷款。',
+        '授信还能借 ' + m(S.loanAvailable(st)), 'loan');
+    } else if (cm.runway < 90) {
+      add(93, 'bad', '现金只够 ' + cm.runway + ' 天',
+        '按最近 30 天净流出 ' + m(cm.netOut) + '/天（固定支出 ' + m(cm.fixed) + '/天）估算。',
+        '还能借 ' + m(S.loanAvailable(st)) + '，年化 ' + Math.round((st.debtRate || 0.11) * 100) + '%', 'loan');
+    }
+
+    // 研发完成可定型
+    if (st.pendingResearch) {
+      var pr = st.pendingResearch;
+      var pp = (st.customParts[pr.kind] || []).filter(function (x) { return x.id === pr.id; })[0];
+      add(90, 'good', '自研「' + (pp ? pp.name : '零件') + '」完成，等你定型',
+        '性能取向属性 +22%/成本 +32%，均衡保持原样，成本取向属性 -14%/成本 -28%。',
+        '定型本身不花钱，装上新机才影响 BOM', 'rd');
+    }
+
+    // 子品牌超价
+    var over = null;
+    live.forEach(function (p) {
+      if (p.overPrice > 0 && (!over || p.overPrice > over.overPrice)) over = p;
+    });
+    if (over) {
+      var sb = S.subBrand(st, over.brandId);
+      var capP = sb ? S.refPrice(st.year) * sb.priceCap : 0;
+      add(82, 'warn', '「' + over.name + '」超子品牌价位 ' + Math.round(over.overPrice * 100) + '%',
+        '「' + (sb ? sb.name : '子品牌') + '」价格带在 ¥' + comma(capP) + ' 以内，你现在卖 ¥' + comma(over.price) + '。',
+        '超价按 1.35 倍直接扣需求分，降回带内需 -¥' + comma(Math.round(Math.max(0, over.price - capP))), 'lineup');
+    }
+
+    // 海外市场
+    var ovSub = (st.subBrands || []).filter(function (s) { return s.overseas; })[0];
+    var enteredNonCn = st.regions.some(function (r) { return r.entered && r.id !== 'cn'; });
+    if (ovSub && !enteredNonCn) {
+      add(88, 'bad', '海外子品牌「' + ovSub.name + '」没有市场可卖',
+        '它只做海外，但你一个海外市场都没进，白养一个牌子。',
+        '印度入场 ¥2.8 亿、东南亚 ¥1.9 亿，账上 ' + m(st.cash), 'market');
+    } else {
+      var opp = null;
+      st.regions.forEach(function (r) {
+        if (r.entered || opp) return;
+        var def = D.REGIONS.filter(function (x) { return x.id === r.id; })[0];
+        if (def && st.year >= def.unlock && st.cash > def.entryCost * 1.5) opp = def;
+      });
+      if (opp) {
+        add(60, '', '「' + opp.name + '」市场可以进了',
+          '入场一次性 ' + m(opp.entryCost) + '，占账上 ' + Math.round(opp.entryCost / Math.max(1, st.cash) * 100) + '%；' +
+          st.year + ' 年约 ' + Math.round(S.marketUnits(opp, st.year) / 1e6) + ' 百万台，价格敏感度 ' + opp.priceSens + ' 倍。',
+          '进场后约 4 个月铺渠道', 'market');
+      }
+    }
+
+    // 竞品动作
+    var cp2 = compPressure();
+    if (cp2.fresh.length || cp2.drops.length) {
+      add(70, 'warn', '同价位 60 天内 ' + cp2.fresh.length + ' 款新机、' + cp2.drops.length + ' 款降价',
+        cp2.fresh.concat(cp2.drops).slice(0, 3).join('；'),
+        '针对性降 ¥300：每台少赚 ¥300，日销 ' + comma(daily) + ' 台约少赚 ' + m(300 * daily) + '/天', 'lineup');
+    }
+
+    // 库存积压
+    var od = null;
+    live.forEach(function (p) {
+      if (p.lastSales > 0) {
+        var d = p.stock / p.lastSales;
+        if (d > 45 && (!od || d > od.d)) od = { p: p, d: d };
+      }
+    });
+    if (od) {
+      add(66, 'warn', '「' + od.p.name + '」库存压了 ' + Math.round(od.d) + ' 天',
+        '仓里 ' + un(od.p.stock) + ' 台，日销 ' + comma(od.p.lastSales) + ' 台。',
+        '压货资金约 ' + m(od.p.stock * od.p.unitCost) + '，降价 300 能加速清掉', 'pricecut');
+    }
+
+    // 价位段空缺
+    var cov2 = {}, miss2 = [];
+    live.forEach(function (p) { cov2[S.bandOf(p.price, st.year).id] = 1; });
+    bands.forEach(function (b) { if (!cov2[b.id]) miss2.push(b); });
+    if (miss2.length && live.length) {
+      var shareMiss = 0;
+      miss2.forEach(function (b) { shareMiss += b.share; });
+      var estLaunch = 0;
+      try { estLaunch = S.launchCost(st, S.autoSpec(st.year, 0.7), 'main'); } catch (e) { estLaunch = 0; }
+      add(64, '', '缺 ' + miss2.length + ' 个价位段：' + miss2.map(function (b) { return b.name; }).join('、'),
+        '这几个段合计占市场 ' + Math.round(shareMiss * 100) + '%，你一款产品都没有。',
+        estLaunch > 0 ? '首发一台约需 ' + m(estLaunch) + '（研发 + 发布会）' : '', 'designer');
+    }
+
+    // 品牌投放
+    if (st.brand < 25 && st.marketing.daily < 2e5 && daily > 0) {
+      add(52, 'warn', '品牌值只有 ' + Math.round(st.brand) + '，日销 ' + comma(daily) + ' 台却没多少人认识你',
+        '现在每天投 ' + m(st.marketing.daily) + '，投放低于 20 万几乎看不出变化。',
+        '每天 20 万 × 30 天 = 600 万', 'marketing');
+    }
+
+    // 提前还款
+    var debt2 = st.debt || 0;
+    if (debt2 > 0 && st.cash > debt2 * 2.5 + 3e8) {
+      var yearly2 = debt2 * (st.debtRate || 0.11);
+      add(58, '', '闲钱 ' + m(st.cash) + '，可以还清 ' + m(debt2) + ' 的贷款',
+        '年化 ' + Math.round((st.debtRate || 0.11) * 100) + '%，已占授信 ' + Math.round(debt2 / S.loanLimit(st) * 100) + '%。',
+        '还清每年省 ' + m(yearly2) + '（每天省 ' + m(yearly2 / 365) + '）', 'repay');
+    }
+
+    // 研发空转
+    if (!(st.rd || []).length && !st.pendingResearch && st.cash > 5e8) {
+      add(50, '', '研发中心空着，账上 ' + m(st.cash),
+        '对手每年都在换代，你一件自研零件都没有。',
+        '小试一档 ¥' + m(D.RD_KINDS[0].base) + ' 起（120 天）', 'rd');
+    }
+
+    // 恒定数字兜底：保证简报永远排出三条带数字的建议
+    var ov = overallEval();
+    add(6, '', '基本盘：综合 ' + ov.total + ' 分（' + ov.grade + '）·现金 ' + m(st.cash) + '·品牌 ' + st.brand.toFixed(1),
+      '产品力 ' + ov.dims[0][1] + ' / 品牌 ' + ov.dims[1][1] + ' / 渠道 ' + ov.dims[2][1] + ' / 财务 ' + ov.dims[3][1] + '。', '', null);
+    var sumSpec = 0;
+    live.forEach(function (p) { sumSpec += p.rawScore || 0; });
+    add(5, '', '产品线：在售 ' + live.length + ' 款，覆盖 ' + (bands.length - miss2.length) + '/' + bands.length +
+      ' 段，日销 ' + comma(daily) + ' 台',
+      '平均性能分 ' + (live.length ? Math.round(sumSpec / live.length / eraMax * 100) : 0) + '（当年满分 100）。', '', null);
+    var partsN = 0;
+    Object.keys(st.customParts || {}).forEach(function (k) { partsN += (st.customParts[k] || []).length; });
+    add(4, '', '研发与地区：在研 ' + (st.rd || []).length + ' 项 · 自研零件 ' + partsN + ' 件 · 已进 ' +
+      st.regions.filter(function (r) { return r.entered; }).length + '/' + st.regions.length + ' 个市场',
+      '授信可用 ' + m(S.loanAvailable(st)) + '，年化 ' + Math.round((st.debtRate || 0.11) * 100) + '%。', '', null);
+
+    picks.sort(function (a, b) { return b.w - a.w; });
+    return { dims: dims, picks: picks, top: picks.slice(0, 3) };
+  }
+
+  function briefActLabel(kind) {
+    return {
+      capacity: '扩产 2000', pricecut: '降价 300', loan: '去贷款', rd: '去研发',
+      designer: '去立项', lineup: '去调价', market: '去市场', marketing: '调营销', repay: '还清贷款'
+    }[kind] || '去处理';
+  }
+
+  /* 顾问页顶部的「AI 本周简报」卡片 */
+  function renderBriefCard() {
+    var rb = ruleBrief();
+    var dimHtml = rb.dims.map(function (d) {
+      return '<div class="stat-line"><span class="lab">' + d.k +
+        ' <span class="hint">' + esc(d.note) + '</span></span>' +
+        '<span class="val ' + (d.score >= 70 ? 'good' : d.score >= 40 ? 'warn' : 'bad') + '">' + d.score + '</span></div>';
+    }).join('');
+    var picksHtml = rb.top.map(function (p, i) {
+      return '<div class="advice ' + p.tone + '"><h5>' + (i + 1) + '. ' + esc(p.t) + '</h5><p>' + esc(p.b) + '</p>' +
+        (p.est ? '<p class="hint" style="margin-top:4px">预计：' + esc(p.est) + '</p>' : '') +
+        (p.act ? '<div class="row" style="margin-top:8px"><button class="btn small" data-action="alert-act" data-kind="' +
+          p.act + '">' + briefActLabel(p.act) + '</button></div>'
+          : '<div class="row" style="margin-top:8px"><span class="hint">暂无一键操作，先按上面的数字判断</span></div>') +
+        '</div>';
+    }).join('');
+    var llmHtml = '';
+    if (llmBrief.day >= 0 && st.day - llmBrief.day <= 90 && llmBrief.list.length) {
+      llmHtml = '<div class="divider" style="margin:10px 0"></div>' +
+        '<div class="panel-title" style="margin:0 0 6px"><span class="hint">大模型自动简报 · 第 ' + llmBrief.day + ' 天</span></div>' +
+        '<ul style="margin:0 0 0 16px;padding:0;font-size:12.5px;line-height:1.8;color:var(--dim)">' +
+        llmBrief.list.map(function (s) { return '<li>' + esc(s) + '</li>'; }).join('') + '</ul>';
+    }
+    var notices = (st.aiNotices || []).slice(0, 4).map(function (n) {
+      return '<div class="stat-line" style="margin-bottom:6px"><span class="lab">第 ' + n.day + ' 天 · ' + esc(n.text) + '</span>' +
+        '<span class="val">' + (n.view ? '<button class="btn small" data-action="go" data-view="' + n.view + '">去看</button>' : '') +
+        '</span></div>';
+    }).join('');
+    var dirLine = '';
+    if (st.director) dirLine += '<div class="hint" style="margin-bottom:6px">🎬 ' + esc(S.directorNote(st)) + '</div>';
+    if (st.stance) dirLine += '<div class="hint" style="margin-bottom:6px">🧭 当前战略：<b style="color:var(--accent-2)">' +
+      esc(st.stance.name) + '</b> — ' + esc(st.stance.summary) + '</div>';
+    return '<div class="panel" id="aiBriefCard" style="margin-bottom:16px">' +
+      '<div class="panel-title"><span class="t">AI 本周简报</span><span class="hint">规则引擎 · ' + rb.dims.length +
+        ' 维评分 · 第 ' + st.day + ' 天</span></div>' +
+      dirLine +
+      '<div class="grid g-2" style="margin-bottom:10px">' + dimHtml + '</div>' +
+      '<div class="divider" style="margin:6px 0 10px"></div>' +
+      '<div class="panel-title" style="margin:0 0 6px"><span class="hint">按价值排序的三件事</span></div>' +
+      picksHtml + llmHtml +
+      (notices ? '<div class="divider" style="margin:10px 0"></div>' +
+        '<div class="panel-title" style="margin:0 0 6px"><span class="hint">自动提醒记录（30 天内同条件不重复）</span></div>' + notices : '') +
+      '</div>';
+  }
+
+  /* 自动提醒候选：按价值排序，推进时最多取 2 条 */
+  function reminderCandidates() {
+    var out = [];
+    var live = activeProds();
+    var cm = cashMetrics();
+    function push(w, key, text, o) {
+      out.push({ w: w, key: key, text: text, view: (o && o.view) || '', act: (o && o.act) || '' });
+    }
+    if (st.cash > 0 && cm.runway < 60 && cm.runway < 999) {
+      push(99, 'cash', '现金按当前净流出只够 ' + cm.runway + ' 天（日均 ' + m(cm.netOut) + '）', { view: 'dash' });
+    }
+    var so = null;
+    live.forEach(function (p) {
+      if (p.stockoutDays > 2 && (!so || p.stockoutDays > so.stockoutDays)) so = p;
+    });
+    if (so) push(95, 'stock:' + so.id, '「' + so.name + '」缺货 ' + so.stockoutDays + ' 天，产能跟不上', { act: 'capacity' });
+    if (st.pendingResearch) {
+      var pr = st.pendingResearch;
+      var pp = (st.customParts[pr.kind] || []).filter(function (x) { return x.id === pr.id; })[0];
+      push(92, 'rd-ready', '自研「' + (pp ? pp.name : '零件') + '」完成，去定型', { view: 'rd' });
+    }
+    // 对手刚出手（V3.7.0 活的对手）
+    if (st.rivalAlert && st.day - st.rivalAlert.day <= 30) {
+      push(88, 'rival:' + st.rivalAlert.day, st.rivalAlert.text, { view: 'market' });
+    }
+    if (st.cash > 0 && cm.runway < 40 && (st.debt || 0) > 0) {
+      push(90, 'interest', '贷款利息每天 ' + m(cm.interest) + '，现金却只够 ' + cm.runway + ' 天', { act: 'loan' });
+    }
+    var ovSub = (st.subBrands || []).filter(function (s) { return s.overseas; })[0];
+    if (ovSub && !st.regions.some(function (r) { return r.entered && r.id !== 'cn'; })) {
+      push(86, 'overseas', '海外子品牌「' + ovSub.name + '」还没有市场可卖', { view: 'market' });
+    }
+    var over = null;
+    live.forEach(function (p) {
+      if (p.overPrice > 0 && (!over || p.overPrice > over.overPrice)) over = p;
+    });
+    if (over) push(84, 'sub:' + over.id, '「' + over.name + '」超子品牌价位 ' + Math.round(over.overPrice * 100) + '%', { view: 'lineup' });
+    var cp = compPressure();
+    if (cp.fresh.length || cp.drops.length) {
+      push(76, 'comp', '同价位 60 天内 ' + cp.fresh.length + ' 款新机、' + cp.drops.length + ' 款降价', { view: 'market' });
+    }
+    var od = null;
+    live.forEach(function (p) {
+      if (p.lastSales > 0) {
+        var d = p.stock / p.lastSales;
+        if (d > 45 && (!od || d > od.d)) od = { p: p, d: d };
+      }
+    });
+    if (od) push(72, 'over:' + od.p.id, '「' + od.p.name + '」库存压了 ' + Math.round(od.d) + ' 天', { act: 'pricecut' });
+    var debt = st.debt || 0;
+    if (debt > 0 && st.cash > debt * 2.5 + 3e8) {
+      push(66, 'repay', '闲钱 ' + m(st.cash) + '，还清贷款每年省 ' + m(debt * (st.debtRate || 0.11)), { act: 'repay' });
+    }
+    // 自研 / AI 配件可用但没上机
+    var usedIds = {};
+    live.forEach(function (p) {
+      Object.keys(p.spec || {}).forEach(function (k) {
+        var v = p.spec[k];
+        if (typeof v === 'string') usedIds[v] = 1;
+        else if (Object.prototype.toString.call(v) === '[object Array]') {
+          v.forEach(function (x) { if (typeof x === 'string') usedIds[x] = 1; });
+        }
+      });
+    });
+    var unused = null;
+    Object.keys(st.customParts || {}).forEach(function (k) {
+      (st.customParts[k] || []).forEach(function (part) {
+        if (!unused && !usedIds[part.id]) unused = part;
+      });
+    });
+    if (unused) push(64, 'part:' + unused.id, '自研零件「' + unused.name + '」还没装上任何机型', { view: 'designer' });
+    // 海外市场已可进入但没进
+    st.regions.forEach(function (r) {
+      if (r.entered) return;
+      var def = D.REGIONS.filter(function (x) { return x.id === r.id; })[0];
+      if (def && st.year >= def.unlock && st.cash > def.entryCost * 1.5) {
+        push(58, 'enter:' + r.id, def.name + '市场可进（入场 ' + m(def.entryCost) + '）', { view: 'market' });
+      }
+    });
+    if (!(st.rd || []).length && !st.pendingResearch && st.cash > 5e8) {
+      push(56, 'rd-idle', '研发中心空着，账上 ' + m(st.cash), { view: 'rd' });
+    }
+    out.sort(function (a, b) { return b.w - a.w; });
+    return out;
+  }
+
+  /* 推进后的自动提醒：每次最多 2 条，同条件 30 天内不重复，返回要 toast 的文案 */
+  function aiAdvanceChecks() {
+    if (!aiCfg.remind) return null;
+    if (!st.aiRemind) st.aiRemind = {};
+    var cands = reminderCandidates();
+    var pushed = [];
+    for (var i = 0; i < cands.length && pushed.length < 2; i++) {
+      var c = cands[i];
+      var last = st.aiRemind[c.key];
+      if (typeof last === 'number' && st.day - last < 30) continue;
+      st.aiRemind[c.key] = st.day;
+      pushed.push(c);
+    }
+    if (!pushed.length) return null;
+    if (!st.aiNotices) st.aiNotices = [];
+    pushed.forEach(function (c) {
+      st.aiNotices.unshift({ day: st.day, text: c.text, view: c.view, act: c.act });
+    });
+    if (st.aiNotices.length > 6) st.aiNotices.length = 6;
+    return pushed[0].text;
+  }
+
+  /* ================= LLM 自动简报（填了 Key 才生效） ================= */
+
+  /* 解析模型返回的严格 JSON；任何异常都回退 null，绝不抛错 */
+  function parseBrief(txt) {
+    if (typeof txt !== 'string') return null;
+    var a = txt.indexOf('{'), b = txt.lastIndexOf('}');
+    if (a < 0 || b <= a) return null;
+    var o = null;
+    try { o = JSON.parse(txt.slice(a, b + 1)); } catch (e) { return null; }
+    if (!o || typeof o !== 'object') return null;
+    var list = o.brief;
+    if (typeof list === 'string') list = [list];
+    if (!Array.isArray(list)) return null;
+    list = list.filter(function (x) { return typeof x === 'string' && x.trim(); })
+      .map(function (x) { return x.trim().slice(0, 80); }).slice(0, 3);
+    if (!list.length) return null;
+    var picks = Array.isArray(o.picks) ? o.picks.filter(function (p) {
+      return p && typeof p === 'object' && (typeof p.why === 'string' || typeof p.act === 'string');
+    }).slice(0, 3) : [];
+    return { brief: list, picks: picks };
+  }
+
+  /* 结构化局面数据：只在 LLM 自动简报开启时构造，体积极小 */
+  function situationData() {
+    var live = activeProds();
+    return {
+      date: S.dateString(st.day), year: st.year,
+      cash: Math.round(st.cash), debt: Math.round(st.debt || 0),
+      debtRate: st.debtRate || 0.11,
+      brand: Math.round(st.brand * 10) / 10,
+      share: Math.round((st.regions[0].share || 0) * 10000) / 100,
+      capacity: st.capacity, demand: S.forecastProduction(st),
+      products: live.map(function (p) {
+        return {
+          name: p.name, price: p.price, stock: p.stock,
+          stockDays: p.lastSales > 0 ? Math.round(p.stock / p.lastSales) : 999,
+          sales: p.lastSales, stockout: p.stockoutDays,
+          rating: Math.round(p.rating), over: Math.round((p.overPrice || 0) * 100)
+        };
+      }),
+      rd: (st.rd || []).map(function (r) { return r.name + '(' + r.left + '天)'; }),
+      rdDone: !!st.pendingResearch,
+      regions: st.regions.map(function (r) { return r.id + (r.entered ? ':已进' : ':未进'); }),
+      bands: (function () {
+        var b = S.bands(st.year), cov = {};
+        live.forEach(function (p) { cov[S.bandOf(p.price, st.year).id] = 1; });
+        return b.map(function (x) { return x.name + (cov[x.id] ? '✓' : '✗'); }).join(',');
+      })()
+    };
+  }
+
+  /* 每次推进最多请求一次，同一局面 7 天内不重复；失败静默回退规则简报 */
+  function maybeLlmBrief() {
+    if (!aiCfg.brief || !llm.enabled || !llm.key) return;
+    if (st.gameOver || st.finished) return;
+    var gap = llmBriefRec && typeof llmBriefRec.day === 'number' ? st.day - llmBriefRec.day : -999;
+    if (gap <= 7) return;                       // 7 天内不重复请求（每 7 天最多一次）
+    if (llmBriefBusy) return;                   // 上一次还没回来，不并发
+    var data;
+    try { data = situationData(); } catch (e) { return; }
+    var sig = '';
+    try { sig = JSON.stringify(data); } catch (e) { return; }
+    llmBriefRec = { day: st.day, sig: sig };
+    llmBriefBusy = true;
+    try { localStorage.setItem(LLM_BRIEF_KEY, JSON.stringify(llmBriefRec)); } catch (e) {}
+
+    var sys = '你是手机模拟经营游戏的 AI 简报员。先在心里逐项评估（现金、库存产能、品牌、价位段、研发、地区、竞品、负债），再输出结论。' +
+      '只输出 JSON，不要代码块、不要解释。格式：{"brief":["一句话提醒","一句话提醒","一句话提醒"],"picks":[{"why":"为什么","act":"怎么补救"}]}。' +
+      'brief 最多 3 条、每条不超过 30 字、必须带具体数字；picks 最多 3 条。局面数据：' + JSON.stringify(data);
+    fetch(llm.baseUrl.replace(/\/$/, '') + '/chat/completions', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + llm.key },
+      body: JSON.stringify({
+        model: llm.model,
+        messages: [
+          { role: 'system', content: sys },
+          { role: 'user', content: '给本回合的简报' }
+        ],
+        temperature: 0.4
+      })
+    }).then(function (r) { return r.json(); }).then(function (j) {
+      llmBriefBusy = false;
+      var txt = j && j.choices && j.choices[0] && j.choices[0].message ? j.choices[0].message.content : '';
+      var p = parseBrief(txt);
+      if (!p) return; // 解析失败：静默回退规则简报
+      llmBrief = { list: p.brief, picks: p.picks, day: st.day };
+      if (ui.view === 'advisor') renderAll();
+    }).catch(function () { llmBriefBusy = false; /* 静默回退规则简报，不打扰推进、不弹错误 */ });
+  }
+
+  /* 快捷问题的「具体回答」：全部按当前局面数字现算 */
+  function quickAnswer(q) {
+    var rb = ruleBrief();
+    var top = rb.top;
+    function topLines() {
+      return top.map(function (p, i) {
+        return (i + 1) + '. ' + p.t + '（预计：' + (p.est || '先看数字再动手') + '）';
+      }).join('\n');
+    }
+    if (/降价|定价|价格|毛利|贵/.test(q)) {
+      var bySales = activeProds().slice().sort(function (a, b) { return (b.lastSales || 0) - (a.lastSales || 0); });
+      var p = bySales[0];
+      if (!p) return '还没有在售机型，先去「立项」发一台，再谈价格。';
+      var snap = bandSnapshot(p.price);
+      var gap = snap.avgPrice > 0 ? Math.round((p.price - snap.avgPrice) / snap.avgPrice * 100) : 0;
+      var net = netUnitPrice(p), margin = net - p.unitCost;
+      var mpct = net > 0 ? Math.round(margin / net * 100) : 0;
+      var od = p.lastSales > 0 ? Math.round(p.stock / p.lastSales) : 0;
+      var lines = '主力「' + p.name + '」¥' + comma(p.price) + '，同段均价 ¥' + comma(snap.avgPrice) +
+        '（你' + (gap >= 0 ? '高' : '低') + ' ' + Math.abs(gap) + '%）。' +
+        '渠道到手 ¥' + comma(Math.round(net)) + '，单台毛利 ¥' + comma(Math.round(margin)) + '（' + mpct + '%）。' +
+        '库存 ' + od + ' 天，口碑 ' + Math.round(p.rating) + '，日销 ' + comma(p.lastSales) + ' 台。';
+      if (margin < 0) lines += '\n毛利为负，先提价或停产——现在降 ¥300 只会亏得更快。';
+      else if (p.stockoutDays > 2) lines += '\n正在缺货 ' + p.stockoutDays + ' 天，别降，去扩产。';
+      else if (od > 45) lines += '\n库存 ' + od + ' 天压着钱，降 ¥300 约少赚 ' + m(300 * (p.lastSales || 0)) +
+        '/天换周转，降完毛利还剩 ¥' + comma(Math.round(margin - 300)) + '。';
+      else if (gap > 12) lines += '\n比均价高 ' + gap + '%，先降到均价 85%（约 ¥' + comma(Math.round(snap.avgPrice * 0.85)) + '）试两周。';
+      else lines += '\n位置正常，除非连续两周跑输预期，否则别动价。';
+      return lines + '\n\n' + topLines();
+    }
+    if (/扩产|产能|工厂|缺货|库存/.test(q)) {
+      var live2 = activeProds();
+      var fc = S.forecastProduction(st);
+      var util = st.capacity > 0 ? Math.round(fc / st.capacity * 100) : 0;
+      var soN = 0, lost = 0, worstD = 0, odN = 0;
+      live2.forEach(function (x) {
+        if (x.stockoutDays > 2) { soN++; lost += x.lostSales || 0; worstD = Math.max(worstD, x.stockoutDays); }
+        if (x.lastSales > 0 && x.stock / x.lastSales > 45) odN++;
+      });
+      return '产能 ' + comma(st.capacity) + ' 台/天，预测需求 ' + comma(fc) + ' 台/天，利用率 ' + util + '%。\n' +
+        '缺货 ' + soN + ' 款（最深 ' + worstD + ' 天，累计漏 ' + un(lost) + ' 台），积压 ' + odN + ' 款。\n' +
+        '经验法则：连续一周缺货就扩，库存超 45 天就停。扩产 2000 台/天要 ¥300 万，约一周到货。\n\n' + topLines();
+    }
+    if (/贷款|借钱|融资|负债|资金|还款/.test(q)) {
+      var cm = cashMetrics();
+      var debt = st.debt || 0, rate = st.debtRate || 0.11;
+      return '授信 ' + m(S.loanLimit(st)) + '，已用 ' + m(debt) + '，可借 ' + m(S.loanAvailable(st)) +
+        '，年化 ' + Math.round(rate * 100) + '%（每天利息 ' + m(debt * rate / 365) + '）。\n' +
+        '账上 ' + m(st.cash) + '，按净流出 ' + m(cm.netOut) + '/天能撑 ' +
+        (cm.trend > 0 ? '很久（现金流转正）' : cm.runway + ' 天') + '。\n' +
+        (debt > 0 ? '还清贷款每年省 ' + m(debt * rate) + '；现金超过负债 2.5 倍再还不迟。\n'
+          : '现在没有负债，授信占用 0%。\n') +
+        '建议只在能换来产能或研发时借，别拿来填经营窟窿。\n\n' + topLines();
+    }
+    if (/研发|技术|自研|芯片/.test(q)) {
+      var rd = st.rd || [];
+      var minL = -1;
+      rd.forEach(function (r) { if (minL < 0 || r.left < minL) minL = r.left; });
+      var partsN = 0;
+      Object.keys(st.customParts || {}).forEach(function (k) { partsN += (st.customParts[k] || []).length; });
+      return '研发中心：在研 ' + rd.length + ' 项' + (rd.length ? '（最快 ' + minL + ' 天出结果）' : '') +
+        '，已产出 ' + partsN + ' 件自研零件' + (st.pendingResearch ? '，其中 1 件等你定型' : '') + '。\n' +
+        '档位：小试 120 天 ¥' + m(D.RD_KINDS[0].base) + ' 起、重投 90 天 ×2.6、豪赌 60 天 ×6、闪电战 30 天 ×11，成功率 55%–95%。\n' +
+        '优先级：内存 > 处理器 > 影像，对综合分拉动最直接。\n\n' + topLines();
+    }
+    if (/做什么|下一步|先做|建议|方向|规划/.test(q)) {
+      return '按当前局面最该做的三件事（按价值排序）：\n' +
+        top.map(function (p, i) {
+          return (i + 1) + '. ' + p.t + '\n   ' + p.b + (p.est ? '\n   预计：' + p.est : '');
+        }).join('\n') +
+        '\n\n' + rb.dims.length + ' 维评分：' + rb.dims.map(function (d) { return d.k + ' ' + d.score; }).join(' · ') +
+        '\n（满分 100，低于 60 的维度就是当前的短板）';
+    }
+    if (/90 天|推演|预测|走势|未来/.test(q)) return aiProject();
+    if (/竞品|对手|竞争/.test(q)) {
+      var cp = compPressure();
+      var live3 = activeProds();
+      var lines2 = [];
+      if (cp.fresh.length) lines2.push('60 天内同价位段有新机：' + cp.fresh.join('、') + '。');
+      if (cp.drops.length) lines2.push('检测到降价：' + cp.drops.join('、') + '。');
+      if (!cp.fresh.length && !cp.drops.length) lines2.push('最近没有检测到同价位新机或降价（基线建立后才报降价）。');
+      var lines3 = live3.length
+        ? '你的在售 ' + live3.length + ' 款，最主力「' + live3.slice().sort(function (a, b) { return (b.lastSales || 0) - (a.lastSales || 0); })[0].name + '」。'
+        : '你还没有在售机型，先发一台再谈竞争。';
+      return lines2.join('\n') + '\n' + lines3 + '\n应对：同段被抢就先看毛利——毛利厚就跟进配置，毛利薄就守价格体系别乱动。\n\n' + topLines();
+    }
+    if (/年度目标|目标/.test(q)) {
+      var yg = st.yearGoals;
+      if (!yg) return '现在没有进行中的年度目标（跨年后会自动发新目标）。';
+      if (!yg.picked) {
+        return yg.year + ' 年度目标还没选，去概览页顶部三选一：\n' +
+          yg.options.map(function (o, i) { return (i + 1) + '. ' + o.name + '——' + o.desc + '（奖励 ' + (o.rewardCash ? m(o.rewardCash) : '') + (o.rewardBrand ? ' 品牌 +' + o.rewardBrand : '') + '）'; }).join('\n') +
+          '\n建议选最容易顺手完成的：发新机、投研发这类本来就该做的事。';
+      }
+      var g = yg.picked, cur = S.goalCur(st, g);
+      return '已选「' + g.name + '」：' + g.desc + '\n当前进度 ' + Math.round(cur) + ' / ' + g.target +
+        '（' + Math.min(100, Math.round(cur / g.target * 100)) + '%），年底自动结算。\n奖励：' +
+        (g.rewardCash ? m(g.rewardCash) : '') + (g.rewardBrand ? ' 品牌 +' + g.rewardBrand : '');
+    }
+    return localAnswer(q);
+  }
+
+  /* AI 推演：按当前局面外推未来 90 天（纯规则计算，不联网，V3.6.0） */
+  function aiProject() {
+    var prods = activeProds();
+    var u = 0, rev = 0, cogs = 0;
+    prods.forEach(function (p) {
+      var s = p.lastSales || 0;
+      u += s;
+      rev += s * netUnitPrice(p);
+      cogs += s * (p.unitCost || 0);
+    });
+    var opex = S.fixedOpex(st);
+    var dailyNet = rev - cogs - opex;
+    var cash90 = st.cash + dailyNet * 90;
+    var lines = [];
+    lines.push('90 天测算：销量约 ' + un(Math.round(u * 90)) + ' 台，营收 ' + m(rev * 90) +
+      '，扣除物料与开支后净现金变化 ' + (dailyNet >= 0 ? '+' : '') + m(dailyNet * 90) + '。');
+    lines.push('期末现金约 ' + m(cash90) + '（现在 ' + m(st.cash) + '，日均净 ' + (dailyNet >= 0 ? '+' : '−') + m(Math.abs(dailyNet)) + '）。');
+    var risks = [];
+    if (cash90 < 0) risks.push('照此走势 90 天后现金转负，先增收或砍开支');
+    var soN = 0;
+    prods.forEach(function (p) { if (p.stockoutDays > 2) soN++; });
+    if (soN) risks.push(soN + ' 款机型在缺货，越拖少卖越多');
+    if (st.brand < 40) risks.push('品牌值 ' + Math.round(st.brand) + ' 偏低，新机首发转化打折');
+    if ((st.debt || 0) > st.cash * 0.6 && st.debt > 0) risks.push('负债 ' + m(st.debt) + ' 接近现金存量，利息压力大');
+    if (!prods.length) risks.push('没有在售机型，90 天现金只会净流出');
+    lines.push(risks.length ? '风险点：' + risks.join('；') + '。' : '风险点：按当前走势 90 天内没有致命风险。');
+    var rb = ruleBrief();
+    if (rb.top && rb.top[0]) lines.push('推演结论：先做「' + rb.top[0].t + '」——' + rb.top[0].b);
+    return lines.join('\n');
+  }
+
+  /* ---------------- 战略推演卡（V3.7.0） ----------------
+   * 本地规则引擎三方案（保守/稳健/激进），有大模型 Key 时再让模型按局面重写。 */
+  function strategyScenarios() {
+    var cm = cashMetrics();
+    var rb = ruleBrief();
+    var live = activeProds();
+    var soN = 0, odN = 0;
+    live.forEach(function (p) {
+      if (p.stockoutDays > 2) soN++;
+      if (p.lastSales > 0 && p.stock / p.lastSales > 45) odN++;
+    });
+    var moves = rb.top.slice(0, 3).map(function (p) { return p.t + (p.est ? '（' + p.est + '）' : ''); });
+    while (moves.length < 3) moves.push('守住现有价格体系，别乱动');
+    var aggrOK = st.cash > 2e8 || S.loanAvailable(st) > 5e8;
+    return [
+      { name: '保守 · 收缩过冬', summary: '砍库存、保现金，等更好的窗口。',
+        moves: [
+          odN ? '先清掉 ' + odN + ' 款积压机型（降 300 元换周转）' : '维持价格体系，不主动降价',
+          '现金安全垫留 ' + m(Math.max(2e8, cm.netOut * 60)) + ' 以上',
+          '暂缓新研发与扩产，把钱花在刀刃上'
+        ],
+        risk: '增长停滞，品牌与份额可能被对手反超' },
+      { name: '稳健 · 按简报执行', summary: '跟着九维评分补短板，一步一个脚印。',
+        moves: moves,
+        risk: '节奏平缓，遇到对手价格战时反应偏慢' },
+      { name: '激进 · 借钱扩张', summary: '扩产 + 发新机 + 重投研发，抢窗口期。',
+        moves: [
+          soN ? '缺货 ' + soN + ' 款：立刻扩产 8000 台/天' : '扩产 8000 台/天，为新机铺路',
+          '本季度内发一款新机卡位（立项 → 发布）',
+          aggrOK ? '研发直接上「豪赌 / 闪电战」抢突破件' : '现金不足 2 亿，先借授信再扩张'
+        ],
+        risk: '现金消耗加快，日均净流出 ' + m(Math.max(0, cm.netOut)) + '，撑不住就回撤' }
+    ];
+  }
+
+  function parseScenarios(txt) {
+    if (!txt) return null;
+    var s = String(txt).replace(/```json/gi, '').replace(/```/g, '').trim();
+    var i = s.indexOf('{'), j = s.lastIndexOf('}');
+    if (i < 0 || j <= i) return null;
+    try {
+      var o = JSON.parse(s.slice(i, j + 1));
+      if (!o || !Array.isArray(o.scenarios)) return null;
+      var out = o.scenarios.slice(0, 3).map(function (x) {
+        if (!x || typeof x.name !== 'string') return null;
+        return {
+          name: x.name.slice(0, 20),
+          summary: String(x.summary || '').slice(0, 60),
+          moves: (Array.isArray(x.moves) ? x.moves : []).slice(0, 3).map(function (m2) { return String(m2).slice(0, 60); }),
+          risk: String(x.risk || '').slice(0, 60)
+        };
+      }).filter(Boolean);
+      return out.length ? out : null;
+    } catch (e) { return null; }
+  }
+
+  function renderStrategyModal(sc, fromLlm) {
+    var html = '<h3>战略推演 · 未来 90 天</h3>' +
+      '<p class="hint">' + (fromLlm ? '由大模型按当前局面生成' : '本地规则引擎即时生成') + '，三选一作为行动纲领（会显示在简报卡上）。</p>' +
+      '<div class="grid g-3" style="gap:10px">' + sc.map(function (s, idx) {
+        return '<div class="panel goal-card" style="padding:10px;margin:0">' +
+          '<div style="font-weight:600">' + esc(s.name) + '</div>' +
+          '<div class="hint">' + esc(s.summary) + '</div>' +
+          '<ul style="margin:6px 0 0 16px;padding:0;font-size:12px;line-height:1.7;color:var(--dim)">' +
+          (s.moves || []).map(function (x) { return '<li>' + esc(x) + '</li>'; }).join('') + '</ul>' +
+          '<div class="hint" style="margin-top:6px;color:var(--warn)">风险：' + esc(s.risk || '—') + '</div>' +
+          '<button class="btn small primary" data-action="strategy-pick" data-i="' + idx + '">采纳</button></div>';
+      }).join('') + '</div>' +
+      '<div class="modal-options"><button class="btn ghost" data-action="close">关闭</button></div>';
+    openModal(html);
+    ui._scen = sc;
+  }
+
+  function openStrategy() {
+    var sc = strategyScenarios();
+    renderStrategyModal(sc, false);
+    if (llm.enabled && llm.key) llmStrategy();
+  }
+
+  function llmStrategy() {
+    var data;
+    try { data = situationData(); } catch (e) { return; }
+    var sys = '你是手机模拟经营游戏的战略顾问。先在心里评估局面（现金、库存产能、品牌、价位段、研发、地区、竞品、负债），再给出 3 个可选战略。' +
+      '只输出 JSON，不要代码块、不要解释。格式：{"scenarios":[{"name":"≤10字方案名","summary":"≤30字一句话","moves":["动作1","动作2","动作3"],"risk":"≤30字风险"}]}。' +
+      '三个方案要有明显差异：一个保守、一个稳健、一个激进。局面数据：' + JSON.stringify(data);
+    fetch(llm.baseUrl.replace(/\/$/, '') + '/chat/completions', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + llm.key },
+      body: JSON.stringify({
+        model: llm.model,
+        messages: [
+          { role: 'system', content: sys },
+          { role: 'user', content: '给本局面的三套战略' }
+        ],
+        temperature: 0.6
+      })
+    }).then(function (r) { return r.json(); }).then(function (j) {
+      var txt = j && j.choices && j.choices[0] && j.choices[0].message ? j.choices[0].message.content : '';
+      var sc = parseScenarios(txt);
+      // 用户已关弹窗就不打扰；解析失败静默保留规则版
+      if (sc && $('modalRoot').innerHTML) renderStrategyModal(sc, true);
+    }).catch(function () { /* 静默回退规则版 */ });
+  }
+
+  PE.app.ai = {
+    cfg: aiCfg, parseBrief: parseBrief, ruleBrief: ruleBrief, evalDims: evalDims,
+    quickAnswer: quickAnswer, reminders: reminderCandidates, situation: situationData,
+    parseScenarios: parseScenarios, strategy: strategyScenarios,
+    getBrief: function () { return llmBrief; }
+  };
+  PE.app.designer = { priceCurve: priceCurve, sim: designerSim };
+
+  function viewAdvisor() {
+    var seen = {};
+    var list = buildAdvice().filter(function (a) {
+      if (seen[a.t]) return false;
+      seen[a.t] = 1;
+      return true;
+    });
+    var top = list.slice(0, 3);
+    var rest = list.slice(3);
+
+    function adviceAction(a) {
+      var t = a.t || '';
+      if (/缺货/.test(t)) return { kind: 'capacity', label: '扩产 2000' };
+      if (/库存/.test(t)) return { kind: 'pricecut', label: '降价 300' };
+      if (/现金|资金|撑不住/.test(t)) return { kind: 'loan', label: '去贷款' };
+      if (/研发/.test(t)) return { kind: 'rd', label: '去研发' };
+      if (/价位段|产品线|空白/.test(t)) return { kind: 'designer', label: '去立项' };
+      if (/价格|定价|贵/.test(t)) return { kind: 'lineup', label: '去调价' };
+      return null;
+    }
+
+    var topHtml = top.map(function (a, i) {
+      var act = adviceAction(a);
+      return '<div class="advice ' + a.tone + '"><h5>' + (i + 1) + '. ' + esc(a.t) + '</h5><p>' + esc(a.b) + '</p>' +
+        (act ? '<div class="row" style="margin-top:8px"><button class="btn small" data-action="alert-act" data-kind="' + act.kind + '">' + act.label + '</button></div>' : '') +
+        '</div>';
+    }).join('');
+    var restHtml = rest.map(function (a) {
+      var act = adviceAction(a);
+      return '<div class="advice ' + a.tone + '"><h5>' + esc(a.t) + '</h5><p>' + esc(a.b) + '</p>' +
+        (act ? '<div class="row" style="margin-top:8px"><button class="btn small" data-action="alert-act" data-kind="' + act.kind + '">' + act.label + '</button></div>' : '') +
+        '</div>';
+    }).join('');
+
+    var chat = ui.chat.map(function (c) {
+      return '<div class="bubble ' + (c.role === 'me' ? 'me' : 'ai') + '">' + esc(c.text) + '</div>';
+    }).join('');
+
+    var fc = S.forecast(st);
+    var fcBar = '';
+    if (fc) {
+      var gotN = 0;
+      Object.keys(st.customParts || {}).forEach(function (k) {
+        (st.customParts[k] || []).forEach(function (p) { if (p.breakthrough) gotN++; });
+      });
+      fcBar = '<div class="panel" style="margin-bottom:16px">' +
+        '<div class="panel-title"><span class="t">未来 30 天预测</span><span class="hint">按最近 60 天走势外推</span></div>' +
+        '<div class="kpis" style="margin-bottom:0">' +
+          '<div class="kpi"><div class="k">预计销量</div><div class="v">' + un(fc.units) + '</div><div class="s">趋势 ' + (fc.trend >= 0 ? '+' : '') + Math.round(fc.trend * 100) + '%</div></div>' +
+          '<div class="kpi"><div class="k">预计现金</div><div class="v">' + m(fc.cash) + '</div><div class="s">日均 ' + m(fc.burn) + '</div></div>' +
+          '<div class="kpi"><div class="k">当前日均销量</div><div class="v">' + comma(fc.daily) + '</div><div class="s">最近 30 天</div></div>' +
+          '<div class="kpi"><div class="k">研发中 / 成果</div><div class="v">' + (st.rd || []).length + ' / ' + gotN + '</div><div class="s">突破性零件</div></div>' +
+        '</div></div>';
+    }
+    var ev = overallEval();
+    var evBar = '<div class="panel" style="margin-bottom:16px">' +
+      '<div class="panel-title"><span class="t">总体评估</span><span class="hint">产品力 / 品牌 / 渠道 / 财务</span></div>' +
+      '<div class="row" style="align-items:center;gap:18px;margin-bottom:12px">' +
+        '<div style="font-size:38px;font-weight:800;line-height:1;color:var(--accent)">' + ev.grade + '</div>' +
+        '<div><div class="hint">综合评分</div><div style="font-size:20px;font-weight:600">' + ev.total + ' <span class="hint">/ 100</span></div></div>' +
+      '</div>' +
+      '<div class="grid g-2">' + ev.dims.map(function (d) {
+        return '<div class="stat-line"><span class="lab">' + d[0] + '</span><span class="val">' + d[1] + '</span></div>';
+      }).join('') + '</div></div>';
+
+    return renderBriefCard() + evBar + fcBar + '<div class="grid g-2" style="align-items:start">' +
+      '<div class="panel"><div class="panel-title"><span class="t">本周三件事</span><span class="hint">按紧急程度排序，共 ' + list.length + ' 条</span></div>' +
+        '<div class="row" style="margin-bottom:10px"><button class="btn small" data-action="gen-event">让顾问编一个突发事件</button>' +
+        '<button class="btn small good" data-action="ai-event">让大模型编一个</button>' +
+        '<button class="btn small primary" data-action="ai-fix">AI 一键处置</button>' +
+        '<button class="btn small" data-action="ai-project">AI 推演未来 90 天</button>' +
+        '<button class="btn small good" data-action="strategy">战略推演（三选一）</button>' +
+        '<span class="hint">基于当前规模生成，选项会真实影响经营</span></div>' +
+        topHtml +
+        (rest.length ? '<div class="divider" style="margin:12px 0"></div><div class="panel-title" style="margin:0 0 8px"><span class="hint">其它值得看一眼的</span></div>' + restHtml : '') +
+      '</div>' +
+      '<div class="panel"><div class="panel-title"><span class="t">问顾问</span><span class="hint">' + (llm.enabled ? '已接入大模型' : '本地规则模式') + '</span></div>' +
+        '<div class="chat-log" id="chatLog">' + (chat || '<div class="hint">可以问：下一步该做什么？要不要降价？现在扩产合适吗？</div>') + '</div>' +
+        '<div class="row wrap" style="gap:6px;margin-top:8px">' +
+          ['下一步该做什么？', '要不要降价？', '现在扩产合适吗？', '要不要贷款？', '研发值得投吗？', '未来 90 天会怎样？', '竞品在干什么？', '年度目标怎么选？'].map(function (q) {
+            return '<button class="btn small" data-action="ask" data-q="' + esc(q) + '">' + esc(q) + '</button>';
+          }).join('') +
+        '</div>' +
+        '<div class="chat-input"><input id="chatInput" placeholder="输入问题…"><button class="btn primary" data-action="send">发送</button></div>' +
+      '</div>' +
+    '</div>';
+  }
+
+  function localAnswer(q) {
+    var adv = buildAdvice();
+    function top3() {
+      return adv.slice(0, 3).map(function (a, i) { return (i + 1) + '. ' + a.t + '：' + a.b; }).join('\n');
+    }
+    if (/贷款|借钱|融资|负债|资金/.test(q)) {
+      return '授信上限 ' + m(S.loanLimit(st)) + '，已用 ' + m(st.debt || 0) + '，还能借 ' + m(S.loanAvailable(st)) + '。\n' +
+        '年化 ' + Math.round((st.debtRate || 0.11) * 100) + '%，按天计息、随时可还。借 1 亿一年利息约 ' + m(1e8 * (st.debtRate || 0.11)) + '。\n' +
+        '建议只在能换来产能或研发的时候借，别拿来填经营窟窿。';
+    }
+    if (/价|降价|定价/.test(q)) {
+      var p = st.products.filter(function (x) { return x.active && !x.discontinued; })[0];
+      if (p) {
+        var snap = bandSnapshot(p.price);
+        var gap = snap.avgPrice > 0 ? Math.round((p.price - snap.avgPrice) / snap.avgPrice * 100) : 0;
+        return '「' + p.name + '」现在卖 ¥' + comma(p.price) + '，同价位段均价 ¥' + comma(snap.avgPrice) +
+          '，你' + (gap >= 0 ? '高' : '低') + ' ' + Math.abs(gap) + '%。\n' +
+          '如果连续两周低于预期，先降到均价的 85% 试两周；如果已经在缺货，就别降，去加产能。\n\n' + top3();
+      }
+    }
+    if (/产能|扩产|工厂/.test(q)) {
+      var util = st.capacity > 0 ? Math.round(S.forecastProduction(st) / st.capacity * 100) : 0;
+      return '产能 ' + comma(st.capacity) + ' 台/天，当前预测需求 ' + comma(S.forecastProduction(st)) + ' 台/天，利用率 ' + util + '%。\n' +
+        '判断标准：连续一周缺货就该扩，库存超过 45 天就该停。扩产单价约 1500 元/(台·天)。';
+    }
+    if (/营销|广告|投放/.test(q)) {
+      return '营销现在每天 ' + m(st.marketing.daily) + '。边际递减很明显：\n' +
+        '日投 20 万以下几乎看不出变化，50 万开始有感受，200 万以上是旗舰打法。\n\n' + top3();
+    }
+    if (/对手|竞品|竞争/.test(q)) {
+      var top = null;
+      st.competitors.forEach(function (c) {
+        if (!c.active) return;
+        c.phones.forEach(function (cp) {
+          if (!top || cp.rawScore > top.rawScore) top = { name: c.name + ' ' + cp.name, price: cp.price, spec: cp.rawScore / S.eraMaxRaw(st.year) };
+        });
+      });
+      return (top ? '目前市场上最强的一台是 ' + top.name + '，¥' + comma(top.price) + '，综合分 ' + Math.round(top.spec * 100) + '。\n\n' : '') + top3();
+    }
+    if (/研发|自研/.test(q)) {
+      var running = (st.rd || []).length;
+      var gotN2 = 0;
+      Object.keys(st.customParts || {}).forEach(function (k) { (st.customParts[k] || []).forEach(function (p) { if (p.breakthrough) gotN2++; }); });
+      return '研发中心：进行中 ' + running + ' 个项目，已有 ' + gotN2 + ' 件突破性零件。\n' +
+        '小试 120 天、重投 90 天、豪赌 60 天，投入越大成功率越高（55%–95%）。\n' +
+        '优先级建议：内存 > 处理器 > 影像，因为内存对综合分的拉动最直接。\n\n' + top3();
+    }
+    if (/机型|产品线|还要出|再出|出新/.test(q)) {
+      var bd2 = S.bands(st.year);
+      var active2 = st.products.filter(function (p) { return p.active && !p.discontinued; });
+      var cov = {};
+      active2.forEach(function (p) { cov[S.bandOf(p.price, st.year).id] = true; });
+      var miss = bd2.filter(function (b) { return !cov[b.id]; });
+      var lines = '你现在有 ' + active2.length + ' 款在售，覆盖 ' + (bd2.length - miss.length) + '/' + bd2.length + ' 个价位段。\n';
+      if (miss.length) {
+        lines += '空着的是：' + miss.map(function (b) {
+          return b.name + '（' + (b.max === Infinity ? '¥' + comma(S.refPrice(st.year) * 0.7) + ' 以上' : '<¥' + comma(b.max)) + '）';
+        }).join('、') + '。\n';
+        lines += '建议先补「' + miss[0].name + '」，这个段位的容量是 ' + Math.round(miss[0].share * 100) + '%，一款能打的机器就能站住。\n';
+      } else {
+        lines += '五个价位段都有人守，接下来该考虑的是换代节奏而不是铺货。\n';
+      }
+      lines += '同类相食要小心：同价位两款机同时卖，销量会分掉，但覆盖面更宽。\n\n' + top3();
+      return lines;
+    }
+    if (/对手|竞品|竞争/.test(q)) {
+      var mine = st.products.filter(function (p) { return p.active && !p.discontinued; })
+        .sort(function (a, b) { return (b.lastSales || 0) - (a.lastSales || 0); })[0];
+      var lines2 = '';
+      if (mine) {
+        var bandId = S.bandOf(mine.price, st.year).id;
+        var rivals = st.competitors.filter(function (c) {
+          return c.active && c.phones.some(function (cp) { return S.bandOf(cp.price, st.year).id === bandId; });
+        }).slice(0, 3);
+        lines2 = '你的主力「' + mine.name + '」在 ' + S.bandOf(mine.price, st.year).name + ' 档（¥' + comma(mine.price) + '）。\n';
+        lines2 += rivals.length
+          ? '同档对手：' + rivals.map(function (c) { return c.name + '（品牌 ' + Math.round(c.aware * 100) + '）'; }).join('、') + '。\n'
+          : '这个档位暂时没有强势对手，是机会窗口。\n';
+        var strongest = st.competitors.filter(function (c) { return c.active; })
+          .sort(function (a, b) { return b.tier - a.tier; })[0];
+        if (strongest) lines2 += '整体最强的还是 ' + strongest.name + '，实力 ' + Math.round(strongest.tier * 100) + '。\n';
+      }
+      return lines2 + '\n' + top3();
+    }
+    if (/子品牌|海外/.test(q)) {
+      var subs = st.subBrands || [];
+      if (!subs.length) return '还没有子品牌。主品牌值 ' + Math.round(st.brand) + '，开性价比子品牌需要 28，海外子品牌需要 38。';
+      return subs.map(function (s) {
+        return '「' + s.name + '」品牌值 ' + s.brand.toFixed(0) + '，价位上限 ¥' + comma(S.refPrice(st.year) * s.priceCap) + (s.overseas ? '（只做海外）' : '');
+      }).join('\n') + '\n\n' + top3();
+    }
+    return top3();
+  }
+
+  function aiEvent() {
+    if (!llm.enabled || !llm.key) { toast('需要先在「设置」里打开大模型并填 Key'); return; }
+    if (st.pendingEvent) { showEvent(); return; }
+    var ctx = '你在为手机模拟经营游戏生成一个随机事件。当前：' + st.year + ' 年，品牌值 ' + Math.round(st.brand) +
+      '，现金 ' + m(st.cash) + '，在售 ' + st.products.filter(function (p) { return p.active; }).length + ' 款。';
+    var sys = ctx + '\n只输出 JSON，不要任何解释或代码块。格式：' +
+      '{"title":"标题(20字内)","text":"事件描述(120字内)","options":[{"label":"选项(15字内)","effect":{"cash":-10000000,"brand":-2}}]}。' +
+      'effect 可用字段：cash(元,可负)、brand(点,可负)、demandHit(天数)、costUp(天数)、costDown(天数)、hype(0~0.4)、priceCut(元)。' +
+      '给 2-3 个选项，金额在几千万级别，符合手机行业的真实处境。';
+
+    ui.chat.push({ role: 'ai', text: '正在让大模型构思一个事件…' });
+    renderAll();
+
+    fetch(llm.baseUrl.replace(/\/$/, '') + '/chat/completions', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + llm.key },
+      body: JSON.stringify({
+        model: llm.model,
+        messages: [{ role: 'system', content: sys }, { role: 'user', content: '给一个事件' }],
+        temperature: 1.0
+      })
+    }).then(function (r) { return r.json(); }).then(function (j) {
+      var txt = j.choices && j.choices[0] && j.choices[0].message ? j.choices[0].message.content : '';
+      var a = txt.indexOf('{'), b = txt.lastIndexOf('}');
+      var obj = null;
+      if (a >= 0 && b > a) { try { obj = JSON.parse(txt.slice(a, b + 1)); } catch (e) { obj = null; } }
+      ui.chat.pop();
+      if (!obj || !S.setCustomEvent(st, obj)) {
+        toast('大模型返回格式不对，改用内置事件');
+        S.genEvent(st);
+      }
+      save(); renderAll(); showEvent();
+    }).catch(function (err) {
+      ui.chat.pop();
+      toast('调用失败，改用内置事件');
+      S.genEvent(st);
+      save(); renderAll(); showEvent();
+      console.warn(err);
+    });
+  }
+
+  function sendChat() {
+    var input = $('chatInput');
+    if (!input) return;
+    var q = input.value.trim();
+    if (!q) return;
+    input.value = '';
+    ui.chat.push({ role: 'me', text: q });
+    renderAll();
+
+    if (!llm.enabled || !llm.key) {
+      ui.chat.push({ role: 'ai', text: localAnswer(q) });
+      renderAll();
+      scrollChat();
+      return;
+    }
+    ui.chat.push({ role: 'ai', text: '……' });
+    renderAll();
+    scrollChat();
+
+    var ctx = '你现在是一款手机模拟经营游戏的顾问。先在心里按维度评估一遍（现金跑道、库存与产能、品牌、价位段覆盖、研发进度、地区机会、竞品动作、负债利息），再回答。' +
+      '回答用简体中文，200 字以内，至少给出两个带具体数字的判断，不要空话。局面数据（JSON）：' +
+      JSON.stringify(situationData());
+
+    fetch(llm.baseUrl.replace(/\/$/, '') + '/chat/completions', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + llm.key },
+      body: JSON.stringify({
+        model: llm.model,
+        messages: [
+          { role: 'system', content: ctx },
+          { role: 'user', content: q }
+        ],
+        temperature: 0.8
+      })
+    }).then(function (r) { return r.json(); }).then(function (j) {
+      var txt = j.choices && j.choices[0] && j.choices[0].message ? j.choices[0].message.content : '接口返回异常：' + JSON.stringify(j).slice(0, 120);
+      ui.chat[ui.chat.length - 1].text = txt;
+      renderAll();
+      scrollChat();
+    }).catch(function (err) {
+      ui.chat[ui.chat.length - 1].text = '调用失败：' + err.message + '\n（双击 html 打开时浏览器可能拦截跨域请求，可以用 python -m http.server 起个本地服务再试）';
+      renderAll();
+      scrollChat();
+    });
+  }
+
+  function scrollChat() {
+    var el = $('chatLog');
+    if (el) el.scrollTop = el.scrollHeight;
+  }
+
+  /* ---------------- 设置 / 帮助 ---------------- */
+  /* ---------------- 战绩卡（V3.5.0） ----------------
+   * canvas 画一张品牌战绩图，toDataURL 后触发下载。jsdom 的 canvas 是桩时降级为不抛错。 */
+  function makeScorecard() {
+    if (!st) return null;
+    try {
+      var cv = document.createElement('canvas');
+      cv.width = 680; cv.height = 400;
+      var c = cv.getContext && cv.getContext('2d');
+      if (!c) { toast('战绩卡生成失败：当前环境不支持画布'); return null; }
+      c.fillStyle = '#0b1220'; c.fillRect(0, 0, 680, 400);
+      c.fillStyle = '#4ea1ff'; c.fillRect(0, 0, 680, 6);
+      c.fillStyle = '#e6edf5'; c.font = 'bold 30px sans-serif';
+      c.fillText(st.brandName + ' · 战绩卡', 36, 64);
+      c.fillStyle = '#8b98aa'; c.font = '15px sans-serif';
+      c.fillText(D.VERSION + ' · ' + S.dateString(st.day) + ' · ' + (st.difficulty ? st.difficulty.name : ''), 36, 92);
+      var rows = [
+        ['年份', st.year + ' 年'],
+        ['现金', m(st.cash)],
+        ['品牌值', st.brand.toFixed(1)],
+        ['累计销量', un(st.stats.units) + ' 台'],
+        ['发布机型', st.stats.launched + ' 款'],
+        ['达成成就', (st.milestones || []).length + ' / ' + D.MILESTONES.length]
+      ];
+      var y = 148;
+      rows.forEach(function (r) {
+        c.fillStyle = '#8b98aa'; c.font = '16px sans-serif'; c.fillText(r[0], 40, y);
+        c.fillStyle = '#e6edf5'; c.font = 'bold 24px sans-serif'; c.fillText(String(r[1]), 220, y);
+        y += 40;
+      });
+      c.fillStyle = '#4ea1ff'; c.fillRect(36, 372, 608, 2);
+      var url = cv.toDataURL('image/png');
+      ui.lastCard = url || '';
+      if (!url || String(url).indexOf('data:image') !== 0) {
+        toast('战绩卡生成失败：当前环境不支持画布导出');
+        return null;
+      }
+      var a = document.createElement('a');
+      a.href = url;
+      a.download = '战绩卡-' + st.brandName + '-' + st.year + '.png';
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      toast('战绩卡已生成，开始下载');
+      return url;
+    } catch (e) {
+      toast('战绩卡生成失败：' + (e && e.message));
+      return null;
+    }
+  }
+
+  function viewSettings() {
+    return '<div class="grid g-2" style="align-items:start">' +
+      '<div class="panel"><div class="panel-title"><span class="t">存档</span></div>' +
+        '<div class="row wrap" style="gap:8px">' +
+          '<button class="btn" data-action="save">立即保存</button>' +
+          '<button class="btn" data-action="export">导出文件</button>' +
+          '<button class="btn" data-action="import">导入文件</button>' +
+          '<button class="btn" data-action="save-code">生成存档码</button>' +
+          '<button class="btn" data-action="import-code-open">从存档码导入</button>' +
+          '<button class="btn good" data-action="scorecard">生成战绩卡</button>' +
+          '<button class="btn danger" data-action="newgame">新开一局</button>' +
+        '</div>' +
+        '<p class="hint" style="margin-top:12px">存档保存在浏览器 localStorage，每天推进时自动保存。换设备用「存档码」复制粘贴，或导出 JSON 文件。</p>' +
+      '</div>' +
+      '<div class="panel"><div class="panel-title"><span class="t">对手策略</span><span class="hint">开局后也能随时改</span></div>' +
+        '<label class="row" style="gap:10px;align-items:flex-start;cursor:pointer;padding:8px 10px;border:1px solid var(--line);border-radius:10px;background:var(--panel-2)">' +
+          '<input type="checkbox" id="counterOn"' + (st.rivalCounterplay === false ? '' : ' checked') +
+          (st.aiRivals ? '' : ' disabled') + ' style="margin-top:3px">' +
+          '<span><b>对手反制（活的对手）</b><span class="hint" style="display:block">竞品按性格针对你：发动价格战、发对标机、提前发布、技术发布会等，「行业情报」会显示它们的性格。关掉后对手只按自己的节奏发新机，适合「平行宇宙」安静经营。' +
+          (st.aiRivals ? '' : '<b style="color:var(--warn)">（竞品 AI 策略为关，此项不生效）</b>') + '</span></span>' +
+        '</label>' +
+        '<div class="stat-list" style="margin-top:10px">' +
+          statLine('竞品 AI 策略（开局选项）', st.aiRivals ? '开' : '关', st.aiRivals ? '' : 'warn') +
+          statLine('对手反制', st.rivalCounterplay === false ? '关' : '开', st.rivalCounterplay === false ? 'warn' : 'good') +
+        '</div>' +
+      '</div>' +
+      '<div class="panel"><div class="panel-title"><span class="t">成就</span><span class="hint">' +
+        (st.milestones || []).length + ' / ' + D.MILESTONES.length + ' 已达成</span></div>' +
+        D.MILESTONES.map(function (mm) {
+          var done = (st.milestones || []).indexOf(mm.id) >= 0;
+          return '<div class="stat-line ach-row"><span class="lab">' + (done ? '✓ ' : '○ ') + esc(mm.name) +
+            ' <span class="hint">' + esc(mm.desc) + '</span></span>' +
+            '<span class="val ' + (done ? 'good' : '') + '">' + (done ? '已达成' : '未达成') + '</span></div>';
+        }).join('') +
+      '</div>' +
+      '<div class="panel"><div class="panel-title"><span class="t">天降馅饼</span><span class="hint">按当前估值直接补现金</span></div>' +
+        '<p class="hint">不换难度、不影响成就，就是有人愿意给你钱。玩崩了可以从这里续上。</p>' +
+        '<div class="stat-list">' +
+          statLine('当前估值', m(S.valuation(st)), '') +
+          statLine('已领次数', (st.mannaUsed || 0) + ' 次', '') +
+        '</div>' +
+        '<div class="row wrap" style="gap:8px;margin-top:10px">' +
+          '<button class="btn" data-action="manna" data-pct="0.05">补 5%</button>' +
+          '<button class="btn" data-action="manna" data-pct="0.1">补 10%</button>' +
+          '<button class="btn" data-action="manna" data-pct="0.25">补 25%</button>' +
+        '</div>' +
+      '</div>' +
+      '<div class="panel"><div class="panel-title"><span class="t">版本存档</span><span class="hint">最近 6 个，发布/改款前自动记录</span></div>' +
+        '<div class="row" style="margin-bottom:10px"><button class="btn small" data-action="snapshot">立即存档</button></div>' +
+        (function () {
+          var list = loadSnaps();
+          if (!list.length) return '<div class="hint">还没有存档。发布第一款手机时会自动记录。</div>';
+          return list.map(function (s, i) {
+            return '<div class="stat-line" style="margin-bottom:6px"><span class="lab">' + esc(s.date) + ' · ' + esc(s.label) +
+              '</span><span class="val"><button class="btn small" data-action="restore" data-i="' + i + '">回档</button></span></div>';
+          }).join('');
+        })() +
+      '</div>' +
+      '<div class="panel"><div class="panel-title"><span class="t">挑战码</span><span class="hint">同种子对战</span></div>' +
+        '<p class="hint">把链接发给朋友，他打开后是同一个市场（同样的随机数、难度、出身、调性）。各玩各的，最后比品牌值和累计销量。</p>' +
+        '<div class="stat-list">' + statLine('当前种子', String(st.seed), '') + '</div>' +
+        '<button class="btn" style="margin-top:10px" data-action="challenge-code">生成挑战码</button>' +
+      '</div>' +
+      '<div class="panel"><div class="panel-title"><span class="t">AI 顾问</span></div>' +
+        '<div class="stat-list">' + statLine('当前模式', llm.enabled ? '大模型' : '本地规则', '') + '</div>' +
+        '<label class="row" style="gap:10px;align-items:flex-start;cursor:pointer;padding:8px 10px;border:1px solid var(--line);border-radius:10px;background:var(--panel-2);margin-top:10px">' +
+          '<input type="checkbox" id="aiRemindOn"' + (aiCfg.remind ? ' checked' : '') + ' style="margin-top:3px">' +
+          '<span><b>AI 自动提醒</b><span class="hint" style="display:block">推进时按条件提示：现金断供、缺货、研发待定型、竞品新机/降价、海外可进、子品牌超价、利息吃紧与提前还款。每次最多 2 条，同条件 30 天内不重复。</span></span>' +
+        '</label>' +
+        '<label class="row" style="gap:10px;align-items:flex-start;cursor:pointer;padding:8px 10px;border:1px solid var(--line);border-radius:10px;background:var(--panel-2);margin-top:8px">' +
+          '<input type="checkbox" id="aiBriefOn"' + (aiCfg.brief ? ' checked' : '') + ' style="margin-top:3px">' +
+          '<span><b>AI 自动简报（LLM）</b><span class="hint" style="display:block">开启大模型并填 Key 后，每次推进自动要一段 3 条以内的简报，显示在顾问页顶部；失败静默回退规则简报，同一局面 7 天内不重复请求。</span></span>' +
+        '</label>' +
+        '<label class="field" style="margin-top:10px"><span class="field-label">开关</span>' +
+          '<select id="llmOn"><option value="0"' + (!llm.enabled ? ' selected' : '') + '>关闭（本地规则）</option>' +
+          '<option value="1"' + (llm.enabled ? ' selected' : '') + '>开启（OpenAI 兼容接口）</option></select></label>' +
+        '<label class="field" style="margin-top:10px"><span class="field-label">Base URL</span><input id="llmUrl" type="text" value="' + esc(llm.baseUrl) + '"></label>' +
+        '<label class="field" style="margin-top:10px"><span class="field-label">API Key</span><input id="llmKey" type="password" value="' + esc(llm.key) + '"></label>' +
+        '<label class="field" style="margin-top:10px"><span class="field-label">模型</span><input id="llmModel" type="text" value="' + esc(llm.model) + '"></label>' +
+        '<button class="btn" style="margin-top:10px" data-action="save-llm">保存</button>' +
+        '<p class="hint" style="margin-top:10px">Key 只存在本机浏览器。双击打开 html 时，浏览器可能因为跨域拦截请求；需要真实调用可以用本地服务器打开。</p>' +
+      '</div>' +
+    '</div>';
+  }
+
+  function viewHelp() {
+    var hi = st ? (st.day % D.HINTS.length) : 0;
+    var tips = [];
+    for (var ti = 0; ti < 3; ti++) tips.push(D.HINTS[(hi + ti) % D.HINTS.length]);
+    return '<div class="panel" style="max-width:820px"><div class="panel-title"><span class="t">怎么玩</span></div>' +
+      '<p class="muted">你是一家 2010 年成立的手机公司。目标：活到 2027 年，并且让品牌站上第一梯队。</p>' +
+      '<div class="stat-list" style="margin-top:12px;gap:12px">' +
+        '<div><b>1. 立项</b><div class="hint">先选品类（直板 / 平板 / 游戏机 / 折叠），再选芯片、屏幕、相机、电池、材质和特性。右边实时算成本、厚度、重量和预估日销。价格定得越低于同价位对手，首发越容易起量。</div></div>' +
+        '<div><b>2. 推进</b><div class="hint">每回合推进 N 天（1–7 天、15 天、30 天）。每天都会按真实需求模型结算销量、现金流和口碑。断货、舆情、价格战会打断快进，市场波动只会出现在新闻里。</div></div>' +
+        '<div><b>3. 产能</b><div class="hint">销量上限由产能决定。缺货会漏单，库存积压会压现金。看「日销」和「库存」两个数就够了。</div></div>' +
+        '<div><b>4. 口碑</b><div class="hint">口碑由「同价位性价比 + 品牌 + 短板」决定。发热、内存小、电池小都会扣分。口碑会反过来影响品牌值。</div></div>' +
+        '<div><b>5. 品牌与子品牌</b><div class="hint">主品牌决定你的调性。想打低价市场又不想拉低主品牌，可以开子品牌——它有独立的品牌值和受众，但一样要花钱养。</div></div>' +
+        '<div><b>6. 生存</b><div class="hint">现金跌破授信会触发资金危机。接受注资、裁员收缩都能活下来，但都有代价。</div></div>' +
+      '</div>' +
+      '<p class="hint" style="margin-top:16px">快捷键：空格推进一回合，Esc 关闭弹窗。</p>' +
+      '<div class="divider" style="margin:14px 0"></div>' +
+      '<div class="panel-title" style="margin:0 0 8px"><span class="hint">💡 小贴士（每天轮换）</span></div>' +
+      tips.map(function (t) { return '<div class="hint" style="margin-bottom:4px">· ' + esc(t) + '</div>'; }).join('') +
+    '</div>';
+  }
+
+  function viewGameOver() {
+    var g = st.gameOver;
+    return '<div class="over-screen"><div>' +
+      '<h2>公司清算</h2>' +
+      '<p class="muted">' + esc(g.reason) + '</p>' +
+      '<div class="panel" style="display:inline-block;text-align:left;margin-top:16px">' +
+        statLine('经营天数', comma(st.day) + ' 天', '') +
+        statLine('累计销量', un(st.stats.units) + ' 台', '') +
+        statLine('累计营收', m(st.stats.revenue), '') +
+        statLine('发布机型', st.stats.launched + ' 款', '') +
+        statLine('最高月销', un(st.stats.bestMonth) + ' 台', '') +
+      '</div>' +
+      '<div style="margin-top:20px"><button class="btn primary" data-action="newgame">重新开始</button></div>' +
+    '</div></div>';
+  }
+
+  function viewFinish() {
+    var grade = st.brand >= 85 ? 'S' : st.brand >= 70 ? 'A' : st.brand >= 55 ? 'B' : st.brand >= 35 ? 'C' : 'D';
+    var word = {
+      S: '你成了这个行业绕不开的名字。发布会还没开，热搜已经预定。',
+      A: '一线品牌，稳坐牌桌。别人出牌之前，会先看你的动作。',
+      B: '活得不错。有稳定的用户群，也有被替代的风险。',
+      C: '还在牌桌上，但桌子越来越挤。',
+      D: '坚持到了最后一天，虽然规模不大，但至少没倒下。'
+    }[grade];
+    return '<div class="over-screen"><div>' +
+      '<div class="start-kicker">2027 · 收官</div>' +
+      '<h2>品牌评级 ' + grade + '</h2>' +
+      '<p class="muted">' + esc(word) + '</p>' +
+      '<div class="panel" style="display:inline-block;text-align:left;margin-top:18px;min-width:360px">' +
+        statLine('经营天数', comma(st.day) + ' 天', '') +
+        statLine('最终品牌值', st.brand.toFixed(1), 'good') +
+        statLine('累计销量', un(st.stats.units) + ' 台', '') +
+        statLine('累计营收', m(st.stats.revenue), '') +
+        statLine('发布机型', st.stats.launched + ' 款', '') +
+        statLine('最高中国份额', pct(st.stats.bestShare), '') +
+        statLine('最高单月销量', un(st.stats.bestMonth) + ' 台', '') +
+        statLine('达成成就', st.milestones.length + ' / ' + D.MILESTONES.length, '') +
+      '</div>' +
+      '<div style="margin-top:20px"><button class="btn primary" data-action="newgame">再来一局</button></div>' +
+    '</div></div>';
+  }
+
+  /* ---------------- 渲染 ---------------- */
+  function renderAll() {
+    if (ui.view !== 'designer') ui.delta = null;
+    renderTop();
+    renderRail();
+    var v = $('view');
+    var html = '';
+    try {
+      if (ui.view === 'dash') html = viewDash();
+      else if (ui.view === 'designer') html = viewDesigner();
+      else if (ui.view === 'rd') html = viewResearch();
+      else if (ui.view === 'lineup') html = viewLineup();
+      else if (ui.view === 'market') html = viewMarket();
+      else if (ui.view === 'brand') html = viewBrand();
+      else if (ui.view === 'reviews') html = viewReviews();
+      else if (ui.view === 'advisor') html = viewAdvisor();
+      else if (ui.view === 'settings') html = viewSettings();
+      else if (ui.view === 'about') html = viewAbout();
+      else if (ui.view === 'help') html = viewHelp();
+    } catch (e) {
+      html = '<div class="panel">渲染出错：' + esc(e.message) + '</div>';
+      console.error(e);
+    }
+    v.innerHTML = html;
+    renderTicker();
+    requestAnimationFrame(drawCharts);
+  }
+
+  function drawCharts() {
+    if (ui.view === 'designer') { drawPriceChart(); return; }   // V3.8.0 价格模拟器
+    if (ui.view !== 'dash' || !st) return;
+    var h = st.history.slice(-180);
+    drawChart($('chartSales'), h.map(function (x) { return { y: x.sales }; }), '#4ea1ff', { zero: true, fmt: function (v) { return Math.round(v) + ''; } });
+    drawChart($('chartCash'), h.map(function (x) { return { y: x.cash }; }), '#3ddc97', { fmt: function (v) { return m(v); } });
+  }
+
+  function renderTicker() {
+    if (!st) return;
+    var items = st.news.slice(0, 3).map(function (x) { return '<span><b>' + S.dateString(x.day) + '</b> ' + esc(x.text) + '</span>'; });
+    $('ticker').innerHTML = items.join('') || '<span class="hint">…</span>';
+  }
+
+  /* ---------------- 推进 ---------------- */
+  function showResearchModal() {
+    var pr = st.pendingResearch;
+    if (!pr) return;
+    var part = (st.customParts[pr.kind] || []).filter(function (p) { return p.id === pr.id; })[0];
+    if (!part) { st.pendingResearch = null; return; }
+    var spec = [];
+    if (part.perf) spec.push('性能 ' + part.perf);
+    if (part.score) spec.push('评分 ' + part.score);
+    if (part.mah) spec.push(part.mah + 'mAh');
+    if (part.wow) spec.push('特性加分 ' + part.wow);
+    if (part.gb) spec.push(part.gb + 'GB');
+    openModal('<h3>自研成果定型</h3>' +
+      '<p><b>' + esc(part.name) + '</b>（' + part.year + ' 年）<br>' +
+      '<span class="hint">' + esc(spec.join(' · ')) + ' · 成本 ¥' + (part.cost || 0) + '</span></p>' +
+      '<p class="hint">这是你的独门零件，定型后改不了。三条路线：</p>' +
+      '<div class="modal-options" style="grid-template-columns:1fr 1fr 1fr">' +
+        '<button class="btn small" data-action="rd-tune" data-mode="perf">性能取向<br><span class="hint">属性 +22%<br>成本 +32%</span></button>' +
+        '<button class="btn small primary" data-action="rd-tune" data-mode="std">均衡<br><span class="hint">保持原样</span></button>' +
+        '<button class="btn small" data-action="rd-tune" data-mode="cost">成本取向<br><span class="hint">属性 -14%<br>成本 -28%</span></button>' +
+      '</div>');
+  }
+
+  function advance() {
+    if (ui.busy || !st) return;
+    if (st.pendingEvent) { showEvent(); return; }
+    ui.busy = true;
+    var unitsBefore = st.stats.units;
+    var cashBefore = st.cash;
+    var res = S.advance(st, ui.pace);
+    ui.busy = false;
+    // 结局画面只在概览页渲染：无论当前在哪个页面，出结局都切回概览
+    if (st.gameOver || st.finished) ui.view = 'dash';
+    // V3.4.0：推进后的自动提醒 + LLM 自动简报（都在存档之前写状态，避免额外序列化）
+    var aiMsg = null;
+    if (!st.gameOver && !st.finished && !st.pendingEvent && !st.pendingResearch) {
+      aiMsg = aiAdvanceChecks();
+      maybeLlmBrief();
+    }
+    save();
+    renderAll();
+    if (st.gameOver) return;
+    if (st.finished) return;
+    if (st.pendingEvent) { showEvent(); return; }
+    if (st.pendingResearch) { showResearchModal(); return; }
+    var dUnits = st.stats.units - unitsBefore;
+    var dCash = st.cash - cashBefore;
+    toast('推进 ' + res.days + ' 天：卖出 ' + un(dUnits) + ' 台 · 现金 ' + (dCash >= 0 ? '+' : '') + m(dCash));
+    if (aiMsg) toast('AI 提醒：' + aiMsg);
+  }
+
+  function showEvent() {
+    var pe = st.pendingEvent;
+    if (!pe) return;
+    var html = '<h3>' + esc(pe.title) + '</h3><p>' + esc(pe.text) + '</p><div class="modal-options">' +
+      pe.options.map(function (o, i) {
+        return '<button class="btn" data-action="resolve" data-idx="' + i + '">' + esc(o.label) + '</button>';
+      }).join('') + '</div>';
+    openModal(html);
+  }
+
+  function resolveEvent(idx) {
+    var msg = S.resolveEvent(st, idx);
+    closeModal();
+    if (st.gameOver || st.finished) ui.view = 'dash';
+    save();
+    renderAll();
+    if (msg) toast(msg);
+    if (st.gameOver) setTimeout(function () { toast('公司倒闭了。'); }, 300);
+  }
+
+  /* ---------------- 操作 ---------------- */
+  function handleAction(a, el) {
+    var id = el.dataset.id;
+    if (a === 'go') { ui.view = el.dataset.view; renderAll(); return; }
+    if (a === 'advance') { advance(); return; }
+    if (a === 'undo') {
+      if (!ui.draft || !ui.undo || !ui.undo.length) return;
+      ui.draft = ui.undo.pop();
+      ui.delta = null;
+      inputSnap = null;
+      renderAll();
+      toast('已撤销');
+      return;
+    }
+    if (a === 'pick') {
+      var g = el.dataset.group;
+      if (!ui.draft) return;
+      pushUndo();
+      var beforePick = draftStat();
+      ui.draft.spec[g] = el.dataset.id;
+      if (g === 'form') {
+        var pool = screenPool(el.dataset.id);
+        if (pool.length && !pool.some(function (c) { return c.id === ui.draft.spec.scr; })) {
+          ui.draft.spec.scr = pool[pool.length - 1].id;
+        }
+      }
+      if ((g === 'ram' || g === 'sto') && ui.draft.skus && ui.draft.skus[0]) {
+        ui.draft.skus[0][g] = el.dataset.id;
+      }
+      if (g === 'lightness') ui.draft.spec.lightness = el.dataset.id;
+      applyDelta(pickLabel(g), beforePick);
+      renderAll();
+      return;
+    }
+    if (a === 'channel') {
+      if (!st || !el.dataset.id) return;
+      if (D.CHANNELS.filter(function (x) { return x.id === el.dataset.id; })[0].year > st.year) { toast('还没到开放的年份'); return; }
+      if (!S.setChannel(st, el.dataset.id)) return;
+      save();
+      renderAll();
+      toast('渠道切换为「' + S.channel(st).name + '」');
+      return;
+    }
+    if (a === 'ai-price') {
+      if (!ui.draft) return;
+      var stt = S.phoneStats(ui.draft.spec, st.year, S.modifiers(st, ui.draft.brandId), st);
+      if (!stt) { toast('参数不完整'); return; }
+      var costU = stt.bom * st.difficulty.cost * st.origin.supply + 60;
+      var brandK = 1 + Math.max(-0.25, Math.min(0.6, (st.brand - 45) / 160));
+      var refP = S.refPrice(st.year);
+      var sug = costU * (1.42 + brandK * 0.35);
+      sug = Math.max(refP * 0.55, Math.min(refP * 1.9, sug));
+      sug = Math.round(sug / 100) * 100 - 1;
+      pushUndo();
+      syncPriceToSkus(sug);
+      ui.draft.price = sug;
+      renderAll();
+      toast('建议定价 ¥' + comma(sug) + '（成本 ¥' + comma(Math.round(costU)) + '，品牌系数 ' + brandK.toFixed(2) + '）');
+      return;
+    }
+    if (a === 'extras-warranty') {
+      if (!ui.draft) return;
+      pushUndo();
+      ui.draft.extras.warranty = Number(el.dataset.n);
+      renderAll();
+      return;
+    }
+    if (a === 'extras-care') {
+      if (!ui.draft) return;
+      pushUndo();
+      ui.draft.extras.care = !ui.draft.extras.care;
+      renderAll();
+      return;
+    }
+    if (a === 'pick-color') {                      // 自定义配色（V3.5.0）
+      if (!ui.draft || !el.dataset.id) return;
+      pushUndo();
+      ui.draft.spec.color = el.dataset.id;
+      renderAll();
+      return;
+    }
+    if (a === 'sellpoint') {                       // 卖点定位多选（V3.5.0）
+      if (!ui.draft) return;
+      pushUndo();
+      var spArr = ui.draft.spec.sellpoints || (ui.draft.spec.sellpoints = []);
+      var spId = el.dataset.id;
+      var spIx = spArr.indexOf(spId);
+      if (spIx >= 0) spArr.splice(spIx, 1);
+      else {
+        spArr.push(spId);
+        if (spArr.length > 3) { spArr.shift(); toast('卖点最多 3 个，已踢掉最早选的那个'); }
+      }
+      renderAll();
+      return;
+    }
+    if (a === 'extra-acc') {                       // 配件包勾选（V3.5.0）
+      if (!ui.draft) return;
+      if (!ui.draft.extras.accessories) ui.draft.extras.accessories = [];
+      pushUndo();
+      var accArr = ui.draft.extras.accessories;
+      var accIx = accArr.indexOf(el.dataset.id);
+      if (accIx >= 0) accArr.splice(accIx, 1); else accArr.push(el.dataset.id);
+      renderAll();
+      return;
+    }
+    if (a === 'promo') { askPromo(id); return; }
+    if (a === 'promo-set') {
+      var promoRes = S.startPromo(st, el.dataset.id, Number(el.dataset.days), Number(el.dataset.rate));
+      closeModal();
+      if (!promoRes.ok) { toast(promoRes.msg); return; }
+      save(); renderAll(); toast(promoRes.msg);
+      return;
+    }
+    if (a === 'promo-cancel') {
+      var cancelRes = S.cancelPromo(st, id);
+      if (!cancelRes.ok) { toast(cancelRes.msg); return; }
+      save(); renderAll(); closeModal(); toast(cancelRes.msg);
+      return;
+    }
+    if (a === 'scorecard') { makeScorecard(); return; }
+    if (a === 'design-tab') { ui.designTab = el.dataset.id; renderAll(); return; }
+    if (a === 'fit-custom') { applyBestCustom(); return; }
+    if (a === 'detail') { showProductDetail(id); return; }
+    if (a === 'design-sub') { if (!ui.designSub) ui.designSub = {}; ui.designSub[ui.designTab] = el.dataset.id; renderAll(); return; }
+    if (a === 'part-tier') {
+      if (!ui.partTier) ui.partTier = {};
+      ui.partTier[el.dataset.group] = el.dataset.tier;
+      renderAll();
+      return;
+    }
+    if (a === 'lens') {
+      if (!ui.draft) return;
+      pushUndo();
+      var beforeLens = draftStat();
+      var arr2 = ui.draft.spec.lenses || (ui.draft.spec.lenses = []);
+      var li = arr2.indexOf(el.dataset.id);
+      if (li >= 0) arr2.splice(li, 1); else arr2.push(el.dataset.id);
+      applyDelta('副摄变更', beforeLens);
+      renderAll();
+      return;
+    }
+    if (a === 'add-sku') {
+      if (!ui.draft || !ui.draft.skus) return;
+      if (ui.draft.skus.length >= 5) { toast('最多 5 个版本'); return; }
+      pushUndo();
+      var last = ui.draft.skus[ui.draft.skus.length - 1];
+      var stos = S.available(D.STORAGES, st.year);
+      var si = -1;
+      for (var q = 0; q < stos.length; q++) if (stos[q].id === last.sto) si = q;
+      var nextSto = stos[Math.min(stos.length - 1, Math.max(0, si + 1))].id;
+      ui.draft.skus.push({ ram: last.ram, sto: nextSto, price: Math.round(last.price * 1.15 / 50) * 50 - 1, tag: '自定义' });
+      syncPriceFromSkus();
+      renderAll();
+      return;
+    }
+    if (a === 'del-sku') {
+      if (!ui.draft || !ui.draft.skus || ui.draft.skus.length <= 1) return;
+      pushUndo();
+      ui.draft.skus.splice(Number(el.dataset.i), 1);
+      syncPriceFromSkus();
+      renderAll();
+      return;
+    }
+    if (a === 'auto-skus') {
+      if (!ui.draft) return;
+      pushUndo();
+      ui.draft.skus = S.buildSkus(st, ui.draft.spec, Number(ui.draft.price) || 0, true);
+      syncPriceFromSkus();
+      renderAll();
+      return;
+    }
+    if (a === 'pick-brand') {
+      if (!ui.draft) return;
+      pushUndo();
+      var beforeBrand = draftStat();
+      ui.draft.brandId = el.dataset.id;
+      applyDelta('品牌变更', beforeBrand);
+      renderAll();
+      return;
+    }
+    if (a === 'feat') {
+      if (!ui.draft) return;
+      pushUndo();
+      var beforeFeat = draftStat();
+      var arr = ui.draft.spec.features;
+      var i = arr.indexOf(id);
+      if (i >= 0) arr.splice(i, 1); else arr.push(id);
+      applyDelta('特性变更', beforeFeat);
+      renderAll();
+      return;
+    }
+    if (a === 'auto-spec') {
+      if (!ui.draft) return;
+      pushUndo();
+      var beforeAuto = draftStat();
+      var keepForm = ui.draft.spec.form || 'bar';
+      var keepColor = ui.draft.spec.color;                       // 换配置不丢配色与卖点（V3.5.0）
+      var keepSell = ui.draft.spec.sellpoints || [];
+      ui.draft.spec = S.autoSpec(st.year, 0.76);
+      ui.draft.spec.form = keepForm;
+      if (keepColor) ui.draft.spec.color = keepColor;
+      ui.draft.spec.sellpoints = keepSell;
+      var pool2 = screenPool(keepForm);
+      if (pool2.length && !pool2.some(function (c) { return c.id === ui.draft.spec.scr; })) {
+        ui.draft.spec.scr = pool2[pool2.length - 1].id;
+      }
+      applyDelta('自动配置', beforeAuto);
+      renderAll();
+      return;
+    }
+    if (a === 'ai-optimize') {
+      if (!ui.draft) return;
+      var price = Number(ui.draft.price) || 1999;
+      var opt = S.optimizeSpec(st, ui.draft.spec, price, ui.draft.brandId);
+      if (!opt) { toast('优化失败'); return; }
+      pushUndo();
+      var beforeOpt = draftStat();
+      ui.draft.spec = opt;
+      if (ui.draft.skus && ui.draft.skus[0]) {
+        ui.draft.skus[0].ram = opt.ram;
+        ui.draft.skus[0].sto = opt.sto;
+      }
+      applyDelta('AI 优化', beforeOpt);
+      renderAll();
+      return;
+    }
+    if (a === 'clone-last') {
+      var last = st.products[st.products.length - 1];
+      if (!last) { toast('还没有上一代产品'); return; }
+      var bad = Object.keys(last.spec).some(function (k) {
+        var list = SPEC_LISTS[k];
+        if (!list) return false;                       // form/color/tune/sellpoints/lenses 等非零件字段跳过
+        var c = S.get(list, last.spec[k]);
+        return !c || c.year > st.year;
+      });
+      if (bad) { toast('上一代的部分元件已经停产，不能照搬'); return; }
+      if (!ui.draft) return;
+      pushUndo();
+      var beforeClone = draftStat();
+      ui.draft.spec = JSON.parse(JSON.stringify(last.spec));
+      applyDelta('沿用上一代', beforeClone);
+      renderAll();
+      return;
+    }
+    if (a === 'create-sub') {
+      var tpl = D.SUBBRANDS.filter(function (t) { return t.id === el.dataset.tpl; })[0];
+      if (!tpl) return;
+      openModal('<h3>创建子品牌</h3><p>' + esc(tpl.desc) + '<br>一次性投入 <b>' + m(tpl.cost) + '</b>。</p>' +
+        '<label class="field"><span class="field-label">子品牌名称</span><input id="subName" maxlength="12" value="' + esc(tpl.name) + '"></label>' +
+        '<div class="modal-options"><button class="btn primary" data-action="create-sub-confirm" data-tpl="' + tpl.id + '">确认创建</button>' +
+        '<button class="btn ghost" data-action="close">取消</button></div>');
+      return;
+    }
+    if (a === 'up-sub') {
+      var ur = S.upgradeSubBrand(st, el.dataset.id);
+      if (!ur.ok) { toast(ur.msg); return; }
+      save(); renderAll(); toast('研发升级完成');
+      return;
+    }
+    if (a === 'toggle-auto') {
+      var key = el.dataset.key;
+      st[key] = !st[key];
+      save(); renderAll();
+      toast((key === 'autoProduction' ? '自动生产' : '自动定价') + '：' + (st[key] ? '开' : '关'));
+      return;
+    }
+    if (a === 'launch') { doLaunch(); return; }
+    if (a === 'price') { askPrice(id); return; }
+    if (a === 'stockdays-custom') {
+      var sdv = Number(($('stockDaysVal') && $('stockDaysVal').value) || 0);
+      if (!sdv) { toast('天数不对'); return; }
+      sdv = Math.max(3, Math.min(90, Math.round(sdv)));
+      var spc = st.products.filter(function (x) { return x.id === id; })[0];
+      if (spc) {
+        spc.stockDays = sdv;
+        save(); renderAll(); closeModal();
+        toast('库存策略：备 ' + sdv + ' 天');
+      }
+      return;
+    }
+    if (a === 'stockdays') {
+      var sp = st.products.filter(function (x) { return x.id === id; })[0];
+      if (sp) {
+        sp.stockDays = Number(el.dataset.n);
+        save(); renderAll(); closeModal();
+        toast('库存策略：备 ' + sp.stockDays + ' 天');
+      }
+      return;
+    }
+    if (a === 'stockpile') { askStockpile(id); return; }
+    if (a === 'stockpile-do') { doStockpile(id, Number(el.dataset.n)); return; }
+    if (a === 'stockpile-custom') {
+      var sv = Number(($('stockVal') && $('stockVal').value) || 0);
+      if (!sv || sv < 1) { toast('数量不对'); return; }
+      doStockpile(id, sv);
+      return;
+    }
+    if (a === 'prod') { askProd(id); return; }
+    if (a === 'cancel-refit') {
+      ui.draft = null;
+      ui.view = 'lineup';
+      renderAll();
+      toast('已取消改款');
+      return;
+    }
+    if (a === 'refit') { startRefit(id); return; }
+    if (a === 'gen-part') { doGenPart(el.dataset.kind); return; }
+    if (a === 'lineup-filter') { lineupFilter = el.dataset.id; renderAll(); return; }
+    if (a === 'prod-custom') {
+      var pv = Number(($('prodVal') && $('prodVal').value) || 1);
+      doSetProd(el.dataset.id, Math.max(0, Math.min(3, pv)));
+      return;
+    }
+    if (a === 'prod-cap') {
+      var amt = Number(el.dataset.n) || 2000;
+      if (!S.buyCapacity(st, amt)) { toast('现金不足，扩产失败'); return; }
+      save(); renderAll(); closeModal();
+      toast('产能 +' + comma(amt) + ' 台/天，现在 ' + comma(st.capacity));
+      return;
+    }
+    if (a === 'prod-set') { doSetProd(el.dataset.id, Number(el.dataset.val)); return; }
+    if (a === 'kill') { askKill(id); return; }
+    if (a === 'capacity') { askCapacity(); return; }
+    if (a === 'loan') { askLoan(); return; }
+    if (a === 'manna') { doManna(Number(el.dataset.pct)); return; }
+    if (a === 'challenge-code') { showChallenge(); return; }
+    if (a === 'marketing') { askMarketing(); return; }
+    if (a === 'enter') { doEnter(id); return; }
+    if (a === 'ask') {
+      var qq = el.dataset.q || '';
+      // 快捷问题：有大模型走模型，否则直接给基于当前局面数字的具体回答
+      if (llm.enabled && llm.key) {
+        var inp = $('chatInput');
+        if (!inp) return;
+        inp.value = qq;
+        sendChat();
+        return;
+      }
+      ui.chat.push({ role: 'me', text: qq });
+      ui.chat.push({ role: 'ai', text: quickAnswer(qq) });
+      renderAll();
+      scrollChat();
+      return;
+    }
+    if (a === 'goal-pick') {
+      if (!st.yearGoals || st.finished || st.gameOver) return;
+      var go = st.yearGoals.options.filter(function (o) { return o.id === el.dataset.id; })[0];
+      if (!go) return;
+      st.yearGoals.picked = go;
+      save(); renderAll();
+      toast('已选择年度目标「' + go.name + '」，年底自动结算');
+      return;
+    }
+    if (a === 'goal-unpick') {
+      if (!st.yearGoals) return;
+      st.yearGoals.picked = null;
+      save(); renderAll();
+      return;
+    }
+    if (a === 'send') { sendChat(); return; }
+    if (a === 'ai-project') {
+      ui.chat.push({ role: 'me', text: '推演未来 90 天' });
+      ui.chat.push({ role: 'ai', text: aiProject() });
+      renderAll();
+      scrollChat();
+      return;
+    }
+    if (a === 'strategy') { openStrategy(); return; }
+    if (a === 'strategy-pick') {
+      var sc2 = (ui._scen || [])[Number(el.dataset.i)];
+      if (!sc2 || !st) return;
+      st.stance = { name: sc2.name, summary: sc2.summary, moves: sc2.moves || [], day: st.day };
+      closeModal();
+      save();
+      renderAll();
+      toast('已采纳战略「' + sc2.name + '」，显示在简报卡上');
+      return;
+    }
+    if (a === 'sue') {
+      if (!st) return;
+      var sueRes = S.sueRival(st, el.dataset.id);
+      if (!sueRes.ok) { toast(sueRes.msg); return; }
+      save();
+      renderAll();
+      toast(sueRes.msg);
+      return;
+    }
+    if (a === 'gen-event') {
+      if (st.pendingEvent) { showEvent(); return; }
+      S.genEvent(st);
+      save();
+      renderAll();
+      showEvent();
+      return;
+    }
+    if (a === 'ai-event') { aiEvent(); return; }
+    if (a === 'rd-tune') {
+      var part2 = S.tuneResearch(st, el.dataset.mode);
+      closeModal();
+      save();
+      renderAll();
+      toast(part2 ? '「' + part2.name + '」已定型' : '定型失败');
+      return;
+    }
+    if (a === 'ai-fix') {
+      var al = activeAlerts();
+      if (!al.length) { toast('当前没有火烧眉毛的事'); return; }
+      var res = execAlert(al[0].action);
+      if (res === 'done') toast('AI 已处置：' + al[0].label);
+      else if (res === '现金不足') toast('现金不足，扩产失败');
+      return;
+    }
+    if (a === 'alert-act') {
+      var kind = el.dataset.kind;
+      if (kind === 'capacity') {
+        if (!S.buyCapacity(st, 2000)) { toast('现金不足'); return; }
+        toast('已扩产 2000 台/天');
+      } else if (kind === 'pricecut') {
+        st.products.forEach(function (p) {
+          if (p.active && !p.discontinued) S.applyPrice(st, p, Math.max(199, p.price - 300));
+        });
+        toast('全系降价 300');
+      } else if (kind === 'loan') { askLoan(); return; }
+      else if (kind === 'rd') { ui.view = 'rd'; renderAll(); return; }
+      else if (kind === 'designer') { ui.view = 'designer'; if (!ui.draft) makeDraft(); renderAll(); return; }
+      else if (kind === 'lineup') { ui.view = 'lineup'; renderAll(); return; }
+      else if (kind === 'market') { ui.view = 'market'; renderAll(); return; }
+      else if (kind === 'marketing') { askMarketing(); return; }
+      else if (kind === 'repay') {
+        var r3 = S.repay(st, st.debt || 0);
+        if (!r3.ok) { toast(r3.msg || '没有可还的钱'); return; }
+        toast('还款 ' + m(r3.amount) + '，负债 ' + m(st.debt));
+      }
+      save(); renderAll();
+      return;
+    }
+    if (a === 'research') {
+      var rr = S.startResearch(st, el.dataset.kind, el.dataset.tier);
+      if (!rr.ok) { toast(rr.msg); return; }
+      save();
+      renderAll();
+      toast('立项：' + rr.project.name + '，' + rr.project.total + ' 天后见');
+      return;
+    }
+    if (a === 'snapshot') { takeSnapshot('手动存档'); renderAll(); toast('已记录一个存档'); return; }
+    if (a === 'restore') {
+      var idx = Number(el.dataset.i);
+      var sn = loadSnaps()[idx];
+      if (!sn) return;
+      openModal('<h3>回档</h3><p>回到 ' + esc(sn.date) + '「' + esc(sn.label) + '」？当前进度会被覆盖。</p>' +
+        '<div class="modal-options"><button class="btn danger" data-action="restore-confirm" data-i="' + idx + '">确定回档</button>' +
+        '<button class="btn ghost" data-action="close">取消</button></div>');
+      return;
+    }
+    if (a === 'restore-confirm') { closeModal(); restoreSnap(Number(el.dataset.i)); return; }
+    if (a === 'save') { save(); toast('已保存'); return; }
+    if (a === 'save-code') { openSaveCode(); return; }
+    if (a === 'import-code-open') { openImportCode(); return; }
+    if (a === 'export') { exportSave(); return; }
+    if (a === 'import') { importSave(); return; }
+    if (a === 'newgame') { confirmNewGame(); return; }
+    if (a === 'save-llm') { saveLLM(); return; }
+    if (a === 'resolve') { resolveEvent(Number(el.dataset.idx)); return; }
+    if (a === 'random-brand') {
+      $('inputBrand').value = D.BRAND_SUGGEST[Math.floor(Math.random() * D.BRAND_SUGGEST.length)];
+      return;
+    }
+  }
+
+  // 机型名被清空时兜底：改款沿用原名，新机按当年代数自动命名
+  function draftName() {
+    var d = ui.draft;
+    if (!d) return '';
+    if (d.name && String(d.name).trim()) return d.name;
+    var origP = d.editId ? st.products.filter(function (x) { return x.id === d.editId; })[0] : null;
+    d.name = origP && origP.name ? origP.name : autoModelName();
+    return d.name;
+  }
+
+  function doLaunch() {
+    var d = ui.draft;
+    if (!d) return;
+    draftName();
+    var rd = S.launchCost(st, d.spec, d.brandId) + d.buzz * 3e7;
+    if (d.editId) {
+      var p = st.products.filter(function (x) { return x.id === d.editId; })[0];
+      var cost = Math.round(S.launchCost(st, d.spec, p ? p.brandId : 'main') * 0.45);
+      openModal('<h3>确认改款</h3>' +
+        '<p>把「' + esc(p ? p.name : '') + '」的配置换成新方案，定价 ¥' + comma(d.price) + '。<br>' +
+        '改款研发费用 <b>' + m(cost) + '</b>，账上 ' + m(st.cash) + '。</p>' +
+        '<div class="modal-options">' +
+          '<button class="btn primary" data-action="launch-confirm">确认改款</button>' +
+          '<button class="btn ghost" data-action="close">再想想</button>' +
+        '</div>');
+      return;
+    }
+    var html = '<h3>确认发布</h3>' +
+      '<p>「' + esc(d.name) + '」定价 ¥' + comma(d.price) + '，归属 <b>' + esc(S.brandLabel(st, d.brandId)) + '</b>。<br>' +
+      '研发与发布会合计需要 <b>' + m(rd) + '</b>，你现在账上有 ' + m(st.cash) + '。</p>' +
+      '<div class="modal-options">' +
+        '<button class="btn primary" data-action="launch-confirm">确认发布</button>' +
+        '<button class="btn ghost" data-action="close">再想想</button>' +
+      '</div>';
+    openModal(html);
+  }
+
+  function launchConfirm() {
+    var d = ui.draft;
+    draftName();
+    takeSnapshot(d.editId ? '改款前 · ' + d.name : '发布前 · ' + d.name);
+    if (d.editId) {
+      var r2 = S.refit(st, d.editId, {
+        spec: d.spec, price: Number(d.price), name: d.name,
+        extras: d.extras || { warranty: 1, care: false, accessories: [] }
+      });
+      closeModal();
+      if (!r2.ok) { toast(r2.msg); return; }
+      save();
+      ui.view = 'lineup';
+      ui.draft = null;
+      clearUndo();
+      ui.compareId = '';
+      ui.delta = null;
+      renderAll();
+      toast('改款完成，花了 ' + m(r2.cost));
+      return;
+    }
+    var r = S.launch(st, {
+      spec: d.spec, price: Number(d.price), name: d.name, buzz: d.buzz,
+      brandId: d.brandId, skus: d.skus, extras: d.extras || { warranty: 1, care: false }
+    });
+    closeModal();
+    if (!r.ok) { toast(r.msg); return; }
+    save();
+    ui.view = 'dash';
+    ui.draft = null;
+    clearUndo();
+    ui.compareId = '';
+    ui.delta = null;
+    renderAll();
+    toast('发布成功，媒体评分 ' + r.score.toFixed(1));
+  }
+
+  function askPrice(pid) {
+    var p = st.products.filter(function (x) { return x.id === pid; })[0];
+    if (!p) return;
+    var rows = (p.skus && p.skus.length
+      ? p.skus.map(function (s) {
+        var ram = S.get(D.RAMS, s.ram), sto = S.get(D.STORAGES, s.sto);
+        return '<label class="field" style="margin-top:8px"><span class="field-label">' + esc(skuLabel(s)) + ' · ' +
+          (ram ? ram.name : '') + ' + ' + (sto ? sto.name : '') + '</span>' +
+          '<input class="skuPrice" data-sku="' + s.id + '" type="number" value="' + s.price + '" step="50" min="199"></label>';
+      }).join('')
+      : '<label class="field"><span class="field-label">新价格</span><input id="newPrice" type="number" value="' + p.price + '" step="50"></label>');
+
+    openModal('<h3>调整价格</h3><p>' + (p.skus && p.skus.length > 1 ? '每个内存版本独立定价。' : '当前 ¥' + comma(p.price) + '。') +
+      '降价会激怒老用户，但能救销量。</p>' + rows +
+      '<div class="modal-options"><button class="btn primary" data-action="price-confirm" data-id="' + pid + '">确定</button>' +
+      '<button class="btn ghost" data-action="close">取消</button></div>');
+  }
+
+  /* 限时促销弹窗（V3.5.0）：3 档时长 × 3 档折扣 */
+  function askPromo(pid) {
+    var p = st.products.filter(function (x) { return x.id === pid; })[0];
+    if (!p) return;
+    if (p.promo) { toast('「' + p.name + '」已经在促销中了，同机型同时只能有一个'); return; }
+    var days = [7, 14, 30];
+    var rates = [[0.95, '95 折'], [0.9, '9 折'], [0.85, '85 折']];
+    var grid = rates.map(function (r) {
+      return days.map(function (dd) {
+        return '<button class="btn small promo-opt" data-action="promo-set" data-id="' + pid +
+          '" data-days="' + dd + '" data-rate="' + r[0] + '">' + dd + ' 天 · ' + r[1] +
+          '<br><span class="hint">销量 ×' + S.promoBoost(r[0]).toFixed(2) + '</span></button>';
+      }).join('');
+    }).join('');
+    openModal('<h3>限时促销</h3>' +
+      '<p>「' + esc(p.name) + '」当前 ¥' + comma(p.price) + '。促销期间按折扣价销售，销量还有一小截加成；' +
+      '到期自动回弹原价并在新闻里记一条。同机型同时只能有一个促销，可随时提前取消。</p>' +
+      '<div class="modal-options promo-grid" style="grid-template-columns:repeat(3,1fr)">' + grid + '</div>' +
+      '<div class="modal-options"><button class="btn ghost" data-action="close">关闭</button></div>');
+  }
+
+  function askProd(pid) {
+    var p = st.products.filter(function (x) { return x.id === pid; })[0];
+    if (!p) return;
+    var cur = p.prodShare === undefined ? 1 : p.prodShare;
+    var planQty = Math.round(p.lastPlanned || 0);
+    var realQty = Math.round(p.lastProduced || 0);
+    var shortBy = planQty > realQty + 1;
+    var opts = [0, 0.5, 1, 1.5, 2, 3].map(function (v) {
+      return '<button class="btn small' + (Math.abs(cur - v) < 0.01 ? ' primary' : '') + '" data-action="prod-set" data-id="' + pid + '" data-val="' + v + '">' +
+        (v === 0 ? '暂停生产' : '×' + v) + '</button>';
+    }).join('');
+    openModal('<h3>产量权重</h3>' +
+      '<p>总产能是 ' + comma(st.capacity) + ' 台/天，按各机型的近期销量和这个权重分配。「' + esc(p.name) + '」当前权重 ×' + cur + '。</p>' +
+      '<div class="stat-list" style="margin-bottom:10px">' +
+        '<div class="stat-line"><span class="lab">昨日计划</span><span class="val">' + comma(planQty) + ' 台</span></div>' +
+        '<div class="stat-line"><span class="lab">昨日实际</span><span class="val ' + (shortBy ? 'warn' : '') + '">' + comma(realQty) + ' 台</span></div>' +
+        (shortBy ? '<div class="hint">产能不够，计划和实际对不上。权重只是「想要多少」，总产能才是硬上限——上面点「加产能」或者关掉低效机型。</div>' : '') +
+      '</div>' +
+      '<div class="row" style="gap:8px;margin-bottom:10px"><button class="btn small good" data-action="prod-cap" data-id="' + pid + '" data-n="2000">加产能 +2000 台/天</button>' +
+      '<button class="btn small" data-action="prod-cap" data-id="' + pid + '" data-n="8000">+8000 台/天</button></div>' +
+      '<div class="modal-options" style="grid-template-columns:1fr 1fr">' + opts + '</div>' +
+      '<div class="divider" style="margin:10px 0"></div>' +
+      '<div class="field-label">库存策略 <em>产线会按这个天数自动备货</em></div>' +
+      '<div class="modal-options" style="grid-template-columns:1fr 1fr">' +
+      [['保守 10 天', '10'], ['标准 18 天', '18'], ['充足 30 天', '30'], ['压货 50 天', '50']].map(function (x) {
+        var on = (p.stockDays === undefined ? 18 : p.stockDays) === Number(x[1]);
+        return '<button class="btn small ' + (on ? 'primary' : '') + '" data-action="stockdays" data-id="' + pid + '" data-n="' + x[1] + '">' + x[0] + '</button>';
+      }).join('') +
+      '</div>' +
+      '<label class="field" style="margin-top:10px"><span class="field-label">自定义库存天数（3–90）</span>' +
+      '<input id="stockDaysVal" type="number" min="3" max="90" step="1" value="' + (p.stockDays === undefined ? 18 : p.stockDays) + '"></label>' +
+      '<div class="modal-options" style="grid-template-columns:1fr 1fr">' +
+      '<button class="btn small primary" data-action="stockdays-custom" data-id="' + pid + '">应用天数</button>' +
+      '<button class="btn small ghost" data-action="close">关闭</button></div>' +
+      '<label class="field" style="margin-top:10px"><span class="field-label">自定义权重（0–3，可填小数）</span>' +
+      '<input id="prodVal" type="number" min="0" max="3" step="0.1" value="' + cur + '"></label>' +
+      '<div class="modal-options" style="grid-template-columns:1fr 1fr">' +
+      '<button class="btn primary" data-action="prod-custom" data-id="' + pid + '">应用自定义</button>' +
+      '<button class="btn ghost" data-action="close">关闭</button></div>');
+  }
+
+  function askStockpile(pid) {
+    var p = st.products.filter(function (x) { return x.id === pid; })[0];
+    if (!p) return;
+    var uc = p.unitCost || 0;
+    var opts = [1000, 5000, 20000, 50000].map(function (n) {
+      return '<button class="btn small" data-action="stockpile-do" data-id="' + pid + '" data-n="' + n + '">' +
+        n.toLocaleString() + ' 台 · ' + m(n * uc) + '</button>';
+    }).join('');
+    openModal('<h3>提前备货</h3>' +
+      '<p>「' + esc(p.name) + '」单台成本 ¥' + comma(uc) + '，库存 ' + comma(p.stock || 0) + ' 台。' +
+      '备货是一次性现金投入，货会立刻进仓，之后不用等产线。</p>' +
+      '<div class="modal-options" style="grid-template-columns:1fr 1fr">' + opts + '</div>' +
+      '<label class="field" style="margin-top:10px"><span class="field-label">自定义数量</span>' +
+      '<input id="stockVal" type="number" min="100" step="100" value="5000"></label>' +
+      '<div class="modal-options" style="grid-template-columns:1fr 1fr">' +
+      '<button class="btn primary" data-action="stockpile-custom" data-id="' + pid + '">应用</button>' +
+      '<button class="btn ghost" data-action="close">取消</button></div>');
+  }
+
+  function doStockpile(pid, n) {
+    var r = S.stockpile(st, pid, n);
+    closeModal();
+    if (!r.ok) { toast(r.msg); return; }
+    save();
+    renderAll();
+    toast('已备货 ' + r.units.toLocaleString() + ' 台，花费 ' + m(r.cost));
+  }
+
+  function doSetProd(pid, v) {
+    S.setProdShare(st, pid, v);
+    closeModal();
+    save();
+    renderAll();
+    toast('产量权重已设为 ×' + v);
+  }
+  function startRefit(pid) {
+    var p = st.products.filter(function (x) { return x.id === pid; })[0];
+    if (!p) return;
+    var spec = JSON.parse(JSON.stringify(p.spec || {}));
+    if (!spec.lenses) spec.lenses = [];
+    if (!spec.lightness) spec.lightness = 'std';
+    if (!spec.cutout) spec.cutout = 'none';
+    if (!spec.features) spec.features = [];
+    var skus = (p.skus || []).map(function (s) {
+      return { ram: s.ram, sto: s.sto, price: s.price, tag: s.tag, alias: s.alias || '', unitCost: s.unitCost };
+    });
+    if (!skus.length) skus = S.buildSkus(st, spec, p.price || 1999, true);
+    ui.draft = {
+      spec: spec,
+      name: p.name,
+      price: p.price,
+      buzz: 0.3,
+      brandId: p.brandId || 'main',
+      skus: skus,
+      extras: { warranty: p.warranty || 1, care: !!p.care, accessories: (p.accIds || []).slice() },
+      editId: pid
+    };
+    clearUndo();
+    ui.compareId = pid;
+    ui.delta = null;
+    ui.view = 'designer';
+    renderAll();
+  }
+
+  function doGenPart(kind) {
+    var r = S.generatePart(st, kind);
+    if (!r.ok) { toast(r.msg); return; }
+    save();
+    renderAll();
+    toast('研发出「' + r.part.name + '」，已进入可用列表');
+  }
+
+  function askKill(pid) {
+    var p = st.products.filter(function (x) { return x.id === pid; })[0];
+    if (!p) return;
+    openModal('<h3>停产</h3><p>停产「' + esc(p.name) + '」后，剩余库存会按成本处理。确定吗？</p>' +
+      '<div class="modal-options"><button class="btn danger" data-action="kill-confirm" data-id="' + pid + '">停产</button>' +
+      '<button class="btn ghost" data-action="close">取消</button></div>');
+  }
+
+  function askCapacity() {
+    var cost = 1500;
+    openModal('<h3>调整产能</h3><p>当前 ' + comma(st.capacity) + ' 台/天。每增加 1 台/天的产能需要 ¥' + comma(cost) + '，一周内到货。</p>' +
+      '<label class="field"><span class="field-label">增加多少台/天</span><input id="capAdd" type="number" value="1000" step="500" min="100"></label>' +
+      '<div class="modal-options"><button class="btn primary" data-action="cap-confirm">扩产</button>' +
+      '<button class="btn ghost" data-action="close">取消</button></div>');
+  }
+
+  function askLoan() {
+    var avail = S.loanAvailable(st);
+    var limit = S.loanLimit(st);
+    openModal('<h3>银行贷款</h3>' +
+      '<p>年化利率 <b>' + Math.round((st.debtRate || 0.11) * 100) + '%</b>，按天计息、随时可还。' +
+      '<br>当前负债 ' + m(st.debt || 0) + '，授信上限 ' + m(limit) + '，还能借 <b>' + m(avail) + '</b>。</p>' +
+      '<label class="field"><span class="field-label">借入金额（万元）</span>' +
+      '<input id="loanAmt" type="number" step="100" min="100" value="' + Math.round(Math.min(avail, 1e8) / 1e4) + '"></label>' +
+      '<div class="modal-options">' +
+      '<button class="btn primary" data-action="loan-borrow">借入</button>' +
+      ((st.debt || 0) > 0 ? '<button class="btn" data-action="loan-repay">还清全部负债（' + m(st.debt) + '）</button>' : '') +
+      '<button class="btn ghost" data-action="close">取消</button></div>');
+  }
+
+  function doManna(pct) {
+    var gain = S.manna(st, pct);
+    save();
+    renderAll();
+    toast('天降馅饼：+' + m(gain) + '，账上 ' + m(st.cash));
+  }
+
+  function showChallenge() {
+    var q = 'seed=' + st.seed +
+      '&diff=' + (st.difficulty && st.difficulty.id || 'normal') +
+      '&origin=' + (st.origin && st.origin.id || 'small') +
+      '&style=' + (st.style ? st.style.id : 'geek') +
+      '&capital=' + ((st.startCapital || st.cash) / 1e8).toFixed(1) +
+      '&brand=' + encodeURIComponent(st.brandName);
+    var url = location.href.split('?')[0] + '?' + q;
+    openModal('<h3>挑战码</h3><p>把这串链接发给朋友，他打开后会从完全相同的市场开局（同样的随机数、同样的难度和出身）。' +
+      '两个人各玩各的，最后比品牌值和累计销量。</p>' +
+      '<textarea id="codeOut" readonly style="width:100%;height:96px;background:var(--panel-3);border:1px solid var(--line-2);border-radius:8px;padding:8px;font-family:var(--mono);font-size:11px;color:var(--dim)">' + esc(url) + '</textarea>' +
+      '<div class="modal-options"><button class="btn primary" data-action="copy-code">复制链接</button>' +
+      '<button class="btn ghost" data-action="close">关闭</button></div>');
+  }
+
+  function askMarketing() {
+    openModal('<h3>营销预算</h3><p>当前每天 ' + m(st.marketing.daily) + '。<br>持续投放会提升品牌认知和首发热度，但边际递减。</p>' +
+      '<label class="field"><span class="field-label">每天投入（万元）</span><input id="mktVal" type="number" value="' + Math.round(st.marketing.daily / 1e4) + '" step="5" min="0"></label>' +
+      '<div class="modal-options"><button class="btn primary" data-action="mkt-confirm">确定</button>' +
+      '<button class="btn ghost" data-action="close">取消</button></div>');
+  }
+
+  function doEnter(rid) {
+    var def = D.REGIONS.filter(function (x) { return x.id === rid; })[0];
+    openModal('<h3>进入' + def.name + '市场</h3><p>一次性投入 ' + m(def.entryCost) + '，之后需要约 4 个月把渠道铺开。<br>' + esc(def.base) + '</p>' +
+      '<div class="modal-options"><button class="btn primary" data-action="enter-confirm" data-id="' + rid + '">确认进入</button>' +
+      '<button class="btn ghost" data-action="close">取消</button></div>');
+  }
+
+  function confirmNewGame() {
+    openModal('<h3>新开一局</h3><p>当前进度会被覆盖。确定吗？</p>' +
+      '<div class="modal-options"><button class="btn danger" data-action="newgame-confirm">确定</button>' +
+      '<button class="btn ghost" data-action="close">取消</button></div>');
+  }
+
+  /* ---------------- 版本快照（回档） ---------------- */
+  var SNAP_KEY = 'phone_era_snaps_v1';
+
+  function loadSnaps() {
+    try { return JSON.parse(localStorage.getItem(SNAP_KEY) || '[]'); } catch (e) { return []; }
+  }
+  function saveSnaps(list) {
+    try { localStorage.setItem(SNAP_KEY, JSON.stringify(list)); } catch (e) { console.warn('快照保存失败', e); }
+  }
+  function takeSnapshot(label) {
+    if (!st) return;
+    try {
+      var clone = JSON.parse(JSON.stringify(st));
+      clone.history = (clone.history || []).slice(-200);
+      clone.news = (clone.news || []).slice(0, 20);
+      var list = loadSnaps();
+      list.unshift({
+        t: Date.now(),
+        date: S.dateString(st.day),
+        label: label || '自动存档',
+        brand: Math.round(st.brand),
+        cash: st.cash,
+        data: clone
+      });
+      if (list.length > 6) list.length = 6;
+      saveSnaps(list);
+    } catch (e) { console.warn('快照失败', e); }
+  }
+  function restoreSnap(i) {
+    var list = loadSnaps();
+    var snap = list[i];
+    if (!snap) return;
+    st = snap.data;
+    normalizeSave();
+    save();
+    renderAll();
+    toast('已回档到 ' + snap.date + '（' + snap.label + '）');
+  }
+
+  /* ---------------- 存档 ---------------- */
+  function save() {
+    try {
+      localStorage.setItem(SAVE_KEY, JSON.stringify(st));
+    } catch (e) { console.warn('保存失败', e); }
+  }
+  function loadSave() {
+    try {
+      var raw = localStorage.getItem(SAVE_KEY);
+      if (!raw) return null;
+      var s = JSON.parse(raw);
+      if (!s || !s.products) return null;
+      return s;
+    } catch (e) { return null; }
+  }
+  function exportSave() {
+    var blob = new Blob([JSON.stringify(st, null, 2)], { type: 'application/json' });
+    var a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = 'phone-era-' + st.brandName + '-' + st.year + '.json';
+    a.click();
+    URL.revokeObjectURL(a.href);
+  }
+  function importSave() {
+    var inp = document.createElement('input');
+    inp.type = 'file';
+    inp.accept = '.json,application/json';
+    inp.onchange = function () {
+      var f = inp.files[0];
+      if (!f) return;
+      var fr = new FileReader();
+      fr.onload = function () {
+        try {
+          var s = JSON.parse(fr.result);
+          if (!s.products || !s.competitors) throw new Error('不是有效的存档');
+          st = s;
+          save();
+          renderAll();
+          toast('存档已导入');
+        } catch (e) { toast('导入失败：' + e.message); }
+      };
+      fr.readAsText(f);
+    };
+    inp.click();
+  }
+  function saveLLM() {
+    llm.enabled = $('llmOn').value === '1';
+    llm.baseUrl = $('llmUrl').value.trim() || 'https://api.openai.com/v1';
+    llm.key = $('llmKey').value.trim();
+    llm.model = $('llmModel').value.trim() || 'gpt-4o-mini';
+    try { localStorage.setItem(LLM_KEY, JSON.stringify(llm)); } catch (e) {}
+    toast('已保存');
+    renderAll();
+  }
+
+  function b64encode(str) {
+    var bytes = new TextEncoder().encode(str);
+    var bin = '';
+    var chunk = 0x8000;
+    for (var i = 0; i < bytes.length; i += chunk) {
+      bin += String.fromCharCode.apply(null, bytes.subarray(i, i + chunk));
+    }
+    return btoa(bin);
+  }
+  function b64decode(b) {
+    var bin = atob(b);
+    var bytes = new Uint8Array(bin.length);
+    for (var i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    return new TextDecoder().decode(bytes);
+  }
+  function saveCode() {
+    var clone = JSON.parse(JSON.stringify(st));
+    clone.history = (clone.history || []).slice(-240);
+    clone.news = (clone.news || []).slice(0, 12);
+    return b64encode(JSON.stringify(clone));
+  }
+  function openSaveCode() {
+    var code = saveCode();
+    openModal('<h3>存档码</h3><p>复制下面这段文本，发到手机上粘贴到「从存档码导入」即可继续这一局。' +
+      '<br><span class="hint">长度 ' + Math.round(code.length / 1024) + ' KB，越到后期越长。</span></p>' +
+      '<textarea id="codeOut" readonly style="width:100%;height:120px;background:var(--panel-3);border:1px solid var(--line-2);border-radius:8px;padding:8px;font-family:var(--mono);font-size:11px;color:var(--dim)">' + esc(code) + '</textarea>' +
+      '<div class="modal-options"><button class="btn primary" data-action="copy-code">复制</button>' +
+      '<button class="btn ghost" data-action="close">关闭</button></div>');
+  }
+  function openImportCode() {
+    openModal('<h3>从存档码导入</h3><p>把之前复制的存档码粘贴到下面。</p>' +
+      '<textarea id="codeIn" style="width:100%;height:120px;background:var(--panel-3);border:1px solid var(--line-2);border-radius:8px;padding:8px;font-family:var(--mono);font-size:11px"></textarea>' +
+      '<div class="modal-options"><button class="btn primary" data-action="import-code">导入</button>' +
+      '<button class="btn ghost" data-action="close">取消</button></div>');
+  }
+
+  /* ---------------- 事件绑定 ---------------- */
+  document.addEventListener('click', function (e) {
+    var el = e.target.closest('[data-action]');
+    if (!el) return;
+    var a = el.dataset.action;
+    if (a === 'launch-confirm') { launchConfirm(); return; }
+    if (a === 'copy-code') {
+      var ta = $('codeOut');
+      if (ta) {
+        ta.select();
+        try { document.execCommand('copy'); toast('已复制'); }
+        catch (e) { toast('请手动全选复制'); }
+      }
+      return;
+    }
+    if (a === 'import-code') {
+      var raw = ($('codeIn') && $('codeIn').value || '').trim();
+      if (!raw) { toast('没有内容'); return; }
+      try {
+        var obj = JSON.parse(b64decode(raw));
+        if (!obj.products || !obj.competitors) throw new Error('不是有效的存档');
+        st = obj;
+        normalizeSave();
+        save(); closeModal(); renderAll(); toast('存档已导入');
+      } catch (e) {
+        toast('导入失败：' + e.message);
+      }
+      return;
+    }
+    if (a === 'close') { closeModal(); return; }
+    if (a === 'price-confirm') {
+      var pid = el.dataset.id;
+      var skuInputs = Array.prototype.slice.call(document.querySelectorAll('.skuPrice'));
+      if (skuInputs.length) {
+        var changed = 0;
+        skuInputs.forEach(function (inp) {
+          var v = Number(inp.value);
+          if (v && v >= 99) { S.setSkuPrice(st, pid, inp.dataset.sku, v); changed++; }
+        });
+        if (!changed) { toast('价格太低'); return; }
+      } else {
+        var v2 = Number($('newPrice').value);
+        if (!v2 || v2 < 99) { toast('价格太低'); return; }
+        S.setPrice(st, pid, v2);
+      }
+      closeModal(); save(); renderAll();
+      return;
+    }
+    if (a === 'kill-confirm') {
+      S.discontinue(st, el.dataset.id);
+      closeModal(); save(); renderAll();
+      return;
+    }
+    if (a === 'cap-confirm') {
+      var add = Number($('capAdd').value);
+      if (!add || add < 100) { toast('至少 100 台/天'); return; }
+      if (!S.buyCapacity(st, add)) { toast('现金不足'); return; }
+      closeModal(); save(); renderAll(); toast('产能已增加');
+      return;
+    }
+    if (a === 'mkt-confirm') {
+      var mv = Number($('mktVal').value) * 1e4;
+      if (!isFinite(mv) || mv < 0) { toast('数值不对'); return; }
+      st.marketing.daily = mv;
+      closeModal(); save(); renderAll();
+      return;
+    }
+    if (a === 'enter-confirm') {
+      var ok = S.enterRegion(st, el.dataset.id);
+      closeModal();
+      if (!ok) { toast('现金不足'); return; }
+      save(); renderAll(); toast('已进入新市场');
+      return;
+    }
+    if (a === 'loan-borrow') {
+      var amt = Number(($('loanAmt') && $('loanAmt').value) || 0) * 1e4;
+      var r = S.borrow(st, amt);
+      closeModal();
+      if (!r.ok) { toast(r.msg); return; }
+      save(); renderAll(); toast('到账 ' + m(r.amount) + '，负债 ' + m(st.debt));
+      return;
+    }
+    if (a === 'loan-repay') {
+      var r2 = S.repay(st, st.debt);
+      closeModal();
+      if (!r2.ok) { toast(r2.msg); return; }
+      save(); renderAll(); toast('还款 ' + m(r2.amount));
+      return;
+    }
+    if (a === 'create-sub-confirm') {
+      var nm = ($('subName') && $('subName').value.trim()) || '';
+      var r = S.createSubBrand(st, el.dataset.tpl, nm);
+      closeModal();
+      if (!r.ok) { toast(r.msg); return; }
+      save(); renderAll(); toast('子品牌「' + r.sub.name + '」已成立');
+      return;
+    }
+    if (a === 'newgame-confirm') {
+      localStorage.removeItem(SAVE_KEY);
+      location.reload();
+      return;
+    }
+    handleAction(a, el);
+  });
+
+  document.addEventListener('input', function (e) {
+    var t = e.target;
+    if (t.id === 'dName' && ui.draft) ui.draft.name = t.value;
+    if (t.id === 'dPrice' && ui.draft) {
+      beginInputSnap();
+      var np = Number(t.value) || 0;
+      ui.draft.price = np;
+      syncPriceToSkus(np);
+      updateDesignerNumbers();
+    }
+    if (t.id === 'dBuzz' && ui.draft) { beginInputSnap(); ui.draft.buzz = Number(t.value); updateDesignerNumbers(); }
+    if (t.classList && t.classList.contains('sku-price') && ui.draft && ui.draft.skus) {
+      beginInputSnap();
+      var si2 = Number(t.dataset.i);
+      if (ui.draft.skus[si2]) {
+        ui.draft.skus[si2].price = Number(t.value);
+        // 起售价永远等于所有版本里的最低价，改哪一档都重新算
+        syncPriceFromSkus();
+        updateDesignerNumbers();
+      }
+    }
+    if (t.classList && t.classList.contains('sku-alias') && ui.draft && ui.draft.skus) {
+      beginInputSnap();
+      var sai = Number(t.dataset.i);
+      if (ui.draft.skus[sai]) ui.draft.skus[sai].alias = String(t.value || '').slice(0, 8);
+    }
+    if (t.id === 'dColor' && ui.draft && ui.draft.spec) {
+      beginInputSnap();
+      ui.draft.spec.color = t.value;
+      var stageEl = document.querySelector('.phone-stage');
+      if (stageEl) stageEl.innerHTML = phoneSVG(ui.draft.spec, t.value, 112);   // 拖动时即时预览
+    }
+    if (t.id === 'paceSel') { ui.pace = Number(t.value); renderTop(); }
+  });
+  document.addEventListener('change', function (e) {
+    var t = e.target;
+    if (t.id === 'aiRemindOn') {
+      aiCfg.remind = !!t.checked;
+      try { localStorage.setItem(AI_KEY, JSON.stringify(aiCfg)); } catch (err) {}
+      toast('AI 自动提醒：' + (aiCfg.remind ? '开' : '关'));
+      return;
+    }
+    if (t.id === 'aiBriefOn') {
+      aiCfg.brief = !!t.checked;
+      try { localStorage.setItem(AI_KEY, JSON.stringify(aiCfg)); } catch (err) {}
+      toast('AI 自动简报：' + (aiCfg.brief ? '开' : '关') + (aiCfg.brief && (!llm.enabled || !llm.key) ? '（需先开大模型并填 Key）' : ''));
+      return;
+    }
+    if (t.id === 'dCompare') {
+      ui.compareId = t.value || '';
+      refreshCompare();
+      return;
+    }
+    if (t.id === 'dImport' && t.value && ui.draft) {
+      var src = st.products.filter(function (x) { return x.id === t.value; })[0];
+      if (src && src.spec) {
+        pushUndo();
+        var beforeImport = draftStat();
+        ui.draft.spec = JSON.parse(JSON.stringify(src.spec));
+        ui.draft.skus = (src.skus || []).map(function (s) {
+          return { ram: s.ram, sto: s.sto, price: s.price, tag: s.tag, alias: s.alias || '', unitCost: s.unitCost };
+        });
+        if (!ui.draft.skus.length) {
+          ui.draft.skus = S.buildSkus(st, ui.draft.spec, src.price || 1999, true);
+        }
+        ui.draft.name = autoModelName();
+        syncPriceFromSkus();
+        applyDelta('导入机型', beforeImport);
+        renderAll();
+      }
+      return;
+    }
+    // 价格类输入：失焦/回车时才把「改动前」压进撤销栈
+    if (t.id === 'dPrice' || t.id === 'dBuzz' ||
+        (t.classList && (t.classList.contains('sku-price') || t.classList.contains('sku-alias')))) {
+      if (endInputSnap()) renderAll();
+    }
+    if (t.id === 'dColor') {           // 自定义配色定稿（V3.5.0）
+      if (ui.draft && ui.draft.spec && t.value) ui.draft.spec.color = t.value;
+      endInputSnap();
+      renderAll();
+      return;
+    }
+    if (t.id === 'paceSel') { ui.pace = Number(t.value); renderTop(); }
+    if (t.id === 'lineupSort') { lineupSort = e.target.value; renderAll(); }
+    if (t.id === 'counterOn' && st) {
+      st.rivalCounterplay = !!t.checked;
+      save();
+      renderAll();
+      toast(t.checked ? '对手反制已开启：竞品会针对你出手' : '对手反制已关闭：竞品只按自己的节奏发新机');
+      return;
+    }
+    if (t.classList && ui.draft && ui.draft.skus) {
+      var i = Number(t.dataset.i);
+      if (t.classList.contains('sku-ram') && ui.draft.skus[i]) {
+        if (ui.draft.skus[i].ram !== t.value) { pushUndo(); ui.draft.skus[i].ram = t.value; updateDesignerNumbers(); }
+      }
+      if (t.classList.contains('sku-sto') && ui.draft.skus[i]) {
+        if (ui.draft.skus[i].sto !== t.value) { pushUndo(); ui.draft.skus[i].sto = t.value; updateDesignerNumbers(); }
+      }
+    }
+  });
+  document.addEventListener('keydown', function (e) {
+    if (e.key === 'Enter' && e.target.id === 'chatInput') { sendChat(); }
+    if (e.key === 'Escape') {                               // Esc 关闭弹窗（V3.10.0）
+      var mr = $('modalRoot');
+      if (mr && mr.innerHTML) { closeModal(); return; }
+    }
+    if (e.key === ' ' && !/input|textarea|select/i.test(e.target.tagName) && !$('modalRoot').innerHTML && st && !st.pendingEvent) {
+      e.preventDefault(); advance();
+    }
+  });
+
+  /* ---------------- 开局 ---------------- */
+  function capitalFor(originId, year) {
+    var o = D.ORIGINS.filter(function (x) { return x.id === originId; })[0] || D.ORIGINS[1];
+    var k = 1 + Math.max(0, year - 2010) * 0.55;
+    return (o.capital * k) / 1e8;
+  }
+
+  function renderStart() {
+    $('styleCards').innerHTML = D.STYLES.map(function (s) {
+      return '<button class="card' + (ui.sel.style === s.id ? ' selected' : '') + '" data-style="' + s.id + '">' +
+        '<div class="card-title"><span class="rdot" style="background:' + s.color + '"></span>' + esc(s.name) + '</div>' +
+        '<div class="card-desc">' + esc(s.desc) + '</div></button>';
+    }).join('');
+    $('yearCards').innerHTML = [2010, 2013, 2016, 2019, 2022].map(function (y) {
+      var tips = { 2010: '从功能机尾巴开始', 2013: '移动互联网爆发', 2016: '国产崛起', 2019: '多摄与快充', 2022: '5G 与高端化' };
+      return '<button class="card' + (ui.sel.year === y ? ' selected' : '') + '" data-year="' + y + '">' +
+        '<div class="card-title">' + y + ' 年</div>' +
+        '<div class="card-desc">' + tips[y] + '</div></button>';
+    }).join('');
+    $('originCards').innerHTML = D.ORIGINS.map(function (o) {
+      return '<button class="card' + (ui.sel.origin === o.id ? ' selected' : '') + '" data-origin="' + o.id + '">' +
+        '<div class="card-title">' + esc(o.name) + ' · ' + (o.capital / 1e8).toFixed(1) + ' 亿</div>' +
+        '<div class="card-desc">' + esc(o.desc) + '</div></button>';
+    }).join('');
+    $('diffCards').innerHTML = D.DIFFICULTIES.map(function (d) {
+      return '<button class="card' + (ui.sel.diff === d.id ? ' selected' : '') + '" data-diff="' + d.id + '">' +
+        '<div class="card-title">' + esc(d.name) + '</div>' +
+        '<div class="card-desc">' + esc(d.desc) + '</div></button>';
+    }).join('');
+
+    document.querySelectorAll('[data-style]').forEach(function (el) {
+      el.addEventListener('click', function () { ui.sel.style = el.dataset.style; renderStart(); });
+    });
+    document.querySelectorAll('[data-year]').forEach(function (el) {
+      el.addEventListener('click', function () {
+        ui.sel.year = Number(el.dataset.year);
+        $('inputCapital').value = capitalFor(ui.sel.origin, ui.sel.year).toFixed(1);
+        renderStart();
+      });
+    });
+    document.querySelectorAll('[data-origin]').forEach(function (el) {
+      el.addEventListener('click', function () {
+        ui.sel.origin = el.dataset.origin;
+        $('inputCapital').value = capitalFor(ui.sel.origin, ui.sel.year).toFixed(1);
+        renderStart();
+      });
+    });
+    document.querySelectorAll('[data-diff]').forEach(function (el) {
+      el.addEventListener('click', function () { ui.sel.diff = el.dataset.diff; renderStart(); });
+    });
+    var bs = $('btnStart');
+    if (bs) bs.textContent = '开始 ' + ui.sel.year + ' 年';
+
+    var tc = $('traitCards');
+    if (tc) {
+      tc.innerHTML = D.TRAITS.map(function (t) {
+        return '<button class="card' + (ui.sel.trait === t.id ? ' selected' : '') + '" data-trait="' + t.id + '">' +
+          '<div class="card-title">' + esc(t.name) + '</div>' +
+          '<div class="card-desc">' + esc(t.desc) + '</div></button>';
+      }).join('');
+      tc.querySelectorAll('[data-trait]').forEach(function (el) {
+        el.addEventListener('click', function () { ui.sel.trait = el.dataset.trait; renderStart(); });
+      });
+    }
+
+    var COLORS = ['#4aa3ff', '#5fd39a', '#ff8f5c', '#c58cff', '#ff5d7a', '#e8c15a', '#8b95a5'];    var cc = $('colorCards');
+    if (cc) {
+      cc.innerHTML = COLORS.map(function (c) {
+        return '<div class="swatch' + (ui.sel.color === c ? ' on' : '') + '" style="background:' + c + '" data-color="' + c + '"></div>';
+      }).join('');
+      cc.querySelectorAll('[data-color]').forEach(function (el) {
+        el.addEventListener('click', function () { ui.sel.color = el.dataset.color; renderStart(); });
+      });
+    }
+  }
+
+  // 首页开关联动（V3.9.0）：关「竞品 AI 策略」→ 自动关闭并禁用「对手反制」，再开则恢复原选择
+  (function () {
+    var ai = $('inputAI'), ct = $('inputCounter');
+    if (!ai || !ct || ai._linked) return;
+    ai._linked = true;
+    function sync() {
+      if (ai.checked) { ct.disabled = false; ct.checked = ct._prev !== false; }
+      else { ct._prev = ct.checked; ct.checked = false; ct.disabled = true; }
+    }
+    ai.addEventListener('change', sync);
+    sync();
+  })();
+
+  function beginNewGame() {
+    var name = ($('inputBrand').value || '').trim() || '知未';
+    var cap = Number($('inputCapital').value) * 1e8;
+    if (!isFinite(cap) || cap < 2e7) cap = 8e7;
+    st = S.newGame({
+      brandName: name, difficulty: ui.sel.diff, origin: ui.sel.origin,
+      style: ui.sel.style, startYear: ui.sel.year,
+      aiRivals: $('inputAI') ? $('inputAI').checked : true,
+      rivalCounterplay: $('inputCounter') ? $('inputCounter').checked : true
+    });
+    st.color = ui.sel.color || '#4aa3ff';
+    st.slogan = ($('inputSlogan') && $('inputSlogan').value.trim()) || '';
+    st.trait = ui.sel.trait || 'none';
+    st.cash = cap;
+    st.startCapital = cap;
+    st.stats.peakCash = cap;
+    save();
+    $('startScreen').hidden = true;
+    $('app').hidden = false;
+    ui.view = 'dash';
+    renderAll();
+    startDraft();
+  }
+
+  /* ---------------- 演示模式 ---------------- */
+  function demo() {
+    var qs = location.search || '';
+    if (qs.indexOf('demo') < 0) return false;
+    var vm = qs.match(/view=([a-z]+)/);
+    var view = vm ? vm[1] : 'dash';
+    st = S.newGame({ brandName: '曜石', difficulty: 'easy', origin: 'small', seed: 20240711 });
+    var plans = [
+      { day: 0, tier: 0.82, price: 1599, name: '曜石 一号' },
+      { day: 210, tier: 0.86, price: 1999, name: '曜石 二号' }
+    ];
+    plans.forEach(function (p) {
+      var guard = 0;
+      while (st.day < p.day && guard++ < 400) {
+        S.advance(st, 1);
+        if (st.pendingEvent) S.resolveEvent(st, 0);
+      }
+      S.launch(st, { spec: S.autoSpec(st.year, p.tier), price: p.price, name: p.name, buzz: 0.62, multi: true });
+    });
+    for (var i = 0; i < 300; i++) {
+      S.advance(st, 1);
+      if (st.pendingEvent) S.resolveEvent(st, 0);
+    }
+    st.brand = Math.max(st.brand, 34);
+    st.marketing.daily = 4.5e5;
+    st.capacity = 9000;
+    if (S.canCreateSubBrand(st, 'value').ok) {
+      var sb = S.createSubBrand(st, 'value', '知未青春');
+      if (sb.ok) {
+        S.launch(st, { spec: S.autoSpec(st.year, 0.45), price: 899, name: '青春版 S1', buzz: 0.35, brandId: sb.sub.id });
+      }
+    }
+    for (var k = 0; k < 40; k++) {
+      S.advance(st, 1);
+      if (st.pendingEvent) S.resolveEvent(st, 0);
+    }
+    ui.view = view;
+    $('startScreen').hidden = true;
+    $('app').hidden = false;
+    renderAll();
+    return true;
+  }
+
+  function normalizeSave() {
+    if (!st.style) st.style = D.STYLES[0];
+    if (!st.subBrands) st.subBrands = [];
+    if (!st.flags) st.flags = {};
+    if (st.shock === undefined) st.shock = null;
+    if (st.finished === undefined) st.finished = false;
+    if (st.mktEffect === undefined) st.mktEffect = 0;
+    if (!st.customParts) st.customParts = { screen: [], camera: [], battery: [], soc: [], ram: [], sto: [], feature: [] };
+    ['screen', 'camera', 'battery', 'soc', 'ram', 'sto', 'feature'].forEach(function (k) {
+      if (!st.customParts[k]) st.customParts[k] = [];
+    });
+    if (!st.rd) st.rd = [];
+    if (!st.aiRemind) st.aiRemind = {};
+    if (!st.aiNotices) st.aiNotices = [];
+    if (st.debt === undefined) st.debt = 0;
+    if (!st.debtRate) st.debtRate = 0.11;
+    if (st.startCapital === undefined) st.startCapital = st.cash;
+  }
+
+  /* ---------------- 挑战码开局 ---------------- */
+  function startFromParams() {
+    var p = new URLSearchParams(location.search);
+    var seed = p.get('seed');
+    if (!seed) return false;
+    st = S.newGame({
+      brandName: p.get('brand') || '知未',
+      difficulty: p.get('diff') || 'normal',
+      origin: p.get('origin') || 'small',
+      style: p.get('style') || 'geek',
+      seed: Number(seed) >>> 0
+    });
+    var cap = Number(p.get('capital'));
+    if (isFinite(cap) && cap >= 0.2) {
+      st.cash = cap * 1e8;
+      st.startCapital = st.cash;
+      st.stats.peakCash = st.cash;
+    }
+    normalizeSave();
+    save();
+    $('startScreen').hidden = true;
+    $('app').hidden = false;
+    ui.view = 'dash';
+    renderAll();
+    startDraft();
+    return true;
+  }
+
+  /* ---------------- 启动 ---------------- */
+  function boot() {
+    if (demo()) return;
+    if (startFromParams()) return;
+    if ((location.protocol === 'http:' || location.protocol === 'https:') && 'serviceWorker' in navigator) {
+      navigator.serviceWorker.register('sw.js').catch(function () {});
+    }
+    try {
+      var savedLLM = localStorage.getItem(LLM_KEY);
+      if (savedLLM) llm = Object.assign(llm, JSON.parse(savedLLM));
+    } catch (e) {}
+    try {
+      var savedAI = localStorage.getItem(AI_KEY);
+      if (savedAI) aiCfg = Object.assign(aiCfg, JSON.parse(savedAI));
+    } catch (e) {}
+    try {
+      var savedBrief = localStorage.getItem(LLM_BRIEF_KEY);
+      if (savedBrief) llmBriefRec = Object.assign(llmBriefRec, JSON.parse(savedBrief));
+    } catch (e) {}
+    PE.app.ai.cfg = aiCfg;
+
+    var s = loadSave();
+    if (s) {
+      st = s;
+      normalizeSave();
+      $('startScreen').hidden = true;
+      $('app').hidden = false;
+      renderAll();
+      return;
+    }
+
+    if (!$('inputBrand').value) $('inputBrand').value = '知未';
+    $('inputCapital').value = capitalFor(ui.sel.origin, ui.sel.year).toFixed(1);
+    renderStart();
+    $('btnStart').addEventListener('click', beginNewGame);
+  }
+
+  window.addEventListener('resize', function () {
+    clearTimeout(window._rz);
+    window._rz = setTimeout(drawCharts, 120);
+  });
+
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot);
+  else boot();
+})();
