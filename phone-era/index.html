@@ -1,0 +1,119 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>手机时代 · Asia Phone Era 2010-2027</title>
+<meta name="theme-color" content="#070a0f">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="description" content="2010-2027 亚洲手机行业模拟经营游戏。">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+
+<!-- 开局设置 -->
+<div id="startScreen" class="start-screen">
+  <div class="start-bg"></div>
+  <div class="start-inner">
+    <div class="start-head">
+      <div class="start-kicker">2010 — 2027 · 亚洲手机风云</div>
+      <h1>手机时代</h1>
+      <p class="start-sub">从一间办公室开始，做一个能让人排队买的手机品牌。<br>设计、定价、产能、渠道、口碑——每一款产品都会在真实的市场里被检验。</p>
+    </div>
+
+    <div class="start-form">
+      <label class="field full">
+        <span class="field-label">品牌名</span>
+        <div class="field-inline">
+          <input id="inputBrand" maxlength="12" value="知未" autocomplete="off">
+          <button class="btn ghost" data-action="random-brand">随机</button>
+        </div>
+      </label>
+
+      <div class="field">
+        <span class="field-label">品牌主色 <em>影响机身与界面配色</em></span>
+        <div id="colorCards" class="swatches"></div>
+      </div>
+
+      <div class="field">
+        <span class="field-label">品牌口号 <em>选填，显示在顶栏</em></span>
+        <input id="inputSlogan" maxlength="16" placeholder="为发烧而生" autocomplete="off">
+      </div>
+
+      <div class="field full">
+        <span class="field-label">开局特质 <em>决定你擅长什么</em></span>
+        <div id="traitCards" class="cards three"></div>
+      </div>
+
+      <div class="field full">
+        <span class="field-label">品牌调性 <em>决定你的产品基因和成本结构</em></span>
+        <div id="styleCards" class="cards three"></div>
+      </div>
+
+      <div class="field full">
+        <span class="field-label">出身 <em>决定起点资金、品牌认知与渠道基础</em></span>
+        <div id="originCards" class="cards three"></div>
+      </div>
+
+      <div class="field">
+        <span class="field-label">启动资金 <em>可自由填写，单位：亿元</em></span>
+        <div class="field-inline">
+          <input id="inputCapital" type="number" min="0.2" max="200" step="0.1" value="2.6">
+          <span class="unit">亿元</span>
+        </div>
+      </div>
+
+      <div class="field">
+        <span class="field-label">起始年份 <em>跳过早期经营，直接进中后期</em></span>
+        <div id="yearCards" class="cards three"></div>
+      </div>
+
+      <div class="field">
+        <span class="field-label">难度</span>
+        <div id="diffCards" class="cards three"></div>
+      </div>
+      <div class="field" style="gap:10px">
+        <label class="row" style="gap:10px;align-items:flex-start;cursor:pointer;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--panel-2)">
+          <input id="inputAI" type="checkbox" checked style="margin-top:3px">
+          <span>
+            <b>竞品 AI 策略</b>
+            <span class="hint" style="display:block">开启后竞品会针对你的份额降价、加快换代。关闭则完全按历史轨迹走，适合想体验"真实历史"的玩家。</span>
+          </span>
+        </label>
+
+        <label class="row" style="gap:10px;align-items:flex-start;cursor:pointer;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--panel-2)">
+          <input id="inputCounter" type="checkbox" checked style="margin-top:3px">
+          <span>
+            <b>对手反制（活的对手）</b>
+            <span class="hint" style="display:block">开启后竞品会按性格针对你：发动价格战、发对标机、提前发布等（需先开启竞品 AI 策略）。关闭则对手只按自己的节奏发新机，适合「平行宇宙」里安静地经营自己的公司。</span>
+          </span>
+        </label>
+      </div>
+
+      <button id="btnStart" class="btn primary big start-go">开始 2010 年</button>
+      <p class="start-note">覆盖 2010—2027。存档保存在本机浏览器里，可导出为文件或存档码。</p>
+    </div>
+  </div>
+</div>
+
+<!-- 主界面 -->
+<div id="app" class="app" hidden>
+  <header id="topbar" class="topbar"></header>
+  <div class="shell">
+    <nav id="rail" class="rail"></nav>
+    <main id="view" class="view"></main>
+  </div>
+  <footer id="ticker" class="ticker"></footer>
+</div>
+
+<div id="modalRoot"></div>
+<div id="toast" class="toast" hidden></div>
+
+<script src="js/data.js"></script>
+<script src="js/sim.js"></script>
+<script src="js/ui.js"></script>
+</body>
+</html>
