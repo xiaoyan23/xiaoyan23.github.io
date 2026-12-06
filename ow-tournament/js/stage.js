@@ -31,7 +31,8 @@ var Stage = (function () {
     return {};
   }
 
-  function create(t, def) {
+  /* at 为数字时插到该下标处（用于事后把附加赛补进已建好的阶段中间），否则追加到末尾 */
+  function create(t, def, at) {
     var st = {
       id: UT.uid('s'),
       name: def.name || ('第' + (t.stages.length + 1) + '阶段'),
@@ -46,10 +47,72 @@ var Stage = (function () {
       status: 'draft',
       createdAt: Date.now()
     };
-    t.stages.push(st);
+    if (typeof at === 'number' && at >= 0 && at < t.stages.length) t.stages.splice(at, 0, st);
+    else t.stages.push(st);
     // 立即尝试应用来源：上一阶段已结束则自动填入；否则留空等「应用来源」
     applySrc(t, st);
     return st;
+  }
+
+  /* ---------- 事后补插附加赛（V0.34.29） ---------- */
+  /* 按目标阶段现有来源推算附加赛默认名次范围：
+   * 直接晋级名额 K → 附加赛取第 K+1 ~ K+2 名（直接晋级与附加赛不重叠） */
+  function derivePlayinRange(target) {
+    var s = (target && target.src) || {};
+    var k = 2;
+    if (s.mode === 'perGroup' || s.mode === 'topKPlusPlayin') k = UT.clamp(parseInt(s.perGroup, 10) || 2, 1, 63);
+    else if (s.mode === 'topN') k = UT.clamp(parseInt(s.n, 10) || 4, 1, 63);
+    else if (s.mode === 'rankRange') k = UT.clamp((parseInt(s.from, 10) || 3) - 1, 1, 63);
+    return {
+      from: k + 1, to: k + 2, pi: 1,
+      // 手动/全部队伍 的来源不依赖上一阶段名次 → 插入后无需改写
+      rewritable: s.mode !== 'manual' && s.mode !== 'all'
+    };
+  }
+
+  /* 在第 index 个位置插入附加赛阶段（index 必须 >= 1，即插在两个已有阶段之间），
+   * 并把被后移阶段的参赛来源改为「上上阶段前 K 名 + 附加赛前 X 名」（K = 起始名次-1）。
+   * 要求 index 及其后所有阶段仍是草稿，否则会作废已有比分 → 抛错。 */
+  function insertPlayin(t, index, def) {
+    index = parseInt(index, 10);
+    if (!(index >= 1) || index >= t.stages.length) {
+      throw new Error('附加赛必须插在两个已有阶段之间');
+    }
+    var prevS = t.stages[index - 1];
+    var target = t.stages[index];
+    // 结构性检查先于状态检查：已是附加赛的位置，无论开没开赛都该给出准确原因
+    if (prevS.kind === 'playin') throw new Error('上一阶段已是附加赛，无需再插入一个');
+    if (target.kind === 'playin') throw new Error('「' + target.name + '」本身已是附加赛');
+    for (var i = index; i < t.stages.length; i++) {
+      if (t.stages[i].status !== 'draft') {
+        throw new Error('「' + t.stages[i].name + '」已开赛，无法在其前方插入附加赛（会改变其参赛队伍）');
+      }
+    }
+
+    var d = derivePlayinRange(target);
+    var from = UT.clamp(parseInt(def && def.from, 10) || d.from, 2, 64);
+    var to = UT.clamp(parseInt(def && def.to, 10) || (from + 1), from, 64);
+    var pi = UT.clamp(parseInt(def && def.pi, 10) || d.pi, 1, 64);
+
+    var st = create(t, {
+      name: (def && def.name) || '附加赛',
+      type: (def && def.type) || 'single',
+      kind: 'playin',
+      src: { mode: 'rankRange', from: from, to: to }
+    }, index);
+
+    var rewired = false;
+    var mode = target.src && target.src.mode;
+    if (mode !== 'manual' && mode !== 'all') {
+      target.src = {
+        mode: 'topKPlusPlayin', perGroup: from - 1, pi: pi,
+        n: target.src ? target.src.n : 4
+      };
+      target.teamIds = []; // 来源变了，旧晋级名单作废（附加赛未结束 → 等填入）
+      target.groups = null;
+      rewired = true;
+    }
+    return { stage: st, target: target, rewired: rewired, from: from, to: to, pi: pi, k: from - 1 };
   }
 
   function prevStage(t, st) {
@@ -595,6 +658,7 @@ var Stage = (function () {
   return {
     TYPES: TYPES, typeName: typeName, defaultConfig: defaultConfig,
     create: create, applySrc: applySrc, previewSrc: previewSrc, candidates: candidates, autoGroups: autoGroups,
+    insertPlayin: insertPlayin, derivePlayinRange: derivePlayinRange,
     start: start, submit: submit, submitMaps: submitMaps, clearResult: clearResult,
     hasLostResults: hasLostResults, reset: reset, remove: remove,
     nextDraft: nextDraft, prevStage: prevStage,
