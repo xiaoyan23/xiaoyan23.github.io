@@ -10,25 +10,39 @@ var UI = (function () {
   var scoreDraft = null; // 比分录入弹窗：{mid, tab:'raw'|'maps', a, b, rawA, rawB, maps:[[str,str]...]}
   /* 全局界面偏好（独立 localStorage 键；每个页面右上角「⚙ 设置」统一入口） */
   var UIKEY = 'ow-tournament-ui-v1';
-  var uiPrefs = { cols: 3, standCols: 2, wide: 0, scoreColor: 1, loseAlpha: 38 };
+  var uiPrefs = { cols: 3, standCols: 2, wide: 0, winColor: 1, loseColor: 1, loseAlpha: 38 };
   function loadUiPrefs() {
+    var o = null;
     try {
       var raw = localStorage.getItem(UIKEY);
       if (raw) {
-        var o = JSON.parse(raw);
-        if (o && typeof o === 'object') Object.assign(uiPrefs, o);
+        o = JSON.parse(raw);
+        if (o && typeof o !== 'object') o = null;
       }
-    } catch (e) { /* 损坏数据忽略 */ }
+    } catch (e) { o = null; /* 损坏数据忽略 */ }
+    var migrated = false;
+    if (o) {
+      // 旧的合并开关 scoreColor（1=两个都开）→ 拆成胜方/败方两个独立开关
+      if (o.winColor == null && o.scoreColor != null) {
+        o.winColor = o.scoreColor ? 1 : 0;
+        o.loseColor = o.scoreColor ? 1 : 0;
+        migrated = true;
+      }
+      if ('scoreColor' in o) { delete o.scoreColor; migrated = true; }
+      Object.assign(uiPrefs, o);
+    }
     if (uiPrefs.cols !== 2 && uiPrefs.cols !== 3) uiPrefs.cols = 3;
     if (uiPrefs.elimCols !== 1 && uiPrefs.elimCols !== 2) uiPrefs.elimCols = 2; // 淘汰赛每排：3太挤
     if (uiPrefs.standCols !== 1 && uiPrefs.standCols !== 2) uiPrefs.standCols = 2;
     if (typeof uiPrefs.wide !== 'number' || uiPrefs.wide < 0 || uiPrefs.wide > 100) uiPrefs.wide = 0;
-    // 盘分线胜负着色开关（1=开）+ 败方暗白亮度（10–100，默认 38 = 旧值 .38）
-    uiPrefs.scoreColor = uiPrefs.scoreColor === 0 || uiPrefs.scoreColor === false ? 0 : 1;
+    // 盘分线着色两个独立开关（1=开）+ 败方暗白亮度（10–100，默认 38 = 旧值 .38）
+    uiPrefs.winColor = uiPrefs.winColor === 0 || uiPrefs.winColor === false ? 0 : 1;
+    uiPrefs.loseColor = uiPrefs.loseColor === 0 || uiPrefs.loseColor === false ? 0 : 1;
     uiPrefs.loseAlpha = Number(uiPrefs.loseAlpha);
     if (isNaN(uiPrefs.loseAlpha) || uiPrefs.loseAlpha < 10 || uiPrefs.loseAlpha > 100) uiPrefs.loseAlpha = 38;
     applyWidePref();
     applyLosePref();
+    if (migrated) saveUiPrefs(); // 旧合并键一次性回写，之后不再带 scoreColor
   }
   function saveUiPrefs() {
     try { localStorage.setItem(UIKEY, JSON.stringify(uiPrefs)); } catch (e) { /* 忽略 */ }
@@ -63,9 +77,12 @@ var UI = (function () {
       row('页面宽度', '<input type="range" min="0" max="100" step="5" value="' + uiPrefs.wide + '" data-uifld="wide" ' +
       'style="width:220px;vertical-align:middle"> <b class="uival">' + uiPrefs.wide + '</b>' +
       '<span class="hint-inline">0 = 接近中心（1280px）→ 100 = 铺满全屏（带过渡动画）</span>') +
-      row('盘分线着色', '<label class="ck"><input type="checkbox" data-uifld="scoreColor"' +
-      (uiPrefs.scoreColor ? ' checked' : '') + '> 循环/瑞士的盘分、下方大分与盘分合计按胜负标色（胜方绿 / 败方暗白）</label>' +
-      '<span class="hint-inline">关闭后该行恢复本色，不标胜方也不压暗败方</span>') +
+      row('盘分·胜方标绿', '<label class="ck"><input type="checkbox" data-uifld="winColor"' +
+      (uiPrefs.winColor ? ' checked' : '') + '> 胜方比分标绿色</label>' +
+      '<span class="hint-inline">循环/瑞士盘分线、下方大分与盘分合计的胜方</span>') +
+      row('盘分·败方压暗', '<label class="ck"><input type="checkbox" data-uifld="loseColor"' +
+      (uiPrefs.loseColor ? ' checked' : '') + '> 败方比分压暗白</label>' +
+      '<span class="hint-inline">亮度由下行滑杆控制；关闭则败方恢复本色</span>') +
       row('败方白色亮度', '<input type="range" min="10" max="100" step="1" value="' + uiPrefs.loseAlpha + '" data-uifld="loseAlpha" ' +
       'style="width:220px;vertical-align:middle"> <b class="uival">' + uiPrefs.loseAlpha + '</b>' +
       '<span class="hint-inline">所有败方比分的暗白亮度：10 = 几乎透明 → 100 = 纯白本色（默认 38）</span>') +
@@ -237,8 +254,8 @@ var UI = (function () {
       '晋级线去冗余：只有「赢下即锁定门票、且双方尚未提前上岸」的比赛才标晋级线——例如6队取前3的双败只标胜者组半决赛与败者组第二轮，决赛类双方已上岸不再标',
       '盘分线颜色修复：.mapdetail 的本色规则覆盖了胜负着色，现按胜绿/负暗白正常显示',
       '晋级线覆盖未开赛与预览：席位未定时沿来源场结构推演「可能参赛者」（另一组没打也有标）；上岸判定改为输局反事实（修正胜者被误判已上岸），且配置了下一阶段前N的预览同样出标',
-      '全局设置新增「盘分线着色」开关：关闭后循环/瑞士的盘分、下方大分与盘分合计全部恢复本色（不标胜方、不压暗败方）',
-      '全局设置新增「败方白色亮度」滑杆：所有败方比分的暗白亮度可调（10–100，默认 38，经 CSS 变量 --lose-a 全局生效）'
+      '全局设置新增「盘分·胜方标绿」与「盘分·败方压暗」两个独立开关：可只标胜方不压暗败方，或只压暗不标绿；两关=盘分线全部恢复本色（行内比分与对阵盒比分不受影响）',
+      '全局设置新增「败方白色亮度」滑杆：所有败方比分的暗白亮度可调（10–100，默认 38，经 CSS 变量 --lose-a 全局生效）；旧版合并开关 scoreColor 自动拆分迁移为上面两个开关'
     ] },
     { v: 'V0.29.8', date: '2026-12-06', items: [
       '「小组每排数量」拆成两个独立开关：循环/瑞士一个（2/3）、单/双/三败淘汰赛一个（只给 1/2，3 在淘汰赛里太挤），全局设置里分别配置'
@@ -1303,12 +1320,11 @@ var UI = (function () {
   function scoreHTML(a, b) {
     var na = Number(a), nb = Number(b);
     var wa = na > nb, wb = nb > na;
-    // 盘分线着色开关（V0.30.1）：关闭 → 全部本色，不标胜方也不压暗败方
-    if (!uiPrefs.scoreColor) {
-      return '<b>' + a + '</b>:<b>' + b + '</b>';
-    }
-    return '<b class="' + (wa ? 'mw' : (wb ? 'ml' : '')) + '">' + a + '</b>:' +
-      '<b class="' + (wb ? 'mw' : (wa ? 'ml' : '')) + '">' + b + '</b>';
+    // 盘分线着色两个独立开关（V0.30.1）：胜方标绿 / 败方压暗，各自可关
+    var wcls = uiPrefs.winColor ? 'mw' : '';
+    var lcls = uiPrefs.loseColor ? 'ml' : '';
+    return '<b class="' + (wa ? wcls : (wb ? lcls : '')) + '">' + a + '</b>:' +
+      '<b class="' + (wb ? wcls : (wa ? lcls : '')) + '">' + b + '</b>';
   }
   function mapsDetail(m) {
     if (!m.maps || !m.maps.length || m.status !== 'done') return '';
