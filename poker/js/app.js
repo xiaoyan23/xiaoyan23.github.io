@@ -8,7 +8,10 @@ var App = (function () {
   var DEFAULTS = {
     mode: 'cash', players: 6, stack: 2000, buyin: 1000, sb: 10, bb: 20,
     levelHands: 10, difficulty: 'normal', aiSpeed: 'normal',
-    sound: true, showEquity: true, peek: false, showLog: true, heroName: '你'
+    sound: true, showEquity: true, peek: false, showLog: true, heroName: '你',
+    variant: 'holdem', autoNext: true, customOn: false,
+    probHoldem: Cards.PROBS.map(function (p) { return p.pct; }),
+    probOmaha: Cards.PROBS_OMAHA.map(function (p) { return p.pct; })
   };
   var STAT_DEF = { hands: 0, wins: 0, tourneys: 0, titles: 0, profit: 0, bestPot: 0 };
 
@@ -35,6 +38,17 @@ var App = (function () {
     if (['fast', 'normal', 'slow'].indexOf(S.aiSpeed) < 0) S.aiSpeed = DEFAULTS.aiSpeed;
     S.sound = !!S.sound; S.showEquity = !!S.showEquity;
     S.peek = !!S.peek; S.showLog = !!S.showLog;
+    if (['holdem', 'omaha'].indexOf(S.variant) < 0) S.variant = DEFAULTS.variant;
+    S.autoNext = !!S.autoNext; S.customOn = !!S.customOn;
+    ['probHoldem', 'probOmaha'].forEach(function (k) {
+      var a = Array.isArray(S[k]) ? S[k] : null;
+      var out = [];
+      for (var i = 0; i < 10; i++) {
+        var v = a && isFinite(Number(a[i])) ? Number(a[i]) : DEFAULTS[k][i];
+        out[i] = Math.max(0, Math.min(80, v));
+      }
+      S[k] = out;
+    });
     if (typeof S.heroName !== 'string' || !S.heroName.trim()) S.heroName = DEFAULTS.heroName;
     S.heroName = S.heroName.slice(0, 8);
   }
