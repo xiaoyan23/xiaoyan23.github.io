@@ -196,7 +196,6 @@ var Engine = (function () {
     var toCall = G.currentBet - p.committed;
 
     if (type === 'fold') {
-      if (toCall <= 0) return false;
       p.folded = true;
       p.lastAction = '弃牌';
       log(p.name + ' 弃牌');
@@ -211,7 +210,7 @@ var Engine = (function () {
       log(p.name + (p.allIn ? ' 全下 ' : ' 跟注 ') + pay + (pay < toCall ? '（不足，全下）' : ''));
     } else if (type === 'raise' || type === 'allin') {
       var maxTo = p.committed + p.chips;
-      var want = (type === 'allin') ? maxTo : Math.max(amt || 0, 0);
+      var want = (type === 'allin') ? maxTo : Math.floor(Math.max(amt || 0, 0));
       var newBet = Math.min(want, maxTo);
       if (newBet <= p.committed) return false;
       var isRaise = newBet > G.currentBet;
@@ -369,10 +368,12 @@ var Engine = (function () {
   function standings() {
     var alive = G.players.filter(function (p) { return !p.out; })
       .sort(function (a, b) { return b.chips - a.chips; });
-    alive.forEach(function (p, i) { p.place = i + 1; });
     var busted = G.players.filter(function (p) { return p.out; })
-      .sort(function (a, b) { return a.place - b.place; });
-    return alive.concat(busted).map(function (p) {
+      .sort(function (a, b) { return (a.place || 99) - (b.place || 99); });
+    var list = alive.concat(busted);
+    /* 统一重排名次：存活在前（按筹码），淘汰在后（按淘汰先后），保证 1..N 连续不重复 */
+    list.forEach(function (p, i) { p.place = i + 1; });
+    return list.map(function (p) {
       return { name: p.name, place: p.place, chips: p.chips, isHero: p.isHero };
     });
   }
@@ -511,8 +512,8 @@ var Engine = (function () {
         var target = G.currentBet === 0
           ? Math.max(betSize, G.bb)
           : G.currentBet + Math.max(betSize, G.minRaise);
-        target = Math.min(target, maxTo);
-        if (target <= G.currentBet) target = maxTo;
+        target = Math.floor(Math.min(target, maxTo));
+        if (target <= G.currentBet) target = Math.floor(maxTo);
         return { type: 'raise', amt: target };
       }
       return { type: 'check' };
@@ -528,8 +529,9 @@ var Engine = (function () {
     }
     var raiseP = strength > 0.75 ? 0.5 : strength > 0.55 ? 0.22 : (r < bluff * 0.5 ? 0.18 : 0);
     if (p.chips > toCall && r < raiseP) {
-      var size = strength > 0.85 ? pot : pot * 0.66;
+      var size = strength > 0.85 ? pot : Math.round(pot * 0.66);
       var t = Math.min(G.currentBet + Math.max(size, G.minRaise), maxTo);
+      t = Math.floor(t);
       if (t > G.currentBet) return { type: 'raise', amt: t };
     }
     return { type: 'call' };
@@ -576,7 +578,8 @@ var Engine = (function () {
     newGame: newGame, state: state, setHandler: setHandler, rigHand: rigHand,
     startHand: startHand, nextHand: nextHand, runoutStep: runoutStep,
     doAction: doAction, aiAct: aiAct, heroAct: heroAct, actionInfo: actionInfo,
-    computePots: computePots, needGameOver: needGameOver, endGame: endGame, leave: leave,
+    computePots: computePots, finishHand: finishHand, needGameOver: needGameOver,
+    endGame: endGame, leave: leave,
     totalPot: totalPot, inHandPlayers: inHandPlayers, alivePlayers: alivePlayers
   };
 })();
