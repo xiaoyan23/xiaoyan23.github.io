@@ -10,7 +10,7 @@ var UI = (function () {
   var scoreDraft = null; // 比分录入弹窗：{mid, tab:'raw'|'maps', a, b, rawA, rawB, maps:[[str,str]...]}
   /* 全局界面偏好（独立 localStorage 键；每个页面右上角「⚙ 设置」统一入口） */
   var UIKEY = 'ow-tournament-ui-v1';
-  var uiPrefs = { cols: 3, standCols: 2, wide: 0 };
+  var uiPrefs = { cols: 3, standCols: 2, wide: 0, scoreColor: 1, loseAlpha: 38 };
   function loadUiPrefs() {
     try {
       var raw = localStorage.getItem(UIKEY);
@@ -23,17 +23,28 @@ var UI = (function () {
     if (uiPrefs.elimCols !== 1 && uiPrefs.elimCols !== 2) uiPrefs.elimCols = 2; // 淘汰赛每排：3太挤
     if (uiPrefs.standCols !== 1 && uiPrefs.standCols !== 2) uiPrefs.standCols = 2;
     if (typeof uiPrefs.wide !== 'number' || uiPrefs.wide < 0 || uiPrefs.wide > 100) uiPrefs.wide = 0;
+    // 盘分线胜负着色开关（1=开）+ 败方暗白亮度（10–100，默认 38 = 旧值 .38）
+    uiPrefs.scoreColor = uiPrefs.scoreColor === 0 || uiPrefs.scoreColor === false ? 0 : 1;
+    uiPrefs.loseAlpha = Number(uiPrefs.loseAlpha);
+    if (isNaN(uiPrefs.loseAlpha) || uiPrefs.loseAlpha < 10 || uiPrefs.loseAlpha > 100) uiPrefs.loseAlpha = 38;
     applyWidePref();
+    applyLosePref();
   }
   function saveUiPrefs() {
     try { localStorage.setItem(UIKEY, JSON.stringify(uiPrefs)); } catch (e) { /* 忽略 */ }
     applyWidePref();
+    applyLosePref();
   }
   /* 页面宽度 → CSS 变量，所有 .wrap 页面统一生效（带过渡） */
   function applyWidePref() {
     var v = uiPrefs.wide;
     var val = v ? 'calc(1280px + (100vw - 1280px) * ' + (v / 100).toFixed(3) + ')' : '1280px';
     try { document.documentElement.style.setProperty('--wrap-max', val); } catch (e) { /* 忽略 */ }
+  }
+  /* 败方暗白亮度 → CSS 变量 --lose-a（所有败方比分共用，10–100 → .10–1.00） */
+  function applyLosePref() {
+    var a = (uiPrefs.loseAlpha / 100).toFixed(2);
+    try { document.documentElement.style.setProperty('--lose-a', a); } catch (e) { /* 忽略 */ }
   }
   /* 设置弹窗（右上角常驻入口；后续新设置都加在这里） */
   function settingsBody() {
@@ -52,6 +63,12 @@ var UI = (function () {
       row('页面宽度', '<input type="range" min="0" max="100" step="5" value="' + uiPrefs.wide + '" data-uifld="wide" ' +
       'style="width:220px;vertical-align:middle"> <b class="uival">' + uiPrefs.wide + '</b>' +
       '<span class="hint-inline">0 = 接近中心（1280px）→ 100 = 铺满全屏（带过渡动画）</span>') +
+      row('盘分线着色', '<label class="ck"><input type="checkbox" data-uifld="scoreColor"' +
+      (uiPrefs.scoreColor ? ' checked' : '') + '> 循环/瑞士的盘分、下方大分与盘分合计按胜负标色（胜方绿 / 败方暗白）</label>' +
+      '<span class="hint-inline">关闭后该行恢复本色，不标胜方也不压暗败方</span>') +
+      row('败方白色亮度', '<input type="range" min="10" max="100" step="1" value="' + uiPrefs.loseAlpha + '" data-uifld="loseAlpha" ' +
+      'style="width:220px;vertical-align:middle"> <b class="uival">' + uiPrefs.loseAlpha + '</b>' +
+      '<span class="hint-inline">所有败方比分的暗白亮度：10 = 几乎透明 → 100 = 纯白本色（默认 38）</span>') +
       '<p class="hint">全局设置对所有页面生效并保存在本机；以后新增的设置都会加在这里。</p>';
   }  var lastRouteKey = null;
   var teamMode = 'single'; // 队伍添加模式：single 单个 | bulk 批量粘贴
@@ -219,7 +236,9 @@ var UI = (function () {
       '比分按胜负着色：盘分线每个小分与大分、行内比分、对阵盒比分均为胜方绿色、负方暗白（平分本色）',
       '晋级线去冗余：只有「赢下即锁定门票、且双方尚未提前上岸」的比赛才标晋级线——例如6队取前3的双败只标胜者组半决赛与败者组第二轮，决赛类双方已上岸不再标',
       '盘分线颜色修复：.mapdetail 的本色规则覆盖了胜负着色，现按胜绿/负暗白正常显示',
-      '晋级线覆盖未开赛与预览：席位未定时沿来源场结构推演「可能参赛者」（另一组没打也有标）；上岸判定改为输局反事实（修正胜者被误判已上岸），且配置了下一阶段前N的预览同样出标'
+      '晋级线覆盖未开赛与预览：席位未定时沿来源场结构推演「可能参赛者」（另一组没打也有标）；上岸判定改为输局反事实（修正胜者被误判已上岸），且配置了下一阶段前N的预览同样出标',
+      '全局设置新增「盘分线着色」开关：关闭后循环/瑞士的盘分、下方大分与盘分合计全部恢复本色（不标胜方、不压暗败方）',
+      '全局设置新增「败方白色亮度」滑杆：所有败方比分的暗白亮度可调（10–100，默认 38，经 CSS 变量 --lose-a 全局生效）'
     ] },
     { v: 'V0.29.8', date: '2026-12-06', items: [
       '「小组每排数量」拆成两个独立开关：循环/瑞士一个（2/3）、单/双/三败淘汰赛一个（只给 1/2，3 在淘汰赛里太挤），全局设置里分别配置'
@@ -1284,6 +1303,10 @@ var UI = (function () {
   function scoreHTML(a, b) {
     var na = Number(a), nb = Number(b);
     var wa = na > nb, wb = nb > na;
+    // 盘分线着色开关（V0.30.1）：关闭 → 全部本色，不标胜方也不压暗败方
+    if (!uiPrefs.scoreColor) {
+      return '<b>' + a + '</b>:<b>' + b + '</b>';
+    }
     return '<b class="' + (wa ? 'mw' : (wb ? 'ml' : '')) + '">' + a + '</b>:' +
       '<b class="' + (wb ? 'mw' : (wa ? 'ml' : '')) + '">' + b + '</b>';
   }
@@ -3216,11 +3239,12 @@ var UI = (function () {
       // 全局界面偏好（右上角「⚙ 设置」，任意页面可用）
       if (el.hasAttribute('data-uifld')) {
         var uk = el.getAttribute('data-uifld');
-        var uv = parseInt(el.value, 10);
+        var uv = el.type === 'checkbox' ? (el.checked ? 1 : 0) : parseInt(el.value, 10);
         if (!isNaN(uv)) uiPrefs[uk] = uv;
         saveUiPrefs();
-        var uvp = $('modalBody') && $('modalBody').querySelector('.uival');
-        if (uvp && uk === 'wide') uvp.textContent = String(uiPrefs.wide);
+        // 回显本行的数值（.uival 可能有多个：页面宽度 / 败方亮度）
+        var uvp = el.parentNode && el.parentNode.querySelector ? el.parentNode.querySelector('.uival') : null;
+        if (uvp) uvp.textContent = String(uiPrefs[uk]);
         render(); // 弹窗在 #app 之外，重渲染不影响设置面板
         return;
       }
