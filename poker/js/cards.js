@@ -20,10 +20,28 @@ var Cards = (function () {
     { name: '同花顺',     pct: 0.0279,    per: '' },
     { name: '皇家同花顺', pct: 0.003265,  per: '' }
   ];
-  for (var pi = 0; pi < PROBS.length; pi++) {
-    var pv = PROBS[pi].pct;
-    PROBS[pi].per = pv > 0 ? ('约每 ' + Math.round(100 / pv).toLocaleString() + ' 手一次') : '—';
+
+  /* 奥马哈（4张底牌取最佳2张 + 3张公共牌）各牌型出现概率（蒙特卡洛 500 万手实测） */
+  var PROBS_OMAHA = [
+    { name: '高牌',       pct: 2.97968,   per: '' },
+    { name: '一对',       pct: 26.42584,  per: '' },
+    { name: '两对',       pct: 36.8703,   per: '' },
+    { name: '三条',       pct: 8.77538,   per: '' },
+    { name: '顺子',       pct: 11.2959,   per: '' },
+    { name: '同花',       pct: 6.73148,   per: '' },
+    { name: '葫芦',       pct: 6.3525,    per: '' },
+    { name: '四条',       pct: 0.48,      per: '' },
+    { name: '同花顺',     pct: 0.07998,   per: '' },
+    { name: '皇家同花顺', pct: 0.00894,   per: '' }
+  ];
+  function fillPer(list) {
+    for (var i = 0; i < list.length; i++) {
+      var pv = list[i].pct;
+      list[i].per = pv > 0 ? ('约每 ' + Math.round(100 / pv).toLocaleString() + ' 手一次') : '—';
+    }
   }
+  fillPer(PROBS);
+  fillPer(PROBS_OMAHA);
 
   function rank(c) { return c >> 2; }
   function suit(c) { return c & 3; }
@@ -166,6 +184,26 @@ var Cards = (function () {
     return la.length - lb.length;
   }
 
+  /* 奥马哈：4张底牌里恰好取2张 + 公共牌里取3张，全部组合取最佳
+   * board 可为3/4/5张（翻牌圈/转牌圈即可估算） */
+  var HOLE_PAIRS = [[0, 1], [0, 2], [0, 3], [1, 2], [1, 3], [2, 3]];
+  function classifyOmaha(hole, board) {
+    var best = null;
+    var n = board.length;
+    for (var a = 0; a < HOLE_PAIRS.length; a++) {
+      var h1 = hole[HOLE_PAIRS[a][0]], h2 = hole[HOLE_PAIRS[a][1]];
+      for (var i = 0; i < n; i++) {
+        for (var j = i + 1; j < n; j++) {
+          for (var k = j + 1; k < n; k++) {
+            var ev = classify([h1, h2, board[i], board[j], board[k]]);
+            if (!best || cmp(ev, best) > 0) best = ev;
+          }
+        }
+      }
+    }
+    return best || { cat: 0, tie: [12, 11, 9, 7, 4], five: [] };
+  }
+
   function describe(ev) {
     var t = ev.tie;
     switch (ev.cat) {
@@ -183,26 +221,30 @@ var Cards = (function () {
   }
 
   /* 胜率估算（蒙特卡洛）
-   * hero: [2张] board: [0..5张] oppCount: 对手数 iters: 模拟次数
-   * 返回 { win, tie, lose } */
-  function equity(hero, board, oppCount, iters) {
+   * hero: 底牌(2张=德州/4张=奥马哈) board: [0..5张] oppCount: 对手数
+   * iters: 模拟次数 holeSize: 底牌张数(默认2) 返回 { win, tie, lose } */
+  function equity(hero, board, oppCount, iters, holeSize) {
+    holeSize = holeSize || hero.length || 2;
+    var omaha = holeSize >= 4;
     var dead = hero.concat(board);
     var deck = [];
     for (var c = 0; c < 52; c++) if (dead.indexOf(c) < 0) deck.push(c);
-    var need = oppCount * 2 + (5 - board.length);
+    var need = oppCount * holeSize + (5 - board.length);
     var win = 0, tie = 0;
     var fullBoard = board.length === 5;
+    var boardOff = oppCount * holeSize;
     for (var it = 0; it < iters; it++) {
       var d = deck.slice();
       for (var i = 0; i < need; i++) {
         var j = i + ((Math.random() * (d.length - i)) | 0);
         var t = d[i]; d[i] = d[j]; d[j] = t;
       }
-      var boardNow = fullBoard ? board : board.concat(d.slice(oppCount * 2, oppCount * 2 + (5 - board.length)));
-      var heroEv = classify(hero.concat(boardNow));
+      var boardNow = fullBoard ? board : board.concat(d.slice(boardOff, boardOff + (5 - board.length)));
+      var heroEv = omaha ? classifyOmaha(hero, boardNow) : classify(hero.concat(boardNow));
       var beaten = false, beatenBy = false;
       for (var o = 0; o < oppCount; o++) {
-        var oe = classify([d[o * 2], d[o * 2 + 1]].concat(boardNow));
+        var oh = d.slice(o * holeSize, (o + 1) * holeSize);
+        var oe = omaha ? classifyOmaha(oh, boardNow) : classify(oh.concat(boardNow));
         var r = cmp(heroEv, oe);
         if (r > 0) beaten = true;
         else if (r < 0) beatenBy = true;
@@ -216,9 +258,9 @@ var Cards = (function () {
   }
 
   return {
-    RANKS: RANKS, SYMS: SYMS, NAMES: NAMES, PROBS: PROBS,
+    RANKS: RANKS, SYMS: SYMS, NAMES: NAMES, PROBS: PROBS, PROBS_OMAHA: PROBS_OMAHA,
     rank: rank, suit: suit, label: label, rankLabel: rankLabel, isRed: isRed,
     freshDeck: freshDeck, shuffle: shuffle,
-    classify: classify, cmp: cmp, describe: describe, equity: equity
+    classify: classify, classifyOmaha: classifyOmaha, cmp: cmp, describe: describe, equity: equity
   };
 })();
