@@ -357,7 +357,7 @@ var UI = (function () {
       status = '⏳ AI 思考中…';
     } else {
       status = '轮到 ' + sideName(G.turn) + ' 走棋';
-      if (Engine.isCheck(G, G.turn)) status += ' · <b class="red-t">将军！</b>';
+      if (Engine.isCheck(G.turn, G)) status += ' · <b class="red-t">将军！</b>';
     }
 
     /* 操作按钮 */
@@ -624,7 +624,7 @@ var UI = (function () {
   }
 
   function drawCheck(ctx, M, G, now) {
-    if (G.over || !Engine.isCheck(G, G.turn)) return;
+    if (G.over || !Engine.isCheck(G.turn, G)) return;
     var sq = G.kings[G.turn];
     if (sq === undefined || sq < 0) return;
     var x = M.m + (sq % 9) * M.cell, y = M.m + Math.floor(sq / 9) * M.cell;
@@ -685,10 +685,9 @@ var UI = (function () {
     if (sel === i) { clearSel(); return; }
     sel = i;
     selTargets = [];
-    if (App.S.showLegal) {
-      var ms = Engine.legalMoves(G, G.turn);
-      for (var k = 0; k < ms.length; k++) if (ms[k].from === i) selTargets.push(ms[k].to);
-    }
+    /* 目标点始终计算（走子依赖）；是否画出由 showLegal 控制 */
+    var ms = Engine.legalMoves(G, G.turn);
+    for (var k = 0; k < ms.length; k++) if (ms[k].from === i) selTargets.push(ms[k].to);
     beep(700, 0.04, 'triangle', 0.03);
     render();
   }
