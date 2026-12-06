@@ -69,7 +69,7 @@ var App = (function () {
   }
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot);
-  else boot();
+  else setTimeout(boot, 0);   /* 兜底：脚本非解析期加载时，等 IIFE 赋值完成 App 再启动 */
 
   return {
     S: S, stats: stats, DEFAULTS: DEFAULTS,
