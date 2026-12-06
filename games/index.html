@@ -15,10 +15,20 @@
   .back:hover { border-color:#3d4753; color:#d8e0ea; }
   .card { width:100%; max-width:430px; padding:26px 24px; border-radius:16px;
           border:1px solid #262c35; background:#151a21; position:relative;
-          box-sizing:border-box; }
+          box-sizing:border-box; text-decoration:none; color:inherit;
+          transition: border-color .12s, transform .08s, background .12s; display:block; }
+  a.card:hover { border-color:#465061; background:#1a202a; transform:translateY(-2px); }
   .card h2 { margin:0 0 8px; font-size:20px; font-weight:700; }
   .card p { margin:0; color:#8b96a5; font-size:14px; line-height:1.6; }
-  .soon h2 { color:#8b96a5; }
+  .card .go { display:inline-block; margin-top:14px; font-size:13px; font-weight:600;
+              padding:6px 14px; border-radius:8px; border:1px solid #333b47; background:#1e242e; }
+  a.card:hover .go { border-color:#465061; background:#262d38; }
+  .card.chess h2 { color:#ff8a80; }
+  .card.chess .go { color:#ffb3ad; border-color:#5a2b28; background:#241514; }
+  a.card.chess:hover { border-color:#7a3b36; }
+  .card.gomoku h2 { color:#f0c078; }
+  .card.gomoku .go { color:#ffd9a0; border-color:#6b5424; background:#241d0e; }
+  a.card.gomoku:hover { border-color:#8a6b30; }
   .badge { position:absolute; top:16px; right:18px; font-size:12px; font-weight:600;
            color:#fbbf24; border:1px solid #6b5420; background:#241d0e;
            padding:3px 10px; border-radius:999px; }
@@ -28,16 +38,18 @@
 <body>
   <h1>XY23 · 小游戏</h1>
   <a class="back" href="../">← 返回项目合集</a>
-  <div class="card soon">
-    <span class="badge">开发中</span>
+  <a class="card chess" href="../chess/">
+    <span class="badge">V0.1</span>
     <h2>中国象棋</h2>
-    <p>楚河汉界，运筹帷幄。敬请期待。</p>
-  </div>
-  <div class="card soon">
-    <span class="badge">开发中</span>
+    <p>楚河汉界，运筹帷幄。完整规则引擎 + 三档 AI 人机对战 / 双人面对面。</p>
+    <span class="go">开始对弈 →</span>
+  </a>
+  <a class="card gomoku" href="../gomoku/">
+    <span class="badge">V0.1</span>
     <h2>五子棋</h2>
-    <p>黑白交替，五子连珠。敬请期待。</p>
-  </div>
+    <p>黑白交替，五子连珠。三档 AI 人机对战 / 双人面对面，落子即判胜负。</p>
+    <span class="go">开始对弈 →</span>
+  </a>
   <footer>存档数据保存在你自己的浏览器里</footer>
 </body>
 </html>
