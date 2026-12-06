@@ -184,6 +184,18 @@ var UI = (function () {
     if (numWrap) numWrap.style.display = (mode === 'rankRange' || mode === 'topKPlusPlayin') ? 'none' : '';
   }
 
+  /* 插入附加赛弹窗：起始名次/出线名额变化时同步「下一阶段来源」预览 */
+  function syncInsertPi(root) {
+    if (!root) return;
+    var note = root.querySelector('#ipNextNote');
+    if (!note) return;
+    if (note.getAttribute('data-rewritable') !== '1') { note.textContent = '来源不改动'; return; }
+    var f = parseInt((root.querySelector('#ipFrom') || {}).value, 10) || 3;
+    var p = parseInt((root.querySelector('#ipPi') || {}).value, 10) || 1;
+    note.textContent = '「' + note.getAttribute('data-tgt') + '」→ 上上阶段前 ' +
+      Math.max(1, f - 1) + ' 名 + 附加赛前 ' + p + ' 名';
+  }
+
   function download(filename, text) {
     try {
       var blob = new Blob([text], { type: 'application/json' });
@@ -246,7 +258,13 @@ var UI = (function () {
   /* ================= 赛事列表 ================= */
   /* ================= 关于 / 更新日志 ================= */
   var CHANGELOG = [
-    { v: 'V0.33.14', date: '2026-12-07', cur: true, items: [
+    { v: 'V0.34.29', date: '2026-12-07', cur: true, items: [
+      '事后补插附加赛：赛事页阶段列表从第 2 行起每行新增「⊕ 附」按钮，可在已建好的两个阶段之间插入附加赛阶段（例：小组赛、淘汰赛都建好了才想起补附加赛）',
+      '插入弹窗自动按下一阶段现有来源推算默认名次范围（每组前K名 → 取第 K+1~K+2 名），并可改名称/赛制/名次范围/出线名额；「下一阶段来源」实时预览',
+      '插入后自动把被后移阶段的来源改成「上上阶段前 (起始名次-1) 名 + 附加赛前 X 名」，其旧晋级名单清空待重新填入；来源为「手动选择/全部队伍」时不改动',
+      '安全约束：目标阶段及其后必须都还是草稿（否则会作废已有比分），且上一阶段/本阶段已是附加赛时拒绝插入，均给出具体原因'
+    ] },
+    { v: 'V0.33.14', date: '2026-12-07', items: [
       '淘汰赛非满签画法优化（参考 Challonge 式）：轮空场不再画「轮空晋级」盒——种子队直接出现在下一轮（半决赛/第二轮）的席位上；败者组的空轮整轮并掉，原第二轮作为第一轮重新编号',
       '连线与席位解析穿透隐藏场：直通队伍不画入线、败者组连线改从真实来源画；列头按隐藏后的轮次位置命名（半决赛/决赛按位置判定，首轮不再误标）',
       '轮空席位更醒目：预览与未开赛时白字显示并带「轮空」标签，开赛后恢复现状',
@@ -514,7 +532,7 @@ var UI = (function () {
       '<a class="about-link" href="https://b23.tv/B35VmGK" target="_blank" rel="noopener">【小严23的个人空间-哔哩哔哩】 https://b23.tv/B35VmGK</a>' +
       '</section>' +
       '<section class="panel">' +
-      '<h2>更新日志 <span class="dim">当前版本 V0.33.14（0.x 为公测阶段）</span></h2>' +
+      '<h2>更新日志 <span class="dim">当前版本 V0.34.29（0.x 为公测阶段）</span></h2>' +
       '<div class="log">' + log + '</div>' +
       '</section>' +
       '</main>';
@@ -592,6 +610,8 @@ var UI = (function () {
         badge +
         '<span class="sprog">' + (s.matches.length ? p.done + '/' + p.total + ' 场' : '未开始') + '</span>' +
         '<span class="row-acts">' +
+        (i > 0 ? '<button class="btn-mini" data-act="stage-insert-pi" data-sid="' + s.id +
+          '" title="在「' + esc(s.name) + '」之前插入附加赛阶段（其后阶段须未开赛）">⊕ 附</button>' : '') +
         '<button class="btn-mini" data-act="stage-rename" data-sid="' + s.id + '" title="重命名阶段">✎</button>' +
         '<button class="btn-mini" data-act="stage-open" data-sid="' + s.id + '">' + (s.status === 'draft' ? '设置' : '进入') + '</button>' +
         '<button class="btn-mini danger" data-act="stage-del" data-sid="' + s.id + '">✕</button>' +
@@ -2955,6 +2975,67 @@ var UI = (function () {
           break;
         }
 
+        case 'stage-insert-pi': {
+          var ipSid = el.getAttribute('data-sid');
+          var ipIdx = -1;
+          t.stages.forEach(function (s, i) { if (s.id === ipSid) ipIdx = i; });
+          if (ipIdx < 1) break;
+          var ipPrevS = t.stages[ipIdx - 1];
+          var ipTgt = t.stages[ipIdx];
+          // 校验与引擎同源：其后阶段必须都还是草稿
+          var ipBlocked = null;
+          for (var ipI = ipIdx; ipI < t.stages.length; ipI++) {
+            if (t.stages[ipI].status !== 'draft') { ipBlocked = t.stages[ipI]; break; }
+          }
+          if (ipBlocked) {
+            toast('「' + ipBlocked.name + '」已开赛，无法在其前方插入附加赛（会改变其参赛队伍）', false);
+            break;
+          }
+          if (ipPrevS.kind === 'playin') { toast('上一阶段已是附加赛，无需再插入一个', false); break; }
+          if (ipTgt.kind === 'playin') { toast('「' + ipTgt.name + '」本身已是附加赛', false); break; }
+          var ipDef = Stage.derivePlayinRange(ipTgt);
+          var ipRewritable = ipDef.rewritable;
+          var ipHtml =
+            '<div class="frow"><span class="flabel">名称</span><input class="inp wide" id="ipName" value="附加赛" maxlength="30"></div>' +
+            '<div class="frow"><span class="flabel">赛制</span><select class="sel" id="ipType">' +
+            Object.keys(Stage.TYPES).map(function (k) {
+              return '<option value="' + k + '"' + (k === 'single' ? ' selected' : '') + '>' +
+                Stage.TYPES[k].icon + ' ' + Stage.TYPES[k].name + '</option>';
+            }).join('') + '</select></div>' +
+            '<div class="frow"><span class="flabel">参赛来源</span><span>取「' + esc(ipPrevS.name) + '」第 ' +
+            '<input class="inp num" id="ipFrom" type="number" min="1" max="64" value="' + ipDef.from + '"> ~ ' +
+            '<input class="inp num" id="ipTo" type="number" min="1" max="64" value="' + ipDef.to + '"> 名' +
+            '<span class="hint-inline">分组时按每组名次交错取</span></span></div>' +
+            '<div class="frow"><span class="flabel">出线名额</span><span>附加赛前 ' +
+            '<input class="inp num" id="ipPi" type="number" min="1" max="64" value="' + ipDef.pi + '"> 名 进入「' +
+            esc(ipTgt.name) + '」</span></div>' +
+            '<div class="frow"><span class="flabel">下一阶段</span><span class="val" id="ipNextNote"' +
+            ' data-tgt="' + esc(ipTgt.name) + '" data-rewritable="' + (ipRewritable ? '1' : '0') + '"></span></div>' +
+            '<p class="hint">' + (ipRewritable
+              ? '插入后「' + esc(ipTgt.name) + '」的参赛来源会自动改为「上上阶段前 K 名 + 附加赛前 X 名」（K = 起始名次-1），其现有参赛名单会清空，待附加赛结束后重新填入。'
+              : '「' + esc(ipTgt.name) + '」的来源是「' + (ipTgt.src && ipTgt.src.mode === 'manual' ? '手动选择' : '全部队伍') +
+                '」，不依赖上一阶段名次 —— 插入后不改动它的来源，附加赛结果需你自行并入。') +
+            ' 其后阶段都必须还没开赛。</p>';
+          openModal('在「' + esc(ipTgt.name) + '」之前插入附加赛', ipHtml, function (root) {
+            var ipName = root.querySelector('#ipName').value.trim() || '附加赛';
+            var ipType = root.querySelector('#ipType').value;
+            var ipFrom = parseInt(root.querySelector('#ipFrom').value, 10) || ipDef.from;
+            var ipTo = parseInt(root.querySelector('#ipTo').value, 10) || ipFrom;
+            var ipPi = parseInt(root.querySelector('#ipPi').value, 10) || 1;
+            try {
+              var ipR = Stage.insertPlayin(t, ipIdx, {
+                name: ipName, type: ipType, from: ipFrom, to: ipTo, pi: ipPi
+              });
+              save(); render();
+              toast(ipR.rewired
+                ? '已插入「' + ipR.stage.name + '」，「' + ipR.target.name + '」来源改为前 ' + ipR.k + ' 名 + 附加赛前 ' + ipR.pi + ' 名'
+                : '已插入「' + ipR.stage.name + '」（未改动下一阶段来源）');
+            } catch (err) { toast(err.message, false); return false; }
+          }, '插入');
+          syncInsertPi($('modalBody'));
+          break;
+        }
+
         case 'stage-del': {
           var sid = el.getAttribute('data-sid');
           var ds = null;
@@ -3246,6 +3327,11 @@ var UI = (function () {
       // 创建阶段弹窗的类型/来源选择 → 联动显隐（不依赖当前阶段）
       if (el.id === 'nsKind' || el.id === 'ns2Kind' || el.id === 'nsSrc' || el.id === 'ns2Src') {
         syncStageModal($('modalBody'));
+        return;
+      }
+      // 插入附加赛弹窗 → 联动「下一阶段来源」预览（在赛事页，st 可能为空）
+      if (el.id === 'ipFrom' || el.id === 'ipTo' || el.id === 'ipPi') {
+        syncInsertPi($('modalBody'));
         return;
       }
       // 全局界面偏好（右上角「⚙ 设置」，任意页面可用）
