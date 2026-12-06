@@ -162,7 +162,6 @@ var UI = (function () {
   }
 
   var DIFF_NAMES = { easy: '轻松', normal: '普通', hard: '老手' };
-  var COLOR_NAMES = { black: '执黑先手', white: '执白后手', random: '随机执子' };
 
   /* ---------------- 首页（开始菜单） ---------------- */
   function viewMenu() {
@@ -354,8 +353,7 @@ var UI = (function () {
 
     var acts =
       '<button class="btn ghost" data-nav="settings">⚙</button>' +
-      '<button class="btn ghost" data-nav="about">ⓘ</button>' +
-      '<button class="btn ghost" data-act="leave">← 首页</button>';
+      '<button class="btn ghost" data-nav="about">ⓘ</button>';
 
     var moves = G.moves.map(function (m, i) {
       var last = i === G.moves.length - 1;
