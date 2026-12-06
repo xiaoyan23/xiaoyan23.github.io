@@ -391,7 +391,7 @@ var UI = (function () {
     var tag;
     if (p.out) tag = '<span class="sname">❌ ' + esc(p.name) + '</span><span class="schips">' +
       (p.place ? '第 ' + p.place + ' 名' : '已离桌') + '</span>';
-    else tag = '<span class="sname">' + esc(p.name) + (p.isHero ? '（你）' : '') + '</span>' +
+    else tag = '<span class="sname">' + esc(p.name) + '</span>' +
       '<span class="schips">' + fmt(p.chips) + '</span>';
 
     return '<div class="' + cls.join(' ') + '" style="left:' + pos.x.toFixed(2) + '%;top:' + pos.y.toFixed(2) + '%">' +
@@ -760,7 +760,12 @@ var UI = (function () {
       case 'start-game': startGame(); break;
       case 'resume-game': nav('game'); break;
       case 'fold': beep(220, 0.1, 'sawtooth', 0.03); Engine.heroAct('fold'); break;
-      case 'call': beep(440, 0.08, 'triangle', 0.035); Engine.heroAct('call'); break;
+      case 'call': {
+        beep(440, 0.08, 'triangle', 0.035);
+        var cinfo = Engine.actionInfo();
+        Engine.heroAct(cinfo && cinfo.canCheck ? 'check' : 'call');
+        break;
+      }
       case 'raise': doRaise(); break;
       case 'qmin': quickRaise('min'); break;
       case 'qhalf': quickRaise('half'); break;
