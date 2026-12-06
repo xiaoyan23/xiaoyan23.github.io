@@ -62,7 +62,8 @@ var Engine = (function () {
   function newGame(cfg) {
     G = {
       cfg: cfg, mode: cfg.mode, handNo: 0, level: 0,
-      players: [], board: [], deck: [], street: '', phase: 'idle',
+      variant: cfg.variant === 'omaha' ? 'omaha' : 'holdem',
+      players: [], board: [], boardPlan: [], deck: [], street: '', phase: 'idle',
       dealer: (Math.random() * cfg.players) | 0,
       sbIdx: -1, bbIdx: -1, toAct: -1, pending: [],
       currentBet: 0, minRaise: cfg.bb, sb: cfg.sb, bb: cfg.bb,
@@ -85,6 +86,76 @@ var Engine = (function () {
 
   /* 测试钩子：预置下一手的手牌与公共牌 */
   function rigHand(holes, board) { if (G) G.rig = { holes: holes || null, board: board || null }; }
+
+  /* ---------------- 发牌（含奥马哈与自定义概率抽样） ---------------- */
+  function buildDeal(holeN, rig) {
+    var deck = Cards.shuffle(Cards.freshDeck());
+    var holes = G.players.map(function () { return null; });
+    function pull(c) {
+      var x = deck.indexOf(c);
+      if (x >= 0) deck.splice(x, 1);
+    }
+    if (rig && rig.holes) {
+      rig.holes.forEach(function (h, i) {
+        if (h && h.length && G.players[i]) {
+          holes[i] = h.slice();
+          holes[i].forEach(pull);
+        }
+      });
+    }
+    G.players.forEach(function (p, i) {
+      if (p.out || holes[i]) return;
+      var h = [];
+      for (var k = 0; k < holeN; k++) h.push(deck.pop());
+      holes[i] = h;
+    });
+    var board = [];
+    if (rig && rig.board && rig.board.length) {
+      board = rig.board.slice(0, 5);
+      board.forEach(pull);
+    }
+    while (board.length < 5) board.push(deck.pop());
+    return { holes: holes, board: board };
+  }
+
+  function heroCategory(deal) {
+    var heroHole = deal.holes[0] || [];
+    if (G.variant === 'omaha') return Cards.classifyOmaha(heroHole, deal.board).cat;
+    return Cards.classify(heroHole.concat(deal.board)).cat;
+  }
+
+  /* 按目标概率抽样发牌：拒绝采样，目标/基线比值越大越难命中（极端组合取最接近的一次） */
+  function sampleDeal(holeN, rig, custom) {
+    var d = buildDeal(holeN, rig);
+    if (!custom || (rig && rig.board)) return d;
+    var base = G.variant === 'omaha' ? Cards.PROBS_OMAHA : Cards.PROBS;
+    var sum = 0, i;
+    for (i = 0; i < 10; i++) sum += Math.max(0, Number(custom[i]) || 0);
+    if (sum <= 0) return d;
+    var ratios = [], K = 0;
+    for (i = 0; i < 10; i++) {
+      var t = Math.max(0, Number(custom[i]) || 0) / sum;
+      var b = Math.max(1e-9, base[i].pct / 100);
+      ratios[i] = t / b;
+      if (ratios[i] > K) K = ratios[i];
+    }
+    var best = d, bestR = -1;
+    for (var n = 0; n < 1500; n++) {
+      var dd = n === 0 ? d : buildDeal(holeN, rig);
+      var cat = heroCategory(dd);
+      if (ratios[cat] > bestR) { bestR = ratios[cat]; best = dd; }
+      if (K <= 0 || Math.random() < ratios[cat] / K) return dd;
+    }
+    log('⚠ 自定义概率过于极端，本次取最接近的一次发牌', 'hl');
+    return best;
+  }
+
+  /* 摊牌判牌（德州取7张最佳，奥马哈强制2+3） */
+  function evalPlayer(p) {
+    return G.variant === 'omaha'
+      ? Cards.classifyOmaha(p.hole, G.board)
+      : Cards.classify(p.hole.concat(G.board));
+  }
 
   function currentBlinds() {
     if (G.mode === 'cash') return [G.cfg.sb, G.cfg.bb];
@@ -126,33 +197,16 @@ var Engine = (function () {
     });
 
     var rig = G.rig; G.rig = null;
-    G.deck = Cards.shuffle(Cards.freshDeck());
-    if (rig && rig.holes) {
-      rig.holes.forEach(function (h, i) {
-        if (h && h.length && G.players[i]) G.players[i].hole = h.slice();
-      });
-    }
-
-    /* 发手牌：从 dealer 下一位起，两轮 */
     var alive = alivePlayers();
-    var order = [];
-    var idx = nextAlive(G.dealer);
-    for (var i = 0; i < alive.length; i++) { order.push(idx); idx = nextAlive(idx); }
-    for (var round = 0; round < 2; round++) {
-      for (var k = 0; k < order.length; k++) {
-        var pp = G.players[order[k]];
-        if (pp.hole.length > round) continue;
-        pp.hole.push(G.deck.pop());
-      }
+    var holeN = G.variant === 'omaha' ? 4 : 2;
+    var custom = null;
+    if (!rig && G.cfg.customProb && G.cfg.customProb.on) {
+      custom = G.variant === 'omaha' ? G.cfg.customProb.omaha : G.cfg.customProb.holdem;
     }
-    if (rig && rig.board && rig.board.length) {
-      var used = [];
-      G.players.forEach(function (p2) { used = used.concat(p2.hole); });
-      G.deck = Cards.shuffle(G.deck.filter(function (c) {
-        return used.indexOf(c) < 0 && rig.board.indexOf(c) < 0;
-      }));
-      G.deck = G.deck.concat(rig.board.slice().reverse());
-    }
+    var deal = sampleDeal(holeN, rig, custom);
+    deal.holes.forEach(function (h, i) { if (h && G.players[i]) G.players[i].hole = h.slice(); });
+    G.boardPlan = deal.board.slice(0, 5);
+    G.board = [];
 
     /* 前注（锦标赛第5级起） */
     var ante = 0;
@@ -257,7 +311,8 @@ var Engine = (function () {
 
   /* ---------------- 进入下一条街 ---------------- */
   function dealStreet(count) {
-    for (var i = 0; i < count; i++) G.board.push(G.deck.pop());
+    var target = G.board.length + count;
+    while (G.board.length < target) G.board.push(G.boardPlan[G.board.length]);
     var dealt = G.board.slice(-count).map(function (c) { return Cards.label(c); }).join(' ');
     log('· ' + STREET_NAMES[G.street] + '：' + dealt, 'hl');
   }
@@ -272,11 +327,17 @@ var Engine = (function () {
     else { finishHand(); return; }
 
     var can = actorsLeft();
-    emit('street');
-    if (can.length <= 1) { emit('runout'); return; } /* 全下/无人可行动 → 直接发完 */
+    if (can.length <= 1) {
+      /* 全下/无人可行动 → 直接发完（toAct 保持 -1，由 UI 定时续牌） */
+      emit('street');
+      emit('runout');
+      return;
+    }
+    /* 先就位再发事件：否则 UI 在 toAct=-1 的窗口会误判为续牌、跳过本街下注 */
     G.pending = can.map(function (p) { return p.id; });
     G.toAct = nextPending(G.dealer);
     if (G.toAct < 0) { G.pending = []; endStreet(); return; }
+    emit('street');
     emit('turn');
   }
 
@@ -319,7 +380,7 @@ var Engine = (function () {
 
     if (showdown) {
       var evals = {};
-      inHand.forEach(function (p) { evals[p.id] = Cards.classify(p.hole.concat(G.board)); });
+      inHand.forEach(function (p) { evals[p.id] = evalPlayer(p); });
       var pots = computePots();
       pots.forEach(function (pt) {
         var best = null, ws = [];
@@ -467,12 +528,14 @@ var Engine = (function () {
   function handStrength(p) {
     var opp = inHandPlayers().filter(function (x) { return x.id !== p.id; }).length;
     if (opp <= 0) opp = 1;
-    var eq = Cards.equity(p.hole, G.board, opp, 60);
+    var eq = Cards.equity(p.hole, G.board, opp, 60, p.hole.length);
     var e = eq.win + eq.tie * 0.5;
     if (G.board.length === 0) {
+      /* 奥马哈翻前直接用蒙特卡洛胜率（4张底牌没有简化口诀） */
+      if (G.variant === 'omaha') return Math.max(0, Math.min(1, e));
       return Math.max(0, Math.min(1, preflopStrength(p.hole) * 0.35 + e * 0.65));
     }
-    var ev = Cards.classify(p.hole.concat(G.board));
+    var ev = evalPlayer(p);
     var base;
     switch (ev.cat) {
       case 9: base = 1.0; break;
@@ -487,6 +550,15 @@ var Engine = (function () {
       default: base = 0.12 + (ev.tie[0] / 12) * 0.14; break;
     }
     return Math.max(0, Math.min(1, base * 0.4 + e * 0.6));
+  }
+
+  /* 降低挫败感：牌力一般时不无缘无故推全下（深码且非演牌时收着点） */
+  function temper(target, strength, maxTo) {
+    if (target >= maxTo && strength < 0.75 && maxTo > G.bb * 6 && Math.random() > 0.15) {
+      target = Math.max(G.currentBet + G.minRaise, Math.floor(maxTo * 0.7));
+      if (target > maxTo) target = maxTo;
+    }
+    return target;
   }
 
   function aiDecide(p) {
@@ -514,6 +586,7 @@ var Engine = (function () {
           : G.currentBet + Math.max(betSize, G.minRaise);
         target = Math.floor(Math.min(target, maxTo));
         if (target <= G.currentBet) target = Math.floor(maxTo);
+        target = temper(target, strength, maxTo);
         return { type: 'raise', amt: target };
       }
       return { type: 'check' };
@@ -532,6 +605,7 @@ var Engine = (function () {
       var size = strength > 0.85 ? pot : Math.round(pot * 0.66);
       var t = Math.min(G.currentBet + Math.max(size, G.minRaise), maxTo);
       t = Math.floor(t);
+      t = temper(t, strength, maxTo);
       if (t > G.currentBet) return { type: 'raise', amt: t };
     }
     return { type: 'call' };
