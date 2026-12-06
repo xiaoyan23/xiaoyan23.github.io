@@ -1,0 +1,113 @@
+/* ============ 德州扑克 · 应用壳（存储 / 路由 / 启动） ============ */
+var App = (function () {
+  'use strict';
+
+  var SET_KEY = 'xy23poker.settings.v1';
+  var STAT_KEY = 'xy23poker.stats.v1';
+
+  var DEFAULTS = {
+    mode: 'cash', players: 6, stack: 2000, buyin: 1000, sb: 10, bb: 20,
+    levelHands: 10, difficulty: 'normal', aiSpeed: 'normal',
+    sound: true, showEquity: true, peek: false, showLog: true, heroName: '你'
+  };
+  var STAT_DEF = { hands: 0, wins: 0, tourneys: 0, titles: 0, profit: 0, bestPot: 0 };
+
+  var S = {}, stats = {};
+
+  function clone(o) { return JSON.parse(JSON.stringify(o)); }
+  function clamp(v, lo, hi, dflt) {
+    v = Number(v);
+    if (isNaN(v)) return dflt;
+    return Math.max(lo, Math.min(hi, v));
+  }
+
+  function sanitizeSettings() {
+    if (['cash', 'tour', 'sng'].indexOf(S.mode) < 0) S.mode = DEFAULTS.mode;
+    S.players = Math.round(clamp(S.players, 2, 9, DEFAULTS.players));
+    S.stack = Math.round(clamp(S.stack, 100, 1000000, DEFAULTS.stack));
+    S.buyin = Math.round(clamp(S.buyin, 100, 1000000, DEFAULTS.buyin));
+    S.sb = Math.round(clamp(S.sb, 1, 100000, DEFAULTS.sb));
+    S.bb = Math.round(clamp(S.bb, 1, 200000, DEFAULTS.bb));
+    if (S.bb < S.sb) S.bb = S.sb;
+    if ([5, 6, 8, 10, 15, 20].indexOf(Number(S.levelHands)) < 0) S.levelHands = DEFAULTS.levelHands;
+    else S.levelHands = Number(S.levelHands);
+    if (['easy', 'normal', 'hard'].indexOf(S.difficulty) < 0) S.difficulty = DEFAULTS.difficulty;
+    if (['fast', 'normal', 'slow'].indexOf(S.aiSpeed) < 0) S.aiSpeed = DEFAULTS.aiSpeed;
+    S.sound = !!S.sound; S.showEquity = !!S.showEquity;
+    S.peek = !!S.peek; S.showLog = !!S.showLog;
+    if (typeof S.heroName !== 'string' || !S.heroName.trim()) S.heroName = DEFAULTS.heroName;
+    S.heroName = S.heroName.slice(0, 8);
+  }
+
+  function load() {
+    try { S = Object.assign({}, DEFAULTS, JSON.parse(localStorage.getItem(SET_KEY) || '{}')); }
+    catch (e) { S = clone(DEFAULTS); }
+    sanitizeSettings();
+    try { stats = Object.assign({}, STAT_DEF, JSON.parse(localStorage.getItem(STAT_KEY) || '{}')); }
+    catch (e) { stats = clone(STAT_DEF); }
+    if (typeof stats.hands !== 'number') stats = clone(STAT_DEF);
+  }
+
+  function saveSet() { try { localStorage.setItem(SET_KEY, JSON.stringify(S)); } catch (e) {} }
+  function saveStats() { try { localStorage.setItem(STAT_KEY, JSON.stringify(stats)); } catch (e) {} }
+
+  /* 每手结束记一次（赢手 + 最大底池） */
+  function onHandResult(G) {
+    stats.hands++;
+    var R = G && G.result;
+    if (R) {
+      var heroWon = R.pots.some(function (p) {
+        return p.winners.some(function (w) { return w.id === 0; });
+      });
+      if (heroWon) {
+        stats.wins++;
+        if (R.pot > stats.bestPot) stats.bestPot = R.pot;
+      }
+    }
+    saveStats();
+  }
+
+  /* 一局结束记盈亏 / 冠军 */
+  function record(summary) {
+    if (!summary) return;
+    if (summary.mode === 'cash') {
+      stats.profit += summary.profit || 0;
+    } else {
+      stats.tourneys++;
+      if (summary.place === 1) stats.titles++;
+      stats.profit += summary.net || 0;
+    }
+    saveStats();
+  }
+
+  function clearStats() {
+    Object.keys(stats).forEach(function (k) { delete stats[k]; });
+    Object.assign(stats, clone(STAT_DEF));
+    saveStats();
+  }
+  function resetSettings() {
+    Object.keys(S).forEach(function (k) { delete S[k]; });
+    Object.assign(S, clone(DEFAULTS));
+    saveSet();
+  }
+
+  function onHashChange() { UI.render(); }
+
+  function boot() {
+    load();
+    Engine.setHandler(UI.onEngineEvent);
+    UI.bind();
+    window.addEventListener('hashchange', onHashChange);
+    UI.render();
+  }
+
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot);
+  else boot();
+
+  return {
+    S: S, stats: stats, DEFAULTS: DEFAULTS,
+    saveSet: saveSet, saveStats: saveStats,
+    onHandResult: onHandResult, record: record,
+    clearStats: clearStats, resetSettings: resetSettings, load: load
+  };
+})();
