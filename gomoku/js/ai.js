@@ -79,17 +79,25 @@ var AI = (function () {
     return out;
   }
 
-  /* 必手层：我连五 > 防对方连五 > 我做活四 > 防对方活四 */
+  /* 判断 color 在 (x,y) 落子后，该方向是否形成「活四」（4 连且两端全开） */
+  function makesOpen4(b, x, y, color) {
+    for (var d = 0; d < 4; d++) {
+      var info = runInfo(b, x, y, color, DIRS[d][0], DIRS[d][1]);
+      if (info.n === 4 && info.open === 2) return true;
+    }
+    return false;
+  }
+
+  /* 必手层：我立即连五 > 挡对方连五 > 我做活四 > 防对方做活四
+   * （用 makesFive / 活四构造判定，不用分数阈值，避免连五分 1e6 < WIN 1e7 永不触发的坑） */
   function tactical(b, me, opp, cands) {
     var block5 = null, mk4 = null, bl4 = null;
     for (var i = 0; i < cands.length; i++) {
       var c = cands[i];
-      var sm = pointScore(b, c.x, c.y, me);
-      if (sm >= WIN) return c;                       /* 自己连五必胜 */
-      var so = pointScore(b, c.x, c.y, opp);
-      if (so >= WIN && !block5) block5 = c;          /* 对方下一手连五必防 */
-      if (sm >= OPEN4 && !mk4) mk4 = c;              /* 我方活四 */
-      if (so >= OPEN4 && !bl4) bl4 = c;              /* 防对方活四 */
+      if (makesFive(b, c.x, c.y, me)) return c;             /* 我落子即连五，直接取胜 */
+      if (makesFive(b, c.x, c.y, opp)) block5 = c;          /* 对方下一手连五，必须堵 */
+      if (!mk4 && makesOpen4(b, c.x, c.y, me)) mk4 = c;     /* 我做成活四（下一手必胜） */
+      if (!bl4 && makesOpen4(b, c.x, c.y, opp)) bl4 = c;    /* 防对方做成活四 */
     }
     return block5 || mk4 || bl4 || null;
   }
