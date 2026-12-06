@@ -1,0 +1,224 @@
+/* ============================================================
+ * OW 赛事模拟器 · store.js —— 本地存储与多开同步
+ *   - localStorage 持久化（key: ow-tournament-v1）
+ *   - 多窗口：storage 事件 + BroadcastChannel + 焦点重读
+ *   - JSON 导入 / 导出
+ * ============================================================ */
+var Store = (function () {
+  var KEY = 'ow-tournament-v1';
+  var db = null;
+  var onChange = null; // UI 订阅：远端变更时回调
+  var bc = null;
+
+  function blank() {
+    return { v: 1, rev: 0, tournaments: {}, order: [] };
+  }
+
+  function valid(o) {
+    return !!(o && typeof o === 'object' && o.v === 1 && o.tournaments && typeof o.tournaments === 'object' && Array.isArray(o.order));
+  }
+
+  function load() {
+    var raw = null;
+    try { raw = window.localStorage.getItem(KEY); } catch (e) { raw = null; }
+    if (raw) {
+      try {
+        var o = JSON.parse(raw);
+        if (valid(o)) { db = o; return db; }
+      } catch (e) { /* 坏数据 → 重置 */ }
+    }
+    db = blank();
+    return db;
+  }
+
+  function save() {
+    if (!db) return;
+    db.rev = (db.rev || 0) + 1;
+    try { window.localStorage.setItem(KEY, JSON.stringify(db)); } catch (e) { /* 隐私模式等 */ }
+    try { if (bc) bc.postMessage({ rev: db.rev }); } catch (e) { /* ignore */ }
+  }
+
+  /* 远端（其他窗口）变更 → 采纳并通知 UI */
+  function adopt() {
+    var raw = null;
+    try { raw = window.localStorage.getItem(KEY); } catch (e) { return; }
+    if (!raw) return;
+    try {
+      var o = JSON.parse(raw);
+      if (valid(o) && (o.rev || 0) > (db.rev || 0)) {
+        db = o;
+        if (onChange) onChange();
+      }
+    } catch (e) { /* ignore */ }
+  }
+
+  function initSync(cb) {
+    onChange = cb;
+    if (typeof window === 'undefined') return;
+    try {
+      window.addEventListener('storage', function (e) { if (e.key === KEY || e.key == null) adopt(); });
+    } catch (e) { /* ignore */ }
+    try {
+      bc = new BroadcastChannel(KEY);
+      bc.onmessage = function () { adopt(); };
+    } catch (e) { bc = null; }
+    try {
+      window.addEventListener('focus', adopt);
+      document.addEventListener('visibilitychange', function () {
+        if (!document.hidden) adopt();
+      });
+    } catch (e) { /* ignore */ }
+  }
+
+  /* ---------------- 赛事 CRUD ---------------- */
+  function list() {
+    if (!db) return [];
+    return db.order.map(function (id) { return db.tournaments[id]; })
+      .filter(Boolean)
+      .sort(function (a, b) { return (b.updatedAt || 0) - (a.updatedAt || 0); });
+  }
+
+  function get(id) { return db && db.tournaments[id] ? db.tournaments[id] : null; }
+
+  function create(name, teams) {
+    var t = {
+      id: UT.uid('t'),
+      name: name || '未命名赛事',
+      teams: (teams || []).map(function (n, i) {
+        return typeof n === 'string' ? { id: UT.uid('tm'), name: n, seed: i + 1 } : n;
+      }),
+      stages: [],
+      createdAt: Date.now(),
+      updatedAt: Date.now()
+    };
+    db.tournaments[t.id] = t;
+    db.order.push(t.id);
+    save();
+    return t;
+  }
+
+  function touch(t) {
+    t.updatedAt = Date.now();
+    save();
+  }
+
+  function remove(id) {
+    if (!db.tournaments[id]) return;
+    delete db.tournaments[id];
+    db.order = db.order.filter(function (x) { return x !== id; });
+    save();
+  }
+
+  /* ---------------- 导入 / 导出 ---------------- */
+  function exportAll() {
+    return JSON.stringify({ app: 'ow-tournament', v: 1, exportedAt: Date.now(), db: db }, null, 2);
+  }
+
+  function exportOne(t) {
+    return JSON.stringify({ app: 'ow-tournament', v: 1, exportedAt: Date.now(), one: t }, null, 2);
+  }
+
+  /* ---------------- 导入校验（给出具体原因，而不是笼统失败） ---------------- */
+  function validateTournament(t, path) {
+    path = path || '赛事';
+    if (!t || typeof t !== 'object' || Array.isArray(t)) return path + '不是对象';
+    if (typeof t.name !== 'string' || !t.name.trim()) return path + '缺少名称 name';
+    if (!Array.isArray(t.teams)) return path + '缺少 teams 数组';
+    for (var i = 0; i < t.teams.length; i++) {
+      var tm = t.teams[i];
+      if (!tm || typeof tm !== 'object' || typeof tm.id !== 'string' || typeof tm.name !== 'string') {
+        return path + '的第 ' + (i + 1) + ' 支队伍缺少 id/name';
+      }
+    }
+    if (!Array.isArray(t.stages)) return path + '缺少 stages 数组';
+    var TYPES = { rr: 1, swiss: 1, single: 1, double: 1, triple: 1 };
+    for (var j = 0; j < t.stages.length; j++) {
+      var s = t.stages[j];
+      var where = path + '的第 ' + (j + 1) + ' 个阶段';
+      if (!s || typeof s !== 'object') return where + '不是对象';
+      if (typeof s.id !== 'string' || !s.id) return where + '缺少 id';
+      if (typeof s.name !== 'string') return where + '缺少 name';
+      if (!TYPES[s.type]) return where + '的赛制 type 无法识别：' + s.type;
+      if (!Array.isArray(s.matches)) return where + '缺少 matches 数组';
+      if (!Array.isArray(s.teamIds)) return where + '缺少 teamIds 数组';
+      if (!s.src || typeof s.src !== 'object') return where + '缺少 src（参赛来源）';
+      if (!s.config || typeof s.config !== 'object') return where + '缺少 config（赛制参数）';
+      for (var k = 0; k < s.matches.length; k++) {
+        var m = s.matches[k];
+        if (!m || typeof m !== 'object' || typeof m.id !== 'string' || typeof m.stage !== 'string') {
+          return where + '的第 ' + (k + 1) + ' 场比赛数据不完整（需要 id/stage）';
+        }
+      }
+    }
+    return null;
+  }
+
+  function importText(text) {
+    var o;
+    try {
+      o = JSON.parse(text);
+    } catch (e) {
+      throw new Error('JSON 解析失败：' + e.message);
+    }
+    if (!o || typeof o !== 'object') throw new Error('文件内容不是有效的 JSON 对象');
+    var t = null;
+    if (o.one) {
+      var err = validateTournament(o.one, '单赛事数据');
+      if (err) throw new Error(err);
+      t = o.one;
+      if (!Array.isArray(t.order)) { /* 兼容：无需 order */ }
+      t.id = UT.uid('t'); // 防碰撞
+      t.updatedAt = Date.now();
+      if (db.tournaments[t.id]) t.id = UT.uid('t');
+      db.tournaments[t.id] = t;
+      db.order.push(t.id);
+      save();
+      return t;
+    }
+    if (o.db) {
+      var d = o.db;
+      if (!d || typeof d !== 'object' || typeof d.tournaments !== 'object' || !Array.isArray(d.order)) {
+        throw new Error('整库数据结构不正确：需要 db.tournaments（对象）与 db.order（数组）');
+      }
+      var ids = Object.keys(d.tournaments);
+      for (var i = 0; i < ids.length; i++) {
+        var e2 = validateTournament(d.tournaments[ids[i]], '整库第 ' + (i + 1) + ' 个赛事');
+        if (e2) throw new Error(e2);
+      }
+      db = d;
+      save();
+      return null; // 整库替换
+    }
+    throw new Error('文件格式不正确：找不到「one」（单赛事导出）或「db」（整库导出）字段');
+  }
+
+  function clearAll() {
+    db = blank();
+    save();
+  }
+
+  /* ---------------- 示例赛事 ---------------- */
+  function makeSample() {
+    var names = ['龙之队', '休斯泰坦', '首尔王朝', '伦敦喷火', '旧金山震动', '费城融合',
+      '达拉斯燃料', '纽约九人', '波士顿崛起', '洛杉矶角斗', '巴黎圣焰', '多伦多成像'];
+    var t = create('示例：OW12 邀请赛', names);
+    var s1 = {
+      id: UT.uid('s'), name: '小组赛（循环）', type: 'rr', bo: 3,
+      config: { groups: 3, double: false, winPts: 2 },
+      src: { mode: 'all', n: 4, perGroup: 2 },
+      teamIds: t.teams.map(function (x) { return x.id; }),
+      groups: null, matches: [], status: 'draft', createdAt: Date.now()
+    };
+    t.stages.push(s1);
+    return t;
+  }
+
+  return {
+    KEY: KEY,
+    load: load, save: save, initSync: initSync,
+    list: list, get: get, create: create, touch: touch, remove: remove,
+    exportAll: exportAll, exportOne: exportOne, importText: importText,
+    clearAll: clearAll, makeSample: makeSample,
+    get db() { return db; }
+  };
+})();
