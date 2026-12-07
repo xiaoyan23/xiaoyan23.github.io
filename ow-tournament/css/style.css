@@ -231,18 +231,24 @@ tr.cut-bye td { border-bottom: 2px dashed rgba(126, 200, 255, .55); }   /* 淡�
 tr.cut-pi td { border-bottom: 2px dashed rgba(240, 196, 74, .5); }      /* 淡黄·附加赛线 */
 tr.cut-pi.cut-bye td { border-bottom-color: rgba(126, 200, 255, .55); }
 tr.cut-bye.cut-qual td, tr.cut-pi.cut-qual td { border-bottom-color: rgba(87, 220, 150, .55); }
+/* 头名高光：中性白（V1.0.0.52：原为蓝色调 rgba(74,168,255,.07)，与轮空蓝撞色被误认；
+   必须定义在 ql-* 之前，以便行0真正着色时 ql-* 背景优先生效） */
+.stand tr.qline td { background: rgba(255,255,255,.05); }
 .stand tr.ql-qual td { background: rgba(57, 192, 124, .12); }
 .stand tr.ql-out td { background: rgba(229, 83, 75, .10); }
 .stand tr.ql-bye td { background: rgba(120, 190, 255, .12); }
 .stand tr.ql-playin td { background: rgba(240, 196, 74, .13); }
+.stand tr.ql-lb td { background: rgba(174, 214, 60, .13); }
 .stand tr.ql-qual td:first-child { box-shadow: inset 3px 0 0 #39c07c; }
 .stand tr.ql-out td:first-child { box-shadow: inset 3px 0 0 #e5534b; }
 .stand tr.ql-bye td:first-child { box-shadow: inset 3px 0 0 #7ec8ff; }
 .stand tr.ql-playin td:first-child { box-shadow: inset 3px 0 0 #f0c44a; }
+.stand tr.ql-lb td:first-child { box-shadow: inset 3px 0 0 #aed63c; }
 .plist li.ql-qual { border-left: 3px solid #39c07c; }
 .plist li.ql-out { border-left: 3px solid #e5534b; }
 .plist li.ql-bye { border-left: 3px solid #7ec8ff; }
 .plist li.ql-playin { border-left: 3px solid #f0c44a; }
+.plist li.ql-lb { border-left: 3px solid #aed63c; }
 .badge.pi { background: rgba(240, 196, 74, .16); color: #f0c44a; border-color: rgba(240, 196, 74, .45); }
 
 /* 关于 / 更新日志 */
@@ -504,7 +510,6 @@ table.stand.career td.l { text-align: left; }
 .stand td { text-align: center; padding: 6px; border-bottom: 1px solid #1d2846; }
 .stand td.l { text-align: left; }
 .stand tr:last-child td { border-bottom: none; }
-.stand tr.qline td { background: rgba(74,168,255,.07); }
 
 /* ---------- 对阵图 ---------- */
 .brwrap { position: relative; margin-top: 18px; overflow-x: auto; padding-bottom: 10px; }
