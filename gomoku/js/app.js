@@ -13,7 +13,8 @@ var App = (function () {
     sound: true,
     showCoords: true,      /* 显示坐标 */
     showLast: true,        /* 最后落子红点标记 */
-    showPreview: true      /* 悬停落子预览 */
+    showPreview: true,      /* 悬停落子预览 */
+    boardWide: 100         /* 棋盘大小：占可用宽度百分比 40–100，100=铺满 */
   };
   var STAT_DEF = { games: 0, wins: 0, losses: 0, draws: 0, pvp: 0 };
 
@@ -30,6 +31,8 @@ var App = (function () {
     S.showCoords = !!S.showCoords;
     S.showLast = !!S.showLast;
     S.showPreview = !!S.showPreview;
+    S.boardWide = Math.round(Number(S.boardWide));
+    if (isNaN(S.boardWide) || S.boardWide < 40 || S.boardWide > 100) S.boardWide = DEFAULTS.boardWide;
   }
 
   function load() {
