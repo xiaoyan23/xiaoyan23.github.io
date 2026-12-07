@@ -96,6 +96,8 @@ var UI = (function () {
   var teamMode = 'single'; // 队伍添加模式：single 单个 | bulk 批量粘贴
   var showRankCfg = false; // 进行中阶段：展开排名规则编辑
   var _blocks = [];        // 当前渲染出的「手动排定」并列块
+  var showStats = false;   // 阶段页 📊 数据统计面板（V1.0.1.64）
+  var standCards = [];     // 各排行榜上下文 → 同分裁决卡（V1.0.1.64）
   var showStageCfg = false; // 阶段页：展开「局内赛程设置」面板
   var viewRound = null;     // 轮次快捷切换：null=全部，数字=仅看该轮（含截至该轮排名）
 
@@ -287,7 +289,7 @@ var UI = (function () {
     if (lastRouteKey !== location.hash) {
       lastRouteKey = location.hash;
       showRankCfg = false; _blocks = []; scoreDraft = null; showStageCfg = false;
-      viewRound = null; viewGroup = null; showPreview = false;
+      viewRound = null; viewGroup = null; showPreview = false; showStats = false;
     }
     lastBracketDraw = null;
     previewPV = null; previewOrg = null; // 每次渲染先清，draftBody 需要时再设
@@ -304,7 +306,12 @@ var UI = (function () {
   /* ================= 赛事列表 ================= */
   /* ================= 关于 / 更新日志 ================= */
   var CHANGELOG = [
-    { v: 'Beta V1.0.0.52', date: '2026-12-07', cur: true, items: [
+    { v: 'Beta V1.0.1.64', date: '2026-12-07', cur: true, items: [
+      '同分裁决卡：排行榜点任意名次号 → 与上一名逐条对比（主排序 + 同分规则链），每条标出谁占优、名次最终由哪条规则终结，规则行高亮',
+      '📊 数据统计面板：完赛场次/场均局数/平局场次/最长连胜 + 胜场比分分布与各队得分 Top5 条形图（阶段页现算，可折叠）',
+      '生涯档案增强：生涯卡新增跨赛事「历史交锋」（对手战绩/交手次数/最近交手时间，按交手次数排序）；赛事列表新增「🏆赛季积分榜」（已完赛赛事最终阶段第1~8名 10/8/6/5/4/3/2/1 分按队名聚合，点队名看生涯）'
+    ] },
+    { v: 'Beta V1.0.0.52', date: '2026-12-07', items: [
       '排行榜更名与精简：「积分榜」统一改名「排行榜」；按胜场排名时隐藏积分列（同分规则链选中「积分」才恢复），按积分排名保留胜平负辅助列',
       '录分后页面保持原位：提交比分重新渲染不再跳回第1轮，轮次横滑条与页面滚动位置原样恢复',
       '提前锁定着色补漏：分组+总排名前N 按整体名次区间出晋级/淘汰锁定色；分组淘汰的组内排名表也支持提前锁定；回看第N轮时按「截至该轮」估算着色，组未打满不再直接出终局色',
@@ -590,7 +597,7 @@ var UI = (function () {
   }
 
   function careerStats(name) {
-    var res = { name: name, matches: 0, w: 0, l: 0, d: 0, byes: 0, champs: 0, best: null, prize: 0, rows: [] };
+    var res = { name: name, matches: 0, w: 0, l: 0, d: 0, byes: 0, champs: 0, best: null, prize: 0, rows: [], h2h: {} };
     var tours = [];
     try { tours = Store.list(); } catch (e) { tours = []; }
     tours.forEach(function (t) {
@@ -616,6 +623,16 @@ var UI = (function () {
           if (mineScore > opp) w++;
           else if (mineScore < opp) l++;
           else d++;
+          // 跨赛事历史交锋（V1.0.1.64）
+          var oppTm = mine === 1 ? findTeam(t, m.t2) : findTeam(t, m.t1);
+          if (oppTm && oppTm.name !== name) {
+            var hh = res.h2h[oppTm.name] = res.h2h[oppTm.name] || { w: 0, l: 0, d: 0, n: 0, last: 0 };
+            hh.n++;
+            if (mineScore > opp) hh.w++;
+            else if (mineScore < opp) hh.l++;
+            else hh.d++;
+            if ((m.ts || 0) > hh.last) hh.last = m.ts || 0;
+          }
         });
         if (s.status === 'done') {
           var pl = FT.placements(s);
@@ -666,8 +683,28 @@ var UI = (function () {
     return head + '<table class="stand career"><thead><tr>' +
       '<th>赛事</th><th>场次</th><th>战绩（胜-负-平）</th><th>最佳名次</th><th>冠军</th>' +
       (showPrize ? '<th>奖金</th>' : '') +
-      '</tr></thead><tbody>' + rows + '</tbody></table>' +
+      '</tr></thead><tbody>' + rows + '</tbody></table>' + h2hBlock(c) +
       '<p class="hint">按队名跨赛事汇总：不同赛事里同名队伍视为同一支战队。</p>';
+  }
+
+  /* 生涯卡：跨赛事历史交锋（V1.0.1.64） */
+  function h2hBlock(c) {
+    var h2h = c.h2h || {};
+    var keys = Object.keys(h2h);
+    if (!keys.length) return '';
+    keys.sort(function (a, b) { return h2h[b].n - h2h[a].n || h2h[b].last - h2h[a].last; });
+    var top = keys.slice(0, 10);
+    var body = top.map(function (k) {
+      var h = h2h[k];
+      return '<tr><td class="l">' + esc(k) + '</td>' +
+        '<td>' + (h.d ? h.w + '-' + h.l + '-' + h.d : h.w + '-' + h.l) + '</td>' +
+        '<td>' + h.n + ' 场</td>' +
+        '<td class="dim">' + (h.last ? UT.fmtTime(h.last) : '—') + '</td></tr>';
+    }).join('');
+    return '<div class="career-head"><b>历史交锋（跨赛事）</b>' +
+      '<span class="dim">按交手次数排序' + (keys.length > top.length ? ' · 仅列前10' : '') + '</span></div>' +
+      '<table class="stand career"><thead><tr><th>对手</th><th>战绩（胜-负-平）</th><th>交手</th><th>最近交手</th></tr></thead>' +
+      '<tbody>' + body + '</tbody></table>';
   }
 
   /* 队名 → 可点击的生涯战绩入口（tid 未知时原样返回） */
@@ -703,10 +740,51 @@ var UI = (function () {
       '<a class="about-link" href="https://b23.tv/B35VmGK" target="_blank" rel="noopener">【小严23的个人空间-哔哩哔哩】 https://b23.tv/B35VmGK</a>' +
       '</section>' +
       '<section class="panel">' +
-      '<h2>更新日志 <span class="dim">当前版本 Beta V1.0.0.52（Beta 公测阶段）</span></h2>' +
+      '<h2>更新日志 <span class="dim">当前版本 Beta V1.0.1.64（Beta 公测阶段）</span></h2>' +
       '<div class="log">' + log + '</div>' +
       '</section>' +
       '</main>';
+  }
+
+  /* 🏆 赛季积分榜（V1.0.1.64）：跨赛事聚合已完赛赛事的最终阶段名次积分 */
+  function seasonBoard() {
+    var P = [10, 8, 6, 5, 4, 3, 2, 1];
+    var agg = {}, any = false;
+    try {
+      Store.list().forEach(function (t) {
+        var last = t.stages[t.stages.length - 1];
+        if (!last || last.status !== 'done' || !last.matches.length) return;
+        var pl = FT.placements(last);
+        pl.forEach(function (tid, i) {
+          var tm = findTeam(t, tid);
+          if (!tm) return;
+          any = true;
+          var a = agg[tm.name] = agg[tm.name] || { name: tm.name, pts: 0, champs: 0, best: 99, tours: 0 };
+          a.tours++;
+          a.pts += i < P.length ? P[i] : 0;
+          if (i === 0) a.champs++;
+          if (i + 1 < a.best) a.best = i + 1;
+        });
+      });
+    } catch (e) { return ''; }
+    if (!any) return '';
+    var arr = Object.keys(agg).map(function (k) { return agg[k]; })
+      .sort(function (a, b) { return b.pts - a.pts || a.best - b.best || b.champs - a.champs; })
+      .slice(0, 12);
+    var medals = ['🥇', '🥈', '🥉'];
+    var rows = arr.map(function (a, i) {
+      return '<tr' + (i < 3 ? ' class="qline"' : '') + '>' +
+        '<td>' + (i < 3 ? medals[i] + ' ' : '') + (i + 1) + '</td>' +
+        '<td class="l"><span class="team-link" data-act="team-name" data-name="' + esc(a.name) + '">' + esc(a.name) + '</span></td>' +
+        '<td><b>' + a.pts + '</b></td>' +
+        '<td>' + a.champs + '</td>' +
+        '<td>#' + a.best + '</td>' +
+        '<td>' + a.tours + '</td></tr>';
+    }).join('');
+    return '<section class="panel"><h2>🏆 赛季积分榜</h2>' +
+      '<table class="stand"><thead><tr><th>#</th><th>队伍</th><th>积分</th><th>冠军</th><th>最佳名次</th><th>参赛</th></tr></thead>' +
+      '<tbody>' + rows + '</tbody></table>' +
+      '<p class="hint">跨赛事聚合：每项已完赛赛事的最终阶段按名次计分（第1~8名 10/8/6/5/4/3/2/1 分），按队名汇总；点队名看生涯战绩。</p></section>';
   }
 
   function viewList() {
@@ -750,7 +828,7 @@ var UI = (function () {
       (list.length ? '<button class="btn" data-act="sample">示例</button>' : '') +
       (list.length ? '<button class="btn ghost danger" data-act="clear-all">清空数据</button>' : '') +
       '</div></header>' +
-      '<main class="wrap"><section class="grid">' + cards + '</section>' +
+      '<main class="wrap">' + seasonBoard() + '<section class="grid">' + cards + '</section>' +
       '<footer class="foot">数据仅保存在本机浏览器 localStorage，不会上传。同一浏览器多开窗口会实时互通。' +
       ' · <a class="foot-link" href="#/about">关于与更新日志</a></footer>' +
       '</main>';
@@ -1436,6 +1514,67 @@ var UI = (function () {
       }).join('') + '</tbody></table></div>';
   }
 
+  /* 📊 数据统计（V1.0.1.64）：阶段页现算，无新数据结构 */
+  function statsArea(t, st) {
+    var done = st.matches.filter(function (m) { return m.status === 'done' && m.sa != null && m.sb != null; });
+    var tog = '<div class="statstog"><button class="btn ghost" data-act="toggle-stats">' +
+      (showStats ? '▲ 收起数据统计' : '▼ 📊 数据统计') + '</button></div>';
+    if (!showStats) return tog;
+    if (!done.length) return tog + '<div class="standbox"><p class="hint">尚无完赛场次。</p></div>';
+    var hist = {}, mapSum = 0, draws = 0;
+    done.forEach(function (m) {
+      var hi = Math.max(m.sa, m.sb), lo = Math.min(m.sa, m.sb);
+      var k = hi + ':' + lo;
+      hist[k] = (hist[k] || 0) + 1;
+      mapSum += m.sa + m.sb;
+      if (m.sa === m.sb) draws++;
+    });
+    var hk = Object.keys(hist).sort(function (a, b) { return hist[b] - hist[a] || b.localeCompare(a); });
+    var hmax = hist[hk[0]] || 1;
+    var histHTML = hk.map(function (k) {
+      return '<div class="sbar"><span class="slab">' + k + '</span>' +
+        '<span class="sfill" style="width:' + Math.round(100 * hist[k] / hmax) + '%"></span>' +
+        '<span class="sval">' + hist[k] + ' 场 · ' + Math.round(100 * hist[k] / done.length) + '%</span></div>';
+    }).join('');
+    // 最长连胜（按轮次推进）
+    var streak = {}, bestS = { n: 0, tid: null };
+    done.slice().sort(function (a, b) { return a.round - b.round; }).forEach(function (m) {
+      var w = FT.winnerOf(m);
+      if (!w) return;
+      var l = m.t1 === w ? m.t2 : m.t1;
+      streak[w] = (streak[w] || 0) + 1;
+      streak[l] = 0;
+      if (streak[w] > bestS.n) bestS = { n: streak[w], tid: w };
+    });
+    // 各队得分 Top5（赢下的大分）
+    var sc = {};
+    done.forEach(function (m) {
+      sc[m.t1] = (sc[m.t1] || 0) + m.sa;
+      sc[m.t2] = (sc[m.t2] || 0) + m.sb;
+    });
+    var scArr = Object.keys(sc).map(function (k) { return { tid: k, v: sc[k] }; })
+      .sort(function (a, b) { return b.v - a.v; }).slice(0, 5);
+    var scMax = scArr.length ? scArr[0].v : 1;
+    var scHTML = scArr.map(function (x) {
+      var tm = findTeam(t, x.tid);
+      return '<div class="sbar"><span class="slab">' + esc(tm ? tm.name : '—') + '</span>' +
+        '<span class="sfill" style="width:' + Math.round(100 * x.v / scMax) + '%"></span>' +
+        '<span class="sval">' + x.v + ' 分</span></div>';
+    }).join('');
+    var bestTm = bestS.tid ? findTeam(t, bestS.tid) : null;
+    return tog + '<div class="standbox statbox"><h4>📊 数据统计</h4>' +
+      '<div class="statgrid">' +
+      '<div class="statcell"><div class="statnum">' + done.length + '</div><div class="dim">完赛场次</div></div>' +
+      '<div class="statcell"><div class="statnum">' + (mapSum / done.length).toFixed(1) + '</div><div class="dim">场均局数</div></div>' +
+      '<div class="statcell"><div class="statnum">' + draws + '</div><div class="dim">平局场次</div></div>' +
+      '<div class="statcell"><div class="statnum">' + (bestS.n || 0) + '</div><div class="dim">最长连胜' +
+      (bestTm ? '（' + esc(bestTm.name) + '）' : '') + '</div></div>' +
+      '</div>' +
+      '<h5>胜场比分分布</h5>' + histHTML +
+      '<h5>各队得分 Top5（赢下大分）</h5>' + scHTML +
+      '</div>';
+  }
+
   function activeBody(t, st) {
     var p = FT.progress(st);
     var pct = p.total ? Math.round(p.done / p.total * 100) : 0;
@@ -1448,6 +1587,7 @@ var UI = (function () {
       main = bracketPanel(t, st);
       if (isGroupedStage(st)) main += elimGroupTables(t, st);
     }
+    main += statsArea(t, st); // 📊 数据统计（V1.0.1.64）
 
     var hasFinal = t.stages.some(function (x) { return x.kind === 'final'; });
     var doneBanner = '';
@@ -2427,7 +2567,72 @@ var UI = (function () {
     return out;
   }
 
+  /* ---------- 同分裁决卡（V1.0.1.64）：点名次号 → 与上一名逐条对比 ---------- */
+  function tbNum(rule, r, card, st) {
+    if (rule === 'manual') {
+      var mo = (st && st.manualOrder) || [];
+      var ix = mo.indexOf(r.tid);
+      return ix < 0 ? null : -ix;
+    }
+    if (rule === 'h2h') return card.ctx.h2h && card.ctx.h2h[r.tid] != null ? card.ctx.h2h[r.tid] : null;
+    if (rule === 'pts') return r.pts || 0;
+    if (rule === 'wins') return r.w || 0;
+    if (rule === 'md') return (r.mw || 0) - (r.ml || 0);
+    if (rule === 'rd') return (r.rfor || 0) - (r.ragainst || 0);
+    if (rule === 'rw') return r.rfor || 0;
+    if (rule === 'mw') return r.mw || 0;
+    if (rule === 'opp') return r.oppPts != null ? r.oppPts : (r.buchholz || 0);
+    if (rule === 'winrate') return r.played ? r.w / r.played : null;
+    return null;
+  }
+  function tbDisp(rule, r, card) {
+    if (rule === 'manual') {
+      var mo = (card.stRef && card.stRef.manualOrder) || [];
+      var ix = mo.indexOf(r.tid);
+      return ix < 0 ? '—' : '第' + (ix + 1) + '位';
+    }
+    return ruleCellVal(rule, r, card.ctx);
+  }
+  function tbCardHTML(card, i) {
+    var rows = card.rows;
+    var hi = i > 0 ? i - 1 : 0;
+    var lo = hi + 1;
+    var up = rows[hi], me = rows[lo];
+    if (!up || !me) return '<p class="hint">队伍不足，无法对比。</p>';
+    var nm = function (r) { var tm = findTeam(CT, r.tid); return tm ? tm.name : '—'; };
+    var base = card.rankBy === 'wins' ? 'wins' : 'pts';
+    var rules = [base];
+    card.chain.forEach(function (c) { if (rules.indexOf(c) < 0) rules.push(c); });
+    var lines = [], verdict = null;
+    rules.forEach(function (rule) {
+      var label = rule === base
+        ? (card.rankBy === 'wins' ? '胜场（主排序）' : '积分（主排序）')
+        : (FT.TB_RULES[rule] || rule);
+      var va = tbNum(rule, up, card, card.stRef), vb = tbNum(rule, me, card, card.stRef);
+      var state = 'eq';
+      if (va != null && vb != null && va !== vb) state = va > vb ? 'a' : 'b';
+      if (!verdict && state !== 'eq') verdict = { label: label, win: state === 'a' ? up : me, lose: state === 'a' ? me : up };
+      lines.push({ label: label, a: tbDisp(rule, up, card), b: tbDisp(rule, me, card), state: state });
+    });
+    var body = lines.map(function (L) {
+      var w = L.state === 'a' ? nm(up) : (L.state === 'b' ? nm(me) : '—');
+      return '<tr' + (verdict && verdict.label === L.label ? ' class="decide"' : '') + '>' +
+        '<td class="l">' + esc(L.label) + '</td><td>' + L.a + '</td><td>' + L.b + '</td>' +
+        '<td>' + (L.state === 'eq' ? '<span class="dim">＝</span>' : esc(w)) + '</td></tr>';
+    }).join('');
+    return '<div class="tbcard">' +
+      '<p class="hint">第' + (hi + 1) + '名 <b>' + esc(nm(up)) + '</b> 与 第' + (lo + 1) + '名 <b>' + esc(nm(me)) +
+      '</b> 逐条对比（按当前规则顺序，分出即停）：</p>' +
+      '<table class="stand tb"><thead><tr><th>规则</th><th>' + esc(nm(up)) + '</th><th>' + esc(nm(me)) + '</th><th>占优</th></tr></thead>' +
+      '<tbody>' + body + '</tbody></table>' +
+      (verdict
+        ? '<p class="tbverdict">⚖️ 排序由 <b>' + esc(verdict.label) + '</b> 决定：' + esc(nm(verdict.win)) + ' 该条占优，排在 ' + esc(nm(verdict.lose)) + ' 之前。</p>'
+        : '<p class="tbverdict">⚖️ 所有对比打平 → 按 <b>种子顺位</b> 排定。</p>') +
+      '<p class="hint">规则顺序可在下方「调整规则」修改；色块含义见图例。</p></div>';
+  }
+
   function standingsPanel(t, st, through) {
+    standCards = []; // 每次渲染重建（V1.0.1.64）
     var letters = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
     var bar = rankBar(t, st);
     var chain = FT.chainOf(st);
@@ -2486,6 +2691,8 @@ var UI = (function () {
         var title = (groups.length > 1 ? letters[gi] + ' 组排行榜' : '排行榜') + thruTag;
         var prev = prevOf(gi);
         var ctx = ctxOf(rows);
+        var tblIdx = standCards.length;
+        standCards.push({ rows: rows, chain: chain, rankBy: rankBy, ctx: ctx, title: title, stRef: st });
         var row0 = rows.length ? rows[0].tid : null;
         var gDone = gDoneAsOf(gi);
         var locks = null, locksAll = null; // 提前锁定推算
@@ -2501,7 +2708,7 @@ var UI = (function () {
             : lockTint(qi, st, gi, i, r.tid, locks && locks[r.tid],
                 locksAll && locksAll[r.tid], groupedTopN ? qi.cut.n : null);
           var cells =
-            '<td>' + (i + 1) + '</td>' +
+            '<td class="tbrk" data-act="tb-card" data-tbl="' + tblIdx + '" data-i="' + i + '" title="同分裁决">' + (i + 1) + '</td>' +
             '<td class="l">' + teamLink(r.tid, esc(tm ? tm.name : '—')) + '</td>' +
             '<td>' + r.w + '</td><td>' + r.l + '</td><td>' + (r.d || 0) + '</td>' +
             (showPts ? '<td><b>' + r.pts + '</b></td>' : '') +
@@ -2522,6 +2729,8 @@ var UI = (function () {
     var rcSW = roundResultCells(st, 'swiss', through); // 逐轮战绩列
     function swissTable(title, rows, prev, gi) {
       var ctx = ctxOf(rows);
+      var tblIdx = standCards.length;
+      standCards.push({ rows: rows, chain: chain, rankBy: rankBy, ctx: ctx, title: title, stRef: st });
       var row0 = rows.length ? rows[0].tid : null;
       var gDone = gDoneAsOf(gi);
       var locks = null, locksAll = null; // 提前锁定推算
@@ -2537,7 +2746,7 @@ var UI = (function () {
           : lockTint(qi, st, gi, i, r.tid, locks && locks[r.tid],
               locksAll && locksAll[r.tid], groupedTopN ? qi.cut.n : null);
         var cells =
-          '<td>' + (i + 1) + '</td>' +
+          '<td class="tbrk" data-act="tb-card" data-tbl="' + tblIdx + '" data-i="' + i + '" title="同分裁决">' + (i + 1) + '</td>' +
           '<td class="l">' + teamLink(r.tid, esc(tm ? tm.name : '—')) + (r.bye ? ' <span class="dim">（轮空过）</span>' : '') + '</td>' +
           '<td>' + (r.d ? r.w + '-' + r.d + '-' + r.l : r.w + '-' + r.l) + '</td>' +
           (showPts ? '<td><b>' + r.pts + '</b></td>' : '') +
@@ -3087,6 +3296,10 @@ var UI = (function () {
           showPreview = !showPreview;
           render();
           break;
+        case 'toggle-stats': // 📊 数据统计（V1.0.1.64）
+          showStats = !showStats;
+          render();
+          break;
         case 'group-view': {
           var gSel = el.getAttribute('data-g');
           viewGroup = (!gSel || gSel === 'all') ? null : parseInt(gSel, 10);
@@ -3100,6 +3313,20 @@ var UI = (function () {
           if (!tcTm) break;
           var tc = careerStats(tcTm.name);
           openModal('生涯战绩 · ' + esc(tcTm.name), teamCardBody(tc), null, '关闭');
+          break;
+        }
+        case 'team-name': { // 赛季积分榜 → 生涯卡（V1.0.1.64）
+          var tnName = el.getAttribute('data-name');
+          if (!tnName) break;
+          openModal('生涯战绩 · ' + esc(tnName), teamCardBody(careerStats(tnName)), null, '关闭');
+          break;
+        }
+        case 'tb-card': { // 同分裁决卡（V1.0.1.64）
+          var tbTbl = parseInt(el.getAttribute('data-tbl'), 10) || 0;
+          var tbI = parseInt(el.getAttribute('data-i'), 10);
+          var tbC = standCards[tbTbl];
+          if (!tbC || isNaN(tbI) || tbC.rows.length < 2) break;
+          openModal('⚖️ 同分裁决 · ' + esc(tbC.title), tbCardHTML(tbC, tbI), null, '关闭');
           break;
         }
         case 'prize-detail': {
