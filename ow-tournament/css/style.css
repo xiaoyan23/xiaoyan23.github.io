@@ -539,6 +539,8 @@ table.stand.career td.l { text-align: left; }
 /* 逐轮比分格可点（V1.0.3.72） */
 .rc[data-act] { cursor: pointer; }
 .rc[data-act]:hover { text-decoration: underline; }
+/* 首页待录分汇总（V1.0.4.79） */
+.pendbar { background: var(--panel2); border: 1px solid var(--line); border-radius: 10px; padding: 10px 14px; margin-bottom: 14px; font-size: 13px; line-height: 1.8; }
 
 /* ---------- 对阵图 ---------- */
 .brwrap { position: relative; margin-top: 18px; overflow-x: auto; padding-bottom: 10px; }
