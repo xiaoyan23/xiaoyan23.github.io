@@ -102,6 +102,7 @@ var UI = (function () {
   var _blocks = [];        // 当前渲染出的「手动排定」并列块
   var showStats = false;   // 阶段页 📊 数据统计面板（V1.0.1.64）
   var showTrend = false;   // 阶段页 📈 名次趋势折线（V1.0.3.72）
+  var lastSnap = null;     // 上一笔录分的阶段快照 {tid,sid,matches,status}（V1.0.4.79）
   var standCards = [];     // 各排行榜上下文 → 同分裁决卡（V1.0.1.64）
   var showStageCfg = false; // 阶段页：展开「局内赛程设置」面板
   var viewRound = null;     // 轮次快捷切换：null=全部，数字=仅看该轮（含截至该轮排名）
@@ -401,7 +402,14 @@ var UI = (function () {
   /* ================= 赛事列表 ================= */
   /* ================= 关于 / 更新日志 ================= */
   var CHANGELOG = [
-    { v: 'Beta V1.0.3.72', date: '2026-12-08', cur: true, items: [
+    { v: 'Beta V1.0.4.79', date: '2026-12-08', cur: true, items: [
+      '撤销上一笔录分：录分前对整阶段赛程+状态做快照，顶栏「↩ 撤销上一笔」一键原子回滚（改分同样可撤）',
+      '本轮战报一键复制：轮次条新增「📋 战报」——当前/选定轮全部比分格式化为文本进剪贴板，分组按组分段，直接发群',
+      '录分键盘流：比分弹窗内 Enter 提交、方向键在比分框间移动（Tab 为浏览器原生）；不自动跳框、兼容两位数，配合快速录分可纯键盘连打',
+      '本队赛程速查：生涯卡新增「本赛事对阵」——该队在当前赛事逐场对手与结果，点结果直接跳该场明细弹窗',
+      '首页待录分聚合：赛事列表卡片显示「待录 N 场」徽章，列表顶部汇总待录总数并可点击直达对应赛事'
+    ] },
+    { v: 'Beta V1.0.3.72', date: '2026-12-08', items: [
       '快速录分模式：全局设置新增开关「录完一场自动打开下一场」——提交比分后按赛程顺序自动弹出同阶段下一场可录比赛，大批量补分不再反复点录入（默认关闭）',
       '复制赛事为模板：赛事列表卡片新增「复制」——队伍名单、阶段结构、赛制规则、奖金配置全保留，阶段回到草稿、比分清空',
       '名次趋势折线：循环/瑞士排行榜新增「📈 名次趋势」——逐轮名次 SVG 折线（每组一图），悬停线条/圆点查看队伍与逐轮名次',
@@ -855,7 +863,42 @@ var UI = (function () {
     return res;
   }
 
-  function teamCardBody(c) {
+  /* 本赛事对阵列表（V1.0.4.79）：生涯卡内展示该队在当前赛事的逐场结果，点场次跳明细 */
+  function ctFixturesHTML(tid) {
+    if (!CT || !tid) return '';
+    var rows = [];
+    CT.stages.forEach(function (s) {
+      (s.matches || []).forEach(function (m) {
+        if (m.t1 !== tid && m.t2 !== tid) return;
+        if (m.status === 'pending') return;
+        var oppTid = m.t1 === tid ? m.t2 : m.t1;
+        var opp = oppTid ? findTeam(CT, oppTid) : null;
+        var res;
+        if (m.status === 'bye') res = '轮空晋级';
+        else if (m.status === 'ready') res = '待打';
+        else {
+          var mine = m.t1 === tid ? m.sa : m.sb;
+          var theirs = m.t1 === tid ? m.sb : m.sa;
+          res = (mine > theirs ? '胜 ' : mine < theirs ? '负 ' : '平 ') + mine + ':' + theirs;
+        }
+        rows.push({ sid: s.id, sname: s.name, r: m.round + 1, opp: opp ? opp.name : '待定', res: res, mid: m.id, st: m.status });
+      });
+    });
+    if (!rows.length) return '';
+    return '<div class="career-head"><b>本赛事对阵（' + esc(CT.name) + '）</b>' +
+      '<span class="dim">点结果跳该场明细</span></div>' +
+      '<table class="stand career"><thead><tr><th>阶段</th><th>轮</th><th>对手</th><th>结果</th></tr></thead><tbody>' +
+      rows.map(function (x) {
+        var linkable = x.st === 'done' || x.st === 'ready';
+        var cell = linkable
+          ? '<span class="team-link" data-act="jump-match2" data-sid="' + x.sid + '" data-mid="' + x.mid + '">' + esc(x.res) + '</span>'
+          : esc(x.res);
+        return '<tr><td class="l">' + esc(x.sname) + '</td><td>R' + x.r + '</td>' +
+          '<td class="l">' + esc(x.opp) + '</td><td class="l">' + cell + '</td></tr>';
+      }).join('') + '</tbody></table>';
+  }
+
+  function teamCardBody(c, extra) {
     var total = c.w + c.l + c.d;
     var rate = total ? (100 * c.w / total).toFixed(1) + '%' : '—';
     var head = '<div class="career-head"><b class="career-name">' + esc(c.name) + '</b>' +
@@ -880,7 +923,7 @@ var UI = (function () {
         '<td>' + (r.champ ? '🏆' : '—') + '</td>' +
         (showPrize ? '<td>' + (r.prize > 0 ? fmtMoney(r.prize) : '—') + '</td>' : '') + '</tr>';
     }).join('');
-    return head + '<table class="stand career"><thead><tr>' +
+    return head + (extra || '') + '<table class="stand career"><thead><tr>' +
       '<th>赛事</th><th>场次</th><th>战绩（胜-负-平）</th><th>最佳名次</th><th>冠军</th>' +
       (showPrize ? '<th>奖金</th>' : '') +
       '</tr></thead><tbody>' + rows + '</tbody></table>' + h2hBlock(c) +
@@ -940,7 +983,7 @@ var UI = (function () {
       '<a class="about-link" href="https://b23.tv/B35VmGK" target="_blank" rel="noopener">【小严23的个人空间-哔哩哔哩】 https://b23.tv/B35VmGK</a>' +
       '</section>' +
       '<section class="panel">' +
-      '<h2>更新日志 <span class="dim">当前版本 Beta V1.0.3.72（Beta 公测阶段）</span></h2>' +
+      '<h2>更新日志 <span class="dim">当前版本 Beta V1.0.4.79（Beta 公测阶段）</span></h2>' +
       '<div class="log">' + log + '</div>' +
       '</section>' +
       '</main>';
@@ -989,6 +1032,23 @@ var UI = (function () {
 
   function viewList() {
     var list = Store.list();
+    // 待录分聚合（V1.0.4.79）：各赛事未完赛阶段的 ready/pending 场次
+    var pendBy = {}, pendTotal = 0, pendTours = [];
+    list.forEach(function (t0) {
+      var p = 0;
+      t0.stages.forEach(function (s0) {
+        if (s0.status === 'done' || s0.status === 'draft') return;
+        (s0.matches || []).forEach(function (m0) {
+          if (m0.status === 'ready' || m0.status === 'pending') p++;
+        });
+      });
+      if (p > 0) { pendBy[t0.id] = p; pendTotal += p; pendTours.push({ id: t0.id, name: t0.name, p: p }); }
+    });
+    var pendBar = pendTotal ? '<div class="pendbar">📋 待录分 <b>' + pendTotal + '</b> 场：' +
+      pendTours.map(function (x) {
+        return '<span class="team-link" data-act="open-t" data-id="' + x.id + '">' +
+          esc(x.name) + '（' + x.p + '）</span>';
+      }).join('、') + '</div>' : '';
     var cards = list.map(function (t) {
       var teams = t.teams.length, stages = t.stages.length;
       var doneStages = t.stages.filter(function (s) { return s.status === 'done'; }).length;
@@ -996,7 +1056,8 @@ var UI = (function () {
         '<div class="tcard-main" data-act="open-t" data-id="' + t.id + '">' +
         '<h3>' + esc(t.name) + '</h3>' +
         '<div class="meta">' + teams + ' 支队伍 · ' + stages + ' 个阶段' +
-        (stages ? '（已完赛 ' + doneStages + '）' : '') + '</div>' +
+        (stages ? '（已完赛 ' + doneStages + '）' : '') +
+        (pendBy[t.id] ? ' · <span class="badge run">待录 ' + pendBy[t.id] + ' 场</span>' : '') + '</div>' +
         '<div class="meta dim">更新于 ' + UT.fmtTime(t.updatedAt) + '</div>' +
         '</div>' +
         '<div class="tcard-acts">' +
@@ -1029,7 +1090,7 @@ var UI = (function () {
       (list.length ? '<button class="btn" data-act="sample">示例</button>' : '') +
       (list.length ? '<button class="btn ghost danger" data-act="clear-all">清空数据</button>' : '') +
       '</div></header>' +
-      '<main class="wrap">' + seasonBoard() + '<section class="grid">' + cards + '</section>' +
+      '<main class="wrap">' + pendBar + seasonBoard() + '<section class="grid">' + cards + '</section>' +
       '<footer class="foot">数据仅保存在本机浏览器 localStorage，不会上传。同一浏览器多开窗口会实时互通。' +
       ' · <a class="foot-link" href="#/about">关于与更新日志</a></footer>' +
       '</main>';
@@ -1127,6 +1188,8 @@ var UI = (function () {
       ' · ' + fmtLabel(st) + ' ' + statusBadge(st.status) + '</div></div></div>' +
       '<div class="topbar-acts">' +
       '<button class="btn ghost" data-act="app-settings" title="全局设置">⚙ 设置</button>' +
+      (lastSnap && lastSnap.tid === t.id && lastSnap.sid === st.id
+        ? '<button class="btn ghost" data-act="undo-score" title="回滚本阶段上一笔录分（整阶段赛程恢复）">↩ 撤销上一笔</button>' : '') +
       (st.status !== 'draft' ? '<button class="btn ghost danger" data-act="stage-reset">重置赛程</button>' : '') +
       '</div></header>';
 
@@ -2219,12 +2282,52 @@ var UI = (function () {
     } catch (e) { /* 自动跳转失败不影响已录入结果 */ }
   }
 
+  /* 录分键盘流（V1.0.4.79）：方向键在比分框间移动——不自动跳框（兼容两位数）；Tab 为浏览器原生 */
+  function moveScoreFocus(dir) {
+    var ins = document.querySelectorAll('#modalBody .scnum, #modalBody .scinp');
+    if (!ins.length) return;
+    var cur = document.activeElement;
+    var mapi = cur && cur.getAttribute ? cur.getAttribute('data-mapi') : null;
+    var side = cur && cur.getAttribute ? cur.getAttribute('data-mapside') : null;
+    var target = null;
+    if (mapi != null && side != null) {
+      var g = Number(mapi), sd = Number(side);
+      var pick = function (g2, sd2) {
+        for (var i = 0; i < ins.length; i++) {
+          if (Number(ins[i].getAttribute('data-mapi')) === g2 &&
+            Number(ins[i].getAttribute('data-mapside')) === sd2) return ins[i];
+        }
+        return null;
+      };
+      if (dir === 'left') target = pick(g - 1, sd);
+      else if (dir === 'right') target = pick(g + 1, sd);
+      else if (dir === 'up') target = pick(g, sd - 1);
+      else if (dir === 'down') target = pick(g, sd + 1);
+    } else {
+      var idx = -1;
+      for (var j = 0; j < ins.length; j++) if (ins[j] === cur) idx = j;
+      if (idx >= 0) {
+        var ni = (dir === 'left' || dir === 'up') ? idx - 1 : idx + 1;
+        if (ni >= 0 && ni < ins.length) target = ins[ni];
+      }
+    }
+    if (target) {
+      target.focus();
+      if (target.select) target.select();
+    }
+  }
+
   function doScoreSubmit(mid, sa, sb, maps) {
     var st = CS, t = CT;
     var m = FT.findMatch(st, mid);
     if (!m) return;
     var finish = function () {
       try {
+        // 快照（V1.0.4.79）：录分前整阶段赛程+状态，供「撤销上一笔」原子回滚
+        lastSnap = {
+          tid: t.id, sid: st.id, status: st.status,
+          matches: JSON.parse(JSON.stringify(st.matches))
+        };
         if (maps) Stage.submitMaps(t, st, mid, maps);
         else Stage.submit(t, st, mid, String(sa), String(sb));
         scoreDraft = null;
@@ -2272,6 +2375,68 @@ var UI = (function () {
     return '<div class="roundblock' + (hideHead ? ' nohead' : '') + '">' + head + rows + '</div>';
   }
 
+  /* ---------- 本轮战报（V1.0.4.79）：选定/进行中轮的比分 → 文本，一键发群 ---------- */
+  function buildReport(t, st) {
+    var keys = [];
+    st.matches.forEach(function (m) { if (keys.indexOf(m.round) < 0) keys.push(m.round); });
+    if (!keys.length) return null;
+    keys.sort(function (a, b) { return a - b; });
+    var R;
+    if (viewRound != null) {
+      R = viewRound;
+    } else {
+      var live = -1;
+      st.matches.forEach(function (m) {
+        if (live < 0 && (m.status === 'ready' || m.status === 'pending')) live = m.round;
+      });
+      R = live >= 0 ? live : keys[keys.length - 1];
+    }
+    var ms = st.matches.filter(function (m) { return m.round === R; });
+    if (!ms.length) return null;
+    var nameOf = function (tid) { var tm = tid ? findTeam(t, tid) : null; return tm ? tm.name : '待定'; };
+    var oneLine = function (m) {
+      if (m.status === 'bye') return nameOf(m.t1 || m.t2) + '（轮空）';
+      if (m.status !== 'done') return nameOf(m.t1) + ' vs ' + nameOf(m.t2) + '（待打）';
+      return nameOf(m.t1) + ' ' + m.sa + ':' + m.sb + ' ' + nameOf(m.t2);
+    };
+    var LTR = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
+    var body;
+    if (isGroupedStage(st) && st.groups && st.groups.length > 1) {
+      body = st.groups.map(function (g, gi) {
+        var gm = ms.filter(function (m) { return m.group === gi; });
+        if (!gm.length) return '';
+        return LTR[gi] + '组：' + gm.map(oneLine).join(' ｜ ');
+      }).filter(Boolean).join('\n');
+    } else {
+      body = ms.map(oneLine).join(' ｜ ');
+    }
+    return (t.name ? t.name + ' · ' : '') + st.name + ' · 第 ' + (R + 1) + ' 轮战报\n' + body;
+  }
+  function fallbackCopy(txt) {
+    try {
+      var ta = document.createElement('textarea');
+      ta.value = txt;
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      var ok = document.execCommand && document.execCommand('copy');
+      document.body.removeChild(ta);
+      toast(ok ? '已复制本轮战报' : '复制失败，请手动选择文本', !!ok);
+    } catch (e) { toast('复制失败：' + e.message, false); }
+  }
+  function copyText(txt) {
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(txt).then(function () {
+          toast('已复制本轮战报');
+        }, function () { fallbackCopy(txt); });
+        return;
+      }
+    } catch (e) { /* 落到 fallback */ }
+    fallbackCopy(txt);
+  }
+
   function roundsPanel(t, st) {
     var letters = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
     var roundSet = {};
@@ -2297,6 +2462,7 @@ var UI = (function () {
         var cur = isLive(r) ? ' ·<span class="live">进行中</span>' : '';
         return '<button class="segbtn' + on + '" data-act="round-view" data-r="' + r + '">第 ' + (r + 1) + ' 轮' + cur + '</button>';
       }).join('') +
+      '<button class="segbtn" data-act="copy-report" title="复制本轮比分为文本，可直接发群">📋 战报</button>' +
       '</div>';
     var gseg = '';
     if (isGroupedStage(st) && st.groups && st.groups.length > 1) {
@@ -3630,7 +3796,7 @@ var UI = (function () {
           var tcTm = tcTid && CT ? findTeam(CT, tcTid) : null;
           if (!tcTm) break;
           var tc = careerStats(tcTm.name);
-          openModal('生涯战绩 · ' + esc(tcTm.name), teamCardBody(tc), null, '关闭');
+          openModal('生涯战绩 · ' + esc(tcTm.name), teamCardBody(tc, ctFixturesHTML(tcTid)), null, '关闭');
           break;
         }
         case 'team-name': { // 赛季积分榜 → 生涯卡（V1.0.1.64）
@@ -3652,6 +3818,42 @@ var UI = (function () {
           var jm = st && jmId ? FT.findMatch(st, jmId) : null;
           if (!jm || (jm.status !== 'ready' && jm.status !== 'done')) break;
           openScore(jm.id, jm.maps && jm.maps.length ? 'maps' : 'raw');
+          break;
+        }
+        case 'jump-match2': { // 生涯卡·本赛事对阵 → 跳该场明细（V1.0.4.79）
+          var j2sid = el.getAttribute('data-sid');
+          var j2mid = el.getAttribute('data-mid');
+          if (!t || !j2sid || !j2mid) break;
+          var openJ2 = function (sst, smid) {
+            var jm2 = sst && smid ? FT.findMatch(sst, smid) : null;
+            if (jm2 && (jm2.status === 'ready' || jm2.status === 'done')) {
+              openScore(jm2.id, jm2.maps && jm2.maps.length ? 'maps' : 'raw');
+            }
+          };
+          if (CS && CS.id === j2sid) {
+            openJ2(CS, j2mid);
+          } else {
+            nav('#/t/' + t.id + '/' + j2sid);
+            setTimeout(function () { openJ2(CS, j2mid); }, 0);
+          }
+          break;
+        }
+        case 'undo-score': { // 撤销上一笔录分（V1.0.4.79）：整阶段原子回滚
+          if (!lastSnap || !st || lastSnap.tid !== (t && t.id) || lastSnap.sid !== st.id) break;
+          try {
+            st.matches = lastSnap.matches;
+            st.status = lastSnap.status;
+            lastSnap = null;
+            save(); render();
+            toast('已撤销上一笔录分');
+          } catch (e) { toast('撤销失败：' + e.message, false); }
+          break;
+        }
+        case 'copy-report': { // 本轮战报一键复制（V1.0.4.79）
+          if (!t || !st) break;
+          var repTxt = buildReport(t, st);
+          if (!repTxt) { toast('暂无可复制的比分', false); break; }
+          copyText(repTxt);
           break;
         }
         case 'prize-detail': {
@@ -4622,9 +4824,25 @@ var UI = (function () {
       closeModal();
     });
     $('modalCancel').addEventListener('click', closeModal);
+    // 录分键盘流（V1.0.4.79）：Enter 提交、方向键切比分框（不自动跳，兼容两位数）
+    $('modalBody').addEventListener('keydown', function (e) {
+      if (!scoreDraft || e.isComposing) return;
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        $('modalOk').click();
+        return;
+      }
+      var dirs = { ArrowLeft: 'left', ArrowRight: 'right', ArrowUp: 'up', ArrowDown: 'down' };
+      var dir = dirs[e.key];
+      if (!dir) return;
+      var tgt = e.target;
+      if (!tgt || tgt.tagName !== 'INPUT') return;
+      e.preventDefault(); // 拦住数字输入框的默认增减
+      moveScoreFocus(dir);
+    });
     $('modalMask').addEventListener('click', function (e) { if (e.target === $('modalMask')) closeModal(); });
     render();
   }
 
-  return { init: init, render: render, toast: toast, _export: { build: buildExportSVG, png: exportPNG } };
+  return { init: init, render: render, toast: toast, _export: { build: buildExportSVG, png: exportPNG, report: buildReport } };
 })();
