@@ -187,7 +187,7 @@ var UI = (function () {
 
     var isPvp = S.mode === 'pvp';
 
-    return topbar('五子棋', '小严23 · 人机 / 双人 · V0.1',
+    return topbar('五子棋', '小严23 · 人机 / 双人 · V0.1.5',
       '<button class="btn ghost" data-nav="settings">⚙ 设置</button>' +
       '<button class="btn ghost" data-nav="about">ⓘ 关于</button>', false) +
       '<div class="wrap narrow">' +
@@ -230,7 +230,14 @@ var UI = (function () {
   /* ---------------- 关于页 ---------------- */
   var CHANGELOG = [
     {
-      v: 'V0.1', date: '2026-12-07', cur: true, items: [
+      v: 'V0.1.5', date: '2026-12-07', cur: true, items: [
+        '界面铺满优化：重调桌面与手机端棋盘默认尺寸（实测顶栏/状态行/操作栏占位），四周留白更少',
+        '设置新增「棋盘大小」滑杆（40%–100%），每台设备可自定义棋盘占屏宽度，默认铺满',
+        '手机端收紧：页边距与棋盘间距更紧凑，棋谱区高度随内容收缩，不再留大片空白'
+      ]
+    },
+    {
+      v: 'V0.1', date: '2026-12-07', items: [
         '首个版本：15×15 棋盘，人机对战（三档难度）与本地双人热座对战',
         '自由规则：四方向连成 ≥5 即胜（含长连），棋盘下满判和',
         'Canvas 木纹棋盘：网格、五个星位、可选坐标、立体渐变棋子、最后落子红点、获胜连线高亮、悬停落子预览',
@@ -260,14 +267,14 @@ var UI = (function () {
       '可以单机挑战三档 AI，也可以和身边的朋友同屏双人对弈。' +
       '纯本地运行、不联网、数据只存浏览器——不上传任何数据。</p>' +
       '<div class="row wrap mt" style="gap:16px">' +
-      '<span class="hint">版本 <b class="gold-t">V0.1</b></span>' +
+      '<span class="hint">版本 <b class="gold-t">V0.1.5</b></span>' +
       '<span class="hint">作者 ID：<b class="about-id">小严23</b></span>' +
       '<span class="hint">类型：单机 / 同屏双人 · 纯本地存档</span>' +
       '</div></section>' +
       '<section class="panel"><h2>联系我</h2>' +
       '<a class="about-link" href="https://b23.tv/B35VmGK" target="_blank" rel="noopener">【小严23的个人空间-哔哩哔哩】 https://b23.tv/B35VmGK</a>' +
       '</section>' +
-      '<section class="panel"><h2>更新日志 <span class="dim">当前版本 V0.1（0.x 为公测阶段）</span></h2>' +
+      '<section class="panel"><h2>更新日志 <span class="dim">当前版本 V0.1.5（0.x 为公测阶段）</span></h2>' +
       '<div class="log">' + log + '</div></section>' +
       '<footer class="foot"><a class="foot-link" href="#/">← 回到开始菜单</a>' +
       ' · <a class="foot-link" href="../games/">← 返回小游戏列表</a></footer>' +
@@ -294,6 +301,11 @@ var UI = (function () {
       '</div></section>' +
 
       '<section class="panel"><h2>对局体验</h2>' +
+      '<div class="switch-row"><div><div class="sr-t">棋盘大小</div>' +
+      '<div class="sr-d">棋盘占屏幕的宽度：40 = 小盘 → 100 = 铺满（默认）</div></div>' +
+      '<div class="row" style="flex:none;gap:8px">' +
+      '<input type="range" min="40" max="100" step="5" value="' + S.boardWide + '" data-set="boardWide" style="width:150px;accent-color:var(--gold)">' +
+      '<b id="v-boardWide" style="min-width:46px;text-align:right;font-family:var(--mono)">' + S.boardWide + '%</b></div></div>' +
       '<div class="switch-row"><div><div class="sr-t">AI 思考节奏</div>' +
       '<div class="sr-d">AI 落子前的停顿：快约 300ms / 中约 600ms / 慢约 1000ms</div></div>' +
       '<div class="seg">' + seg('aiSpeed', [['fast', '快'], ['normal', '中'], ['slow', '慢']], S.aiSpeed) + '</div></div>' +
@@ -408,11 +420,20 @@ var UI = (function () {
     var avail = wrap ? wrap.clientWidth : 400;
     if (!avail) avail = 400;
     var mobile = window.innerWidth <= 900;
-    var size = Math.min(avail, 560);
-    if (mobile) size = Math.min(size, window.innerWidth * 0.92);
-    var maxH = window.innerHeight - (mobile ? 330 : 300);
-    size = Math.min(size, Math.max(240, maxH));
-    return Math.max(220, Math.floor(size));
+    var wide = App.S.boardWide;
+    if (!(wide >= 40 && wide <= 100)) wide = 100;
+    /* 宽度上限：桌面不再卡 560，移动端用满棋盘容器宽度 */
+    var maxW = mobile ? avail : Math.min(avail, 760);
+    /* 高度上限：实测顶栏/状态行/操作栏的真实占位，比写死常量更准 */
+    var tb = document.querySelector('.topbar');
+    var sb = document.querySelector('.statusbar');
+    var ab = document.querySelector('.actionbar');
+    var used = (tb ? tb.offsetHeight : 56) + (sb ? sb.offsetHeight : 40) +
+      (ab ? ab.offsetHeight : 70) + (mobile ? 34 : 46);
+    var maxH = window.innerHeight - used;
+    if (maxH < 220) maxH = 220;
+    var size = Math.min(maxW, maxH) * (wide / 100);
+    return Math.max(200, Math.floor(size));
   }
 
   function setupCanvas() {
@@ -883,8 +904,19 @@ var UI = (function () {
     var el = e.target.closest('[data-set]');
     if (!el) return;
     var key = el.getAttribute('data-set');
-    App.S[key] = el.value;
+    var val = el.value;
+    if (el.type === 'range' || el.type === 'number') {
+      val = Number(val);
+      if (isNaN(val)) return;
+      if (key === 'boardWide') val = Math.max(40, Math.min(100, Math.round(val / 5) * 5));
+      else val = Math.max(1, Math.round(val));
+    }
+    App.S[key] = val;
     App.saveSet();
+    if (el.type === 'range') {
+      var live = $('v-' + key);
+      if (live) live.textContent = val + '%';
+    }
   }
 
   function handleKey(e) {
