@@ -404,7 +404,9 @@ var UI = (function () {
     { v: 'Beta V1.0.3.72', date: '2026-12-08', cur: true, items: [
       '快速录分模式：全局设置新增开关「录完一场自动打开下一场」——提交比分后按赛程顺序自动弹出同阶段下一场可录比赛，大批量补分不再反复点录入（默认关闭）',
       '复制赛事为模板：赛事列表卡片新增「复制」——队伍名单、阶段结构、赛制规则、奖金配置全保留，阶段回到草稿、比分清空',
-      '名次趋势折线：循环/瑞士排行榜新增「📈 名次趋势」——逐轮名次 SVG 折线（每组一图），悬停线条/圆点查看队伍与逐轮名次'
+      '名次趋势折线：循环/瑞士排行榜新增「📈 名次趋势」——逐轮名次 SVG 折线（每组一图），悬停线条/圆点查看队伍与逐轮名次',
+      '逐轮比分格点击跳转：排行榜 R1~R5 的比分格可点 → 直接打开该场明细弹窗（有每盘明细的开明细页签），快速定位与修改',
+      '「当前大分」按队伍序显示：左数=正上方左队、右数=右队（原为胜方居左，右边赢了却显示成左边赢的观感）；与下方「大分=赢组数」提示口径统一'
     ] },
     { v: 'Beta V1.0.2.67', date: '2026-12-07', items: [
       'PNG 分享导出：淘汰赛一键导出对阵图、循环/瑞士一键导出排行榜为 PNG 图片（原生 SVG foreignObject + 内联样式，无外部依赖，深色底 ×2 清晰度）',
@@ -2080,7 +2082,7 @@ var UI = (function () {
   function scoreHint(der) {
     var elim = isElimType(CS);
     var main = der
-      ? (der.sa === der.sb ? '当前大分平局' : '当前大分 ' + Math.max(der.sa, der.sb) + ':' + Math.min(der.sa, der.sb))
+      ? (der.sa === der.sb ? '当前大分平局' : '当前大分 ' + der.sa + ':' + der.sb) // 队伍序：左=正上方左队（V1.0.3.72 修胜方居左）
       : '填写比分后自动判定';
     return main + (elim ? '；淘汰赛不可平局' : '');
   }
@@ -2631,7 +2633,7 @@ var UI = (function () {
       [[m.t1, m.sa, m.sb], [m.t2, m.sb, m.sa]].forEach(function (pair) {
         var mine = pair[1], opp = pair[2];
         var cls = mine > opp ? 'rc-win' : mine < opp ? 'rc-loss' : 'rc-draw';
-        get(pair[0])[m.round] = { txt: mine + ':' + opp, cls: cls };
+        get(pair[0])[m.round] = { txt: mine + ':' + opp, cls: cls, mid: m.id };
       });
     });
     return { cells: cells, count: maxR + 1 };
@@ -2650,7 +2652,11 @@ var UI = (function () {
       list = [];
       for (var i = 0; i < rc.count; i++) list.push({ txt: '–', cls: 'rc-dim' });
     }
-    return list.map(function (c) { return '<td class="rc ' + c.cls + '">' + c.txt + '</td>'; }).join('');
+    return list.map(function (c) {
+      // 比分格可点 → 打开该场明细（V1.0.3.72）
+      var attrs = c.mid ? ' data-act="jump-match" data-mid="' + c.mid + '" title="查看/修改本场比分详情"' : '';
+      return '<td class="rc ' + c.cls + '"' + attrs + '>' + c.txt + '</td>';
+    }).join('');
   }
 
   /* ---------- 晋级线 / 轮空线 / 附加赛线（基于下一阶段的来源配置） ---------- */
@@ -3639,6 +3645,13 @@ var UI = (function () {
           var tbC = standCards[tbTbl];
           if (!tbC || isNaN(tbI) || tbC.rows.length < 2) break;
           openModal('⚖️ 同分裁决 · ' + esc(tbC.title), tbCardHTML(tbC, tbI), null, '关闭');
+          break;
+        }
+        case 'jump-match': { // 逐轮比分格 → 该场明细弹窗（V1.0.3.72）
+          var jmId = el.getAttribute('data-mid');
+          var jm = st && jmId ? FT.findMatch(st, jmId) : null;
+          if (!jm || (jm.status !== 'ready' && jm.status !== 'done')) break;
+          openScore(jm.id, jm.maps && jm.maps.length ? 'maps' : 'raw');
           break;
         }
         case 'prize-detail': {
