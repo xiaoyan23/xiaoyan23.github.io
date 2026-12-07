@@ -536,6 +536,9 @@ table.stand.career td.l { text-align: left; }
 .trendsvg { width: 100%; height: auto; display: block; }
 .trendsvg .trk, .trendsvg .trx { font-size: 9px; fill: var(--dim); text-anchor: end; }
 .trendsvg .trx { text-anchor: middle; }
+/* 逐轮比分格可点（V1.0.3.72） */
+.rc[data-act] { cursor: pointer; }
+.rc[data-act]:hover { text-decoration: underline; }
 
 /* ---------- 对阵图 ---------- */
 .brwrap { position: relative; margin-top: 18px; overflow-x: auto; padding-bottom: 10px; }
