@@ -1501,7 +1501,25 @@ var FT = (function () {
     return m ? parseInt(m[1], 10) : 5;
   }
 
-  function remainingOf(stage, tid, rows) {
+  function remainingOf(stage, tid, rows, through) {
+    if (through != null) {
+      // 截至第N轮视角（V1.0.0.52）：未来轮（round>through，不论当前状态）+ 该轮内未完赛
+      if (stage.type === 'swiss') {
+        var rd2 = (stage.config && stage.config.rounds) || 5;
+        var pend = 0;
+        stage.matches.forEach(function (m) {
+          if ((m.t1 === tid || m.t2 === tid) && m.round <= through &&
+            (m.status === 'pending' || m.status === 'ready')) pend++;
+        });
+        return Math.max(0, rd2 - (through + 1)) + pend;
+      }
+      var n2 = 0;
+      stage.matches.forEach(function (m) {
+        if (m.t1 !== tid && m.t2 !== tid) return;
+        if (m.round > through || m.status === 'pending' || m.status === 'ready') n2++;
+      });
+      return n2;
+    }
     if (stage.type === 'swiss') {
       var rr = null;
       rows.forEach(function (r) { if (r.tid === tid) rr = r; });
@@ -1515,7 +1533,7 @@ var FT = (function () {
     return n;
   }
 
-  function computeLocks(stage, rows) {
+  function computeLocks(stage, rows, through) {
     var c = stage.config || {};
     function num(v, d) { return v != null && v !== '' && !isNaN(Number(v)) ? Number(v) : d; }
     var isWins = rankByOf(stage) === 'wins';
@@ -1530,7 +1548,7 @@ var FT = (function () {
     }
     var out = {};
     rows.forEach(function (r) {
-      var rem = remainingOf(stage, r.tid, rows);
+      var rem = remainingOf(stage, r.tid, rows, through);
       out[r.tid] = isWins
         ? { worst: r.w, best: r.w + rem }
         : { worst: r.pts, best: r.pts + rem * gainMax };
