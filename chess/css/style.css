@@ -193,6 +193,7 @@ a { color: var(--blue); }
 /* ---------- 开关行 ---------- */
 .switch-row {
   display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  flex-wrap: wrap;
   padding: 9px 0; border-bottom: 1px dashed #2a2226;
 }
 .switch-row:last-child { border-bottom: none; }
@@ -224,17 +225,19 @@ a { color: var(--blue); }
 
 /* ---------- 移动端 ---------- */
 @media (max-width: 900px) {
-  .game-main { flex-direction: column; padding: 10px; }
+  .game-main { flex-direction: column; align-items: stretch; padding: 8px; }
   .side-col { width: 100%; }
+  .logbox { min-height: 0; }
   .logbox .llist { max-height: 170px; }
   .stat-grid { grid-template-columns: repeat(3, 1fr); }
   .form-grid { grid-template-columns: 1fr; }
   .mode-grid { grid-template-columns: 1fr; }
-  .topbar { padding: 10px 12px; }
+  .topbar { padding: 8px 10px; }
   .wrap { padding: 14px; }
-  .board-wrap { padding: 6px; }
-  .actionbar { flex-direction: column; align-items: stretch; }
+  .board-wrap { padding: 4px; }
+  .actionbar { flex-direction: column; align-items: stretch; padding: 9px 11px; gap: 8px; min-height: 0; }
   .status-line { min-width: 0; }
-  .act-btns .btn { flex: 1; min-width: 0; }
+  .act-btns { flex: 1; }
+  .act-btns .btn { flex: 1; min-width: 0; padding: 9px 8px; }
   .menu-hero .logo-big { font-size: 32px; letter-spacing: 8px; }
 }
