@@ -189,7 +189,7 @@ var UI = (function () {
       ? '双人对战双方轮流走子，此项不生效'
       : '人机模式下你执哪一方（红方先行）';
 
-    return topbar('中国象棋', '小严23 · 楚河汉界 · V0.1',
+    return topbar('中国象棋', '小严23 · 楚河汉界 · V0.1.5',
       '<button class="btn ghost" data-nav="settings">⚙ 设置</button>' +
       '<button class="btn ghost" data-nav="about">ⓘ 关于</button>', false) +
       '<div class="wrap narrow">' +
@@ -250,6 +250,11 @@ var UI = (function () {
       '</div></section>' +
 
       '<section class="panel"><h2>对局体验</h2>' +
+      '<div class="switch-row"><div><div class="sr-t">棋盘大小</div>' +
+      '<div class="sr-d">棋盘占屏幕的宽度：40 = 小盘 → 100 = 铺满（默认）</div></div>' +
+      '<div class="row" style="flex:none;gap:8px">' +
+      '<input type="range" min="40" max="100" step="5" value="' + S.boardWide + '" data-set="boardWide" style="width:150px;accent-color:var(--gold)">' +
+      '<b id="v-boardWide" style="min-width:46px;text-align:right;font-family:var(--mono)">' + S.boardWide + '%</b></div></div>' +
       switchRow('sound', '音效', '落子、吃子、将军与胜负提示音') +
       switchRow('showLegal', '显示合法落点', '选中棋子后标出所有可走位置（空点圆点、吃子红圈）') +
       switchRow('showCoords', '显示坐标', '棋盘边缘显示纵线号：红方一~九、黑方 1~9（记谱用）') +
@@ -275,7 +280,14 @@ var UI = (function () {
   /* ---------------- 关于页 ---------------- */
   var CHANGELOG = [
     {
-      v: 'V0.1', date: '2026-12-07', cur: true, items: [
+      v: 'V0.1.5', date: '2026-12-07', cur: true, items: [
+        '界面铺满优化：重调桌面与手机端棋盘默认尺寸（实测顶栏/操作栏占位），四周留白更少',
+        '设置新增「棋盘大小」滑杆（40%–100%），每台设备可自定义棋盘占屏宽度，默认铺满',
+        '手机端收紧：页边距、棋盘内衬与操作栏更紧凑，棋谱区高度随内容收缩，不再留大片空白'
+      ]
+    },
+    {
+      v: 'V0.1', date: '2026-12-07', items: [
         '首个版本：人机对战（三档 AI + 执红/执黑/随机）与双人热座两种模式',
         '完整象棋规则引擎：车马炮相仕帅兵逐子走法、蹩马腿、塞象眼、不过河、炮架、九宫限制',
         '将帅对脸（飞将）与自将过滤：任何走完后己方被攻击的着法均非法',
@@ -304,14 +316,14 @@ var UI = (function () {
       '<p class="muted">一个纯本地运行的中国象棋网页：楚河汉界、红黑对决，规则完整、AI 三档可选。' +
       '所有对局都在你的浏览器里进行——不联网、不上传、不依赖任何外部资源，数据只保存在本机浏览器的 localStorage 中。</p>' +
       '<div class="row wrap mt" style="gap:16px">' +
-      '<span class="hint">版本 <b class="gold-t">V0.1</b></span>' +
+      '<span class="hint">版本 <b class="gold-t">V0.1.5</b></span>' +
       '<span class="hint">作者 ID：<b class="about-id">小严23</b></span>' +
       '<span class="hint">类型：单机 · 纯本地存档</span>' +
       '</div></section>' +
       '<section class="panel"><h2>联系我</h2>' +
       '<a class="about-link" href="https://b23.tv/B35VmGK" target="_blank" rel="noopener">【小严23的个人空间-哔哩哔哩】 https://b23.tv/B35VmGK</a>' +
       '</section>' +
-      '<section class="panel"><h2>更新日志 <span class="dim">当前版本 V0.1（0.x 为公测阶段）</span></h2>' +
+      '<section class="panel"><h2>更新日志 <span class="dim">当前版本 V0.1.5（0.x 为公测阶段）</span></h2>' +
       '<div class="log">' + log + '</div></section>' +
       '<footer class="foot"><a class="foot-link" href="#/">← 回到开始菜单</a></footer>' +
       '</div>';
@@ -402,14 +414,17 @@ var UI = (function () {
     var inner = wrap.clientWidth - parseFloat(cs.paddingLeft || 0) - parseFloat(cs.paddingRight || 0);
     if (!(inner > 60)) inner = 320;
     var mobile = window.innerWidth <= 900;
-    var maxW = mobile ? Math.min(window.innerWidth * 0.92, inner) : Math.min(inner, 620);
+    var maxW = mobile ? Math.min(window.innerWidth * 0.97, inner) : Math.min(inner, 700);
     var tb = document.querySelector('.topbar');
     var ab = document.querySelector('.actionbar');
     var tbH = tb ? tb.offsetHeight : 56;
     var abH = ab ? ab.offsetHeight : 64;
-    var maxH = window.innerHeight - tbH - abH - 60;
+    var maxH = window.innerHeight - tbH - abH - 50;
     if (maxH < 260) maxH = 260;
     var cell = Math.min(maxW / 9.2, maxH / 10.2);
+    var wide = App.S.boardWide;
+    if (!(wide >= 40 && wide <= 100)) wide = 100;
+    cell *= wide / 100;                       /* 设置里的「棋盘大小」滑杆 */
     if (cell < 16) cell = 16;
     var w = cell * 9.2, h = cell * 10.2;
     var dpr = window.devicePixelRatio || 1;
@@ -1000,8 +1015,30 @@ var UI = (function () {
     }
   }
 
+  /* 设置页滑杆等 data-set 控件：数值化 + 钳制 + 回显百分比 */
+  function handleInput(e) {
+    if (!e.target.closest) return;
+    var el = e.target.closest('[data-set]');
+    if (!el) return;
+    var key = el.getAttribute('data-set');
+    var val = el.value;
+    if (el.type === 'range' || el.type === 'number') {
+      val = Number(val);
+      if (isNaN(val)) return;
+      if (key === 'boardWide') val = Math.max(40, Math.min(100, Math.round(val / 5) * 5));
+      else val = Math.max(1, Math.round(val));
+    }
+    App.S[key] = val;
+    App.saveSet();
+    if (el.type === 'range') {
+      var live = $('v-' + key);
+      if (live) live.textContent = val + '%';
+    }
+  }
+
   function bind() {
     document.addEventListener('click', handleClick);
+    document.addEventListener('input', handleInput);
     document.addEventListener('keydown', handleKey);
     window.addEventListener('resize', onResize);
   }
