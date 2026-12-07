@@ -258,7 +258,13 @@ var UI = (function () {
   /* ================= 赛事列表 ================= */
   /* ================= 关于 / 更新日志 ================= */
   var CHANGELOG = [
-    { v: 'V0.34.29', date: '2026-12-07', cur: true, items: [
+    { v: 'V0.37.41', date: '2026-12-07', cur: true, items: [
+      '分组瑞士轮按组独立推进：某个组打完当前轮立即自动生成该组下一轮（不再等所有组打完），轮次标签「当前轮/进行中」也按各组进度分别标记',
+      '积分榜提前着色修正：瑞士轮只有打满配置轮数（如 5 轮）才判定该组结束并出终局颜色，初轮打完不再提前渲染晋级/淘汰色（提前锁定仍按剩余轮数估算）',
+      '三阶段预览修复：「小组前 K + 附加赛前 X」组合来源在上一阶段未结束时也能预览——按当前名次估算直通队伍与附加赛预计参赛名单，不再提示「来源不足 2 队」',
+      '附加赛来源文案按赛制自适应：附加赛为分组赛制时来源显示「附加赛每组前 X 名」并按每组前 X 交错取队（晋级线同口径），单组保持「附加赛前 X 名」不变'
+    ] },
+    { v: 'V0.34.29', date: '2026-12-07', items: [
       '事后补插附加赛：赛事页阶段列表从第 2 行起每行新增「⊕ 附」按钮，可在已建好的两个阶段之间插入附加赛阶段（例：小组赛、淘汰赛都建好了才想起补附加赛）',
       '插入弹窗自动按下一阶段现有来源推算默认名次范围（每组前K名 → 取第 K+1~K+2 名），并可改名称/赛制/名次范围/出线名额；「下一阶段来源」实时预览',
       '插入后自动把被后移阶段的来源改成「上上阶段前 (起始名次-1) 名 + 附加赛前 X 名」，其旧晋级名单清空待重新填入；来源为「手动选择/全部队伍」时不改动',
@@ -421,6 +427,13 @@ var UI = (function () {
       var s = ms[i].status;
       if (s !== 'done' && s !== 'bye' && s !== 'skipped') return false;
     }
+    // 瑞士轮：还须打满配置轮数才算结束（防止下一轮尚未生成时误判终局着色；V0.37.41）
+    if (st.type === 'swiss') {
+      var need = parseInt(st.config && st.config.rounds, 10) || 5;
+      var maxR = -1;
+      for (var j = 0; j < ms.length; j++) if (ms[j].round > maxR) maxR = ms[j].round;
+      if (maxR + 1 < need) return false;
+    }
     return true;
   }
 
@@ -532,7 +545,7 @@ var UI = (function () {
       '<a class="about-link" href="https://b23.tv/B35VmGK" target="_blank" rel="noopener">【小严23的个人空间-哔哩哔哩】 https://b23.tv/B35VmGK</a>' +
       '</section>' +
       '<section class="panel">' +
-      '<h2>更新日志 <span class="dim">当前版本 V0.34.29（0.x 为公测阶段）</span></h2>' +
+      '<h2>更新日志 <span class="dim">当前版本 V0.37.41（0.x 为公测阶段）</span></h2>' +
       '<div class="log">' + log + '</div>' +
       '</section>' +
       '</main>';
@@ -701,7 +714,8 @@ var UI = (function () {
       }
       modes.push(['topN', '上一阶段总排名前 N 名']);
       if (prevReady) modes.push(['all', '全部队伍']);
-      if (prev.kind === 'playin') modes.push(['topKPlusPlayin', '小组前 K 名 + 附加赛前 X 名']);
+      if (prev.kind === 'playin') modes.push(['topKPlusPlayin', '小组前 K 名 + ' +
+        (isGroupedStage(prev) ? '附加赛每组前 X 名' : '附加赛前 X 名')]);
       modes.push(['rankRange', '上一阶段第 a ~ b 名（附加赛来源）']);
       modes.push(['manual', '手动选择']);
       var opts = modes.map(function (m) {
@@ -717,8 +731,11 @@ var UI = (function () {
           (st.src.from || 3) + '"> ~ <input class="inp num" data-srcto type="number" min="1" max="64" value="' +
           (st.src.to || 4) + '"> 名';
       } else if (st.src.mode === 'topKPlusPlayin') {
+        // 附加赛可能 itself 是分组赛制 → 文案区分「每组前X」与「总榜前X」（V0.37.41）
+        var piGrouped = isGroupedStage(prev);
         srcHTML += '小组(总榜)前 <input class="inp num" data-srcpg type="number" min="1" max="64" value="' +
-          (st.src.perGroup || 2) + '"> 名 + 附加赛前 <input class="inp num" data-srcpi type="number" min="0" max="64" value="' +
+          (st.src.perGroup || 2) + '"> 名 + ' + (piGrouped ? '附加赛每组前 ' : '附加赛前 ') +
+          '<input class="inp num" data-srcpi type="number" min="0" max="64" value="' +
           (st.src.pi != null ? st.src.pi : 1) + '"> 名';
       }
       srcHTML += '<button class="btn" data-act="src-apply"' + (prevReady ? '' : ' disabled title="上一阶段尚未结束"') + '>应用来源</button>';
@@ -1553,7 +1570,7 @@ var UI = (function () {
       var oldW = FT.winnerOf(m);
       var newW = sa > sb ? m.t1 : (sa < sb ? m.t2 : null);
       var willChange = !newW || newW !== oldW;
-      var swissBack = st.type === 'swiss' && Stage.hasLostResults(st, m.round);
+      var swissBack = st.type === 'swiss' && Stage.hasLostResults(st, m.round, m.group);
       var elimDown = isElimType(st) && willChange && hasDownResults(st, mid);
       if (swissBack || elimDown) {
         var msg = swissBack
@@ -1577,8 +1594,9 @@ var UI = (function () {
     }).join('');
     var sub = '';
     if (st.type === 'swiss') {
-      var cur = FT.nextRoundIndex(st);
-      if (r === cur - 1 && st.status !== 'done') sub = '<span class="badge run">当前轮</span>';
+      // 分组瑞士轮各组进度不同 → 按「该轮还有待打比赛」判定当前轮（V0.37.41）
+      var live = matches.some(function (m) { return m.status === 'ready' || m.status === 'pending'; });
+      if (live && st.status !== 'done') sub = '<span class="badge run">当前轮</span>';
     }
     // 单轮视图（分组）：gtitle 已含组别与轮次，隐藏内层轮次头更紧凑
     var head = hideHead ? '' :
@@ -1593,13 +1611,23 @@ var UI = (function () {
     st.matches.forEach(function (m) { roundSet[m.round] = 1; });
     var keys = Object.keys(roundSet).map(Number).sort(function (a, b) { return a - b; });
     var curR = st.status === 'done' ? -1 : FT.nextRoundIndex(st) - 1;
+    // 分组瑞士轮各组进度不同：进行中标记按「该轮有待打比赛」（V0.37.41）；循环赛沿用末轮
+    var liveR = {};
+    if (st.type === 'swiss' && st.status !== 'done') {
+      st.matches.forEach(function (m) {
+        if (m.status === 'ready' || m.status === 'pending') liveR[m.round] = 1;
+      });
+    }
+    var isLive = function (r) {
+      return st.status !== 'done' && (st.type === 'swiss' ? !!liveR[r] : r === curR);
+    };
 
     // 轮次快捷切换：全部 / 第1轮 / 第2轮 …；右侧：分组选择（分组赛事，V0.29.6）
     var tabs = '<div class="seg roundtabs">' +
       '<button class="segbtn' + (viewRound === null ? ' on' : '') + '" data-act="round-view" data-r="all">全部</button>' +
       keys.map(function (r) {
         var on = viewRound === r ? ' on' : '';
-        var cur = (r === curR && st.status !== 'done') ? ' ·<span class="live">进行中</span>' : '';
+        var cur = isLive(r) ? ' ·<span class="live">进行中</span>' : '';
         return '<button class="segbtn' + on + '" data-act="round-view" data-r="' + r + '">第 ' + (r + 1) + ' 轮' + cur + '</button>';
       }).join('') +
       '</div>';
@@ -1628,7 +1656,7 @@ var UI = (function () {
       msG.forEach(function (m) { (byRG[m.round] = byRG[m.round] || []).push(m); });
       var rksG = Object.keys(byRG).map(Number).sort(function (a, b) { return a - b; });
       var colsG = rksG.map(function (r) {
-        return '<div class="gvcol' + (r === curR && st.status !== 'done' ? ' cur' : '') + '">' +
+        return '<div class="gvcol' + (isLive(r) ? ' cur' : '') + '">' +
           roundBlock(t, st, r, byRG[r], '', false) + '</div>';
       }).join('');
       return tabs +
@@ -1962,8 +1990,10 @@ var UI = (function () {
     else if (src.mode === 'all') cut = { mode: 'all' };
     else if (src.mode === 'manual') cut = { mode: 'manual', ids: consumer.teamIds || [] };
     // 附加赛阶段自己的门票 = 消费阶段里的「附加赛前 X 名」
+    // 分组附加赛 → 每组前 X（与来源计算一致）；单组 → 总榜前 X（V0.37.41）
     if (st.kind === 'playin' && src.mode === 'topKPlusPlayin') {
-      cut = { mode: 'topN', n: Math.max(1, parseInt(src.pi, 10) || 1) };
+      var piX = Math.max(1, parseInt(src.pi, 10) || 1);
+      cut = isGroupedStage(st) ? { mode: 'perGroup', k: piX } : { mode: 'topN', n: piX };
     }
     var bye = null;
     if (cut && (consumer.type === 'single' || consumer.type === 'double' || consumer.type === 'triple') &&
@@ -2918,7 +2948,8 @@ var UI = (function () {
             if (isGroupedStage(prevS)) modeOpts.push(['perGroup', '上一阶段每组前 K 名']);
             modeOpts.push(['topN', '上一阶段总排名前 N 名']);
             if (prevS.status === 'done') modeOpts.push(['all', '全部队伍']);
-            if (prevS.kind === 'playin') modeOpts.push(['topKPlusPlayin', '小组前 K 名 + 附加赛前 X 名']);
+            if (prevS.kind === 'playin') modeOpts.push(['topKPlusPlayin', '小组前 K 名 + ' +
+              (isGroupedStage(prevS) ? '附加赛每组前 X 名' : '附加赛前 X 名')]);
             modeOpts.push(['rankRange', '上一阶段第 a ~ b 名（附加赛来源）']);
             modeOpts.push(['manual', '手动选择']);
           } else {
@@ -2945,7 +2976,8 @@ var UI = (function () {
               '<input class="inp num" id="nsFrom" type="number" min="1" max="64" value="3"> ~ ' +
               '<input class="inp num" id="nsTo" type="number" min="1" max="64" value="4"> 名</span> ' +
               '<span class="src-wrap" data-for="topKPlusPlayin" style="display:none">小组前 ' +
-              '<input class="inp num" id="nsKX" type="number" min="1" max="64" value="2"> 名 + 附加赛前 ' +
+              '<input class="inp num" id="nsKX" type="number" min="1" max="64" value="2"> 名 + ' +
+              (isGroupedStage(prevS) ? '附加赛每组前 ' : '附加赛前 ') +
               '<input class="inp num" id="nsX" type="number" min="0" max="64" value="1"> 名</span>' +
               '</span></div>' : '');
           openModal('添加阶段', html, function (root) {
@@ -3109,7 +3141,7 @@ var UI = (function () {
             (isGrouped ? '<option value="perGroup"' + (defMode2 === 'perGroup' ? ' selected' : '') + '>本阶段每组前 K 名</option>' : '') +
             '<option value="topN"' + (defMode2 === 'topN' ? ' selected' : '') + '>本阶段总排名前 N 名</option>' +
             '<option value="all">全部队伍</option>' +
-            (prev2.kind === 'playin' ? '<option value="topKPlusPlayin"' + (defMode2 === 'topKPlusPlayin' ? ' selected' : '') + '>小组前 K 名 + 附加赛前 X 名</option>' : '') +
+            (prev2.kind === 'playin' ? '<option value="topKPlusPlayin"' + (defMode2 === 'topKPlusPlayin' ? ' selected' : '') + '>小组前 K 名 + ' + (isGroupedStage(prev2) ? '附加赛每组前 X 名' : '附加赛前 X 名') + '</option>' : '') +
             '<option value="rankRange">上一阶段第 a ~ b 名（附加赛来源）</option>' +
             '<option value="manual">手动选择</option>' +
             '</select> <span id="ns2NumWrap">前 <input class="inp num" id="ns2N" type="number" min="2" max="64" value="' +
@@ -3118,7 +3150,8 @@ var UI = (function () {
             '<input class="inp num" id="ns2From" type="number" min="1" max="64" value="3"> ~ ' +
             '<input class="inp num" id="ns2To" type="number" min="1" max="64" value="4"> 名</span> ' +
             '<span class="src-wrap" data-for="topKPlusPlayin" style="display:none">小组前 ' +
-            '<input class="inp num" id="ns2KX" type="number" min="1" max="64" value="2"> 名 + 附加赛前 ' +
+            '<input class="inp num" id="ns2KX" type="number" min="1" max="64" value="2"> 名 + ' +
+            (isGroupedStage(prev2) ? '附加赛每组前 ' : '附加赛前 ') +
             '<input class="inp num" id="ns2X" type="number" min="0" max="64" value="1"> 名</span> ' +
             '<span class="dim">每组前 <input class="inp num" id="ns2K" type="number" min="1" max="8" value="2"> 名</span></span></div>';
           openModal('创建下一阶段', html2, function (root) {
