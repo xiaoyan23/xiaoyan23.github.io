@@ -220,6 +220,96 @@ var UI = (function () {
 
   function save() { if (CT) Store.touch(CT); }
 
+  /* ================= PNG 分享导出（V1.0.2.67） ================= */
+  /* 收集当前文档全部 CSS（同源样式表可读；@import 跳过；跨域读取失败忽略） */
+  function collectCSS() {
+    var out = [];
+    for (var i = 0; i < document.styleSheets.length; i++) {
+      var sheet = document.styleSheets[i], rules;
+      try { rules = sheet.cssRules; } catch (e) { continue; }
+      if (!rules) continue;
+      for (var j = 0; j < rules.length; j++) {
+        var r = rules[j];
+        if (r.type === 3) continue; // CSSRule.IMPORT_RULE：@import 不内联
+        out.push(r.cssText);
+      }
+    }
+    return out.join('\n');
+  }
+
+  /* 导出尺寸：scrollWidth/Height（含横滚全宽）→ 包围盒 → 兜底默认值（jsdom 全 0） */
+  function exportSize(node) {
+    var w = 0, h = 0;
+    try {
+      w = node.scrollWidth || 0;
+      h = node.scrollHeight || 0;
+      if ((!w || !h) && node.getBoundingClientRect) {
+        var r = node.getBoundingClientRect();
+        if (!w) w = Math.ceil(r.width || 0);
+        if (!h) h = Math.ceil(r.height || 0);
+      }
+    } catch (e) { /* 忽略 */ }
+    if (!w) w = 960;
+    if (!h) h = 640;
+    return { w: w, h: h };
+  }
+
+  /* 节点 → SVG 字符串：克隆 + 全量 CSS 内联进 <style>，foreignObject 包 XHTML 内容。
+   * XMLSerializer 会给 HTML 根补 xmlns、给 <svg> 子元素补 SVG 命名空间，XML 解析下可渲染。 */
+  function buildExportSVG(node) {
+    if (!node) throw new Error('未找到可导出的内容');
+    var pad = 14;
+    var sz = exportSize(node);
+    var W = sz.w + pad * 2, H = sz.h + pad * 2;
+    var html = new XMLSerializer().serializeToString(node.cloneNode(true));
+    var css = collectCSS().replace(/&/g, '&amp;').replace(/</g, '&lt;'); // XML 文本节点安全转义
+    var wrap = '<div xmlns="http://www.w3.org/1999/xhtml" style="width:' + W +
+      'px;box-sizing:border-box;padding:' + pad + 'px;background:#0b1020;color:#e8ecf8;' +
+      'font-family:\'Segoe UI\',\'Microsoft YaHei\',sans-serif;">' + html + '</div>';
+    return '<svg xmlns="http://www.w3.org/2000/svg" width="' + W + '" height="' + H +
+      '" viewBox="0 0 ' + W + ' ' + H + '">' +
+      '<foreignObject width="' + W + '" height="' + H + '">' + wrap + '</foreignObject>' +
+      '<style>' + css + '</style></svg>';
+  }
+
+  /* SVG → PNG 下载：canvas 判空降级（jsdom 无 canvas），Image/渲染失败一律 toast，不抛未捕获异常 */
+  function exportPNG(node, filename) {
+    var pad = 14, svg, sz;
+    try {
+      sz = exportSize(node);
+      svg = buildExportSVG(node);
+    } catch (e) {
+      toast('导出失败：' + ((e && e.message) || e), false);
+      return;
+    }
+    var cv = document.createElement('canvas');
+    var ctx = null;
+    try { ctx = cv.getContext ? cv.getContext('2d') : null; } catch (e2) { ctx = null; }
+    if (!ctx) { toast('导出失败：当前环境不支持图片导出', false); return; }
+    var scale = 2; // ×2 清晰度
+    cv.width = (sz.w + pad * 2) * scale;
+    cv.height = (sz.h + pad * 2) * scale;
+    var img = new Image();
+    img.onload = function () {
+      try {
+        ctx.fillStyle = '#0b1020'; // 深色实底（页面深色底）
+        ctx.fillRect(0, 0, cv.width, cv.height);
+        ctx.drawImage(img, 0, 0, cv.width, cv.height);
+        var a = document.createElement('a');
+        a.href = cv.toDataURL('image/png');
+        a.download = filename;
+        document.body.appendChild(a);
+        a.click();
+        setTimeout(function () { try { a.remove(); } catch (e) {} }, 0);
+        toast('已导出 ' + filename);
+      } catch (e3) { toast('导出失败：' + ((e3 && e3.message) || e3), false); }
+    };
+    img.onerror = function () { toast('导出失败：图片渲染失败', false); };
+    try {
+      img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
+    } catch (e4) { toast('导出失败：' + ((e4 && e4.message) || e4), false); }
+  }
+
   /* ================= 路由 ================= */
   function parseRoute() {
     var h = (location.hash || '').replace(/^#/, '');
@@ -306,7 +396,12 @@ var UI = (function () {
   /* ================= 赛事列表 ================= */
   /* ================= 关于 / 更新日志 ================= */
   var CHANGELOG = [
-    { v: 'Beta V1.0.1.64', date: '2026-12-07', cur: true, items: [
+    { v: 'Beta V1.0.2.67', date: '2026-12-07', cur: true, items: [
+      'PNG 分享导出：淘汰赛一键导出对阵图、循环/瑞士一键导出排行榜为 PNG 图片（原生 SVG foreignObject + 内联样式，无外部依赖，深色底 ×2 清晰度）',
+      '分组淘汰最终结果显示组内名次：名次列改为「A组第1名/B组第2名…」并隐藏奖牌（跨组无可比名次）；循环/瑞士与非分组阶段保持纯数字+奖牌不变',
+      '奖金池四项增强：①总奖金与明细联动（改任意名次金额总额实时=Σ，保存也按Σ写入）；②快捷调整——名次区间统一定价 + 分组阶段「组内第N名每队X元」批量定价；③分组非最终阶段自动换算改为按组内名次递减分档（合计=总额）；④赛事页右上角常驻只读「💰总奖金池」徽章（各阶段合计）'
+    ] },
+    { v: 'Beta V1.0.1.64', date: '2026-12-07', items: [
       '同分裁决卡：排行榜点任意名次号 → 与上一名逐条对比（主排序 + 同分规则链），每条标出谁占优、名次最终由哪条规则终结，规则行高亮',
       '📊 数据统计面板：完赛场次/场均局数/平局场次/最长连胜 + 胜场比分分布与各队得分 Top5 条形图（阶段页现算，可折叠）',
       '生涯档案增强：生涯卡新增跨赛事「历史交锋」（对手战绩/交手次数/最近交手时间，按交手次数排序）；赛事列表新增「🏆赛季积分榜」（已完赛赛事最终阶段第1~8名 10/8/6/5/4/3/2/1 分按队名聚合，点队名看生涯）'
@@ -563,6 +658,56 @@ var UI = (function () {
     var adv = prizeAdvCount(t, st);
     var elim = N - adv;
     if (elim <= 0) return [];
+    // 分组阶段：按组内名次分档、递减（组4 > 组5 > …），同档每队相同、合计=总奖金（V1.0.2.67）
+    var gCount = (st.groups && st.groups.length > 1) ? st.groups.length
+      : (parseInt(st.config && st.config.groups, 10) || 1);
+    var gR = null;
+    if (gCount > 1) {
+      try { gR = isGroupedStage(st) ? FT.groupRows(st) : null; } catch (e) { gR = null; }
+      if (!gR || gR.length < 2) {
+        // 草稿（尚未分组）→ 按种子轮转近似（与 autoGroups 同序）
+        gR = [];
+        for (var gi3 = 0; gi3 < gCount; gi3++) gR.push([]);
+        (st.teamIds || []).forEach(function (tid3, ix3) { gR[ix3 % gCount].push({ tid: tid3 }); });
+      }
+    }
+    if (gR && gR.length > 1) {
+      var advSet = {};
+      var idxS = t.stages.indexOf(st);
+      var nxtS = idxS >= 0 ? t.stages[idxS + 1] : null;
+      if (nxtS) {
+        try { Stage.previewSrc(t, nxtS).forEach(function (x) { advSet[x] = 1; }); } catch (e) { /* 估算失败走兜底 */ }
+      }
+      var plAll = FT.placements(st);
+      var tiers = {}; // 组内名次 -> {count, places:[]}
+      plAll.forEach(function (tid, ix) {
+        if (advSet[tid]) return;
+        var gp = -1;
+        for (var g2 = 0; g2 < gR.length; g2++) {
+          var p2 = -1;
+          gR[g2].forEach(function (rr2, ix2) { if (rr2.tid === tid) p2 = ix2 + 1; });
+          if (p2 > 0) { gp = p2; break; }
+        }
+        if (gp < 0) return;
+        var tt = tiers[gp] = tiers[gp] || { count: 0, places: [] };
+        tt.count++;
+        tt.places.push(ix + 1);
+      });
+      var gps = Object.keys(tiers).map(Number).sort(function (a, b) { return a - b; });
+      if (gps.length) {
+        var wsum = 0;
+        gps.forEach(function (g3, i3) { wsum += (gps.length - i3) * tiers[g3].count; });
+        var outT = [], accT = 0;
+        gps.forEach(function (g3, i3) {
+          var perT = wsum ? Math.round(total * (gps.length - i3) / wsum) : 0;
+          tiers[g3].places.forEach(function (pl2) { outT.push({ place: pl2, amt: perT }); accT += perT; });
+        });
+        if (outT.length) outT[outT.length - 1].amt += total - accT; // 末条补差
+        outT.sort(function (a, b) { return a.place - b.place; });
+        return outT;
+      }
+      // 淘汰队伍归档失败 → 走下方均分兜底
+    }
     var per = Math.floor(total / elim);
     for (k = 0; k < elim; k++) {
       places.push({ place: adv + 1 + k, amt: k === elim - 1 ? total - per * (elim - 1) : per });
@@ -573,6 +718,17 @@ var UI = (function () {
   /* 奖金池二级弹窗内容（total/places 缺省时读 st.prize） */
   function prizeModalHTML(t, st, total, places) {
     var finalStyle = st.kind === 'final' || t.stages.length === 1;
+    // 组数：草稿未分组时按配置推（V1.0.2.67，否则分组下拉不出现）
+    var gcntQ = (st.groups && st.groups.length > 1) ? st.groups.length
+      : (parseInt(st.config && st.config.groups, 10) || 1);
+    var gsQ = 0;
+    if (gcntQ > 1) {
+      if (st.groups && st.groups.length) {
+        st.groups.forEach(function (gq) { if (gq.length > gsQ) gsQ = gq.length; });
+      } else {
+        gsQ = Math.ceil((st.teamIds || []).length / gcntQ); // 草稿：均分近似
+      }
+    }
     if (total == null) total = st.prize ? st.prize.total : 0;
     if (places == null) places = (st.prize && st.prize.places) || [];
     total = Math.round(Number(total) || 0);
@@ -582,7 +738,22 @@ var UI = (function () {
       '<button class="btn" data-act="prize-auto">按总奖金自动换算</button></div>' +
       '<p class="hint">' + (finalStyle
         ? '默认比例：冠军25%、亚军10%、季军7%……合计100%；修改总奖金会重新换算'
-        : '本阶段只奖励被淘汰（未晋级）的队伍，默认均分') + '</p>';
+        : '本阶段只奖励被淘汰（未晋级）的队伍；分组阶段自动按组内名次递减分档') + '</p>' +
+      // 快捷调整（V1.0.2.67）：区间统一定价 + 分组阶段按组内名次批量定价
+      '<div class="pzquick"><span class="dim">快捷</span>' +
+      '第 <input class="inp num" id="pzqa" type="number" min="1" placeholder="起"> ~ ' +
+      '<input class="inp num" id="pzqb" type="number" min="1" placeholder="止"> 名 每队 ' +
+      '<input class="inp num" id="pzqx" type="number" min="0" placeholder="金额"> 元 ' +
+      '<button class="btn-mini" data-act="prize-qrange">应用</button>' +
+      (gsQ ? '<span class="dim">｜组内第</span> ' +
+        '<select class="sel" id="pzqg">' + (function () {
+          var ops = '';
+          for (var gq2 = 1; gq2 <= gsQ; gq2++) ops += '<option value="' + gq2 + '">第 ' + gq2 + ' 名</option>';
+          return ops;
+        })() + '</select> <span class="dim">每队</span> ' +
+        '<input class="inp num" id="pzqgx" type="number" min="0" placeholder="金额"> 元 ' +
+        '<button class="btn-mini" data-act="prize-qgp">应用到该组名次</button>' : '') +
+      '</div>';
     if (!places.length) {
       var N = (st.teamIds || []).length;
       var noElim = !finalStyle && (N - prizeAdvCount(t, st)) <= 0;
@@ -594,6 +765,23 @@ var UI = (function () {
       }).join('');
     }
     return html;
+  }
+
+  /* 弹窗内名次金额读取 / 合计（V1.0.2.67：总奖金 = Σ 各名次） */
+  function pzPlacesFromDOM() {
+    var out = [];
+    var ins = $('modalBody').querySelectorAll('[data-pzplace]');
+    for (var i = 0; i < ins.length; i++) {
+      var plc = parseInt(ins[i].getAttribute('data-pzplace'), 10);
+      var amt = Math.round(Number(ins[i].value) || 0);
+      if (plc > 0) out.push({ place: plc, amt: amt });
+    }
+    return out;
+  }
+  function pzSumOf(list) {
+    var s = 0;
+    (list || []).forEach(function (x) { s += x.amt || 0; });
+    return s;
   }
 
   function careerStats(name) {
@@ -740,7 +928,7 @@ var UI = (function () {
       '<a class="about-link" href="https://b23.tv/B35VmGK" target="_blank" rel="noopener">【小严23的个人空间-哔哩哔哩】 https://b23.tv/B35VmGK</a>' +
       '</section>' +
       '<section class="panel">' +
-      '<h2>更新日志 <span class="dim">当前版本 Beta V1.0.1.64（Beta 公测阶段）</span></h2>' +
+      '<h2>更新日志 <span class="dim">当前版本 Beta V1.0.2.67（Beta 公测阶段）</span></h2>' +
       '<div class="log">' + log + '</div>' +
       '</section>' +
       '</main>';
@@ -836,6 +1024,8 @@ var UI = (function () {
 
   /* ================= 赛事页 ================= */
   function viewTour(t) {
+    var pzSumT = 0; // 各阶段奖金池合计（只读展示，V1.0.2.67）
+    t.stages.forEach(function (s2) { if (s2.prize) pzSumT += s2.prize.total || 0; });
     var teamRows = t.teams.map(function (tm, i) {
       return '<div class="trow" data-tid="' + tm.id + '">' +
         '<span class="seed">' + (i + 1) + '</span>' +
@@ -873,6 +1063,7 @@ var UI = (function () {
       '<button class="btn-mini" data-act="tour-rename" data-id="' + t.id + '" title="重命名赛事">✎</button></div>' +
       '<div class="sub">' + t.teams.length + ' 支队伍 · ' + t.stages.length + ' 个阶段 · 更新于 ' + UT.fmtTime(t.updatedAt) + '</div></div></div>' +
       '<div class="topbar-acts">' +
+      (pzSumT > 0 ? '<span class="badge ok" title="各阶段奖金池合计（只读）">💰 总奖金池 ' + fmtMoney(pzSumT) + '</span>' : '') +
       '<button class="btn ghost" data-act="app-settings" title="全局设置">⚙ 设置</button>' +
       '<button class="btn" data-act="export-t" data-id="' + t.id + '">导出本赛事</button>' +
       '<button class="btn ghost danger" data-act="del-t" data-id="' + t.id + '">删除赛事</button>' +
@@ -1630,12 +1821,31 @@ var UI = (function () {
           var pb = tintPri.hasOwnProperty(b.tint) ? tintPri[b.tint] : 5;
           return pa !== pb ? pa - pb : a.i - b.i;
         });
+        // 分组淘汰（单/双/三败+分组）：名次列显示组内名次（A组第1…）并隐藏奖牌——
+        // 跨组没有可比名次（V1.0.2.67，用户选定）；循环/瑞士与非分组阶段保持纯数字+奖牌
+        var gELIM = isElim && isGroupedStage(st);
+        var gRowsE = gELIM ? (FT.groupRows(st) || []) : [];
+        var lettersE = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
+        var gLabelOf = function (tid) {
+          for (var gi2 = 0; gi2 < gRowsE.length; gi2++) {
+            var pos = -1;
+            gRowsE[gi2].forEach(function (rr2, ix2) { if (rr2.tid === tid) pos = ix2; });
+            if (pos >= 0) return lettersE[gi2] + '组第' + (pos + 1) + '名';
+          }
+          return null;
+        };
         doneBanner += '<div class="plbox"><h4>最终结果 · 晋级关系优先</h4><ol class="plist">' +
           plRows.map(function (row, i) {
             var tid = row.tid;
             var tm = findTeam(t, tid);
             var name = esc(tm ? tm.name : '—');
             var tintCls = row.tint ? ' ' + row.tint : '';
+            if (gELIM) {
+              return '<li class="rowed' + tintCls + '"><span class="prank wide">' +
+                esc(gLabelOf(tid) || (i + 1) + '') + '</span>' +
+                teamLink(tid, '<span class="pname">' + name + '</span>') + pzTxt(tid) +
+                '<span class="prec">' + recTxt(tid) + '</span></li>';
+            }
             if (i < 3) {
               return '<li class="top' + (i + 1) + ' podium' + tintCls + '">' +
                 '<span class="medal">' + medals[i] + '</span>' +
@@ -1657,6 +1867,9 @@ var UI = (function () {
       (st.kind === 'playin' ? ' <span class="badge pi">附加赛</span>' : '') + '</div>' +
       '<div class="stage-acts">' +
       '<button class="btn-mini" data-act="toggle-stage-cfg">⚙ 赛程设置</button>' +
+      '<button class="btn ghost" data-act="export-png" data-kind="' +
+      (st.type === 'rr' || st.type === 'swiss' ? 'stand' : 'bracket') + '">' +
+      (st.type === 'rr' || st.type === 'swiss' ? '📷 导出排行榜' : '📷 导出对阵图') + '</button>' +
       statusBadge(st.status) + '</div></div>' +
       (showStageCfg ? stageSettingsPanel(t, st) : '') +
       bar + doneBanner + main +
@@ -3332,17 +3545,66 @@ var UI = (function () {
         case 'prize-detail': {
           if (!t || !st) break;
           openModal('💰 奖金池 · ' + esc(st.name), prizeModalHTML(t, st), function (root) {
-            var pzTot = Math.round(Number(root.querySelector('#pzTotal').value) || 0);
             var pzList = [];
             root.querySelectorAll('[data-pzplace]').forEach(function (inp) {
               var plc = parseInt(inp.getAttribute('data-pzplace'), 10);
               var amt = Math.round(Number(inp.value) || 0);
               if (plc > 0 && amt > 0) pzList.push({ place: plc, amt: amt });
             });
-            if (pzTot <= 0 || !pzList.length) delete st.prize;
-            else st.prize = { total: pzTot, places: pzList };
+            // 总奖金 = Σ 各名次（V1.0.2.67 联动）
+            var pzSumSave = pzSumOf(pzList);
+            if (!pzList.length) delete st.prize;
+            else st.prize = { total: pzSumSave, places: pzList };
             save(); render();
           }, '保存');
+          break;
+        }
+        case 'prize-qrange': { // 快捷：名次区间统一定价（V1.0.2.67）
+          if (!t || !st) break;
+          var qaA = parseInt(($('modalBody').querySelector('#pzqa') || { value: '' }).value, 10);
+          var qaB = parseInt(($('modalBody').querySelector('#pzqb') || { value: '' }).value, 10);
+          var qaX = Math.round(Number(($('modalBody').querySelector('#pzqx') || { value: '' }).value) || 0);
+          if (!qaA || !qaB || qaX <= 0) { toast('请填写名次区间与每队金额', false); break; }
+          if (qaA > qaB) { var tmpQ = qaA; qaA = qaB; qaB = tmpQ; }
+          var qList = pzPlacesFromDOM();
+          for (var qp = qaA; qp <= qaB; qp++) {
+            var hitQ = null;
+            qList.forEach(function (x) { if (x.place === qp) hitQ = x; });
+            if (hitQ) hitQ.amt = qaX; else qList.push({ place: qp, amt: qaX });
+          }
+          qList.sort(function (a, b) { return a.place - b.place; });
+          $('modalBody').innerHTML = prizeModalHTML(t, st, pzSumOf(qList), qList);
+          break;
+        }
+        case 'prize-qgp': { // 快捷：按组内名次给全部同名次队伍定价（分组阶段，V1.0.2.67）
+          if (!t || !st) break;
+          var qgN = parseInt(($('modalBody').querySelector('#pzqg') || { value: '' }).value, 10);
+          var qgX = Math.round(Number(($('modalBody').querySelector('#pzqgx') || { value: '' }).value) || 0);
+          if (!qgN || qgX <= 0) { toast('请选择组内名次与每队金额', false); break; }
+          var qgList = pzPlacesFromDOM();
+          var qgRows = null;
+          try { qgRows = FT.groupRows(st); } catch (e) { qgRows = null; }
+          if (!qgRows || qgRows.length < 2) {
+            // 草稿（未分组）→ 按种子轮转近似（与 autoSplitPrize 同序）
+            var gcntQ2 = parseInt(st.config && st.config.groups, 10) || 1;
+            if (gcntQ2 > 1) {
+              qgRows = [];
+              for (var gq3 = 0; gq3 < gcntQ2; gq3++) qgRows.push([]);
+              (st.teamIds || []).forEach(function (tidq, ixq) { qgRows[ixq % gcntQ2].push({ tid: tidq }); });
+            } else qgRows = [];
+          }
+          var qgPl = FT.placements(st);
+          qgRows.forEach(function (gr2) {
+            var row2 = gr2[qgN - 1];
+            if (!row2) return;
+            var pl2 = qgPl.indexOf(row2.tid) + 1;
+            if (pl2 <= 0) return;
+            var hitG = null;
+            qgList.forEach(function (x) { if (x.place === pl2) hitG = x; });
+            if (hitG) hitG.amt = qgX; else qgList.push({ place: pl2, amt: qgX });
+          });
+          qgList.sort(function (a, b) { return a.place - b.place; });
+          $('modalBody').innerHTML = prizeModalHTML(t, st, pzSumOf(qgList), qgList);
           break;
         }
         case 'prize-auto': {
@@ -3426,6 +3688,23 @@ var UI = (function () {
           if (download('ow-tournament-backup.json', Store.exportAll())) toast('已导出全部数据');
           else toast('导出失败', false);
           break;
+        case 'export-png': { // 📷 PNG 分享导出（V1.0.2.67）
+          var exKind = el.getAttribute('data-kind');
+          var exNode = null;
+          if (exKind === 'bracket') {
+            // 分组对阵图有多个 brwrap → 导出共同容器；单个则导出 brwrap（内含 brsvg 连线）
+            var exWraps = document.querySelectorAll('.brwrap');
+            if (exWraps.length > 1) exNode = document.querySelector('.groupedsched');
+            else if (exWraps.length === 1) exNode = exWraps[0];
+          } else {
+            exNode = document.querySelector('.standgrid');
+          }
+          if (!exNode) { toast('导出失败：找不到可导出的内容', false); break; }
+          var exName = safeName((t ? t.name : '赛事') + '-' + (st ? st.name : '阶段') + '-' +
+            (exKind === 'bracket' ? '对阵图' : '排行榜')) + '.png';
+          exportPNG(exNode, exName);
+          break;
+        }
         case 'import-open': $('fileIn').click(); break;
         case 'clear-all':
           confirmModal('清空数据', '将删除本机保存的全部赛事数据，建议先导出备份。确定继续？', function () {
@@ -3965,6 +4244,13 @@ var UI = (function () {
         $('modalBody').innerHTML = prizeModalHTML(t, st, pzT3, autoSplitPrize(t, st, pzT3));
         return;
       }
+      // 名次金额改动 → 总奖金实时 = Σ 各名次（V1.0.2.67 联动）
+      if (el.hasAttribute('data-pzplace')) {
+        var pzSumLive = pzSumOf(pzPlacesFromDOM());
+        var pzTotLive = $('modalBody').querySelector('#pzTotal');
+        if (pzTotLive) pzTotLive.value = pzSumLive;
+        return;
+      }
 
       if (el.hasAttribute('data-live')) {
         var key = el.getAttribute('data-live');
@@ -4207,5 +4493,5 @@ var UI = (function () {
     render();
   }
 
-  return { init: init, render: render, toast: toast };
+  return { init: init, render: render, toast: toast, _export: { build: buildExportSVG, png: exportPNG } };
 })();
