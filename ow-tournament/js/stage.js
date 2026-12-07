@@ -125,6 +125,26 @@ var Stage = (function () {
     return FT.groupRows(st);
   }
 
+  /* 估算某阶段的分组行（预览用）：
+   * 已开赛且已分组 → 真实分组当前名次；配置了分组但未开赛 → 按种子轮转模拟 autoGroups；
+   * 未配置分组 → null（调用方走单池逻辑）。返回 [[{tid}...], ...] 或 null */
+  function estGroupRows(st) {
+    if (!st) return null;
+    var g = st.kind === 'final' ? 1 : (parseInt(st.config && st.config.groups, 10) || 1);
+    if (g <= 1) return null;
+    if (st.groups && st.groups.length > 1) {
+      var real = FT.groupRows(st);
+      if (real && real.length > 1) return real;
+    }
+    var ids = st.teamIds || [];
+    if (!ids.length) return null;
+    // 未开赛：按种子序轮转分组（与 Stage.autoGroups 同规则），组内按种子序
+    var buckets = [];
+    for (var i = 0; i < g; i++) buckets.push([]);
+    ids.forEach(function (tid, i) { buckets[i % g].push({ tid: tid }); });
+    return buckets.filter(function (b) { return b.length; });
+  }
+
   /* 依据 src 计算本阶段参赛队伍（有序 = 种子序） */
   function applySrc(t, st) {
     var prev = prevStage(t, st);
@@ -187,15 +207,16 @@ var Stage = (function () {
       }
     } else if (mode === 'topKPlusPlayin') {
       // 附加赛之后的阶段：上上阶段前 K 名（分组按每组前K交错）+ 附加赛前 X 名
+      // V0.37.41：不再要求上上阶段已结束（预览按当前名次估算；applySrc 本就在 done 后才调用）
       var K = UT.clamp(parseInt(st.src.perGroup, 10) || 2, 1, 64);
       var X = UT.clamp(parseInt(st.src.pi, 10) || 1, 0, 64);
       var base = null;
       var pIdx = t.stages.indexOf(prev);
       if (pIdx > 0) base = t.stages[pIdx - 1];
       var direct = [];
-      if (base && base.status === 'done') {
-        var bG = (base.groups && base.groups.length > 1) ? FT.groupRows(base) : null;
-        if (bG) {
+      if (base) {
+        var bG = estGroupRows(base);
+        if (bG && bG.length > 1) {
           for (var pk = 1; pk <= K; pk++) {
             for (var pg = 0; pg < bG.length; pg++) {
               var brow = bG[pg][pk - 1];
@@ -206,7 +227,29 @@ var Stage = (function () {
           direct = FT.placements(base).slice(0, K);
         }
       }
-      var piW = X > 0 ? FT.placements(prev).slice(0, X) : [];
+      var piW = [];
+      if (X > 0) {
+        var piStage = prev;
+        // 附加赛还没拿到队伍（上一阶段未结束）→ 按其来源从上上阶段当前名次估算参赛名单
+        if ((!piStage.teamIds || !piStage.teamIds.length) && base) {
+          var estPi = computeSrc(t, piStage, base);
+          if (estPi && estPi.length) {
+            piStage = Object.assign({}, piStage, { teamIds: estPi, matches: [] });
+          }
+        }
+        var piG = estGroupRows(piStage);
+        if (piG && piG.length > 1) {
+          // 分组附加赛：每组前 X 名交错（与「每组前K」同序）
+          for (var xi = 1; xi <= X; xi++) {
+            for (var xg = 0; xg < piG.length; xg++) {
+              var xrow = piG[xg][xi - 1];
+              if (xrow) piW.push(xrow.tid);
+            }
+          }
+        } else {
+          piW = FT.placements(piStage).slice(0, X);
+        }
+      }
       var seenM = {};
       var merged = [];
       direct.concat(piW).forEach(function (id) {
@@ -401,52 +444,58 @@ var Stage = (function () {
     if (st.type === 'single' || st.type === 'double' || st.type === 'triple') {
       if (!oldWinner || oldWinner !== newWinner) FT.cascadeReset(st.matches, m.id);
     } else if (st.type === 'swiss') {
-      reworkSwiss(st, m.round);
+      reworkSwiss(st, m.round, m.group);
     }
     FT.resolve(st.matches);
     afterChange(st);
     return m;
   }
 
-  /* 瑞士轮：修改较早轮次 → 该轮之后重新配对（后续结果会丢失） */
-  function reworkSwiss(st, round) {
+  /* 瑞士轮：修改某组较早轮次 → 该组之后重新配对（只影响该组，其后续结果会丢失） */
+  function reworkSwiss(st, round, gi) {
+    var inG = function (x) { return gi === undefined || x.group == gi; };
     var maxR = -1;
-    st.matches.forEach(function (x) { if (x.round > maxR) maxR = x.round; });
+    st.matches.forEach(function (x) { if (inG(x) && x.round > maxR) maxR = x.round; });
     if (round >= maxR) { FT.resolve(st.matches); return; }
-    var lost = st.matches.some(function (x) { return x.round > round && x.status === 'done'; });
-    st.matches = st.matches.filter(function (x) { return x.round <= round; });
+    var lost = st.matches.some(function (x) { return inG(x) && x.round > round && x.status === 'done'; });
+    st.matches = st.matches.filter(function (x) { return !(inG(x) && x.round > round); });
     var need = parseInt(st.config.rounds, 10) || 5;
-    while (FT.nextRoundIndex(st) < need) {
-      if (!FT.genSwissRound(st)) break;
+    while (FT.groupNextRound(st, gi) < need) {
+      if (!FT.genSwissRound(st, gi)) break;
     }
     return lost;
   }
 
-  function hasLostResults(st, round) {
+  function hasLostResults(st, round, gi) {
+    var inG = function (x) { return gi === undefined || x.group == gi; };
     var maxR = -1;
-    st.matches.forEach(function (x) { if (x.round > maxR) maxR = x.round; });
+    st.matches.forEach(function (x) { if (inG(x) && x.round > maxR) maxR = x.round; });
     if (round >= maxR) return false;
-    return st.matches.some(function (x) { return x.round > round && x.status === 'done'; });
+    return st.matches.some(function (x) { return inG(x) && x.round > round && x.status === 'done'; });
   }
 
-  /* 结果变化后的收尾：补下一轮 / 判定阶段完成 */
+  /* 结果变化后的收尾：补下一轮（分组瑞士轮按组独立推进，V0.37.41）/ 判定阶段完成 */
   function afterChange(st) {
     if (st.type === 'swiss') {
       var need = parseInt(st.config.rounds, 10) || 5;
-      var idx = FT.nextRoundIndex(st);
-      if (idx < need && allOfRoundDone(st, idx - 1)) {
-        FT.genSwissRound(st);
+      var multi = st.groups && st.groups.length > 1;
+      var gis = multi ? st.groups.map(function (_, i) { return i; }) : [null];
+      for (var i = 0; i < gis.length; i++) {
+        var gi = gis[i];
+        var idx = FT.groupNextRound(st, gi);
+        if (idx < need && allOfGroupRoundDone(st, gi, idx - 1)) FT.genSwissRound(st, gi);
       }
     }
     if (st.status === 'active' && FT.stageDone(st)) st.status = 'done';
     if (st.status === 'done' && !FT.stageDone(st)) st.status = 'active';
   }
 
-  function allOfRoundDone(st, round) {
+  /* 该组第 round 轮是否全部完成（gi=null 即单池） */
+  function allOfGroupRoundDone(st, gi, round) {
     var any = false;
     for (var i = 0; i < st.matches.length; i++) {
       var m = st.matches[i];
-      if (m.round !== round) continue;
+      if (m.round !== round || m.group != gi) continue;
       any = true;
       if (m.status !== 'done' && m.status !== 'bye') return false;
     }
@@ -480,8 +529,8 @@ var Stage = (function () {
     if (st.type === 'rr' || st.type === 'swiss') {
       m.sa = null; m.sb = null; m.status = 'pending';
       FT.resolve(st.matches);
-      // 瑞士轮撤销后需重排后续轮
-      if (st.type === 'swiss') reworkSwiss(st, m.round);
+      // 瑞士轮撤销后需重排该组后续轮
+      if (st.type === 'swiss') reworkSwiss(st, m.round, m.group);
     } else {
       m.sa = null; m.sb = null; m.status = 'pending'; m.t1 = null; m.t2 = null;
       FT.cascadeReset(st.matches, m.id);
