@@ -1075,12 +1075,21 @@ var FT = (function () {
     return { pairs: greedyPairs(rows, faced), bye: null };
   }
 
-  /* 生成下一轮瑞士轮比赛（分组时每组独立配对） */
-  function genSwissRound(stage) {
+  /* 某组的下一轮次号 = 该组内 maxR+1（分组时各组进度独立；gi=null 即单池） */
+  function groupNextRound(stage, gi) {
+    var maxR = -1;
+    stage.matches.forEach(function (m) {
+      if (m.group != gi) return;
+      if (m.round > maxR) maxR = m.round;
+    });
+    return maxR + 1;
+  }
+
+  /* 生成下一轮瑞士轮比赛（分组时每组独立配对、独立轮次进度；onlyGi 指定只生成该组） */
+  function genSwissRound(stage, onlyGi) {
     var multi = stage.groups && stage.groups.length > 1;
-    var r = nextRoundIndex(stage); // 已是 maxR+1，首个空轮次
     var ms = [];
-    function pushPairs(pr, gi) {
+    function pushPairs(pr, gi, r) {
       if (!pr) return;
       pr.pairs.forEach(function (p) {
         ms.push(mkMatch({ round: r, stage: 'swiss', group: gi, s1: side(p[0]), s2: side(p[1]) }));
@@ -1089,9 +1098,12 @@ var FT = (function () {
       if (pr.bye2) ms.push(mkMatch({ round: r, stage: 'swiss', group: gi, s1: side(pr.bye2), s2: side(null) }));
     }
     if (multi) {
-      for (var gi = 0; gi < stage.groups.length; gi++) pushPairs(swissPair(stage, gi), gi);
+      for (var gi = 0; gi < stage.groups.length; gi++) {
+        if (onlyGi !== undefined && gi !== onlyGi) continue;
+        pushPairs(swissPair(stage, gi), gi, groupNextRound(stage, gi));
+      }
     } else {
-      pushPairs(swissPair(stage, null), null);
+      pushPairs(swissPair(stage, null), null, groupNextRound(stage, null));
     }
     if (!ms.length) return null;
     for (var i = 0; i < ms.length; i++) stage.matches.push(ms[i]);
@@ -1702,6 +1714,7 @@ var FT = (function () {
     EXACT_RANKS: EXACT_RANKS, exactAvail: exactAvail,
     genRR: genRR, rrRows: rrRows, rrRounds: rrRounds,
     swissRows: swissRows, swissPair: swissPair, genSwissRound: genSwissRound, groupRows: groupRows,
+    groupNextRound: groupNextRound,
     rowsThrough: rowsThrough, byeCandidates: byeCandidates,
     overallStandings: overallStandings,
     elimStartInfo: elimStartInfo, lbPlanCounts: lbPlanCounts,
