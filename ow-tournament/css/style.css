@@ -396,6 +396,7 @@ table.stand.career td.l { text-align: left; }
 .plist li.top3 { border-color: #8a5732; background: linear-gradient(90deg, #2c2318, #1b2642); }
 .plist .medal { font-size: 20px; line-height: 1; }
 .plist .prank { width: 22px; text-align: center; color: var(--dim); font-weight: 700; flex: none; }
+.plist .prank.wide { width: auto; min-width: 22px; padding: 0 6px; white-space: nowrap; } /* 分组淘汰：A组第1名（V1.0.2.67） */
 .plist .pname { flex: 1; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .plist .prec { color: var(--dim); font-size: 12px; white-space: nowrap; }
 .plist li.top1 .prec { color: var(--win); }
@@ -525,6 +526,10 @@ table.stand.career td.l { text-align: left; }
 .tbcard table.stand td, .tbcard table.stand th { padding: 6px 8px; }
 .stand tr.decide td { background: rgba(240, 196, 74, .10); }
 .tbverdict { color: var(--txt); font-size: 13px; line-height: 1.7; margin-top: 10px; }
+/* 奖金池快捷调整（V1.0.2.67） */
+.pzquick { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 10px 0 6px; font-size: 13px; line-height: 2; }
+.pzquick .inp.num { width: 66px; }
+.pzquick .sel { width: auto; }
 
 /* ---------- 对阵图 ---------- */
 .brwrap { position: relative; margin-top: 18px; overflow-x: auto; padding-bottom: 10px; }
