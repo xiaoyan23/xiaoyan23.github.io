@@ -511,6 +511,21 @@ table.stand.career td.l { text-align: left; }
 .stand td.l { text-align: left; }
 .stand tr:last-child td { border-bottom: none; }
 
+/* ---------- 数据统计（V1.0.1.64） ---------- */
+.statstog { margin-top: 14px; }
+.statbox h5 { font-size: 12px; color: var(--dim); margin: 12px 0 6px; font-weight: 600; }
+.statgrid { display: flex; flex-wrap: wrap; gap: 10px; }
+.statcell { flex: 1 1 120px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; text-align: center; }
+.statnum { font-size: 20px; font-weight: 700; color: var(--accent2); }
+.statcell .dim { font-size: 11px; margin-top: 2px; }
+.sbar { display: flex; align-items: center; gap: 8px; margin: 4px 0; font-size: 12px; }
+.slab { width: 74px; text-align: right; color: var(--txt); flex: none; }
+.sfill { height: 10px; background: var(--accent2); border-radius: 5px; min-width: 2px; max-width: 60%; }
+.sval { color: var(--dim); white-space: nowrap; }
+.tbcard table.stand td, .tbcard table.stand th { padding: 6px 8px; }
+.stand tr.decide td { background: rgba(240, 196, 74, .10); }
+.tbverdict { color: var(--txt); font-size: 13px; line-height: 1.7; margin-top: 10px; }
+
 /* ---------- 对阵图 ---------- */
 .brwrap { position: relative; margin-top: 18px; overflow-x: auto; padding-bottom: 10px; }
 .brsvg { position: absolute; left: 0; top: 0; pointer-events: none; z-index: 0; overflow: visible; }
