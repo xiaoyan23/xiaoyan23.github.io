@@ -147,6 +147,7 @@ var UI = (function () {
   var previewPV = null;       // 预览用的克隆阶段（drawBrackets 用它取轮次/连线）
   var previewOrg = null;      // 预览席位组织标签：tid → 「上阶段 A组第1」
   var viewGroup = null;       // 循环/瑞士的单组视图（null = 全部组）
+  var showBlocks = {};        // 赛事页大阶段分组行展开状态（blkid → false=收起；换路由复位）
 
   /* ================= 基础 ================= */
   function $(id) { return document.getElementById(id); }
@@ -200,7 +201,7 @@ var UI = (function () {
       w.style.display = (w.getAttribute('data-for') === mode) ? '' : 'none';
     });
     var numWrap = root.querySelector('#nsNumWrap') || root.querySelector('#ns2NumWrap');
-    if (numWrap) numWrap.style.display = (mode === 'rankRange' || mode === 'topKPlusPlayin') ? 'none' : '';
+    if (numWrap) numWrap.style.display = (mode === 'rankRange' || mode === 'topKPlusPlayin' || mode === 'quota') ? 'none' : '';
   }
 
   /* 插入附加赛弹窗：起始名次/出线名额变化时同步「下一阶段来源」预览 */
@@ -213,6 +214,364 @@ var UI = (function () {
     var p = parseInt((root.querySelector('#ipPi') || {}).value, 10) || 1;
     note.textContent = '「' + note.getAttribute('data-tgt') + '」→ 上上阶段前 ' +
       Math.max(1, f - 1) + ' 名 + 附加赛前 ' + p + ' 名';
+  }
+
+  /* ================= 大阶段 / LCQ 创建与配额来源条目（V1.0.9.127） ================= */
+  function typeOptsHTML(sel, allow) {
+    return Object.keys(Stage.TYPES).filter(function (k) {
+      return !allow || allow.indexOf(k) >= 0;
+    }).map(function (k) {
+      return '<option value="' + k + '"' + (k === sel ? ' selected' : '') + '>' +
+        Stage.TYPES[k].icon + ' ' + Stage.TYPES[k].name + '</option>';
+    }).join('');
+  }
+
+  /* 阶段在下拉里的显示名：大阶段子阶段 / LCQ 子阶段带归属标注 */
+  function stageOptLabel(t, s) {
+    var b = Stage.blockOf(t, s);
+    if (!b) return s.name;
+    return (b.kind === 'lcq' ? '来自LCQ · ' : '大阶段「' + b.name + '」· ') + s.name;
+  }
+
+  /* 子阶段模板行（大阶段 / LCQ 非标准形式共用）；allow 限定可选赛制（如附加赛大阶段子1=rr/swiss） */
+  function subRowHTML(name, type, allow) {
+    return '<div class="subrow" style="display:flex;gap:6px;align-items:center;margin:4px 0">' +
+      '<input class="inp wide" data-subname value="' + esc(name || '') + '" placeholder="子阶段名称" maxlength="30"> ' +
+      '<select class="sel" data-subtype>' + typeOptsHTML(type || 'rr', allow) + '</select> ' +
+      '<button class="btn-mini danger" data-act="blk-sub-del">✕</button></div>';
+  }
+
+  /* 附加赛子阶段模板行（串联块 §9）：名称/赛制 + 取前一子阶段的落败名次段（可改） */
+  function playinSubRowHTML(from, to) {
+    return '<div class="subrow" data-subkind="playin" style="display:flex;gap:6px;align-items:center;margin:4px 0;flex-wrap:wrap">' +
+      '<input class="inp wide" data-subname value="" placeholder="附加赛名称" maxlength="30"> ' +
+      '<select class="sel" data-subtype>' + typeOptsHTML('single') + '</select> ' +
+      '<span class="hint-inline">取前一子阶段第 <input class="inp num" data-subfrom type="number" min="1" max="64" value="' +
+      (from || 3) + '"> ~ <input class="inp num" data-subto type="number" min="1" max="64" value="' +
+      (to || 99) + '"> 名</span> ' +
+      '<button class="btn-mini danger" data-act="blk-sub-del">✕</button></div>';
+  }
+
+  function readSubs(box) {
+    var out = [];
+    if (!box) return out;
+    Array.prototype.forEach.call(box.querySelectorAll('.subrow'), function (r) {
+      var nm = ((r.querySelector('[data-subname]') || {}).value || '').trim();
+      var ty = (r.querySelector('[data-subtype]') || {}).value || 'rr';
+      var row = { name: nm || ('子阶段' + (out.length + 1)), type: ty };
+      var kd = r.getAttribute('data-subkind');
+      if (kd) row.kind = kd; // 串联块模板：附加赛子阶段标记（create 兜底为 group）
+      var fi = r.querySelector('[data-subfrom]');
+      if (fi) { // 附加赛子阶段：落败名次段（预设可改）
+        row.from = parseInt(fi.value, 10) || 3;
+        row.to = Math.max(row.from, parseInt((r.querySelector('[data-subto]') || {}).value, 10) || row.from);
+      }
+      out.push(row);
+    });
+    return out;
+  }
+
+  /* 配额条目行：来源阶段下拉（普通阶段 / 大阶段子阶段 / LCQ 子阶段 / 整块骨架）+ 前N名 / 第a~b名 */
+  function qItemRowHTML(t, it, i, panel) {
+    it = it || {};
+    var opts = [];
+    Stage.nodeSeq(t).forEach(function (nd) {
+      if (nd.type === 'stage') {
+        opts.push('<option value="' + nd.st.id + '"' + (it.sid === nd.st.id ? ' selected' : '') + '>' +
+          esc(stageOptLabel(t, nd.st)) + '</option>');
+      } else {
+        opts.push('<option value="blk:' + nd.blk.id + '"' + (it.sid === nd.blk.id ? ' selected' : '') +
+          '>＋ 大阶段「' + esc(nd.blk.name) + '」全部子阶段（条目骨架）</option>');
+        nd.stages.forEach(function (s2) {
+          opts.push('<option value="' + s2.id + '"' + (it.sid === s2.id ? ' selected' : '') + '>' +
+            esc(stageOptLabel(t, s2)) + '</option>');
+        });
+      }
+    });
+    var mode = it.mode === 'rankRange' ? 'rankRange' : 'topN';
+    var n = parseInt(it.n, 10) || 2;
+    var rf = parseInt(it.from, 10) || 3;
+    var rt = Math.max(rf, parseInt(it.to, 10) || rf);
+    return '<div class="qitem" data-qi="' + i + '" style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin:4px 0">' +
+      '<select class="sel" data-qsid>' + opts.join('') + '</select> ' +
+      '<select class="sel" data-qmode>' +
+      '<option value="topN"' + (mode === 'topN' ? ' selected' : '') + '>取前 N 名</option>' +
+      '<option value="rankRange"' + (mode === 'rankRange' ? ' selected' : '') + '>第 a ~ b 名</option></select> ' +
+      '<span class="q-wrap" data-for="topN"' + (mode === 'topN' ? '' : ' style="display:none"') + '>前 ' +
+      '<input class="inp num" data-qn type="number" min="1" max="64" value="' + n + '"> 名</span>' +
+      '<span class="q-wrap" data-for="rankRange"' + (mode === 'rankRange' ? '' : ' style="display:none"') + '>第 ' +
+      '<input class="inp num" data-qfrom type="number" min="1" max="64" value="' + rf + '"> ~ ' +
+      '<input class="inp num" data-qto type="number" min="1" max="64" value="' + rt + '"> 名</span> ' +
+      (panel
+        ? '<button class="btn-mini danger" data-act="qitem-del" data-i="' + i + '">✕</button>'
+        : '<button class="btn-mini danger" data-act="nsq-del">✕</button>') +
+      '</div>';
+  }
+
+  /* 从容器读出条目（blk: 整块 → 展开为其各子阶段条目骨架） */
+  function readQItems(box, t) {
+    var out = [];
+    if (!box) return out;
+    Array.prototype.forEach.call(box.querySelectorAll('.qitem'), function (r) {
+      var sid = (r.querySelector('[data-qsid]') || {}).value || '';
+      var mode = (r.querySelector('[data-qmode]') || {}).value === 'rankRange' ? 'rankRange' : 'topN';
+      var mk = function (id) {
+        if (mode === 'rankRange') {
+          var f = parseInt((r.querySelector('[data-qfrom]') || {}).value, 10) || 3;
+          var to = Math.max(f, parseInt((r.querySelector('[data-qto]') || {}).value, 10) || f);
+          return { sid: id, mode: 'rankRange', from: f, to: to };
+        }
+        return { sid: id, mode: 'topN', n: parseInt((r.querySelector('[data-qn]') || {}).value, 10) || 2 };
+      };
+      if (!sid) return;
+      if (sid.indexOf('blk:') === 0) {
+        var bx = Stage.getBlock(t, sid.slice(4));
+        if (bx) Stage.stagesOfBlock(t, bx.id).forEach(function (s2) { out.push(mk(s2.id)); });
+        return;
+      }
+      out.push(mk(sid));
+    });
+    return out;
+  }
+
+  /* 配额条目骨架：上游是大阶段 → 其各子阶段各一条（同块兄弟 → 名次段，跨块 → 前N名）；
+     串联块（kind='playin'，§9）→ 块出口 = 末子前 K 名，骨架 [{sid:末子, topN:K}] */
+  function qSkeleton(t, st) {
+    var idx = t.stages.indexOf(st);
+    var prev = idx > 0 ? t.stages[idx - 1] : null;
+    if (!prev) return [];
+    var blk = Stage.blockOf(t, prev);
+    if (blk) {
+      var same = !!(st.blockId && st.blockId === blk.id);
+      if (blk.kind === 'playin' && !same) {
+        var subsP = Stage.stagesOfBlock(t, blk.id);
+        var lastP = subsP[subsP.length - 1];
+        if (lastP) return [{ sid: lastP.id, mode: 'topN', n: UT.clamp(parseInt(blk.exitN, 10) || 2, 1, 64) }];
+      }
+      return Stage.stagesOfBlock(t, blk.id).filter(function (s2) { return s2.id !== st.id; })
+        .map(function (s2) {
+          return same ? { sid: s2.id, mode: 'rankRange', from: 3, to: 4 }
+            : { sid: s2.id, mode: 'topN', n: 2 };
+        });
+    }
+    return [{ sid: prev.id, mode: 'topN', n: 2 }];
+  }
+
+  /* 创建弹窗：创建形式（单阶段 / 大阶段 / 附加赛大阶段 / LCQ）选择行 */
+  function nsFormRowHTML(t) {
+    var hasLcq = Stage.blocksOf(t).some(function (b) { return b.kind === 'lcq'; });
+    return '<div class="frow"><span class="flabel">创建形式</span><span><select class="sel" id="nsForm">' +
+      '<option value="single">单阶段（默认）</option>' +
+      '<option value="block">大阶段（一个容器，内含多个独立子阶段）</option>' +
+      '<option value="playin">附加赛大阶段（串联：小组 → 淘汰 → 出线）</option>' +
+      '<option value="lcq"' + (hasLcq ? ' disabled' : '') + '>LCQ（收集此前落败队伍 · 每赛事唯一）</option>' +
+      '</select> <span class="hint-inline">大阶段与 LCQ 在赛事页阶段列表里显示为一个可展开分组行</span>' +
+      (hasLcq ? '<br><span class="dim">⚠ 本赛事已存在 LCQ，创建入口停用</span>' : '') + '</span></div>';
+  }
+
+  /* 附加赛大阶段模板区（创建形式=附加赛大阶段 时显示，§9）：
+     子1 = 小组赛（rr/swiss 可选、分组数可配）→ 子2 = 淘汰（队伍数 = 子1前 N，默认 4，src=quota）
+     → 块出口 = 末子前 K（默认 2，下一阶段来源骨架用）；子阶段行可增删。 */
+  function playinSectionHTML() {
+    return '<div id="blkPiSec" style="display:none">' +
+      '<div class="frow"><span class="flabel">子1 分组数</span><span>' +
+      '<input class="inp num" id="piGroups" type="number" min="1" max="32" value="4"> ' +
+      '<span class="hint-inline">子1 = 小组赛（子阶段行里可选循环 / 瑞士轮），分组数作用于子1</span></span></div>' +
+      '<div class="frow"><span class="flabel">串联参数</span><span>子1前 ' +
+      '<input class="inp num" id="piN" type="number" min="1" max="64" value="4"> 名 → 子2；块出口 = 末子前 ' +
+      '<input class="inp num" id="piK" type="number" min="1" max="64" value="2"> 名 ' +
+      '<span class="hint-inline">子2 队伍数 = 子1前 N（src=quota）；下一阶段来源骨架默认取末子前 K</span></span></div>' +
+      '<div class="frow"><span class="flabel">子阶段</span><span id="blkPiSubs" style="display:block">' +
+      subRowHTML('小组赛', 'rr', ['rr', 'swiss']) + subRowHTML('淘汰赛', 'single') + '</span></div>' +
+      '<div class="frow"><span class="flabel"></span><span>' +
+      '<button class="btn" data-act="blk-sub-add" data-target="blkPiSubs">＋ 加子阶段</button> ' +
+      '<button class="btn" data-act="pi-sub-add">＋ 添加附加赛子阶段</button> ' +
+      '<span class="hint-inline">串联执行：子1 打完 → 子2 应用配额开赛 → …（附加赛子阶段取前一子阶段的落败名次段）</span></span></div>' +
+      '</div>';
+  }
+
+  /* 大阶段表单区（默认隐藏）：名称 / 填充来源 / 分入方式 / 子阶段模板 */
+  function blkSectionHTML(t, prevStage) {
+    var hasPrev = !!prevStage;
+    var srcOpts = [];
+    if (hasPrev) {
+      srcOpts.push(['topN', '上一节点「' + esc(prevStage.name) + '」前 N 名']);
+      srcOpts.push(['rankRange', '上一节点第 a ~ b 名']);
+    }
+    srcOpts.push(['all', '全部队伍']);
+    return '<div id="nsFormBlock" style="display:none">' +
+      '<div class="frow"><span class="flabel">大阶段名</span><input class="inp wide" id="blkName" value="' +
+      esc('大阶段' + (Stage.blocksOf(t).length + 1)) + '" maxlength="30"></div>' +
+      '<div class="frow"><span class="flabel">填充来源</span><span><select class="sel" id="blkSrc">' +
+      srcOpts.map(function (m) { return '<option value="' + m[0] + '">' + m[1] + '</option>'; }).join('') +
+      '</select> <span class="blk-wrap" data-for="topN"' + (hasPrev ? '' : ' style="display:none"') + '>前 ' +
+      '<input class="inp num" id="blkN" type="number" min="1" max="64" value="4"> 名</span> ' +
+      '<span class="blk-wrap" data-for="rankRange" style="display:none">第 ' +
+      '<input class="inp num" id="blkFrom" type="number" min="1" max="64" value="3"> ~ ' +
+      '<input class="inp num" id="blkTo" type="number" min="1" max="64" value="4"> 名</span> ' +
+      '<span class="hint-inline">开赛时按此来源取队伍（topN/名次范围要求来源阶段先结束）</span></span></div>' +
+      '<div class="frow"><span class="flabel">分入方式</span><select class="sel" id="blkSplit">' +
+      '<option value="seed-order">种子序均分（按全局种子连续分段，前几段多 1 队）</option>' +
+      '<option value="snake">蛇形（交错分入，各段人数差 ≤1）</option></select></div>' +
+      '<div class="frow" id="blkSubsRow"><span class="flabel">子阶段</span><span id="blkSubs" style="display:block">' +
+      subRowHTML('甲组', 'rr') + subRowHTML('乙组', 'rr') + '</span></div>' +
+      '<div class="frow" id="blkSubsAddRow"><span class="flabel"></span><span><button class="btn" data-act="blk-sub-add" data-target="blkSubs">＋ 加子阶段</button> ' +
+      '<span class="hint-inline">至少 1 个；各子阶段独立赛制、独立进度，开赛后互不影响</span></span></div>' +
+      playinSectionHTML() +
+      '</div>';
+  }
+
+  /* LCQ 表单区（默认隐藏）：收集来源多选（默认全部前置阶段）/ 名次范围 / 标准形式 */
+  function lcqSectionHTML(t) {
+    var prior = [];
+    Stage.nodeSeq(t).forEach(function (nd) {
+      (nd.type === 'stage' ? [nd.st] : nd.stages).forEach(function (s) { prior.push(s); });
+    });
+    var fromRows = prior.map(function (s) {
+      return '<label class="ck" style="display:block"><input type="checkbox" data-lcqfrom="' + s.id +
+        '" checked> ' + esc(stageOptLabel(t, s)) + '</label>';
+    }).join('');
+    return '<div id="nsFormLcq" style="display:none">' +
+      '<div class="frow"><span class="flabel">LCQ 名称</span><input class="inp wide" id="lcqName" value="LCQ" maxlength="30"></div>' +
+      '<div class="frow"><span class="flabel">收集来源</span><span>' +
+      (prior.length
+        ? '<span class="hint-inline">收集以下前置阶段的落败队伍（默认全部，可多选）：</span>' + fromRows
+        : '<span class="dim">LCQ 之前必须已有会产生落败者的阶段</span>') + '</span></div>' +
+      '<div class="frow"><span class="flabel">名次范围</span><span><label class="ck"><input type="checkbox" id="lcqRR"> 只收这些名次</label> 第 ' +
+      '<input class="inp num" id="lcqRRFrom" type="number" min="1" max="99" value="3"> ~ ' +
+      '<input class="inp num" id="lcqRRTo" type="number" min="1" max="99" value="99"> 名</span></div>' +
+      '<div class="frow"><span class="flabel">标准形式</span><span><label class="ck"><input type="checkbox" id="lcqStd" checked> 自动建一个子阶段</label> 类型 ' +
+      '<select class="sel" id="lcqStdType">' + typeOptsHTML('rr') + '</select></span></div>' +
+      '<div class="frow" id="lcqSubsRow" style="display:none"><span class="flabel">子阶段</span><span id="lcqSubs" style="display:block">' +
+      subRowHTML('LCQ', 'rr') + '</span></div>' +
+      '<div class="frow" id="lcqSubsAdd" style="display:none"><span class="flabel"></span><span>' +
+      '<button class="btn" data-act="blk-sub-add" data-target="lcqSubs">＋ 加子阶段</button> ' +
+      '<span class="hint-inline">取消「标准形式」后手动配置子阶段（至少 1 个）</span></span></div>' +
+      '</div>';
+  }
+
+  /* 创建弹窗三态显隐 + 块来源 / LCQ 手动子阶段联动 */
+  function syncNsForm(root) {
+    if (!root) return;
+    var f = root.querySelector('#nsForm');
+    if (!f) return;
+    var v = f.value;
+    var one = root.querySelector('#nsFormSingle');
+    var two = root.querySelector('#nsFormBlock');
+    var thr = root.querySelector('#nsFormLcq');
+    if (one) one.style.display = v === 'single' ? '' : 'none';
+    if (two) two.style.display = (v === 'block' || v === 'playin') ? '' : 'none';
+    if (thr) thr.style.display = v === 'lcq' ? '' : 'none';
+    // 附加赛大阶段模板（§9）与普通子阶段模板互斥显示
+    var piSec = root.querySelector('#blkPiSec');
+    if (piSec) piSec.style.display = v === 'playin' ? '' : 'none';
+    var piSubsRow = root.querySelector('#blkSubsRow'), piAddRow = root.querySelector('#blkSubsAddRow');
+    if (piSubsRow) piSubsRow.style.display = v === 'playin' ? 'none' : '';
+    if (piAddRow) piAddRow.style.display = v === 'playin' ? 'none' : '';
+    var bs = root.querySelector('#blkSrc');
+    Array.prototype.forEach.call(root.querySelectorAll('.blk-wrap'), function (w) {
+      w.style.display = (bs && w.getAttribute('data-for') === bs.value) ? '' : 'none';
+    });
+    var std = root.querySelector('#lcqStd');
+    if (std) {
+      var showManual = !std.checked;
+      var r1 = root.querySelector('#lcqSubsRow'), r2 = root.querySelector('#lcqSubsAdd');
+      if (r1) r1.style.display = showManual ? '' : 'none';
+      if (r2) r2.style.display = showManual ? '' : 'none';
+    }
+  }
+
+  /* 读大阶段表单 → createBlock 的 def（校验错误抛中文）；
+     创建形式=附加赛大阶段 → 串联模板（§9） */
+  function readBlockDef(root, t) {
+    if (((root.querySelector('#nsForm') || {}).value) === 'playin') return readPlayinDef(root, t);
+    var name = ((root.querySelector('#blkName') || {}).value || '').trim() ||
+      ('大阶段' + (Stage.blocksOf(t).length + 1));
+    var mode = (root.querySelector('#blkSrc') || {}).value || 'all';
+    var src = { mode: mode };
+    if (mode === 'topN') src.n = parseInt((root.querySelector('#blkN') || {}).value, 10) || 4;
+    if (mode === 'rankRange') {
+      src.from = parseInt((root.querySelector('#blkFrom') || {}).value, 10) || 3;
+      src.to = Math.max(src.from, parseInt((root.querySelector('#blkTo') || {}).value, 10) || src.from);
+    }
+    var subs = readSubs(root.querySelector('#blkSubs'));
+    if (!subs.length) throw new Error('大阶段至少需要 1 个子阶段');
+    var split = (root.querySelector('#blkSplit') || {}).value || 'seed-order';
+    return { name: name, kind: 'group', src: src, split: split, subs: subs };
+  }
+
+  /* 读「附加赛大阶段」表单（§9 串联模板）→ createBlock 的 def：
+     子1 = 块分配（src=null，分组数作用于其 rr/swiss 配置）；
+     其后普通子阶段 → quota 指名上一个普通子阶段的前 N 名（N = #piN，默认 4）；
+     附加赛子阶段 → quota 取紧邻前一子阶段的落败名次段（rankRange，预设可改）；
+     块出口 exitN = K（#piK，默认 2）。'$subN' 占位符由 createBlock 解析为真实子阶段 id。 */
+  function readPlayinDef(root, t) {
+    var name = ((root.querySelector('#blkName') || {}).value || '').trim() ||
+      ('大阶段' + (Stage.blocksOf(t).length + 1));
+    var mode = (root.querySelector('#blkSrc') || {}).value || 'all';
+    var src = { mode: mode };
+    if (mode === 'topN') src.n = parseInt((root.querySelector('#blkN') || {}).value, 10) || 4;
+    if (mode === 'rankRange') {
+      src.from = parseInt((root.querySelector('#blkFrom') || {}).value, 10) || 3;
+      src.to = Math.max(src.from, parseInt((root.querySelector('#blkTo') || {}).value, 10) || src.from);
+    }
+    var split = (root.querySelector('#blkSplit') || {}).value || 'seed-order';
+    var subs = readSubs(root.querySelector('#blkPiSubs'));
+    if (!subs.length) throw new Error('大阶段至少需要 1 个子阶段');
+    var N = UT.clamp(parseInt((root.querySelector('#piN') || {}).value, 10) || 4, 1, 64);
+    var K = UT.clamp(parseInt((root.querySelector('#piK') || {}).value, 10) || 2, 1, 64);
+    var G = UT.clamp(parseInt((root.querySelector('#piGroups') || {}).value, 10) || 4, 1, 32);
+    var plain = -1;
+    subs.forEach(function (sd, i) {
+      if (sd.kind === 'playin') {
+        if (i === 0) throw new Error('附加赛子阶段前必须先有一个子阶段');
+        sd.src = { mode: 'quota', items: [{ sid: '$sub' + (i - 1), mode: 'rankRange',
+          from: sd.from || (N + 1), to: sd.to || 99 }] };
+      } else {
+        sd.src = plain >= 0 ? { mode: 'quota', items: [{ sid: '$sub' + plain, mode: 'topN', n: N }] } : null;
+        if (plain < 0 && (sd.type === 'rr' || sd.type === 'swiss')) sd.config = { groups: G };
+        plain = i;
+      }
+    });
+    return { name: name, kind: 'playin', src: src, split: split, subs: subs, exitN: K };
+  }
+
+  /* 读 LCQ 表单 → createBlock 的 def（DESIGN §4：唯一性 + 位置校验，nodeSeq 口径） */
+  function readLcqDef(root, t) {
+    if (Stage.blocksOf(t).some(function (b) { return b.kind === 'lcq'; })) {
+      throw new Error('每个赛事只能有一个 LCQ');
+    }
+    var prior = [];
+    Stage.nodeSeq(t).forEach(function (nd) {
+      (nd.type === 'stage' ? [nd.st] : nd.stages).forEach(function (s) { prior.push(s); });
+    });
+    if (!prior.length) throw new Error('LCQ 之前必须已有会产生落败者的阶段');
+    var fromIds = [];
+    Array.prototype.forEach.call(root.querySelectorAll('[data-lcqfrom]'), function (cb) {
+      if (cb.checked) fromIds.push(cb.getAttribute('data-lcqfrom'));
+    });
+    if (!fromIds.length) throw new Error('至少要勾选一个收集来源阶段');
+    // 位置校验（nodeSeq）：收集阶段必须全部位于 LCQ 之前
+    var priorIds = {};
+    prior.forEach(function (s) { priorIds[s.id] = 1; });
+    for (var i = 0; i < fromIds.length; i++) {
+      if (!priorIds[fromIds[i]]) throw new Error('收集来源阶段必须位于 LCQ 之前（按节点顺序校验）');
+    }
+    var src = { mode: 'eliminated', fromStageIds: fromIds };
+    if ((root.querySelector('#lcqRR') || {}).checked) {
+      var rf = parseInt((root.querySelector('#lcqRRFrom') || {}).value, 10) || 3;
+      var rt = Math.max(rf, parseInt((root.querySelector('#lcqRRTo') || {}).value, 10) || rf);
+      src.rankRange = { from: rf, to: rt };
+    }
+    var name = ((root.querySelector('#lcqName') || {}).value || '').trim() || 'LCQ';
+    var subs;
+    if ((root.querySelector('#lcqStd') || {}).checked) {
+      subs = [{ name: 'LCQ', type: (root.querySelector('#lcqStdType') || {}).value || 'rr' }];
+    } else {
+      subs = readSubs(root.querySelector('#lcqSubs'));
+      if (!subs.length) throw new Error('LCQ 至少需要 1 个子阶段（或勾选「标准形式」自动创建）');
+    }
+    return { name: name, kind: 'lcq', src: src, split: 'seed-order', subs: subs };
   }
 
   function download(filename, text) {
@@ -390,6 +749,7 @@ var UI = (function () {
       lastRouteKey = location.hash;
       showRankCfg = false; _blocks = []; scoreDraft = null; showStageCfg = false;
       viewRound = null; viewGroup = null; showPreview = false; showStats = false; showTrend = false; showOverview = false;
+      showBlocks = {};
     }
     lastBracketDraw = null;
     previewPV = null; previewOrg = null; // 每次渲染先清，draftBody 需要时再设
@@ -411,7 +771,17 @@ var UI = (function () {
   /* ================= 赛事列表 ================= */
   /* ================= 关于 / 更新日志 ================= */
   var CHANGELOG = [
-    { v: 'Beta V1.0.6.94', date: '2026-12-08', cur: true, items: [
+    { v: 'Beta V1.0.9.127', date: '2026-12-08', cur: true, items: [
+      '大阶段（并列块）：创建「大阶段」含多个互不干涉的子阶段（独立赛程/榜单/奖金/手动标记），分入方式=种子序均分或蛇形；赛事页分组行展开收起、顶栏按节点序计数；下一阶段来源升级为「配额」条目（来源子阶段+前N名/第a~b名），晋级线/轮空/附加赛色按条目渲染',
+      'LCQ 阶段：全局唯一；自动收集其之前阶段的落败队伍，可限定来源阶段与名次范围；不加子阶段=标准单阶段形态；最终阶段来源可配「来自 LCQ 的 N 张门票」',
+      '附加赛大阶段（串联块）：可配模板——小组赛（前N，默认4）→ M进K淘汰（默认4进2）→ 出口前K张票（默认2）；N/K 可改、子阶段可增删、可插入内部附加赛子阶段；内部子阶段间晋级线按串联配额渲染',
+      '队伍出场阶段：队伍行 ⚙ 菜单设置「出场阶段」——此前阶段完全不参赛，选定阶段按全局种子序并入；all 源过滤、来源合并、预览、大阶段分入、复制模板全链路生效',
+      '非2幂双败/三败败者组结构重写：13种常见尺寸×轮空/直入双模式逐项审计（LB实场=N-2 公式断言）；修复直入模式首轮后过早掉落（胜者组R1败者未先两两对战）、双轮空死槽（N=9/10/11 不建空场）；2的幂逐字节不变，lbSplit 跨半区开关保留',
+      '复活牌（可选额外权利，折叠配置）：某阶段前N名（分组=每组前N）持牌，未获常规名额者按冠先亚后挤占常规末位门票（总数不变、垫底种子），全进前二则一分不动；预览席位标注「（复活）」',
+      '分组淘汰组内榜也可手动标记：组表名次号直入五色标记菜单，终局完全排名覆盖手动标记（与循环/瑞士同规则）',
+      '奖金晋级数与自动换算改按节点序找下一阶段（大阶段场景名额估算修复）'
+    ] },
+    { v: 'Beta V1.0.6.94', date: '2026-12-08', items: [
       '提前渲染「至少锁定」层级（轮空>晋级>败者组>附加赛>淘汰）：附加赛按最坏落点即标黄（不再要求完全锁进区间，5轮瑞士3胜等场景提前上色）、败者组按最坏落点、淘汰须最坏也两头够不着才红、整体锁定晋级优先于附加赛；新增穷举包含性测试（729种剩余结果无假锁）',
       '循环赛精确锁定（反向推算）：单/双循环剩余≤8场时枚举全部结果、按同分规则链精确判定最好/最坏名次（积分/大分净胜/直接对话/对手分/胜率精确，盘分对抗性保守，绝不错锁）——积分相同但小分已无法追平的局面提前锁出第一名；超限自动回退积分区间；瑞士轮保持现状',
       '手动标记：点击排行榜排名编号打开二级菜单（与同分裁决并列），可手动标记晋级/附加赛/淘汰/轮空/败者组色；比赛结束后的完全排名自动覆盖手动标记；模板复制与重置赛程不带标记',
@@ -707,14 +1077,50 @@ var UI = (function () {
     return out;
   }
 
-  /* 非最终阶段的晋级数：下一阶段来源队伍数，钳到 0..N-1（N=本阶段队伍数）；无下一阶段按 0 */
+  /* 下一节点为大阶段时的「喂块队伍」（DESIGN §2：块 src 就是前一节点的晋级线语义）。
+     就绪 → Stage.blockSrcTeams；未就绪 → 估算（topN/rankRange 按前一节点当前名次段、
+     eliminated 按收集估算），失败一律 []（调用方按 0 处理）。 */
+  function blockInTeams(t, nd) {
+    var blk = nd && nd.blk;
+    if (!blk) return [];
+    try { return Stage.blockSrcTeams(t, blk) || []; } catch (e) { /* 来源未就绪 → 下方估算 */ }
+    var src = blk.src || { mode: 'all' };
+    var mode = src.mode || 'all';
+    if (mode === 'eliminated') {
+      try { return Stage.collectEliminated(t, blk, false) || []; } catch (e2) { return []; }
+    }
+    if (mode !== 'topN' && mode !== 'rankRange') return [];
+    try {
+      var seqB = Stage.nodeSeq(t), biB = -1;
+      for (var iB = 0; iB < seqB.length; iB++) {
+        if (seqB[iB].type === 'block' && seqB[iB].blk.id === blk.id) { biB = iB; break; }
+      }
+      if (biB <= 0) return [];
+      var pnB = seqB[biB - 1];
+      var prevB = pnB.type === 'stage' ? pnB.st : pnB.stages[pnB.stages.length - 1];
+      if (!prevB) return [];
+      var plB = FT.placements(prevB);
+      if (mode === 'topN') {
+        var nB = UT.clamp(parseInt(src.n, 10) || 4, 1, 64);
+        return plB.slice(0, nB);
+      }
+      var rfB = UT.clamp(parseInt(src.from, 10) || 1, 1, 64);
+      var rtB = UT.clamp(parseInt(src.to, 10) || rfB, rfB, 64);
+      return plB.slice(rfB - 1, rtB);
+    } catch (e3) { return []; }
+  }
+
+  /* 非最终阶段的晋级数：下一节点来源队伍数，钳到 0..N-1（N=本阶段队伍数）；无下一阶段按 0。
+     下一节点经 Stage.nextNodeOf 取（块场景按 DESIGN §2 用块名额，修复 flat idx+1 遗留）。 */
   function prizeAdvCount(t, st) {
     var N = (st.teamIds || []).length;
-    var si = t.stages.indexOf(st);
-    var next = si >= 0 && si < t.stages.length - 1 ? t.stages[si + 1] : null;
-    if (!next) return 0;
+    var nd = null;
+    try { nd = Stage.nextNodeOf(t, st); } catch (e) { nd = null; }
+    if (!nd) return 0;
     var adv = 0;
-    try { adv = Stage.previewSrc(t, next).length; } catch (e) { adv = 0; }
+    try {
+      adv = (nd.type === 'stage' ? Stage.previewSrc(t, nd.st) : blockInTeams(t, nd)).length;
+    } catch (e) { adv = 0; }
     return Math.max(0, Math.min(adv, N - 1));
   }
 
@@ -752,10 +1158,13 @@ var UI = (function () {
     var gR = gpGroupRows(st);
     if (gR && gR.length > 1) {
       var advSet = {};
-      var idxS = t.stages.indexOf(st);
-      var nxtS = idxS >= 0 ? t.stages[idxS + 1] : null;
-      if (nxtS) {
-        try { Stage.previewSrc(t, nxtS).forEach(function (x) { advSet[x] = 1; }); } catch (e) { /* 估算失败走兜底 */ }
+      var ndS = null;
+      try { ndS = Stage.nextNodeOf(t, st); } catch (eS) { ndS = null; } // 块场景按 DESIGN §2（修复 flat idx+1）
+      if (ndS) {
+        try {
+          var advArrS = ndS.type === 'stage' ? Stage.previewSrc(t, ndS.st) : blockInTeams(t, ndS);
+          advArrS.forEach(function (x) { advSet[x] = 1; });
+        } catch (e) { /* 估算失败走兜底 */ }
       }
       var plAll = FT.placements(st);
       var tiers = {}; // 组内名次 -> 该档被淘汰队伍数
@@ -1080,7 +1489,7 @@ var UI = (function () {
       '<a class="about-link" href="https://b23.tv/B35VmGK" target="_blank" rel="noopener">【小严23的个人空间-哔哩哔哩】 https://b23.tv/B35VmGK</a>' +
       '</section>' +
       '<section class="panel">' +
-      '<h2>更新日志 <span class="dim">当前版本 Beta V1.0.6.94（Beta 公测阶段）</span></h2>' +
+      '<h2>更新日志 <span class="dim">当前版本 Beta V1.0.9.127（Beta 公测阶段）</span></h2>' +
       '<div class="log">' + log + '</div>' +
       '</section>' +
       '</main>';
@@ -1212,28 +1621,55 @@ var UI = (function () {
         '<span class="row-acts">' +
         '<button class="btn-mini" data-act="team-up" data-tid="' + tm.id + '" title="上移"' + (i === 0 ? ' disabled' : '') + '>↑</button>' +
         '<button class="btn-mini" data-act="team-down" data-tid="' + tm.id + '" title="下移"' + (i === t.teams.length - 1 ? ' disabled' : '') + '>↓</button>' +
+        '<button class="btn-mini" data-act="team-entry" data-tid="' + tm.id + '" title="出场阶段（该队首次出场的阶段）">' + (tm.entry ? '⚙*' : '⚙') + '</button>' +
         '<button class="btn-mini" data-act="team-ren" data-tid="' + tm.id + '">改名</button>' +
         '<button class="btn-mini danger" data-act="team-del" data-tid="' + tm.id + '">✕</button>' +
         '</span></div>';
     }).join('');
 
-    var stageRows = t.stages.map(function (s, i) {
+    /* 阶段行（V1.0.9.127）：按节点序渲染——普通阶段一个节点；大阶段一个分组行 + 可展开的缩进子阶段行 */
+    var srowOf = function (s, sidxTxt, sub, canIns) {
       var p = FT.progress(s);
       var badge = statusBadge(s.status);
-      return '<div class="srow" data-sid="' + s.id + '">' +
-        '<span class="sidx">' + (i + 1) + '</span>' +
+      return '<div class="srow" data-sid="' + s.id + '"' + (sub ? ' style="padding-left:30px"' : '') + '>' +
+        '<span class="sidx">' + sidxTxt + '</span>' +
         '<span class="stype">' + Stage.TYPES[s.type].icon + ' ' + Stage.TYPES[s.type].name +
         (s.kind === 'playin' ? ' <span class="badge pi">附加赛</span>' : '') + '</span>' +
         '<span class="snm" data-act="stage-open" data-sid="' + s.id + '">' + esc(s.name) + '</span>' +
         badge +
         '<span class="sprog">' + (s.matches.length ? p.done + '/' + p.total + ' 场' : '未开始') + '</span>' +
         '<span class="row-acts">' +
-        (i > 0 ? '<button class="btn-mini" data-act="stage-insert-pi" data-sid="' + s.id +
+        (canIns ? '<button class="btn-mini" data-act="stage-insert-pi" data-sid="' + s.id +
           '" title="在「' + esc(s.name) + '」之前插入附加赛阶段（其后阶段须未开赛）">⊕ 附</button>' : '') +
         '<button class="btn-mini" data-act="stage-rename" data-sid="' + s.id + '" title="重命名阶段">✎</button>' +
         '<button class="btn-mini" data-act="stage-open" data-sid="' + s.id + '">' + (s.status === 'draft' ? '设置' : '进入') + '</button>' +
         '<button class="btn-mini danger" data-act="stage-del" data-sid="' + s.id + '">✕</button>' +
         '</span></div>';
+    };
+    var stageRows = Stage.nodeSeq(t).map(function (nd, ni) {
+      if (nd.type === 'stage') return srowOf(nd.st, String(ni + 1), false, ni > 0);
+      var blk = nd.blk, subs = nd.stages;
+      var bDone = Stage.blockDone(t, blk);
+      var bActive = !bDone && subs.some(function (s2) { return s2.status === 'active'; });
+      var openB = showBlocks[blk.id] !== false;
+      var head = '<div class="srow" data-blkid="' + blk.id + '">' +
+        '<span class="sidx">' + (ni + 1) + '</span>' +
+        '<span class="stype">📦 大阶段' + (blk.kind === 'lcq' ? ' <span class="badge pi">LCQ</span>' : '') + '</span>' +
+        '<span class="snm" data-act="block-toggle" data-blkid="' + blk.id + '" title="展开 / 收起子阶段">' +
+        esc(blk.name) + (openB ? ' ▲' : ' ▼') + '</span>' +
+        statusBadge(bDone ? 'done' : bActive ? 'active' : 'draft') +
+        '<span class="sprog">' + subs.length + ' 个子阶段 · ' + (blk.split === 'snake' ? '蛇形分入' : '种子序均分') + '</span>' +
+        '<span class="row-acts">' +
+        '<button class="btn-mini" data-act="block-toggle" data-blkid="' + blk.id + '">' + (openB ? '收起' : '展开') + '</button>' +
+        (blk.kind === 'playin' && !bDone ? '<button class="btn-mini" data-act="blk-pi-add" data-blkid="' + blk.id +
+          '" title="插入附加赛子阶段（取前一子阶段的落败名次段，可改）">＋附</button>' : '') +
+        (bDone ? '' : '<button class="btn-mini" data-act="block-start" data-blkid="' + blk.id +
+          '" title="按填充来源取队伍并分入各子阶段，各自独立开赛">开赛</button>') +
+        '<button class="btn-mini danger" data-act="block-del" data-blkid="' + blk.id +
+        '" title="删除大阶段及其全部子阶段">✕</button>' +
+        '</span></div>';
+      var child = openB ? subs.map(function (s2) { return srowOf(s2, '', true, false); }).join('') : '';
+      return head + child;
     }).join('');
 
     return '<header class="topbar">' +
@@ -1285,10 +1721,19 @@ var UI = (function () {
   function viewStage(t, st) {
     if (st && st.type === 'swiss' && st.status === 'active') Stage.healSwiss(st); // 展示前清掉重复轮次（V1.0.0.52）
     var idx = t.stages.indexOf(st);
+    /* 「阶段 x/y」按节点序（DESIGN §6.3）：大阶段整体算 1 个节点；子阶段附「大阶段 · 子阶段名」小标 */
+    var seqV = Stage.nodeSeq(t), nIdxV = -1;
+    for (var nv = 0; nv < seqV.length; nv++) {
+      var ndV = seqV[nv];
+      if (ndV.type === 'stage' ? ndV.st === st : ndV.stages.indexOf(st) >= 0) { nIdxV = nv; break; }
+    }
+    var blkV = Stage.blockOf(t, st);
+    var posV = '阶段 ' + (nIdxV >= 0 ? nIdxV + 1 : idx + 1) + '/' + seqV.length;
+    if (blkV) posV += ' · 大阶段「' + esc(blkV.name) + '」· 子阶段「' + esc(st.name) + '」';
     var head = '<header class="topbar">' +
       '<div class="brand"><button class="btn ghost" data-act="nav-tour" data-id="' + t.id + '">← 赛事</button>' +
       '<div><h1>' + esc(st.name) + '</h1>' +
-      '<div class="sub">阶段 ' + (idx + 1) + '/' + t.stages.length + ' · ' +
+      '<div class="sub">' + posV + ' · ' +
       Stage.TYPES[st.type].icon + ' ' + Stage.TYPES[st.type].name +
       ' · ' + fmtLabel(st) + ' ' + statusBadge(st.status) + '</div></div></div>' +
       '<div class="topbar-acts">' +
@@ -1302,6 +1747,55 @@ var UI = (function () {
     return head + '<main class="wrap">' + body + '</main>';
   }
 
+  /* ---------- 可选额外权利（复活牌，DESIGN §8）：来源设置面板的次要折叠块 ----------
+     rightsStageOptions：本阶段之前的所有节点（nodeSeq 口径，含大阶段子阶段/LCQ，带归属标注） */
+  function rightsStageOptions(t, st) {
+    var out = [], seq = Stage.nodeSeq(t), myN = -1, i, j;
+    for (i = 0; i < seq.length; i++) {
+      var ndR = seq[i];
+      if (ndR.type === 'stage' ? ndR.st === st : ndR.stages.indexOf(st) >= 0) { myN = i; break; }
+    }
+    if (myN < 0) { // 兜底：平铺下标
+      var siR = t.stages.indexOf(st);
+      for (j = 0; siR > 0 && j < siR; j++) out.push(t.stages[j]);
+      return out;
+    }
+    for (i = 0; i < myN; i++) {
+      var arrR = seq[i].type === 'stage' ? [seq[i].st] : seq[i].stages;
+      for (j = 0; j < arrR.length; j++) out.push(arrR[j]);
+    }
+    return out;
+  }
+
+  function rightsRowHTML(t, st, rr, ri, cands) {
+    rr = rr || {};
+    var opts = cands.map(function (c) {
+      return '<option value="' + c.id + '"' + (rr.fromSid === c.id ? ' selected' : '') + '>' +
+        esc(stageOptLabel(t, c)) + '</option>';
+    }).join('');
+    var nR = UT.clamp(parseInt(rr.n, 10) || 2, 1, 64);
+    return '<div class="qitem" data-ri="' + ri + '" style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin:4px 0">' +
+      '<select class="sel" data-rights-from>' + opts + '</select> ' +
+      '前 <input class="inp num" data-rights-n type="number" min="1" max="64" value="' + nR + '"> 名 ' +
+      '<label class="ck"><input type="checkbox" data-rights-pg' + (rr.perGroup ? ' checked' : '') + '> 每组前N</label> ' +
+      '<button class="btn-mini danger" data-act="rights-del" data-i="' + ri + '">✕</button>' +
+      '</div>';
+  }
+
+  /* 从权利容器读出现值；全删 → 空数组（调用方据此删除 st.rights 字段） */
+  function readRights(box) {
+    var out = [];
+    if (!box) return out;
+    Array.prototype.forEach.call(box.querySelectorAll('.qitem'), function (r) {
+      var fs = (r.querySelector('[data-rights-from]') || {}).value || '';
+      if (!fs) return;
+      var ne = r.querySelector('[data-rights-n]');
+      var pe = r.querySelector('[data-rights-pg]');
+      out.push({ fromSid: fs, n: UT.clamp(parseInt(ne && ne.value, 10) || 2, 1, 64), perGroup: !!(pe && pe.checked) });
+    });
+    return out;
+  }
+
   /* ---------- 草稿（配置） ---------- */
   function draftBody(t, st) {
     var idx = t.stages.indexOf(st);
@@ -1309,10 +1803,15 @@ var UI = (function () {
 
     // 来源
     var srcHTML = '';
-    if (!prev) {
+    var blkOwner = Stage.blockOf(t, st);
+    if (blkOwner && !st.src) {
+      // 大阶段统一分配的子阶段（src=null）：不走来源配置，由块开赛时分入
+      srcHTML = '<span class="val">由大阶段「' + esc(blkOwner.name) + '」统一分配（' +
+        (blkOwner.split === 'snake' ? '蛇形分入' : '种子序均分') + '）—— 在赛事页对大阶段点「开赛」统一填充</span>';
+    } else if (!prev) {
       srcHTML = '<span class="val">本赛事全部 ' + t.teams.length + ' 支队伍' +
         (st.src.mode === 'manual' ? '（手动微调见下方）' : '') + '</span>';
-      if (st.src.mode !== 'manual' && st.src.mode !== 'all') st.src.mode = 'all';
+      if (st.src.mode !== 'manual' && st.src.mode !== 'all' && !st.blockId) st.src.mode = 'all';
       srcHTML += '<button class="btn ghost" data-act="src-mode-manual">' +
         (st.src.mode === 'manual' ? '恢复：全部队伍' : '改为手动选择') + '</button>';
     } else {
@@ -1326,6 +1825,7 @@ var UI = (function () {
       if (prev.kind === 'playin') modes.push(['topKPlusPlayin', '小组前 K 名 + ' +
         (isGroupedStage(prev) ? '附加赛每组前 X 名' : '附加赛前 X 名')]);
       modes.push(['rankRange', '上一阶段第 a ~ b 名（附加赛来源）']);
+      modes.push(['quota', '配额来源（逐条指定来源阶段与名次段）']);
       modes.push(['manual', '手动选择']);
       var opts = modes.map(function (m) {
         return '<option value="' + m[0] + '"' + (st.src.mode === m[0] ? ' selected' : '') + '>' + m[1] + '</option>';
@@ -1346,11 +1846,33 @@ var UI = (function () {
           (st.src.perGroup || 2) + '"> 名 + ' + (piGrouped ? '附加赛每组前 ' : '附加赛前 ') +
           '<input class="inp num" data-srcpi type="number" min="0" max="64" value="' +
           (st.src.pi != null ? st.src.pi : 1) + '"> 名';
+      } else if (st.src.mode === 'quota') {
+        // 配额条目编辑器（V1.0.9.127）：上游是大阶段 → 骨架 = 其各子阶段各一条
+        if (!Array.isArray(st.src.items) || !st.src.items.length) st.src.items = qSkeleton(t, st);
+        srcHTML += '<div id="srcQItems" style="display:block;width:100%">' +
+          st.src.items.map(function (itQ, iQ) { return qItemRowHTML(t, itQ, iQ, true); }).join('') + '</div>' +
+          '<button class="btn" data-act="qitem-add">＋ 加一条</button> ' +
+          '<span class="hint-inline">按条目顺序拼接去重 = 晋级名单与签位序；来源阶段须全部结束</span>';
       }
-      srcHTML += '<button class="btn" data-act="src-apply"' + (prevReady ? '' : ' disabled title="上一阶段尚未结束"') + '>应用来源</button>';
-      if (!prevReady) srcHTML += '<span class="dim">（上一阶段结束后可应用）</span>';
+      var applyReady = st.src.mode === 'quota' ? true : prevReady;
+      srcHTML += '<button class="btn" data-act="src-apply"' + (applyReady ? '' : ' disabled title="上一阶段尚未结束"') + '>应用来源</button>';
+      if (!applyReady) srcHTML += '<span class="dim">（上一阶段结束后可应用）</span>';
       if (st.kind === 'playin' && st.src.mode !== 'rankRange' && st.src.mode !== 'manual') {
         srcHTML += '<span class="dim">（附加赛通常用「名次范围」来源）</span>';
+      }
+      // 可选额外权利（复活牌，DESIGN §8）：次要折叠块，很少用
+      var rCands = rightsStageOptions(t, st);
+      if (rCands.length) {
+        var rList = Array.isArray(st.rights) ? st.rights : [];
+        srcHTML += '<details class="rightsbox" style="display:block;width:100%;margin-top:6px"' +
+          (rList.length ? ' open' : '') + '>' +
+          '<summary class="dim" style="cursor:pointer">可选额外权利（复活牌）</summary>' +
+          '<div id="stRights">' + rList.map(function (rr2, ri2) {
+            return rightsRowHTML(t, st, rr2, ri2, rCands);
+          }).join('') + '</div>' +
+          '<button class="btn" data-act="rights-add">＋ 加一条</button> ' +
+          '<span class="hint-inline">指定阶段前N名里没拿到常规名额者挤占本阶段常规末位（总票数不变 · 垫底种子 · 冠先亚后）</span>' +
+          '</details>';
       }
     }
 
@@ -1536,8 +2058,8 @@ var UI = (function () {
       '</div>' + previewHTML;
   }
 
-  /* 预览席位组织标签：tid → 「上一阶段名 A组第1」 */
-  function buildOrgLabels(t, st, teams) {
+  /* 预览席位组织标签：tid → 「上一阶段名 A组第1」（基础名次标，不含复活权利） */
+  function orgLabelsBase(t, st, teams) {
     var idx = t.stages.indexOf(st);
     var prev = idx > 0 ? t.stages[idx - 1] : null;
     if (!prev) return {};
@@ -1586,6 +2108,22 @@ var UI = (function () {
     teams.forEach(function (tid, i) {
       map[tid] = prev.name + ' 第' + (i + 1 + off) + '名';
     });
+    return map;
+  }
+
+  /* 预览席位标注入口：基础名次标 + 复活权利小标（DESIGN §8，users 席位标「复活」） */
+  function buildOrgLabels(t, st, teams) {
+    var map = orgLabelsBase(t, st, teams);
+    try {
+      if (st && teams && teams.length && Array.isArray(st.rights) && st.rights.length) {
+        var baseF = Stage.previewSrc(t, st, true); // 常规名单（不含权利）
+        var letR = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H'];
+        Stage.rightsUsers(t, st, baseF).forEach(function (u) {
+          if (!u || teams.indexOf(u.tid) < 0) return;
+          map[u.tid] = u.name + (u.g >= 0 ? ' ' + (letR[u.g] || '?') + '组第' + u.rank : ' 第' + u.rank + '名') + '（复活）';
+        });
+      }
+    } catch (e) { /* 标注失败不影响预览 */ }
     return map;
   }
 
@@ -2949,28 +3487,92 @@ var UI = (function () {
 
   /* ---------- 晋级线 / 轮空线 / 附加赛线（基于下一阶段的来源配置） ---------- */
   /* 本阶段的晋级信息：消费门票的阶段（跳过附加赛）+ 附加赛名次范围 + 轮空信息 */
+  /* 下一节点来源 → 切线（旧单阶段口径逐字保留：perGroup/topN/topKPlusPlayin/all/manual） */
+  function cutFromSrc(src, consumer) {
+    if (src.mode === 'perGroup') return { mode: 'perGroup', k: Math.max(1, parseInt(src.perGroup, 10) || 2) };
+    if (src.mode === 'topN') return { mode: 'topN', n: Math.max(1, parseInt(src.n, 10) || 4) };
+    if (src.mode === 'topKPlusPlayin') return { mode: 'perGroup', k: Math.max(1, parseInt(src.perGroup, 10) || 2) };
+    if (src.mode === 'all') return { mode: 'all' };
+    if (src.mode === 'manual') return { mode: 'manual', ids: (consumer && consumer.teamIds) || [] };
+    return null;
+  }
+
   function qualInfo(t, st) {
     var idx = t.stages.indexOf(st);
-    if (idx < 0 || idx >= t.stages.length - 1) return null;
-    var next = t.stages[idx + 1];
+    if (idx < 0) return null;
+    /* 「下一阶段」改按节点序找（DESIGN §2，V1.0.9.127）：大阶段整体是一个节点；
+       除「下一阶段怎么找」外，晋级线/轮空/附加赛/手动标记/钉死层级口径全部保持原样。 */
+    var nd = Stage.nextNodeOf(t, st);
+    if (!nd) return null;
     var playin = null;
-    var consumer = next;
-    if (next.kind === 'playin') {
-      if (next.src && next.src.mode === 'rankRange') {
-        var f = Math.max(1, parseInt(next.src.from, 10) || 3);
-        var tt = Math.max(f, parseInt(next.src.to, 10) || 4);
-        playin = { from: f, to: tt };
+    var consumer = null;
+    var src = null;
+    var isSub = !!st.blockId;
+    /* 串联块（§9 附加赛大阶段）：非末子的下游 = 下一子阶段（nextNodeOf 节点感知已给出），
+       切线/黄区 = 其 quota 条目里指名本阶段的条目；末子与普通块走原有逻辑（逐字保留）。 */
+    var serialNext = null;
+    if (isSub && nd.type === 'stage') {
+      var blkS = Stage.getBlock(t, st.blockId);
+      if (blkS && blkS.kind === 'playin') {
+        var subsS = Stage.stagesOfBlock(t, st.blockId);
+        if (subsS.length && subsS[subsS.length - 1] !== st) serialNext = nd.st;
       }
-      consumer = t.stages[idx + 2] || null;
     }
-    if (!consumer) return { cut: null, playin: playin, bye: null, consumer: null };
-    var src = consumer.src || {};
+    if (serialNext && serialNext.kind !== 'playin') {
+      consumer = serialNext;
+      src = consumer.src || {};
+    } else if (nd.type === 'block') {
+      src = nd.blk.src || {}; // 下一节点是大阶段：其填充来源 = 喂给它的前一阶段的晋级/淘汰线
+    } else {
+      var next = nd.st;
+      if (next.kind === 'playin') {
+        if (next.src && next.src.mode === 'rankRange') {
+          var f = Math.max(1, parseInt(next.src.from, 10) || 3);
+          var tt = Math.max(f, parseInt(next.src.to, 10) || 4);
+          playin = { from: f, to: tt };
+        } else if (next.src && next.src.mode === 'quota' && Array.isArray(next.src.items)) {
+          // 串联块里插入的附加赛子阶段（§9）：其 quota 条目中指名本阶段的 rankRange = 黄区
+          for (var zq = 0; zq < next.src.items.length; zq++) {
+            var zit = next.src.items[zq] || {};
+            if (zit.sid !== st.id || zit.mode !== 'rankRange') continue;
+            var zf = Math.max(1, parseInt(zit.from, 10) || 3);
+            var zt = Math.max(zf, parseInt(zit.to, 10) || zf);
+            playin = { from: zf, to: zt };
+          }
+        }
+        var nd2 = Stage.nextNodeOf(t, next);
+        if (!nd2) return { cut: null, playin: playin, bye: null, consumer: null };
+        if (nd2.type === 'block') src = nd2.blk.src || {};
+        else { consumer = nd2.st; src = consumer.src || {}; }
+      } else {
+        consumer = next;
+        src = consumer.src || {};
+      }
+    }
     var cut = null;
-    if (src.mode === 'perGroup') cut = { mode: 'perGroup', k: Math.max(1, parseInt(src.perGroup, 10) || 2) };
-    else if (src.mode === 'topN') cut = { mode: 'topN', n: Math.max(1, parseInt(src.n, 10) || 4) };
-    else if (src.mode === 'topKPlusPlayin') cut = { mode: 'perGroup', k: Math.max(1, parseInt(src.perGroup, 10) || 2) };
-    else if (src.mode === 'all') cut = { mode: 'all' };
-    else if (src.mode === 'manual') cut = { mode: 'manual', ids: consumer.teamIds || [] };
+    if (src.mode === 'quota') {
+      // 配额来源（§3）：晋级线 = 指名本阶段的条目的 topN；rankRange 条目 = 附加赛黄区
+      var qItems = src.items || [];
+      for (var qj = 0; qj < qItems.length; qj++) {
+        var qit = qItems[qj] || {};
+        if (qit.sid !== st.id) continue;
+        if (qit.mode === 'rankRange') {
+          var qf = Math.max(1, parseInt(qit.from, 10) || 3);
+          var qt = Math.max(qf, parseInt(qit.to, 10) || qf);
+          playin = { from: qf, to: qt };
+        } else {
+          cut = { mode: 'topN', n: Math.max(1, parseInt(qit.n, 10) || 4) };
+        }
+      }
+      // 找不到指名本阶段的条目 → 无下游消费（cut=null）
+    } else if (isSub) {
+      // 子阶段：非配额下游没有逐条指名 → 不画线；块内非末子阶段无下游消费节点（cut=null，§2）。
+      // 末子阶段是块的对外名次来源 → 可吃下一节点（块）的 src。
+      var subsB = Stage.stagesOfBlock(t, st.blockId);
+      if (nd.type === 'block' && subsB.length && subsB[subsB.length - 1] === st) cut = cutFromSrc(src, consumer);
+    } else {
+      cut = cutFromSrc(src, consumer);
+    }
     // 附加赛阶段自己的门票 = 消费阶段里的「附加赛前 X 名」
     // 分组附加赛 → 每组前 X（与来源计算一致）；单组 → 总榜前 X（V0.37.41）
     if (st.kind === 'playin' && src.mode === 'topKPlusPlayin') {
@@ -2978,7 +3580,7 @@ var UI = (function () {
       cut = isGroupedStage(st) ? { mode: 'perGroup', k: piX } : { mode: 'topN', n: piX };
     }
     var bye = null;
-    if (cut && (consumer.type === 'single' || consumer.type === 'double' || consumer.type === 'triple')) {
+    if (cut && consumer && (consumer.type === 'single' || consumer.type === 'double' || consumer.type === 'triple')) {
       // 按来源估算名额（V1.0.0.52）：下阶段未应用也能算出轮空/败者组开局 → 提前锁定在进行中即可渲染；
       // 轮空虚线仍要求已应用（byeLineOn 的 applied 闸门），行着色不受限。
       var cTeams = [];
@@ -3188,6 +3790,24 @@ var UI = (function () {
     var mk = st.marks[tid];
     if (!mk) return '';
     return { qual: 'ql-qual', out: 'ql-out', playin: 'ql-playin', bye: 'ql-bye', lb: 'ql-lb' }[mk] || '';
+  }
+  /* 手动标记弹窗（V1.0.6.94 引入，V1.0.9.127 抽为共用：循环/瑞士名次菜单与分组淘汰组表共用） */
+  function openMarkMenu(t, st, tid) {
+    if (!t || !st || !tid) return;
+    var mkTm = findTeam(t, tid);
+    var mkCur = (st.marks || {})[tid] || '';
+    var MKOPTS = [['qual', '晋级（绿）'], ['playin', '附加赛（黄）'], ['out', '淘汰（红）'],
+      ['bye', '轮空（蓝）'], ['lb', '败者组（黄绿）']];
+    var mkBtns = MKOPTS.map(function (o) {
+      return '<button class="btn' + (mkCur === o[0] ? ' primary' : '') + '" data-act="mark-set" data-tid="' +
+        tid + '" data-mk="' + o[0] + '" style="display:block;width:100%;margin:6px 0">' +
+        o[1] + (mkCur === o[0] ? ' ✓' : '') + '</button>';
+    }).join('');
+    openModal('手动标记 · ' + esc(mkTm ? mkTm.name : '—'),
+      '<p class="hint">仅在该组未结束时显示；比赛结束后的完全排名渲染会自动覆盖手动标记。</p>' + mkBtns +
+      '<button class="btn ghost danger" data-act="mark-set" data-tid="' + tid +
+      '" data-mk="" style="display:block;width:100%;margin:6px 0">清除标记</button>',
+      null, '关闭');
   }
 
   /* 淘汰赛「晋级线」场次：赢下即确保门票（结构模拟双方最差名次 ≤ 门票数） */
@@ -3553,14 +4173,16 @@ var UI = (function () {
         var flags = cutFlags(qi, st, gi, i, row0);
         var tint = gDone
           ? tintFor(qi, st, gi, i, tid, overallTopSet)
-          : lockTint(qi, st, gi, i, tid, locks && locks[tid]);
+          : (manualTint(st, tid) || lockTint(qi, st, gi, i, tid, locks && locks[tid]));
         var cls = [];
         if (i < 1) cls.push('qline');
         if (tint) cls.push(tint);
         if (flags.q) cls.push('cut-qual');
         if (flags.b) cls.push('cut-bye');
         if (flags.p) cls.push('cut-pi');
-        var cells = '<td>' + (i + 1) + '</td>' +
+        // 名次号可点 → 手动标记（无裁决卡，V1.0.9.127；终局完全排名覆盖手动标记）
+        var cells = '<td class="tbrk" data-act="rank-menu" data-tbl="-1" data-i="' + i +
+          '" data-tid="' + tid + '" title="手动标记">' + (i + 1) + '</td>' +
           '<td class="l">' + teamLink(tid, esc(tm ? tm.name : '—')) + '</td>' +
           '<td>' + r.w + '</td><td>' + r.l + '</td>';
         return '<tr' + (cls.length ? ' class="' + cls.join(' ') + '"' : '') + '>' + cells + '</tr>';
@@ -4025,7 +4647,12 @@ var UI = (function () {
           var rmTbl = parseInt(el.getAttribute('data-tbl'), 10) || 0;
           var rmI = parseInt(el.getAttribute('data-i'), 10);
           var rmC = standCards[rmTbl];
-          if (!rmC || isNaN(rmI) || !rmC.rows[rmI]) break;
+          if (!rmC || isNaN(rmI) || !rmC.rows[rmI]) {
+            // 无裁决卡的表（分组淘汰组内榜，V1.0.9.127）：名次号直接打开手动标记菜单
+            var rmTid0 = el.getAttribute('data-tid');
+            if (rmTid0 && st) openMarkMenu(t, st, rmTid0);
+            break;
+          }
           var rmRow = rmC.rows[rmI];
           var rmTm = findTeam(t, rmRow.tid);
           var rmMk = (st && st.marks && st.marks[rmRow.tid]) || '';
@@ -4048,23 +4675,9 @@ var UI = (function () {
           openModal('⚖️ 同分裁决 · ' + esc(tbC.title), tbCardHTML(tbC, tbI), null, '关闭');
           break;
         }
-        case 'mark-menu': { // 手动标记二级菜单（V1.0.6.94）
+        case 'mark-menu': { // 手动标记二级菜单（V1.0.6.94；V1.0.9.127 抽为共用 openMarkMenu）
           if (!t || !st) break;
-          var mkTid = el.getAttribute('data-tid');
-          var mkTm = findTeam(t, mkTid);
-          var mkCur = (st.marks || {})[mkTid] || '';
-          var MKOPTS = [['qual', '晋级（绿）'], ['playin', '附加赛（黄）'], ['out', '淘汰（红）'],
-            ['bye', '轮空（蓝）'], ['lb', '败者组（黄绿）']];
-          var mkBtns = MKOPTS.map(function (o) {
-            return '<button class="btn' + (mkCur === o[0] ? ' primary' : '') + '" data-act="mark-set" data-tid="' +
-              mkTid + '" data-mk="' + o[0] + '" style="display:block;width:100%;margin:6px 0">' +
-              o[1] + (mkCur === o[0] ? ' ✓' : '') + '</button>';
-          }).join('');
-          openModal('手动标记 · ' + esc(mkTm ? mkTm.name : '—'),
-            '<p class="hint">仅在该组未结束时显示；比赛结束后的完全排名渲染会自动覆盖手动标记。</p>' + mkBtns +
-            '<button class="btn ghost danger" data-act="mark-set" data-tid="' + mkTid +
-            '" data-mk="" style="display:block;width:100%;margin:6px 0">清除标记</button>',
-            null, '关闭');
+          openMarkMenu(t, st, el.getAttribute('data-tid'));
           break;
         }
         case 'mark-set': {
@@ -4451,6 +5064,42 @@ var UI = (function () {
           break;
         }
 
+        case 'team-entry': { // 队伍出场阶段（DESIGN §5）：行内二级菜单 ⚙ → 弹窗单选
+          var teTid = el.getAttribute('data-tid');
+          var teTm = findTeam(t, teTid);
+          if (!teTm) break;
+          var teCur = teTm.entry || '';
+          var teBlk = {};
+          (t.blocks || []).forEach(function (b2) { teBlk[b2.id] = b2.name; });
+          var teOpts = '<label class="ck" style="display:flex;margin:5px 0"><input type="radio" name="entrySel" value=""' +
+            (teCur ? '' : ' checked') + '> 第1阶段（默认 · 从头参赛）</label>';
+          t.stages.forEach(function (s2e, i2) {
+            teOpts += '<label class="ck" style="display:flex;margin:5px 0"><input type="radio" name="entrySel" value="' +
+              s2e.id + '"' + (teCur === s2e.id ? ' checked' : '') + '> 第' + (i2 + 1) + '阶段 · ' + esc(s2e.name) +
+              (s2e.blockId && teBlk[s2e.blockId] ? '（' + esc(teBlk[s2e.blockId]) + '）' : '') + '</label>';
+          });
+          openModal('出场阶段 · ' + esc(teTm.name),
+            '<p class="hint">该队首次出场的阶段：之前的阶段完全不参赛（不占签位、不进榜单）。轮空几个阶段 = 把出场阶段设到后面。</p>' +
+            teOpts +
+            '<button class="btn ghost" data-act="team-card" data-tid="' + teTm.id +
+            '" style="display:block;width:100%;margin:10px 0 0">📊 生涯战绩</button>',
+            function (root) {
+              var sel = root.querySelector('input[name="entrySel"]:checked');
+              var v = sel ? sel.value : '';
+              var lbl = sel && sel.parentNode ? (sel.parentNode.textContent || '').replace(/\s+/g, ' ').trim() : '';
+              if (v) teTm.entry = v; else delete teTm.entry;
+              // 草稿阶段按新出场阶段重算来源（已开赛阶段的赛程不动，DESIGN §5）
+              t.stages.forEach(function (s2r) {
+                if (s2r.status !== 'draft') return;
+                try { Stage.applySrc(t, s2r, true); } catch (e4) { /* 来源未就绪 → 保持现状 */ }
+              });
+              save(); render();
+              toast(v ? '「' + teTm.name + '」出场阶段：' + lbl
+                : '「' + teTm.name + '」恢复默认（第1阶段出场）');
+            }, '保存');
+          break;
+        }
+
         case 'stage-add': {
           var idx = t.stages.length;
           var prevS = idx > 0 ? t.stages[idx - 1] : null;
@@ -4469,12 +5118,30 @@ var UI = (function () {
             if (prevS.kind === 'playin') modeOpts.push(['topKPlusPlayin', '小组前 K 名 + ' +
               (isGroupedStage(prevS) ? '附加赛每组前 X 名' : '附加赛前 X 名')]);
             modeOpts.push(['rankRange', '上一阶段第 a ~ b 名（附加赛来源）']);
+            modeOpts.push(['quota', '配额来源（逐条指定来源阶段与名次段）']);
             modeOpts.push(['manual', '手动选择']);
           } else {
             modeOpts.push(['all', '全部队伍']);
             modeOpts.push(['manual', '手动选择']);
           }
+          var qDef = [];
+          if (prevS) {
+            var prevBlkQ = Stage.blockOf(t, prevS);
+            if (prevBlkQ && prevBlkQ.kind === 'playin') {
+              // 串联块（§9）：骨架 = 块出口（末子前 K 名）
+              var pSubsQ = Stage.stagesOfBlock(t, prevBlkQ.id);
+              var pLastQ = pSubsQ[pSubsQ.length - 1];
+              if (pLastQ) qDef = [{ sid: pLastQ.id, mode: 'topN', n: UT.clamp(parseInt(prevBlkQ.exitN, 10) || 2, 1, 64) }];
+            } else if (prevBlkQ) qDef = Stage.stagesOfBlock(t, prevBlkQ.id).map(function (s2) { return { sid: s2.id, mode: 'topN', n: 2 }; });
+            else qDef = [{ sid: prevS.id, mode: 'topN', n: 2 }];
+          }
+          var qFrow = prevS ? '<div class="frow src-wrap" data-for="quota" style="display:none"><span class="flabel">配额条目</span><span>' +
+            '<div id="nsQItems">' + qDef.map(function (itQ, iQ) { return qItemRowHTML(t, itQ, iQ, false); }).join('') + '</div>' +
+            '<button class="btn" data-act="nsq-add">＋ 加一条</button> ' +
+            '<span class="hint-inline">按条目顺序拼接去重 = 晋级名单与签位序</span></span></div>' : '';
           var html =
+            nsFormRowHTML(t) +
+            '<div id="nsFormSingle">' +
             '<div class="frow"><span class="flabel">名称</span><input class="inp wide" id="nsName" value="第' + (idx + 1) + '阶段" maxlength="30"></div>' +
             '<div class="frow"><span class="flabel">赛制</span><select class="sel" id="nsType">' +
             Object.keys(Stage.TYPES).map(function (k) {
@@ -4497,8 +5164,20 @@ var UI = (function () {
               '<input class="inp num" id="nsKX" type="number" min="1" max="64" value="2"> 名 + ' +
               (isGroupedStage(prevS) ? '附加赛每组前 ' : '附加赛前 ') +
               '<input class="inp num" id="nsX" type="number" min="0" max="64" value="1"> 名</span>' +
-              '</span></div>' : '');
+              '</span></div>' + qFrow : '') + '</div>' +
+            blkSectionHTML(t, prevS) + lcqSectionHTML(t);
           openModal('添加阶段', html, function (root) {
+            var formSel = root.querySelector('#nsForm');
+            if (formSel && formSel.value !== 'single') {
+              try {
+                var nsBlkDef = formSel.value === 'lcq' ? readLcqDef(root, t) : readBlockDef(root, t);
+                var nsBlk = Stage.createBlock(t, nsBlkDef);
+                save(); render();
+                toast('已创建' + (nsBlk.kind === 'lcq' ? ' LCQ「' : '大阶段「') + nsBlk.name + '」，含 ' +
+                  nsBlk.stageIds.length + ' 个子阶段');
+              } catch (errB) { toast(errB.message, false); return false; }
+              return;
+            }
             var name = root.querySelector('#nsName').value.trim() || ('第' + (idx + 1) + '阶段');
             var type = root.querySelector('#nsType').value;
             var kind = root.querySelector('#nsKind').value;
@@ -4516,11 +5195,13 @@ var UI = (function () {
                 src.perGroup = parseInt(root.querySelector('#nsKX').value, 10) || 2;
                 src.pi = parseInt(root.querySelector('#nsX').value, 10) || 1;
               }
+              if (src.mode === 'quota') src.items = readQItems(root.querySelector('#nsQItems'), t);
             }
             var ns = Stage.create(t, { name: name, type: type, kind: kind, src: src });
             save();
             nav('#/t/' + t.id + '/' + ns.id);
           });
+          syncNsForm($('modalBody'));
           syncStageModal($('modalBody'));
           break;
         }
@@ -4596,16 +5277,189 @@ var UI = (function () {
           break;
         }
 
+        /* ---- 大阶段（Block）分组行：展开 / 开赛 / 删除（V1.0.9.127） ---- */
+        case 'block-toggle': {
+          var btId = el.getAttribute('data-blkid');
+          showBlocks[btId] = showBlocks[btId] === false ? true : false;
+          render();
+          break;
+        }
+        case 'block-start': {
+          var bsdId = el.getAttribute('data-blkid');
+          try {
+            var bsdR = Stage.startBlock(t, bsdId);
+            save(); render();
+            var bsdTotal = Stage.stagesOfBlock(t, bsdId).length;
+            toast('「' + bsdR.blk.name + '」已开赛：分入 ' + bsdR.teams.length + ' 队，启动 ' +
+              bsdR.started.length + '/' + bsdTotal + ' 个子阶段' +
+              (bsdR.started.length < bsdTotal ? '（其余子阶段来源未就绪，就绪后再单独开赛）' : ''));
+          } catch (errBs) { toast(errBs.message, false); }
+          break;
+        }
+        case 'block-del': {
+          var bdlId = el.getAttribute('data-blkid');
+          var bdlBlk = Stage.getBlock(t, bdlId);
+          if (!bdlBlk) break;
+          confirmModal('删除大阶段', '确定删除「' + bdlBlk.name + '」？其 ' +
+            Stage.stagesOfBlock(t, bdlId).length + ' 个子阶段的赛程与比分一并删除。', function () {
+            Stage.removeBlock(t, bdlId); save(); render();
+          });
+          break;
+        }
+        /* ---- 创建弹窗：子阶段模板行增删 / 配额条目行增删 ---- */
+        case 'blk-sub-add': {
+          var bsaBox = $(el.getAttribute('data-target') || 'blkSubs');
+          if (!bsaBox) break;
+          var bsaTmp = document.createElement('div');
+          bsaTmp.innerHTML = subRowHTML('', 'rr');
+          bsaBox.appendChild(bsaTmp.firstChild);
+          break;
+        }
+        case 'blk-sub-del': {
+          var bsdRow = el.closest ? el.closest('.subrow') : null;
+          if (!bsdRow || !bsdRow.parentNode) break;
+          if (bsdRow.parentNode.querySelectorAll('.subrow').length <= 1) {
+            toast('至少保留 1 个子阶段', false); break;
+          }
+          bsdRow.parentNode.removeChild(bsdRow);
+          break;
+        }
+        /* ---- 附加赛大阶段（§9）：创建弹窗插入附加赛子阶段行 ---- */
+        case 'pi-sub-add': {
+          var pisBox = $('blkPiSubs');
+          if (!pisBox) break;
+          var pisRows = pisBox.querySelectorAll('.subrow');
+          var pisN = parseInt(($('piN') || {}).value, 10) || 4;
+          var pisTmp = document.createElement('div');
+          pisTmp.innerHTML = playinSubRowHTML(pisN + 1, 99); // 预设 = 前一子阶段出线数（N）+1 ~ 末位，可改
+          var pisNew = pisTmp.firstChild;
+          if (pisRows.length >= 2) pisBox.insertBefore(pisNew, pisRows[pisRows.length - 1]); // 插在末位子阶段之前
+          else pisBox.appendChild(pisNew);
+          break;
+        }
+        /* ---- 附加赛大阶段（§9 遗留1）：列表块行插入真实附加赛子阶段 ---- */
+        case 'blk-pi-add': {
+          var bpiId = el.getAttribute('data-blkid');
+          var bpiBlk = Stage.getBlock(t, bpiId);
+          if (!bpiBlk || bpiBlk.kind !== 'playin') break;
+          var bpiSubs = Stage.stagesOfBlock(t, bpiBlk.id);
+          if (!bpiSubs.length) { toast('大阶段还没有子阶段', false); break; }
+          // 插入点：≥2 子 → 末位子阶段之前（前一子 = 倒数第二）；单子块 → 末尾追加
+          var bpiTarget = bpiSubs.length >= 2 ? bpiSubs[bpiSubs.length - 1] : null;
+          var bpiPrev = bpiTarget ? bpiSubs[bpiSubs.length - 2] : bpiSubs[bpiSubs.length - 1];
+          // 前一子阶段出线数：末位子阶段 quota 里指名它的 topN；单子块 → 块出口 K
+          var bpiOut = UT.clamp(parseInt(bpiBlk.exitN, 10) || 2, 1, 64);
+          var bpiLast = bpiSubs[bpiSubs.length - 1];
+          if (bpiTarget && bpiLast.src && Array.isArray(bpiLast.src.items)) {
+            for (var bpiI = 0; bpiI < bpiLast.src.items.length; bpiI++) {
+              var bpiIt = bpiLast.src.items[bpiI];
+              if (bpiIt && bpiIt.sid === bpiPrev.id && bpiIt.mode !== 'rankRange') {
+                bpiOut = UT.clamp(parseInt(bpiIt.n, 10) || bpiOut, 1, 64); break;
+              }
+            }
+          }
+          try {
+            var bpiSt = Stage.create(t, {
+              name: '附加赛', type: 'single', kind: 'playin',
+              src: { mode: 'quota', items: [{ sid: bpiPrev.id, mode: 'rankRange',
+                from: bpiOut + 1, to: 99 }] }
+            }, bpiTarget ? t.stages.indexOf(bpiTarget) : t.stages.indexOf(bpiPrev) + 1, true); // noSrc：由其 quota 自取队伍
+            bpiSt.blockId = bpiBlk.id;
+            var bpiAt = bpiTarget ? bpiBlk.stageIds.indexOf(bpiTarget.id) : bpiBlk.stageIds.length;
+            bpiBlk.stageIds.splice(bpiAt < 0 ? bpiBlk.stageIds.length : bpiAt, 0, bpiSt.id);
+            save(); render();
+            toast('已插入附加赛子阶段（取「' + bpiPrev.name + '」第 ' + (bpiOut + 1) +
+              ' ~ 99 名，可在来源设置中修改）');
+          } catch (errPiB) { toast(errPiB.message, false); }
+          break;
+        }
+        case 'nsq-add': {
+          var nsqPre = el.getAttribute('data-pre') || 'ns';
+          var nsqBox = $(nsqPre + 'QItems');
+          if (!nsqBox) break;
+          var nsqTmp = document.createElement('div');
+          nsqTmp.innerHTML = qItemRowHTML(t, {}, nsqBox.querySelectorAll('.qitem').length, false);
+          nsqBox.appendChild(nsqTmp.firstChild);
+          break;
+        }
+        case 'nsq-del': {
+          var nsqRow = el.closest ? el.closest('.qitem') : null;
+          if (!nsqRow || !nsqRow.parentNode) break;
+          if (nsqRow.parentNode.querySelectorAll('.qitem').length <= 1) {
+            toast('至少保留 1 条配额条目', false); break;
+          }
+          nsqRow.parentNode.removeChild(nsqRow);
+          break;
+        }
+        /* ---- 阶段设置面板：配额条目行增删（读 DOM 现值回写 st.src.items） ---- */
+        case 'qitem-add': {
+          if (!st || !st.src || st.src.mode !== 'quota') break;
+          var qaNBox = $('srcQItems');
+          var qaItems = qaNBox ? readQItems(qaNBox, t) : (st.src.items || []).slice();
+          var qaPrev = t.stages[t.stages.indexOf(st) - 1];
+          qaItems.push(qaPrev ? { sid: qaPrev.id, mode: 'topN', n: 2 } : { mode: 'topN', n: 2 });
+          st.src.items = qaItems;
+          save(); render();
+          break;
+        }
+        case 'qitem-del': {
+          if (!st || !st.src || st.src.mode !== 'quota') break;
+          var qdBox = $('srcQItems');
+          if (!qdBox) break;
+          var qdItems = readQItems(qdBox, t);
+          var qdI = parseInt(el.getAttribute('data-i'), 10);
+          if (isNaN(qdI) || qdI < 0 || qdI >= qdItems.length) break;
+          if (qdItems.length <= 1) { toast('至少保留 1 条配额条目', false); break; }
+          qdItems.splice(qdI, 1);
+          st.src.items = qdItems;
+          save(); render();
+          break;
+        }
+
+        /* ---- 阶段设置面板：可选额外权利（复活牌）行增删（回写 st.rights，全删=删除字段） ---- */
+        case 'rights-add': {
+          if (!st) break;
+          var raBox2 = $('stRights');
+          var raList2 = raBox2 ? readRights(raBox2) : (Array.isArray(st.rights) ? st.rights.slice() : []);
+          var raCands = rightsStageOptions(t, st);
+          if (!raCands.length) { toast('本阶段之前没有可作为权利来源的阶段', false); break; }
+          var lastR2 = raList2[raList2.length - 1];
+          var defR2 = lastR2 && raCands.some(function (cR) { return cR.id === lastR2.fromSid; })
+            ? lastR2.fromSid : raCands[raCands.length - 1].id; // 缺省 = 沿用上一条，否则最近的前一节点
+          raList2.push({ fromSid: defR2, n: 2, perGroup: false });
+          st.rights = raList2;
+          save(); render();
+          break;
+        }
+        case 'rights-del': {
+          if (!st) break;
+          var rdBox2 = $('stRights');
+          var rdList2 = rdBox2 ? readRights(rdBox2) : (Array.isArray(st.rights) ? st.rights.slice() : []);
+          var rdI2 = parseInt(el.getAttribute('data-i'), 10);
+          if (!isNaN(rdI2) && rdI2 >= 0 && rdI2 < rdList2.length) rdList2.splice(rdI2, 1);
+          if (rdList2.length) st.rights = rdList2; else delete st.rights;
+          save(); render();
+          break;
+        }
+
         case 'src-mode-manual':
           st.src.mode = st.src.mode === 'manual' ? 'all' : 'manual';
           if (st.src.mode === 'all') Stage.applySrc(t, st);
           save(); render();
           break;
-        case 'src-apply':
-          Stage.applySrc(t, st);
+        case 'src-apply': {
+          // 配额来源：先把面板上的条目现值回写，再应用（未就绪抛中文错误 → toast，不崩）
+          if (st.src && st.src.mode === 'quota') {
+            var saBox = $('srcQItems');
+            if (saBox) st.src.items = readQItems(saBox, t);
+          }
+          try {
+            Stage.applySrc(t, st);
+          } catch (errSa) { toast(errSa.message, false); break; }
           save(); render();
           toast('已应用来源：' + st.teamIds.length + ' 支队伍');
           break;
+        }
 
         case 'st-team-add': {
           var sel = $('stAddSel');
@@ -4626,6 +5480,10 @@ var UI = (function () {
           break;
 
         case 'st-start':
+          if (st && st.blockId && !st.src && !(st.teamIds || []).length) {
+            toast('本子阶段由大阶段统一分配队伍：请在赛事页对大阶段点「开赛」', false);
+            break;
+          }
           try {
             Stage.start(t, st);
             save(); render();
@@ -4645,7 +5503,22 @@ var UI = (function () {
           var prev2 = st;
           var isGrouped = isGroupedStage(prev2);
           var defMode2 = prev2.kind === 'playin' ? 'topKPlusPlayin' : (isGrouped ? 'perGroup' : 'topN');
+          var qDef2 = [];
+          var prevBlkQ2 = Stage.blockOf(t, prev2);
+          if (prevBlkQ2 && prevBlkQ2.kind === 'playin') {
+            // 串联块（§9）：骨架 = 块出口（末子前 K 名）
+            var pSubsQ2 = Stage.stagesOfBlock(t, prevBlkQ2.id);
+            var pLastQ2 = pSubsQ2[pSubsQ2.length - 1];
+            if (pLastQ2) qDef2 = [{ sid: pLastQ2.id, mode: 'topN', n: UT.clamp(parseInt(prevBlkQ2.exitN, 10) || 2, 1, 64) }];
+          } else if (prevBlkQ2) qDef2 = Stage.stagesOfBlock(t, prevBlkQ2.id).map(function (s2) { return { sid: s2.id, mode: 'topN', n: 2 }; });
+          else qDef2 = [{ sid: prev2.id, mode: 'topN', n: 2 }];
+          var qFrow2 = '<div class="frow src-wrap" data-for="quota" style="display:none"><span class="flabel">配额条目</span><span>' +
+            '<div id="ns2QItems">' + qDef2.map(function (itQ, iQ) { return qItemRowHTML(t, itQ, iQ, false); }).join('') + '</div>' +
+            '<button class="btn" data-act="nsq-add" data-pre="ns2">＋ 加一条</button> ' +
+            '<span class="hint-inline">按条目顺序拼接去重 = 晋级名单与签位序</span></span></div>';
           var html2 =
+            nsFormRowHTML(t) +
+            '<div id="nsFormSingle">' +
             '<div class="frow"><span class="flabel">名称</span><input class="inp wide" id="ns2Name" value="第' + (idx2 + 2) + '阶段" maxlength="30"></div>' +
             '<div class="frow"><span class="flabel">赛制</span><select class="sel" id="ns2Type">' +
             Object.keys(Stage.TYPES).map(function (k) {
@@ -4662,6 +5535,7 @@ var UI = (function () {
             '<option value="all">全部队伍</option>' +
             (prev2.kind === 'playin' ? '<option value="topKPlusPlayin"' + (defMode2 === 'topKPlusPlayin' ? ' selected' : '') + '>小组前 K 名 + ' + (isGroupedStage(prev2) ? '附加赛每组前 X 名' : '附加赛前 X 名') + '</option>' : '') +
             '<option value="rankRange">上一阶段第 a ~ b 名（附加赛来源）</option>' +
+            '<option value="quota">配额来源（逐条指定来源阶段与名次段）</option>' +
             '<option value="manual">手动选择</option>' +
             '</select> <span id="ns2NumWrap">前 <input class="inp num" id="ns2N" type="number" min="2" max="64" value="' +
             Math.min(4, Math.max(2, Math.floor(t.teams.length / 2))) + '"> 名</span> ' +
@@ -4672,8 +5546,21 @@ var UI = (function () {
             '<input class="inp num" id="ns2KX" type="number" min="1" max="64" value="2"> 名 + ' +
             (isGroupedStage(prev2) ? '附加赛每组前 ' : '附加赛前 ') +
             '<input class="inp num" id="ns2X" type="number" min="0" max="64" value="1"> 名</span> ' +
-            '<span class="dim">每组前 <input class="inp num" id="ns2K" type="number" min="1" max="8" value="2"> 名</span></span></div>';
+            '<span class="dim">每组前 <input class="inp num" id="ns2K" type="number" min="1" max="8" value="2"> 名</span></span></div>' +
+            qFrow2 + '</div>' +
+            blkSectionHTML(t, prev2) + lcqSectionHTML(t);
           openModal('创建下一阶段', html2, function (root) {
+            var formSel2 = root.querySelector('#nsForm');
+            if (formSel2 && formSel2.value !== 'single') {
+              try {
+                var ns2BlkDef = formSel2.value === 'lcq' ? readLcqDef(root, t) : readBlockDef(root, t);
+                var ns2Blk = Stage.createBlock(t, ns2BlkDef);
+                save(); render();
+                toast('已创建' + (ns2Blk.kind === 'lcq' ? ' LCQ「' : '大阶段「') + ns2Blk.name + '」，含 ' +
+                  ns2Blk.stageIds.length + ' 个子阶段');
+              } catch (errB2) { toast(errB2.message, false); return false; }
+              return;
+            }
             var name = root.querySelector('#ns2Name').value.trim() || ('第' + (idx2 + 2) + '阶段');
             var type = root.querySelector('#ns2Type').value;
             var kind = root.querySelector('#ns2Kind').value;
@@ -4690,12 +5577,14 @@ var UI = (function () {
               src2.perGroup = parseInt(root.querySelector('#ns2KX').value, 10) || 2;
               src2.pi = parseInt(root.querySelector('#ns2X').value, 10) || 1;
             }
+            if (mode === 'quota') src2.items = readQItems(root.querySelector('#ns2QItems'), t);
             var ns = Stage.create(t, {
               name: name, type: type, kind: kind, src: src2
             });
             save();
             nav('#/t/' + t.id + '/' + ns.id);
           });
+          syncNsForm($('modalBody'));
           syncStageModal($('modalBody'));
           break;
         }
@@ -4881,6 +5770,34 @@ var UI = (function () {
         syncStageModal($('modalBody'));
         return;
       }
+      // 创建形式（单阶段 / 大阶段 / LCQ）、块填充来源、LCQ 标准形式 → 联动显隐
+      if (el.id === 'nsForm' || el.id === 'blkSrc' || el.id === 'lcqStd') {
+        syncNsForm($('modalBody'));
+        return;
+      }
+      // 配额条目行：弹窗内切换来源/名次方式只联动行内显隐；面板内回写 st.src.items
+      if (el.hasAttribute('data-qsid') || el.hasAttribute('data-qmode') ||
+        el.hasAttribute('data-qn') || el.hasAttribute('data-qfrom') || el.hasAttribute('data-qto')) {
+        var qInModal = !!(el.closest && el.closest('#modalBody'));
+        if (qInModal) {
+          if (el.hasAttribute('data-qmode')) {
+            var qRowM = el.closest('.qitem');
+            if (qRowM) {
+              Array.prototype.forEach.call(qRowM.querySelectorAll('.q-wrap'), function (wq) {
+                wq.style.display = (wq.getAttribute('data-for') === el.value) ? '' : 'none';
+              });
+            }
+          }
+          return;
+        }
+        if (st && st.src && st.src.mode === 'quota') {
+          var qPanelBox = $('srcQItems');
+          st.src.items = qPanelBox ? readQItems(qPanelBox, t) : st.src.items;
+          save();
+          if (el.hasAttribute('data-qmode') || el.hasAttribute('data-qsid')) render();
+        }
+        return;
+      }
       // 插入附加赛弹窗 → 联动「下一阶段来源」预览（在赛事页，st 可能为空）
       if (el.id === 'ipFrom' || el.id === 'ipTo' || el.id === 'ipPi') {
         syncInsertPi($('modalBody'));
@@ -5029,6 +5946,9 @@ var UI = (function () {
       }
       if (el.hasAttribute('data-srcmode')) {
         st.src.mode = el.value;
+        if (el.value === 'quota' && (!Array.isArray(st.src.items) || !st.src.items.length)) {
+          st.src.items = qSkeleton(t, st); // 上游是大阶段 → 其各子阶段条目骨架
+        }
         save(); render();
         return;
       }
@@ -5037,6 +5957,16 @@ var UI = (function () {
       if (el.hasAttribute('data-srcfrom')) { st.src.from = UT.clamp(parseInt(el.value, 10) || 3, 1, 64); save(); return; }
       if (el.hasAttribute('data-srcto')) { st.src.to = UT.clamp(parseInt(el.value, 10) || 4, 1, 64); save(); return; }
       if (el.hasAttribute('data-srcpi')) { st.src.pi = UT.clamp(parseInt(el.value, 10) || 1, 0, 64); save(); return; }
+      if (el.hasAttribute('data-rights-from') || el.hasAttribute('data-rights-n') || el.hasAttribute('data-rights-pg')) {
+        // 可选额外权利：读回现值写 st.rights（全删 = 删除字段），并刷新预览席位标注
+        var rBoxC = $('stRights');
+        if (rBoxC) {
+          var rListC = readRights(rBoxC);
+          if (rListC.length) st.rights = rListC; else delete st.rights;
+        }
+        save(); render();
+        return;
+      }
 
       if (el.hasAttribute('data-fld')) {
         var fld = el.getAttribute('data-fld');        if (fld === 'name') { st.name = el.value.trim() || st.name; save(); render(); return; }
@@ -5064,17 +5994,19 @@ var UI = (function () {
           }
           st.kind = wantKind;
           if (wantKind === 'final') st.config.groups = 1;
-          // 附加赛：默认用「名次范围」来源（第 K+1 ~ K+2 名）；切走时还原
-          if (wantKind === 'playin' && st.src.mode !== 'rankRange' && st.src.mode !== 'manual') {
-            st.src.mode = 'rankRange';
-            if (!st.src.from) {
-              var pv = myIdx > 0 ? t.stages[myIdx - 1] : null;
-              var kb = pv && pv.src ? (parseInt(pv.src.perGroup, 10) || 2) : 2;
-              st.src.from = kb + 1;
-              st.src.to = kb + 2;
+          // 附加赛：默认用「名次范围」来源（第 K+1 ~ K+2 名）；切走时还原（块统一分配子阶段 src=null 跳过）
+          if (st.src) {
+            if (wantKind === 'playin' && st.src.mode !== 'rankRange' && st.src.mode !== 'manual') {
+              st.src.mode = 'rankRange';
+              if (!st.src.from) {
+                var pv = myIdx > 0 ? t.stages[myIdx - 1] : null;
+                var kb = pv && pv.src ? (parseInt(pv.src.perGroup, 10) || 2) : 2;
+                st.src.from = kb + 1;
+                st.src.to = kb + 2;
+              }
+            } else if (wantKind !== 'playin' && st.src.mode === 'rankRange') {
+              st.src.mode = 'topN';
             }
-          } else if (wantKind !== 'playin' && st.src.mode === 'rankRange') {
-            st.src.mode = 'topN';
           }
           save(); render();
           return;
@@ -5197,5 +6129,5 @@ var UI = (function () {
     render();
   }
 
-  return { init: init, render: render, toast: toast, _export: { build: buildExportSVG, png: exportPNG, report: buildReport, lock: lockTint, tint: tintFor } };
+  return { init: init, render: render, toast: toast, _export: { build: buildExportSVG, png: exportPNG, report: buildReport, lock: lockTint, tint: tintFor, prizeAdvCount: prizeAdvCount, autoSplitPrize: autoSplitPrize } };
 })();
