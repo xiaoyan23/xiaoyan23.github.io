@@ -102,6 +102,7 @@ var UI = (function () {
   var _blocks = [];        // 当前渲染出的「手动排定」并列块
   var showStats = false;   // 阶段页 📊 数据统计面板（V1.0.1.64）
   var showTrend = false;   // 阶段页 📈 名次趋势折线（V1.0.3.72）
+  var showOverview = false; // 首页 📋 赛事总览折叠抽屉（待录分汇总 + 赛季积分榜，默认折叠）
   var lastSnap = null;     // 上一笔录分的阶段快照 {tid,sid,matches,status}（V1.0.4.79）
   var standCards = [];     // 各排行榜上下文 → 同分裁决卡（V1.0.1.64）
   var showStageCfg = false; // 阶段页：展开「局内赛程设置」面板
@@ -160,10 +161,13 @@ var UI = (function () {
     el._t = setTimeout(function () { el.className = 'toast'; }, 2600);
   }
 
-  function openModal(title, bodyHTML, onOk, okText) {
+  function openModal(title, bodyHTML, onOk, okText, cls) {
     modalCb = onOk || null;
     var mbox0 = document.querySelector('#modalMask .modal');
-    if (mbox0) mbox0.style.width = ''; // 宽度按默认；比分弹窗打开时再按偏好放大（V1.0.0.52）
+    if (mbox0) {
+      mbox0.style.width = ''; // 宽度按默认；比分弹窗打开时再按偏好放大（V1.0.0.52）
+      mbox0.className = 'modal' + (cls ? ' ' + cls : ''); // 弹窗形态每次重置（V1.0.6.94：modal-wide 等）
+    }
     $('modalTitle').innerHTML = title;
     $('modalBody').innerHTML = bodyHTML;
     $('modalOk').textContent = okText || '确定';
@@ -385,7 +389,7 @@ var UI = (function () {
     if (lastRouteKey !== location.hash) {
       lastRouteKey = location.hash;
       showRankCfg = false; _blocks = []; scoreDraft = null; showStageCfg = false;
-      viewRound = null; viewGroup = null; showPreview = false; showStats = false; showTrend = false;
+      viewRound = null; viewGroup = null; showPreview = false; showStats = false; showTrend = false; showOverview = false;
     }
     lastBracketDraw = null;
     previewPV = null; previewOrg = null; // 每次渲染先清，draftBody 需要时再设
@@ -402,7 +406,19 @@ var UI = (function () {
   /* ================= 赛事列表 ================= */
   /* ================= 关于 / 更新日志 ================= */
   var CHANGELOG = [
-    { v: 'Beta V1.0.4.79', date: '2026-12-08', cur: true, items: [
+    { v: 'Beta V1.0.6.94', date: '2026-12-08', cur: true, items: [
+      '提前渲染「至少锁定」层级（轮空>晋级>败者组>附加赛>淘汰）：附加赛按最坏落点即标黄（不再要求完全锁进区间，5轮瑞士3胜等场景提前上色）、败者组按最坏落点、淘汰须最坏也两头够不着才红、整体锁定晋级优先于附加赛；新增穷举包含性测试（729种剩余结果无假锁）',
+      '循环赛精确锁定（反向推算）：单/双循环剩余≤8场时枚举全部结果、按同分规则链精确判定最好/最坏名次（积分/大分净胜/直接对话/对手分/胜率精确，盘分对抗性保守，绝不错锁）——积分相同但小分已无法追平的局面提前锁出第一名；超限自动回退积分区间；瑞士轮保持现状',
+      '手动标记：点击排行榜排名编号打开二级菜单（与同分裁决并列），可手动标记晋级/附加赛/淘汰/轮空/败者组色；比赛结束后的完全排名自动覆盖手动标记；模板复制与重置赛程不带标记',
+      '精确排名修复：第9/11/13/15名战勾选回弹（change 分支只特判 fifth/seventh，配置从不落库）；分组阶段改为逐组判定可用性（任一组能排即可开）；精确排名赛区编辑按钮被相邻场次盒遮挡（拉开列距行距+悬停提层）',
+      '败者组分半区开关（默认开启，草稿阶段设置）：双败/三败的胜者组第1、2轮败者跨半区落入败者组，避免提前重复对战；赛程预览同步变化；关闭恢复旧结构，场次数与轮次不变',
+      '瑞士轮配对接近度优化：总差值最小完美匹配替代首解贪心（同战绩优先、无重复对战、轮空语义不变、全程确定性），400例交叉对比更优不劣',
+      '奖金池组内名次绑定：「组内第N名」定价存 gp 档、发奖时按队伍当时的组内名次结算（不再漂移到总体名次）；自动换算同口径；旧的全局名次数据完全兼容',
+      '首页二级菜单：待录分汇总与赛季积分榜收入默认折叠的「📋 赛事总览」条（顶部、非右上角）',
+      '弹窗通用增强：限高内部滚动+底部按钮吸底（长内容不再冲出屏幕）；生涯战绩等长内容用780px加宽弹窗',
+      '录分键盘增强：每盘明细页签内 +/- 键快捷增减分组'
+    ] },
+    { v: 'Beta V1.0.4.79', date: '2026-12-08', items: [
       '撤销上一笔录分：录分前对整阶段赛程+状态做快照，顶栏「↩ 撤销上一笔」一键原子回滚（改分同样可撤）',
       '本轮战报一键复制：轮次条新增「📋 战报」——当前/选定轮全部比分格式化为文本进剪贴板，分组按组分段，直接发群',
       '录分键盘流：比分弹窗内 Enter 提交、方向键在比分框间移动（Tab 为浏览器原生）；不自动跳框、兼容两位数，配合快速录分可纯键盘连打',
@@ -625,16 +641,59 @@ var UI = (function () {
     return Math.round(Number(n) || 0).toLocaleString('zh-CN');
   }
 
-  /* 阶段奖金分配表 → {tid: 金额}；阶段未结束或未设置奖金 → null（place 超出队伍数的条目跳过） */
+  /* 分组阶段当前分组行：真实榜单优先；草稿未分组 → 按种子轮转近似（与 autoGroups 同序）；非分组/最终阶段返回 null */
+  function gpGroupRows(st) {
+    if (!st || st.kind === 'final') return null;
+    var gc = (st.groups && st.groups.length > 1) ? st.groups.length
+      : (parseInt(st.config && st.config.groups, 10) || 1);
+    if (gc <= 1) return null;
+    var rows = null;
+    try { rows = FT.groupRows(st); } catch (e) { rows = null; }
+    if (rows && rows.length > 1) return rows;
+    rows = [];
+    for (var i = 0; i < gc; i++) rows.push([]);
+    (st.teamIds || []).forEach(function (tid, ix) { rows[ix % gc].push({ tid: tid }); });
+    return rows;
+  }
+
+  /* 组内第 gn 名当前的队伍数（弹窗「G支」标签与保存时合计用） */
+  function pzGpCount(st, gn) {
+    var rows = gpGroupRows(st);
+    if (!rows) return 0;
+    var c = 0;
+    rows.forEach(function (gr) { if (gr[gn - 1]) c++; });
+    return c;
+  }
+
+  /* 阶段奖金分配表 → {tid: 金额}；阶段未结束或未设置奖金 → null（place 超出队伍数的条目跳过）。
+     分组阶段且有 gp 档 → 按每支队伍【当前组内名次】查 gp 表结算（绑定身份，不随全局名次漂移）；
+     未被 gp 覆盖的队伍再按全局名次查 places（兼容旧数据，covered 防同一队重复发钱） */
   function stagePrizeAwards(t, st) {
-    if (!st || st.status !== 'done' || !st.prize || !st.prize.places || !st.prize.places.length) return null;
-    var pl = FT.placements(st);
+    if (!st || st.status !== 'done' || !st.prize) return null;
+    var pr = st.prize;
+    var hasGp = !!(pr.gp && pr.gp.length);
+    if (!hasGp && (!pr.places || !pr.places.length)) return null;
     var out = {};
-    st.prize.places.forEach(function (p) {
-      var idx = (parseInt(p.place, 10) || 0) - 1;
-      if (idx < 0 || idx >= pl.length) return;
-      out[pl[idx]] = (out[pl[idx]] || 0) + (Number(p.amt) || 0);
-    });
+    var covered = {};
+    if (hasGp) {
+      var rowsG = gpGroupRows(st);
+      if (rowsG) rowsG.forEach(function (gr) {
+        gr.forEach(function (row, ix) {
+          var amt = 0;
+          pr.gp.forEach(function (g) { if (parseInt(g.gp, 10) === ix + 1) amt = Number(g.amt) || 0; });
+          if (amt > 0 && row && row.tid) { out[row.tid] = (out[row.tid] || 0) + amt; covered[row.tid] = 1; }
+        });
+      });
+    }
+    if (pr.places && pr.places.length) {
+      var pl = FT.placements(st);
+      pr.places.forEach(function (p) {
+        var idx = (parseInt(p.place, 10) || 0) - 1;
+        if (idx < 0 || idx >= pl.length) return;
+        if (covered[pl[idx]]) return; // gp 已覆盖该队 → 不重复发钱
+        out[pl[idx]] = (out[pl[idx]] || 0) + (Number(p.amt) || 0);
+      });
+    }
     return out;
   }
 
@@ -655,9 +714,9 @@ var UI = (function () {
      其余阶段：只奖励被淘汰（未晋级）的队伍，晋级名次之后均分（最后一条补差）。 */
   function autoSplitPrize(t, st, total) {
     total = Math.round(Number(total) || 0);
-    if (total <= 0) return [];
+    if (total <= 0) return { places: [], gp: [] };
     var N = (st.teamIds || []).length;
-    if (N <= 0) return [];
+    if (N <= 0) return { places: [], gp: [] };
     var places = [];
     var k;
     if (st.kind === 'final' || t.stages.length === 1) {
@@ -673,24 +732,14 @@ var UI = (function () {
         acc += amt;
       }
       places[places.length - 1].amt = total - (acc - places[places.length - 1].amt);
-      return places;
+      return { places: places, gp: [] };
     }
     var adv = prizeAdvCount(t, st);
     var elim = N - adv;
-    if (elim <= 0) return [];
-    // 分组阶段：按组内名次分档、递减（组4 > 组5 > …），同档每队相同、合计=总奖金（V1.0.2.67）
-    var gCount = (st.groups && st.groups.length > 1) ? st.groups.length
-      : (parseInt(st.config && st.config.groups, 10) || 1);
-    var gR = null;
-    if (gCount > 1) {
-      try { gR = isGroupedStage(st) ? FT.groupRows(st) : null; } catch (e) { gR = null; }
-      if (!gR || gR.length < 2) {
-        // 草稿（尚未分组）→ 按种子轮转近似（与 autoGroups 同序）
-        gR = [];
-        for (var gi3 = 0; gi3 < gCount; gi3++) gR.push([]);
-        (st.teamIds || []).forEach(function (tid3, ix3) { gR[ix3 % gCount].push({ tid: tid3 }); });
-      }
-    }
+    if (elim <= 0) return { places: [], gp: [] };
+    // 分组阶段：按组内名次分档、递减（组3 > 组4 > …），同档每队相同（V1.0.2.67）。
+    // 本版改为直接产出 gp 档 [{gp,amt}]：发奖按队伍当时的组内名次结算，不再展开成会漂移的全局名次。
+    var gR = gpGroupRows(st);
     if (gR && gR.length > 1) {
       var advSet = {};
       var idxS = t.stages.indexOf(st);
@@ -699,7 +748,7 @@ var UI = (function () {
         try { Stage.previewSrc(t, nxtS).forEach(function (x) { advSet[x] = 1; }); } catch (e) { /* 估算失败走兜底 */ }
       }
       var plAll = FT.placements(st);
-      var tiers = {}; // 组内名次 -> {count, places:[]}
+      var tiers = {}; // 组内名次 -> 该档被淘汰队伍数
       plAll.forEach(function (tid, ix) {
         if (advSet[tid]) return;
         var gp = -1;
@@ -709,22 +758,27 @@ var UI = (function () {
           if (p2 > 0) { gp = p2; break; }
         }
         if (gp < 0) return;
-        var tt = tiers[gp] = tiers[gp] || { count: 0, places: [] };
-        tt.count++;
-        tt.places.push(ix + 1);
+        tiers[gp] = (tiers[gp] || 0) + 1;
       });
       var gps = Object.keys(tiers).map(Number).sort(function (a, b) { return a - b; });
       if (gps.length) {
         var wsum = 0;
-        gps.forEach(function (g3, i3) { wsum += (gps.length - i3) * tiers[g3].count; });
-        var outT = [], accT = 0;
+        gps.forEach(function (g3, i3) { wsum += (gps.length - i3) * tiers[g3]; });
+        var outG = [], accG = 0;
         gps.forEach(function (g3, i3) {
           var perT = wsum ? Math.round(total * (gps.length - i3) / wsum) : 0;
-          tiers[g3].places.forEach(function (pl2) { outT.push({ place: pl2, amt: perT }); accT += perT; });
+          outG.push({ gp: g3, amt: perT });
+          accG += perT * tiers[g3];
         });
-        if (outT.length) outT[outT.length - 1].amt += total - accT; // 末条补差
-        outT.sort(function (a, b) { return a.place - b.place; });
-        return outT;
+        // 残差微调（每队同额）：从末档往前逐档每队 ±k，使 Σ(amt×该档队伍数) 尽量 = total
+        var resG = total - accG, giG = outG.length - 1, stallG = 0;
+        while (resG !== 0 && stallG < outG.length) {
+          var cntG = tiers[outG[giG].gp] || 1;
+          var stepG = resG > 0 ? Math.floor(resG / cntG) : Math.ceil(resG / cntG);
+          if (stepG !== 0) { outG[giG].amt += stepG; resG -= stepG * cntG; stallG = 0; }
+          else { stallG++; giG = giG - 1; if (giG < 0) giG = outG.length - 1; }
+        }
+        return { places: [], gp: outG };
       }
       // 淘汰队伍归档失败 → 走下方均分兜底
     }
@@ -732,11 +786,11 @@ var UI = (function () {
     for (k = 0; k < elim; k++) {
       places.push({ place: adv + 1 + k, amt: k === elim - 1 ? total - per * (elim - 1) : per });
     }
-    return places;
+    return { places: places, gp: [] };
   }
 
-  /* 奖金池二级弹窗内容（total/places 缺省时读 st.prize） */
-  function prizeModalHTML(t, st, total, places) {
+  /* 奖金池二级弹窗内容（total/places/gp 缺省时读 st.prize；gp=组内名次档） */
+  function prizeModalHTML(t, st, total, places, gp) {
     var finalStyle = st.kind === 'final' || t.stages.length === 1;
     // 组数：草稿未分组时按配置推（V1.0.2.67，否则分组下拉不出现）
     var gcntQ = (st.groups && st.groups.length > 1) ? st.groups.length
@@ -751,6 +805,7 @@ var UI = (function () {
     }
     if (total == null) total = st.prize ? st.prize.total : 0;
     if (places == null) places = (st.prize && st.prize.places) || [];
+    if (gp == null) gp = (st.prize && st.prize.gp) || [];
     total = Math.round(Number(total) || 0);
     var html = '<div class="frow"><span class="flabel">总奖金</span>' +
       '<input class="inp num" id="pzTotal" type="number" min="0" value="' + total + '"> 元</div>' +
@@ -759,6 +814,8 @@ var UI = (function () {
       '<p class="hint">' + (finalStyle
         ? '默认比例：冠军25%、亚军10%、季军7%……合计100%；修改总奖金会重新换算'
         : '本阶段只奖励被淘汰（未晋级）的队伍；分组阶段自动按组内名次递减分档') + '</p>' +
+      (gp.length ? '<p class="hint">组内档绑定「组内第N名」，发奖按各队当时的组内名次结算（不随全局名次漂移）；' +
+        '总奖金实时联动只计下方名次行，组内档在保存时按各档当前队伍数计入</p>' : '') +
       // 快捷调整（V1.0.2.67）：区间统一定价 + 分组阶段按组内名次批量定价
       '<div class="pzquick"><span class="dim">快捷</span>' +
       '第 <input class="inp num" id="pzqa" type="number" min="1" placeholder="起"> ~ ' +
@@ -774,11 +831,17 @@ var UI = (function () {
         '<input class="inp num" id="pzqgx" type="number" min="0" placeholder="金额"> 元 ' +
         '<button class="btn-mini" data-act="prize-qgp">应用到该组名次</button>' : '') +
       '</div>';
-    if (!places.length) {
+    if (!places.length && !gp.length) {
       var N = (st.teamIds || []).length;
       var noElim = !finalStyle && (N - prizeAdvCount(t, st)) <= 0;
       html += '<div class="dim">' + (noElim ? '本阶段无淘汰队伍' : '尚未生成：输入总奖金后点自动换算') + '</div>';
     } else {
+      // 组内名次档（绑定身份：发奖按队伍当时组内名次结算）
+      html += gp.map(function (g) {
+        return '<div class="frow"><span class="flabel">组内第' + g.gp + '名（' + pzGpCount(st, g.gp) + '支）每队</span>' +
+          '<input class="inp num" data-pzgp="' + g.gp + '" value="' + g.amt + '"> 元</div>';
+      }).join('');
+      // 全局名次行（与组内档共存；保存时会剔除已被组内档覆盖名次的队伍，避免重复发钱）
       html += places.map(function (p) {
         return '<div class="frow"><span class="flabel">第' + p.place + '名</span>' +
           '<input class="inp num" data-pzplace="' + p.place + '" value="' + p.amt + '"> 元</div>';
@@ -796,6 +859,18 @@ var UI = (function () {
       var amt = Math.round(Number(ins[i].value) || 0);
       if (plc > 0) out.push({ place: plc, amt: amt });
     }
+    return out;
+  }
+  /* 弹窗内组内名次档读取（按 gp 升序） */
+  function pzGpFromDOM() {
+    var out = [];
+    var ins = $('modalBody').querySelectorAll('[data-pzgp]');
+    for (var i = 0; i < ins.length; i++) {
+      var gn = parseInt(ins[i].getAttribute('data-pzgp'), 10);
+      var amt = Math.round(Number(ins[i].value) || 0);
+      if (gn > 0) out.push({ gp: gn, amt: amt });
+    }
+    out.sort(function (a, b) { return a.gp - b.gp; });
     return out;
   }
   function pzSumOf(list) {
@@ -983,7 +1058,7 @@ var UI = (function () {
       '<a class="about-link" href="https://b23.tv/B35VmGK" target="_blank" rel="noopener">【小严23的个人空间-哔哩哔哩】 https://b23.tv/B35VmGK</a>' +
       '</section>' +
       '<section class="panel">' +
-      '<h2>更新日志 <span class="dim">当前版本 Beta V1.0.4.79（Beta 公测阶段）</span></h2>' +
+      '<h2>更新日志 <span class="dim">当前版本 Beta V1.0.6.94（Beta 公测阶段）</span></h2>' +
       '<div class="log">' + log + '</div>' +
       '</section>' +
       '</main>';
@@ -1078,6 +1153,14 @@ var UI = (function () {
         '</div></div>';
     }
 
+    /* 首页二级菜单（默认折叠）：📋 待录分汇总 + 🏆 赛季积分榜收进可展开抽屉 */
+    var ovLabel = pendTotal
+      ? '📋 赛事总览（待录分 ' + pendTotal + ' 场 · 赛季积分）'
+      : '📋 赛事总览（赛季积分）';
+    var ovbar = '<div class="ovbar"><button class="btn ghost" data-act="toggle-overview">' +
+      ovLabel + (showOverview ? ' ▴' : ' ▾') + '</button></div>';
+    var ovBody = showOverview ? '<div class="ovbody">' + pendBar + seasonBoard() + '</div>' : '';
+
     return '<header class="topbar">' +
       '<div class="brand"><span class="logo">◉</span><div><h1>OW 赛事模拟器</h1>' +
       '<div class="sub">本地存储 · 多窗口同步 · 多阶段多赛制</div></div></div>' +
@@ -1090,7 +1173,7 @@ var UI = (function () {
       (list.length ? '<button class="btn" data-act="sample">示例</button>' : '') +
       (list.length ? '<button class="btn ghost danger" data-act="clear-all">清空数据</button>' : '') +
       '</div></header>' +
-      '<main class="wrap">' + pendBar + seasonBoard() + '<section class="grid">' + cards + '</section>' +
+      '<main class="wrap">' + ovbar + ovBody + '<section class="grid">' + cards + '</section>' +
       '<footer class="foot">数据仅保存在本机浏览器 localStorage，不会上传。同一浏览器多开窗口会实时互通。' +
       ' · <a class="foot-link" href="#/about">关于与更新日志</a></footer>' +
       '</main>';
@@ -1251,6 +1334,12 @@ var UI = (function () {
 
     // 配置
     var cfg = st.config, cfgHTML = '';
+    // 败者组分半（仅草稿阶段可设，开赛前定；缺省视为开）
+    var lbSplitOnUI = !(cfg.lbSplit === 0 || cfg.lbSplit === '0' || cfg.lbSplit === false);
+    var lbSplitRow = row('败者组分半', '<select class="sel" data-cfg="lbSplit">' +
+      '<option value="1"' + (lbSplitOnUI ? ' selected' : '') + '>开（默认）</option>' +
+      '<option value="0"' + (lbSplitOnUI ? '' : ' selected') + '>关</option>' +
+      '</select> <span class="hint-inline">开 = 胜者组第1、2轮败者分落败者组不同半区，避免提前内战；关 = 旧版结构</span>');
     if (st.type === 'rr') {
       cfgHTML =
         (st.kind === 'final' ? '' : row('小组数', '<input class="inp num" data-cfg="groups" type="number" min="1" max="16" value="' + (cfg.groups || 1) + '">' +
@@ -1275,10 +1364,12 @@ var UI = (function () {
     } else if (st.type === 'double') {
       // 入场方式（含轮空/直入败者组）已移到「入场方式」行（与预览联动）
       cfgHTML =
+        lbSplitRow +
         row('总决赛重赛', '<label class="ck"><input type="checkbox" data-cfg="grandReset"' + (cfg.grandReset !== false ? ' checked' : '') + '> 败者组冠军赢下首场总决赛时加赛一场</label>') +
         exactCfgHTML(st);
     } else if (st.type === 'triple') {
       cfgHTML =
+        lbSplitRow +
         row('总决赛', '<select class="sel" data-cfg="gfMode">' +
         '<option value="series"' + (cfg.gfMode !== 'single' ? ' selected' : '') + '>按剩余生命（系列赛，最多 4 场）</option>' +
         '<option value="single"' + (cfg.gfMode === 'single' ? ' selected' : '') + '>单场定胜负</option></select>') +
@@ -1650,13 +1741,22 @@ var UI = (function () {
       [15, 'fifteenth', '第15名战（15~16名）']
     ];
     var maxTid = (st.teamIds || []).length;
+    var gL = FT.exactGroupsOf ? FT.exactGroupsOf(st) : null;
+    var perG = false;
+    if (gL) { // 分组：名次按组内计算，禁勾文案按最大组规模提示
+      perG = true;
+      maxTid = 0;
+      gL.forEach(function (g) { if (g.length > maxTid) maxTid = g.length; });
+    }
     RANKS.forEach(function (r) {
       var rank = r[0], key = r[1], label = r[2];
       var ok = !!avail[rank];
       var why = '';
       if (!ok) {
-        if (rank > maxTid) why = '（当前 ' + maxTid + ' 队，无第' + rank + '名）';
-        else why = '（该名次已由赛程直接决定或结构不支持）';
+        if (rank > maxTid) why = perG
+          ? '（每组最多 ' + maxTid + ' 队，无第' + rank + '名）'
+          : '（当前 ' + maxTid + ' 队，无第' + rank + '名）';
+        else why = '（该名次已由赛程直接决定或批次无法拆分）';
       }
       parts.push('<label class="ck' + (ok ? '' : ' off') + '"' +
         (ok ? '' : ' title="' + why + '"') + '><input type="checkbox" data-live="exact.' + key + '"' +
@@ -2954,25 +3054,33 @@ var UI = (function () {
   }
 
   /* ---------- 提前锁定着色（阶段未结束时）：区间推算见 FT.computeLocks ---------- */
-  /* 提前锁定着色（仅在该组未结束时调用） */
+  /* 提前锁定着色（仅在该组未结束时调用）。
+   * V1.0.6.94「至少锁定」层级：轮空 > 晋级 > 败者组 > 附加赛 > 淘汰。
+   * 除淘汰仍为「锁定淘汰」（最坏也出区才红）外，其余各层按「最坏情况落在哪一层」即渲染该层：
+   *   最坏仍在附加赛区内 → 黄（不要求完全锁进区间，可能更好但至少附加赛）；
+   *   最坏仍在晋级区 → 绿；最坏跌出胜者组容量（lbStart）→ 黄绿；最坏在轮空前k → 蓝。 */
   function lockTint(qi, st, gi, i, tid, lk, lkAll, Kall) {
     if (!qi || !lk) return '';
     var K = tableCutPos(qi, st);
-    // 轮空/败者组开局锁定（V1.0.0.52）：保证进入来源前 k → 蓝；保证跌出胜者组容量（名次>w）→ 黄绿
-    // 分组+总排名前N 时用整体名次区间（lkAll/Kall），其余用组内/单池区间
-    if (qi.bye) {
-      var bLk = (Kall != null && lkAll) ? lkAll : lk;
-      if (!qi.bye.lbStart && bLk.worstRank <= qi.bye.k && byeRecipientOn(qi, tid)) return 'ql-bye';
-      if (qi.bye.lbStart && bLk.bestRank > qi.bye.size && byeRecipientOn(qi, tid)) return 'ql-lb';
-    }
-    if (K != null && lk.worstRank <= K) return 'ql-qual';
-    if (qi.playin && lk.bestRank >= qi.playin.from && lk.worstRank <= qi.playin.to) return 'ql-playin';
-    if (K != null && lk.bestRank > K) return 'ql-out';
-    // 分组 + 总排名前N：组内名次不适用 → 按整体名次区间锁定（V1.0.0.52）
-    if (Kall != null && lkAll) {
-      if (lkAll.worstRank <= Kall) return 'ql-qual';
-      if (lkAll.bestRank > Kall) return 'ql-out';
-    }
+    var bLk = (Kall != null && lkAll) ? lkAll : lk; // 分组+总排名前N 用整体名次区间
+    // 轮空：最坏仍在来源前 k → 蓝
+    if (qi.bye && !qi.bye.lbStart && bLk.worstRank <= qi.bye.k && byeRecipientOn(qi, tid)) return 'ql-bye';
+    // 晋级：最坏仍在晋级线内 → 绿（lbStart 阶段晋级区 = 胜者组容量前 w 位）
+    var qualHi = K;
+    if (qi.bye && qi.bye.lbStart && (qualHi == null || qi.bye.size < qualHi)) qualHi = qi.bye.size;
+    if (qualHi != null && lk.worstRank <= qualHi) return 'ql-qual';
+    // 分组+总排名前N 的整体锁定晋级（层级高于败者组/附加赛 → 前移，V1.0.6.94）
+    if (Kall != null && lkAll && lkAll.worstRank <= Kall) return 'ql-qual';
+    // 败者组开局：最坏跌出胜者组容量 → 黄绿（按最坏落点判层）
+    if (qi.bye && qi.bye.lbStart && bLk.worstRank > qi.bye.size) return 'ql-lb';
+    // 附加赛（V1.0.6.94 至少锁定）：最坏仍落在附加赛区 → 黄（旧规则需完全锁进区间，过严）
+    if (qi.playin && lk.worstRank >= qi.playin.from && lk.worstRank <= qi.playin.to) return 'ql-playin';
+    // 淘汰：「锁定淘汰」——最坏情况也出线才红；有附加赛区时须同时跌出晋级线与附加赛区
+    // （最坏名次在 (晋级线, 附加赛起始) 之间 = 两头都够不着 → 确定淘汰；落在附加赛区内则不算）
+    if (K != null && lk.bestRank > K &&
+      (!qi.playin || lk.bestRank < qi.playin.from || lk.bestRank > qi.playin.to)) return 'ql-out';
+    // 分组 + 总排名前N 的整体锁定淘汰
+    if (Kall != null && lkAll && lkAll.bestRank > Kall) return 'ql-out';
     return '';
   }
   /* 单队整体着色（最终结果列表用） */
@@ -2997,6 +3105,15 @@ var UI = (function () {
       if (i < 0) return '';
     }
     return tintFor(qi, st, gi, i, tid, overallTopSet);
+  }
+
+  /* 手动标记（V1.0.6.94）：仅该组未结束时显示；比赛结束后的完全排名（tintFor）自动覆盖手动标记。
+   * 入口在排名编号的二级菜单（rank-menu）里，与同分裁决并列（用户要求不放队名旁）。 */
+  function manualTint(st, tid) {
+    if (!st || !st.marks) return '';
+    var mk = st.marks[tid];
+    if (!mk) return '';
+    return { qual: 'ql-qual', out: 'ql-out', playin: 'ql-playin', bye: 'ql-bye', lb: 'ql-lb' }[mk] || '';
   }
 
   /* 淘汰赛「晋级线」场次：赢下即确保门票（结构模拟双方最差名次 ≤ 门票数） */
@@ -3185,10 +3302,10 @@ var UI = (function () {
           var flags = cutFlags(qi, st, gi, i, row0);
           var tint = gDone
             ? tintFor(qi, st, gi, i, r.tid, overallTopSet)
-            : lockTint(qi, st, gi, i, r.tid, locks && locks[r.tid],
-                locksAll && locksAll[r.tid], groupedTopN ? qi.cut.n : null);
+            : (manualTint(st, r.tid) || lockTint(qi, st, gi, i, r.tid, locks && locks[r.tid],
+                locksAll && locksAll[r.tid], groupedTopN ? qi.cut.n : null));
           var cells =
-            '<td class="tbrk" data-act="tb-card" data-tbl="' + tblIdx + '" data-i="' + i + '" title="同分裁决">' + (i + 1) + '</td>' +
+            '<td class="tbrk" data-act="rank-menu" data-tbl="' + tblIdx + '" data-i="' + i + '" title="菜单：同分裁决 / 手动标记">' + (i + 1) + '</td>' +
             '<td class="l">' + teamLink(r.tid, esc(tm ? tm.name : '—')) + '</td>' +
             '<td>' + r.w + '</td><td>' + r.l + '</td><td>' + (r.d || 0) + '</td>' +
             (showPts ? '<td><b>' + r.pts + '</b></td>' : '') +
@@ -3223,10 +3340,10 @@ var UI = (function () {
         var flags = cutFlags(qi, st, gi, i, row0);
         var tint = gDone
           ? tintFor(qi, st, gi, i, r.tid, overallTopSet)
-          : lockTint(qi, st, gi, i, r.tid, locks && locks[r.tid],
-              locksAll && locksAll[r.tid], groupedTopN ? qi.cut.n : null);
+          : (manualTint(st, r.tid) || lockTint(qi, st, gi, i, r.tid, locks && locks[r.tid],
+              locksAll && locksAll[r.tid], groupedTopN ? qi.cut.n : null));
         var cells =
-          '<td class="tbrk" data-act="tb-card" data-tbl="' + tblIdx + '" data-i="' + i + '" title="同分裁决">' + (i + 1) + '</td>' +
+          '<td class="tbrk" data-act="rank-menu" data-tbl="' + tblIdx + '" data-i="' + i + '" title="菜单：同分裁决 / 手动标记">' + (i + 1) + '</td>' +
           '<td class="l">' + teamLink(r.tid, esc(tm ? tm.name : '—')) + (r.bye ? ' <span class="dim">（轮空过）</span>' : '') + '</td>' +
           '<td>' + (r.d ? r.w + '-' + r.d + '-' + r.l : r.w + '-' + r.l) + '</td>' +
           (showPts ? '<td><b>' + r.pts + '</b></td>' : '') +
@@ -3784,6 +3901,10 @@ var UI = (function () {
           showTrend = !showTrend;
           render();
           break;
+        case 'toggle-overview': // 📋 首页赛事总览折叠抽屉（待录分 + 赛季积分榜）
+          showOverview = !showOverview;
+          render();
+          break;
         case 'group-view': {
           var gSel = el.getAttribute('data-g');
           viewGroup = (!gSel || gSel === 'all') ? null : parseInt(gSel, 10);
@@ -3796,21 +3917,75 @@ var UI = (function () {
           var tcTm = tcTid && CT ? findTeam(CT, tcTid) : null;
           if (!tcTm) break;
           var tc = careerStats(tcTm.name);
-          openModal('生涯战绩 · ' + esc(tcTm.name), teamCardBody(tc, ctFixturesHTML(tcTid)), null, '关闭');
+          openModal('生涯战绩 · ' + esc(tcTm.name), teamCardBody(tc, ctFixturesHTML(tcTid)), null, '关闭', 'modal-wide');
           break;
         }
         case 'team-name': { // 赛季积分榜 → 生涯卡（V1.0.1.64）
           var tnName = el.getAttribute('data-name');
           if (!tnName) break;
-          openModal('生涯战绩 · ' + esc(tnName), teamCardBody(careerStats(tnName)), null, '关闭');
+          openModal('生涯战绩 · ' + esc(tnName), teamCardBody(careerStats(tnName)), null, '关闭', 'modal-wide');
           break;
         }
-        case 'tb-card': { // 同分裁决卡（V1.0.1.64）
+        case 'rank-menu': { // 名次号二级菜单：同分裁决 / 手动标记（V1.0.6.94）
+          var rmTbl = parseInt(el.getAttribute('data-tbl'), 10) || 0;
+          var rmI = parseInt(el.getAttribute('data-i'), 10);
+          var rmC = standCards[rmTbl];
+          if (!rmC || isNaN(rmI) || !rmC.rows[rmI]) break;
+          var rmRow = rmC.rows[rmI];
+          var rmTm = findTeam(t, rmRow.tid);
+          var rmMk = (st && st.marks && st.marks[rmRow.tid]) || '';
+          var rmMkLbl = { qual: '晋级（绿）', playin: '附加赛（黄）', out: '淘汰（红）',
+            bye: '轮空（蓝）', lb: '败者组（黄绿）' }[rmMk] || '';
+          openModal('第 ' + (rmI + 1) + ' 名 · ' + esc(rmTm ? rmTm.name : '—'),
+            '<button class="btn" data-act="tb-open" data-tbl="' + rmTbl + '" data-i="' + rmI +
+            '" style="display:block;width:100%;margin:6px 0">⚖ 同分裁决（与上一名逐条对比）</button>' +
+            '<button class="btn" data-act="mark-menu" data-tid="' + rmRow.tid +
+            '" style="display:block;width:100%;margin:6px 0">🖊 手动标记' +
+            (rmMkLbl ? '（当前：' + rmMkLbl + '）' : '') + '</button>',
+            null, '关闭');
+          break;
+        }
+        case 'tb-open': { // 同分裁决卡（V1.0.1.64，自名次菜单进入）
           var tbTbl = parseInt(el.getAttribute('data-tbl'), 10) || 0;
           var tbI = parseInt(el.getAttribute('data-i'), 10);
           var tbC = standCards[tbTbl];
           if (!tbC || isNaN(tbI) || tbC.rows.length < 2) break;
           openModal('⚖️ 同分裁决 · ' + esc(tbC.title), tbCardHTML(tbC, tbI), null, '关闭');
+          break;
+        }
+        case 'mark-menu': { // 手动标记二级菜单（V1.0.6.94）
+          if (!t || !st) break;
+          var mkTid = el.getAttribute('data-tid');
+          var mkTm = findTeam(t, mkTid);
+          var mkCur = (st.marks || {})[mkTid] || '';
+          var MKOPTS = [['qual', '晋级（绿）'], ['playin', '附加赛（黄）'], ['out', '淘汰（红）'],
+            ['bye', '轮空（蓝）'], ['lb', '败者组（黄绿）']];
+          var mkBtns = MKOPTS.map(function (o) {
+            return '<button class="btn' + (mkCur === o[0] ? ' primary' : '') + '" data-act="mark-set" data-tid="' +
+              mkTid + '" data-mk="' + o[0] + '" style="display:block;width:100%;margin:6px 0">' +
+              o[1] + (mkCur === o[0] ? ' ✓' : '') + '</button>';
+          }).join('');
+          openModal('手动标记 · ' + esc(mkTm ? mkTm.name : '—'),
+            '<p class="hint">仅在该组未结束时显示；比赛结束后的完全排名渲染会自动覆盖手动标记。</p>' + mkBtns +
+            '<button class="btn ghost danger" data-act="mark-set" data-tid="' + mkTid +
+            '" data-mk="" style="display:block;width:100%;margin:6px 0">清除标记</button>',
+            null, '关闭');
+          break;
+        }
+        case 'mark-set': {
+          if (!st) break;
+          var mst = el.getAttribute('data-tid');
+          var mv = el.getAttribute('data-mk');
+          if (mv) {
+            if (!st.marks) st.marks = {};
+            st.marks[mst] = mv;
+          } else if (st.marks) {
+            delete st.marks[mst];
+            if (!Object.keys(st.marks).length) delete st.marks;
+          }
+          closeModal();
+          save(); render();
+          toast(mv ? '已手动标记' : '已清除手动标记');
           break;
         }
         case 'jump-match': { // 逐轮比分格 → 该场明细弹窗（V1.0.3.72）
@@ -3865,10 +4040,43 @@ var UI = (function () {
               var amt = Math.round(Number(inp.value) || 0);
               if (plc > 0 && amt > 0) pzList.push({ place: plc, amt: amt });
             });
-            // 总奖金 = Σ 各名次（V1.0.2.67 联动）
+            var gpList = [];
+            root.querySelectorAll('[data-pzgp]').forEach(function (inp) {
+              var gn = parseInt(inp.getAttribute('data-pzgp'), 10);
+              var amtG = Math.round(Number(inp.value) || 0);
+              if (gn > 0 && amtG > 0) gpList.push({ gp: gn, amt: amtG });
+            });
+            gpList.sort(function (a, b) { return a.gp - b.gp; });
+            // 分组阶段：剔除「当前已被组内档覆盖队伍」的全局名次，避免同一队重复发钱
+            if (gpList.length) {
+              var gRowsS = gpGroupRows(st);
+              var plAllS = null;
+              try { plAllS = FT.placements(st); } catch (e) { plAllS = null; }
+              if (gRowsS && plAllS) {
+                pzList = pzList.filter(function (p) {
+                  var tidP = plAllS[p.place - 1];
+                  if (!tidP) return true;
+                  var grk = 0;
+                  gRowsS.forEach(function (gr) {
+                    gr.forEach(function (rw, ix) { if (rw.tid === tidP) grk = ix + 1; });
+                  });
+                  if (!grk) return true;
+                  for (var giS = 0; giS < gpList.length; giS++) {
+                    if (gpList[giS].gp === grk) return false;
+                  }
+                  return true;
+                });
+              }
+            }
+            // 总奖金 = Σ剩余全局名次 + Σ(组内档 × 该档当前队伍数)
             var pzSumSave = pzSumOf(pzList);
-            if (!pzList.length) delete st.prize;
-            else st.prize = { total: pzSumSave, places: pzList };
+            gpList.forEach(function (g) { pzSumSave += g.amt * pzGpCount(st, g.gp); });
+            if (!pzList.length && !gpList.length) delete st.prize;
+            else {
+              st.prize = { total: pzSumSave };
+              if (pzList.length) st.prize.places = pzList;
+              if (gpList.length) st.prize.gp = gpList;
+            }
             save(); render();
           }, '保存');
           break;
@@ -3887,44 +4095,30 @@ var UI = (function () {
             if (hitQ) hitQ.amt = qaX; else qList.push({ place: qp, amt: qaX });
           }
           qList.sort(function (a, b) { return a.place - b.place; });
-          $('modalBody').innerHTML = prizeModalHTML(t, st, pzSumOf(qList), qList);
+          $('modalBody').innerHTML = prizeModalHTML(t, st, pzSumOf(qList), qList, pzGpFromDOM());
           break;
         }
-        case 'prize-qgp': { // 快捷：按组内名次给全部同名次队伍定价（分组阶段，V1.0.2.67）
+        case 'prize-qgp': { // 快捷：按组内名次批量定价 → 写 gp 档（绑定组内名次身份，不写全局名次）
           if (!t || !st) break;
           var qgN = parseInt(($('modalBody').querySelector('#pzqg') || { value: '' }).value, 10);
           var qgX = Math.round(Number(($('modalBody').querySelector('#pzqgx') || { value: '' }).value) || 0);
           if (!qgN || qgX <= 0) { toast('请选择组内名次与每队金额', false); break; }
-          var qgList = pzPlacesFromDOM();
-          var qgRows = null;
-          try { qgRows = FT.groupRows(st); } catch (e) { qgRows = null; }
-          if (!qgRows || qgRows.length < 2) {
-            // 草稿（未分组）→ 按种子轮转近似（与 autoSplitPrize 同序）
-            var gcntQ2 = parseInt(st.config && st.config.groups, 10) || 1;
-            if (gcntQ2 > 1) {
-              qgRows = [];
-              for (var gq3 = 0; gq3 < gcntQ2; gq3++) qgRows.push([]);
-              (st.teamIds || []).forEach(function (tidq, ixq) { qgRows[ixq % gcntQ2].push({ tid: tidq }); });
-            } else qgRows = [];
-          }
-          var qgPl = FT.placements(st);
-          qgRows.forEach(function (gr2) {
-            var row2 = gr2[qgN - 1];
-            if (!row2) return;
-            var pl2 = qgPl.indexOf(row2.tid) + 1;
-            if (pl2 <= 0) return;
-            var hitG = null;
-            qgList.forEach(function (x) { if (x.place === pl2) hitG = x; });
-            if (hitG) hitG.amt = qgX; else qgList.push({ place: pl2, amt: qgX });
-          });
-          qgList.sort(function (a, b) { return a.place - b.place; });
-          $('modalBody').innerHTML = prizeModalHTML(t, st, pzSumOf(qgList), qgList);
+          var qgGp = pzGpFromDOM();
+          var hitGp = null;
+          qgGp.forEach(function (x) { if (x.gp === qgN) hitGp = x; });
+          if (hitGp) hitGp.amt = qgX; else qgGp.push({ gp: qgN, amt: qgX }); // 同 gp 覆盖更新
+          qgGp.sort(function (a, b) { return a.gp - b.gp; });
+          var qgPlc = pzPlacesFromDOM();
+          var qgTIn = $('modalBody').querySelector('#pzTotal');
+          var qgTot = qgTIn ? Math.round(Number(qgTIn.value) || 0) : pzSumOf(qgPlc);
+          $('modalBody').innerHTML = prizeModalHTML(t, st, qgTot, qgPlc, qgGp);
           break;
         }
         case 'prize-auto': {
           var pzIn = $('modalBody').querySelector('#pzTotal');
           var pzT = pzIn ? Math.round(Number(pzIn.value) || 0) : 0;
-          $('modalBody').innerHTML = prizeModalHTML(t, st, pzT, autoSplitPrize(t, st, pzT));
+          var pzSpA = autoSplitPrize(t, st, pzT);
+          $('modalBody').innerHTML = prizeModalHTML(t, st, pzT, pzSpA.places, pzSpA.gp);
           break;
         }
         case 'round-view': {
@@ -4008,6 +4202,7 @@ var UI = (function () {
             dupNt.stages = JSON.parse(JSON.stringify(dupSrc.stages)).map(function (s2) {
               s2.status = 'draft';
               s2.matches = [];
+              delete s2.marks; // 模板不带手动标记（V1.0.6.94）
               return s2;
             });
             Store.save();
@@ -4302,6 +4497,7 @@ var UI = (function () {
 
         case 'stage-reset':
           confirmModal('重置赛程', '将清空本阶段全部比分并回到配置状态（队伍与设置保留）。继续？', function () {
+            delete st.marks; // 手动标记随赛程重置（V1.0.6.94）
             Stage.reset(t, st); save(); render();
           });
           break;
@@ -4569,17 +4765,25 @@ var UI = (function () {
       if (el.hasAttribute('data-prize-total')) {
         var pzTot2 = Math.round(Number(el.value) || 0);
         if (pzTot2 <= 0) delete st.prize;
-        else st.prize = { total: pzTot2, places: autoSplitPrize(t, st, pzTot2) };
+        else {
+          var pzSp2 = autoSplitPrize(t, st, pzTot2);
+          st.prize = { total: pzTot2 };
+          if (pzSp2.places.length) st.prize.places = pzSp2.places;
+          if (pzSp2.gp.length) st.prize.gp = pzSp2.gp;
+        }
         save(); render();
         return;
       }
       // 奖金池弹窗内修改总奖金 → 立即按新总额重算名次金额（重绘弹窗，不关闭、不动 modalCb）
       if (el.id === 'pzTotal') {
         var pzT3 = Math.round(Number(el.value) || 0);
-        $('modalBody').innerHTML = prizeModalHTML(t, st, pzT3, autoSplitPrize(t, st, pzT3));
+        var pzSp3 = autoSplitPrize(t, st, pzT3);
+        $('modalBody').innerHTML = prizeModalHTML(t, st, pzT3, pzSp3.places, pzSp3.gp);
         return;
       }
-      // 名次金额改动 → 总奖金实时 = Σ 各名次（V1.0.2.67 联动）
+      // 组内档金额改动：无需联动（保存时按各档当前队伍数统一计入总奖金）
+      if (el.hasAttribute('data-pzgp')) return;
+      // 名次金额改动 → 总奖金实时 = Σ 各名次（V1.0.2.67 联动；仅计名次行，组内档另计）
       if (el.hasAttribute('data-pzplace')) {
         var pzSumLive = pzSumOf(pzPlacesFromDOM());
         var pzTotLive = $('modalBody').querySelector('#pzTotal');
@@ -4590,8 +4794,8 @@ var UI = (function () {
       if (el.hasAttribute('data-live')) {
         var key = el.getAttribute('data-live');
         var next = el.type === 'checkbox' ? el.checked : el.value;
-        // 精确排名（第5名战 / 第7名战）：只重建名次战
-        if (key === 'exact.fifth' || key === 'exact.seventh') {
+        // 精确排名（第5~15名战全部 6 个键一致生效）：只重建名次战，主赛程与比分不动
+        if (key.indexOf('exact.') === 0) {
           var exField = key.replace('exact.', '');
           var exCur = !!(st.config.exact && st.config.exact[exField]);
           if (next === exCur) return;
@@ -4744,6 +4948,7 @@ var UI = (function () {
         var v = el.type === 'checkbox' ? el.checked
           : (el.type === 'number' ? (parseInt(el.value, 10) || 1) : el.value);
         st.config[key] = v;
+        if (key === 'lbSplit') st.config.lbSplit = (v === '0' || v === 0) ? 0 : 1; // 0/1 数字化
         if (key === 'groups') st.groups = null;
         if (key === 'winPts') {
           var wp = parseInt(v, 10);
@@ -4756,7 +4961,7 @@ var UI = (function () {
         if (key === 'rounds') st.config.rounds = parseInt(v, 10) || 1;
         if (key === 'rankBy') st.manualOrder = null;
         save();
-        if (key === 'groups' || key === 'startMode' || key === 'byeFrom' || key === 'mapPtsMode' ||
+        if (key === 'groups' || key === 'startMode' || key === 'lbSplit' || key === 'byeFrom' || key === 'mapPtsMode' ||
           key === 'winPts' || key === 'drawPts' || key === 'mapWinPts' || key === 'mapDrawPts' || key === 'byePts' ||
           key === 'rankBy' || key === 'tiebreak') {
           render(); // 积分规则/入场方式/排名依据变更 → 备注与预览实时刷新（rankBy/tiebreak 影响积分列与直接对话，V1.0.0.52）
@@ -4825,11 +5030,21 @@ var UI = (function () {
     });
     $('modalCancel').addEventListener('click', closeModal);
     // 录分键盘流（V1.0.4.79）：Enter 提交、方向键切比分框（不自动跳，兼容两位数）
+    // V1.0.6.94：+/- 键快捷增减每盘明细分组
     $('modalBody').addEventListener('keydown', function (e) {
       if (!scoreDraft || e.isComposing) return;
       if (e.key === 'Enter') {
         e.preventDefault();
         $('modalOk').click();
+        return;
+      }
+      if (e.key === '+' || e.key === '=' || e.key === '-' || e.key === '_') {
+        var dirC = (e.key === '+' || e.key === '=') ? '1' : '-1';
+        var colBtn = $('modalBody').querySelector('[data-act="sc-col"][data-dir="' + dirC + '"]');
+        if (colBtn && !colBtn.disabled) {
+          e.preventDefault();
+          colBtn.click();
+        }
         return;
       }
       var dirs = { ArrowLeft: 'left', ArrowRight: 'right', ArrowUp: 'up', ArrowDown: 'down' };
@@ -4844,5 +5059,5 @@ var UI = (function () {
     render();
   }
 
-  return { init: init, render: render, toast: toast, _export: { build: buildExportSVG, png: exportPNG, report: buildReport } };
+  return { init: init, render: render, toast: toast, _export: { build: buildExportSVG, png: exportPNG, report: buildReport, lock: lockTint, tint: tintFor } };
 })();
