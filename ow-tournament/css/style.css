@@ -305,6 +305,14 @@ tr.cut-bye.cut-qual td, tr.cut-pi.cut-qual td { border-bottom-color: rgba(87, 22
 .matchlist .mtch { position: relative; }
 .matchlist .mtch:hover { z-index: 3; }
 .matchlist .mok { z-index: 4; }
+/* 精确排名赛区：按名次战分组、轮次分列（V1.0.6.94 重构） */
+.exstage { margin-top: 12px; }
+.exstage-h { font-size: 13px; font-weight: 600; color: var(--dim); margin-bottom: 8px; }
+.exrounds { display: flex; align-items: flex-start; gap: 10px; overflow-x: auto; padding-bottom: 6px; }
+.excol { flex: 0 0 auto; }
+.excol-h { font-size: 11px; color: var(--dim); text-align: center; margin-bottom: 6px; }
+.exarrow { flex: 0 0 auto; align-self: center; padding-top: 24px; color: var(--dim); font-size: 18px; }
+.matchlist.col { flex-direction: column; flex-wrap: nowrap; gap: 30px; padding-right: 0; }
 
 /* 最终阶段总排名 */
 .plbox.overall { border-color: var(--accent); }
