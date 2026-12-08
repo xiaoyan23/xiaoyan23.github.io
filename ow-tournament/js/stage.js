@@ -163,14 +163,22 @@ var Stage = (function () {
     return out;
   }
 
-  /* 下一个节点：子阶段 → 该块之后的节点；普通阶段 → nodeSeq 里的下一个（可能是一个块） */
+  /* 下一个节点：子阶段 → 该块之后的节点；普通阶段 → nodeSeq 里的下一个（可能是一个块）。
+     串联块（kind='playin'，§9 附加赛大阶段）：非末子阶段的下一节点 = 下一子阶段
+     （{type:'stage', st:下一子}）；末子 → 块之后的节点（原逻辑不变）。 */
   function nextNodeOf(t, st) {
     var seq = nodeSeq(t), idx = -1;
     for (var i = 0; i < seq.length; i++) {
       var n = seq[i];
       if (n.type === 'stage' ? n.st === st : n.stages.indexOf(st) >= 0) { idx = i; break; }
     }
-    return idx < 0 ? null : (seq[idx + 1] || null);
+    if (idx < 0) return null;
+    var cur = seq[idx];
+    if (cur.type === 'block' && cur.blk.kind === 'playin') {
+      var si = cur.stages.indexOf(st);
+      if (si >= 0 && si < cur.stages.length - 1) return { type: 'stage', st: cur.stages[si + 1] };
+    }
+    return seq[idx + 1] || null;
   }
 
   /* ---------- quota 来源（§3）：按 items 顺序拼接去重，顺序即签位序 ----------
@@ -302,15 +310,17 @@ var Stage = (function () {
     return rows.map(function (r) { return r.tid; });
   }
 
-  /* 创建大阶段：def = {name, kind:'group'|'lcq', src, split, subs:[{name,type,config,…}]}
+  /* 创建大阶段：def = {name, kind:'group'|'lcq'|'playin', src, split, subs:[{name,type,config,…}]}
      生成块 + 按 subs 逐个创建真实子阶段（连续追加、带 blockId、src=null=块分配；
-     内部附加赛子阶段由 subs[i].src 显式给出，如 quota）。返回 block。
+     内部附加赛子阶段由 subs[i].src 显式给出，如 quota）。kind='playin'（§9 串联块）：
+     子阶段串联执行，subs[i].src 可用 '$subN' 占位符指名第 N 个子阶段（创建后自动解析为真实 id），
+     blk.exitN = 块出口（末子前 K 名，默认 2，下一阶段来源骨架用）。返回 block。
      基础校验：subs≥1、lcq 每赛事唯一。 */
   function createBlock(t, def) {
     def = def || {};
     var subs = def.subs || [];
     if (!Array.isArray(subs) || subs.length < 1) throw new Error('大阶段至少需要 1 个子阶段');
-    var kind = def.kind === 'lcq' ? 'lcq' : 'group';
+    var kind = def.kind === 'lcq' ? 'lcq' : (def.kind === 'playin' ? 'playin' : 'group');
     if (kind === 'lcq') {
       var has = blocksOf(t).some(function (b) { return b.kind === 'lcq'; });
       if (has) throw new Error('每个赛事只能有一个 LCQ');
@@ -323,6 +333,7 @@ var Stage = (function () {
       split: def.split === 'snake' ? 'snake' : 'seed-order',
       stageIds: []
     };
+    if (kind === 'playin') blk.exitN = UT.clamp(parseInt(def.exitN, 10) || 2, 1, 64); // 块出口 = 末子前 K 名
     if (!Array.isArray(t.blocks)) t.blocks = [];
     t.blocks.push(blk);
     subs.forEach(function (sd) {
@@ -333,6 +344,18 @@ var Stage = (function () {
       }, undefined, true); // noSrc：块分配，不走来源
       st.blockId = blk.id;
       blk.stageIds.push(st.id);
+    });
+    // '$subN' 占位符 → 真实子阶段 id（串联块：后一个子阶段的 quota 指向前一子阶段，创建时才知道 id）
+    blk.stageIds.forEach(function (sidN) {
+      var stN = null;
+      for (var jN = 0; jN < t.stages.length; jN++) if (t.stages[jN].id === sidN) { stN = t.stages[jN]; break; }
+      if (!stN || !stN.src || !Array.isArray(stN.src.items)) return;
+      stN.src.items.forEach(function (itN) {
+        if (itN && typeof itN.sid === 'string' && itN.sid.indexOf('$sub') === 0) {
+          var tgtN = blk.stageIds[parseInt(itN.sid.slice(4), 10)];
+          if (tgtN) itN.sid = tgtN;
+        }
+      });
     });
     return blk;
   }
@@ -367,7 +390,10 @@ var Stage = (function () {
   function blockSrcTeams(t, blk) {
     var src = (blk && blk.src) || { mode: 'all' };
     var mode = src.mode || 'all';
-    if (mode === 'all') return t.teams.map(function (x) { return x.id; });
+    if (mode === 'all') {
+      var asub = stagesOfBlock(t, blk.id);
+      return entryFilterAll(t, asub[0] || null); // 块填充按块起始子阶段下标过滤 entry
+    }
     if (mode === 'eliminated') return collectEliminated(t, blk, true);
     if (mode === 'topN' || mode === 'rankRange') {
       var seq = nodeSeq(t), bi = -1, i;
@@ -413,6 +439,19 @@ var Stage = (function () {
         }
       });
     }
+    // entry === 子阶段的队伍：块分配之外按出场阶段并入该子阶段（DESIGN §5，全局种子序）
+    var seedIdxE = {};
+    t.teams.forEach(function (x, xi) { seedIdxE[x.id] = xi; });
+    subs.forEach(function (sE) {
+      if (sE.status !== 'draft') return;
+      var extraE = t.teams.filter(function (x) {
+        return x.entry === sE.id && (sE.teamIds || []).indexOf(x.id) < 0;
+      });
+      if (!extraE.length) return;
+      sE.teamIds = (sE.teamIds || []).concat(extraE.map(function (x) { return x.id; }))
+        .sort(function (a, b) { return (seedIdxE[a] || 0) - (seedIdxE[b] || 0); });
+      sE.groups = null;
+    });
     var started = [];
     subs.forEach(function (s) {
       if (s.status !== 'draft') return;
@@ -470,6 +509,7 @@ var Stage = (function () {
       var got;
       try {
         got = st.src.mode === 'quota' ? computeQuota(t, st, true) : collectEliminated(t, st, true);
+        got = applyRights(t, st, entryMerge(t, st, got), true); // 末段：复活权利（fromSid 未结束 → 中文错误）
       } catch (e) {
         if (soft) return st.teamIds; // 创建路径不打断（同旧模式「来源未就绪」）
         throw e;
@@ -481,35 +521,185 @@ var Stage = (function () {
     var prev = prevStage(t, st);
     if (!prev) {
       if (st.src.mode === 'manual') return st.teamIds;
-      st.teamIds = t.teams.map(function (x) { return x.id; });
+      st.teamIds = entryFilterAll(t, st);
       return st.teamIds;
     }
     if (prev.status !== 'done') return st.teamIds; // 上一阶段还没打完
+    if (st.src.mode !== 'manual') {
+      var rIss = rightsIssue(t, st); // 复活权利：fromSid 阶段必须已结束
+      if (rIss) {
+        if (!soft) throw new Error(rIss); // 带阶段名的中文错误（应用路径）
+        return st.teamIds; // soft：权利未就绪 → 整段不打断、留待正式应用
+      }
+    }
     var next = computeSrc(t, st, prev);
     if (next) st.teamIds = next;
     st.groups = null; // 队伍变了，小组重新分配
     return st.teamIds;
   }
 
+  /* ---------- 队伍出场阶段 entry（DESIGN §5） ----------
+     team.entry = <stageId>：该队从该阶段起参赛，之前完全不参赛（不占签位、不进榜单）。
+     比较一律用 t.stages 扁平下标：无 entry（旧赛事）→ 0；entry 指向大阶段 id → 其首个子阶段下标；
+     entry 指向已删除阶段 → 0（按默认处理）。旧赛事恒为 0，行为逐字节不变。 */
+  function entryIdxOf(t, tm) {
+    if (!tm || !tm.entry) return 0;
+    for (var i = 0; i < t.stages.length; i++) if (t.stages[i].id === tm.entry) return i;
+    var esub = stagesOfBlock(t, tm.entry); // entry 指向大阶段 id → 取首个子阶段
+    if (esub.length) {
+      var j = t.stages.indexOf(esub[0]);
+      if (j >= 0) return j;
+    }
+    return 0;
+  }
+
+  /* all 来源过滤：只留 entry ≤ 本阶段下标的队伍（保持 t.teams 全局种子序）。
+     st 缺失/不在 t.stages 中 → 原样返回全部（兜底，不改变旧行为）。 */
+  function entryFilterAll(t, st) {
+    var ids = t.teams.map(function (x) { return x.id; });
+    var si = st ? t.stages.indexOf(st) : -1;
+    if (si < 0) return ids;
+    return t.teams.filter(function (x) { return entryIdxOf(t, x) <= si; })
+      .map(function (x) { return x.id; });
+  }
+
+  /* 来源类合并：把 entry === 本阶段的队伍并入来源结果；有实际并入者时按全局种子序
+     （t.teams 顺序）整体合并排序（DESIGN §5）。无并入者 → 原样返回 ids，
+     旧赛事（无 entry）逐字节不变。ids 为 null/缺 st 时原样返回。 */
+  function entryMerge(t, st, ids) {
+    if (!ids || !st) return ids;
+    var seen = {}, joiner = false;
+    ids.forEach(function (id) { seen[id] = 1; });
+    t.teams.forEach(function (x) {
+      if (x.entry === st.id && !seen[x.id]) { seen[x.id] = 1; joiner = true; }
+    });
+    if (!joiner) return ids;
+    var out = [], inTeams = {};
+    t.teams.forEach(function (x) { inTeams[x.id] = 1; if (seen[x.id]) out.push(x.id); });
+    ids.forEach(function (id) { if (!inTeams[id]) out.push(id); }); // 兜底：来源里不在名册的 id 保序放末尾
+    return out;
+  }
+
+  /* ---------- 可选额外权利（复活牌，DESIGN §8） ----------
+     st.rights = [{fromSid, n, perGroup}]：fromSid 阶段前 N 名里没拿到常规名额的队伍，
+     挤占本阶段常规末位——总票数不变、持牌者垫底种子、冠先亚后；U=0（都进了常规）完全不变。
+     旧赛事无 rights 字段 → applyRights 逐字节原样返回 F。 */
+  function stageById(t, sid) {
+    for (var i = 0; i < t.stages.length; i++) if (t.stages[i].id === sid) return t.stages[i];
+    return null;
+  }
+
+  /* 权利就绪检查：返回中文错误串（无权利/已就绪 → null）；apply 据此 throw，soft/预览据此跳过 */
+  function rightsIssue(t, st) {
+    var rs = st && st.rights;
+    if (!Array.isArray(rs) || !rs.length) return null;
+    for (var i = 0; i < rs.length; i++) {
+      var r = rs[i];
+      if (!r || !r.fromSid) continue;
+      var s = stageById(t, r.fromSid);
+      if (!s) return '复活权利引用了不存在的阶段（' + st.name + '）';
+      if (s.status !== 'done') return '复活权利来源阶段「' + s.name + '」尚未结束，「' + st.name + '」无法开始';
+    }
+    return null;
+  }
+
+  /* 持牌者 = fromSid 阶段前 N 名（按名次序 = 冠先亚后）：perGroup → 分组行每组前 n 按组交错
+     （1A,1B…2A,2B…），否则/分组行不可用 → placements 前 n。返回 [{tid, rank, g}]（g=-1 单池）；
+     引用坏阶段 → null。估算安全：取名次失败按 []，预览渲染路径绝不抛错。 */
+  function rightsHolders(t, r) {
+    var s = stageById(t, r.fromSid);
+    if (!s) return null;
+    var n = UT.clamp(parseInt(r.n, 10) || 1, 1, 64);
+    var out = [];
+    if (r.perGroup) {
+      var rows = null;
+      try { rows = FT.groupRows(s); } catch (e) { rows = null; }
+      if (!rows || rows.length < 2) { try { rows = estGroupRows(s); } catch (e2) { rows = null; } }
+      if (rows && rows.length > 1) {
+        for (var rk = 1; rk <= n; rk++) {
+          for (var g = 0; g < rows.length; g++) {
+            var row = rows[g] && rows[g][rk - 1];
+            if (row && row.tid) out.push({ tid: row.tid, rank: rk, g: g });
+          }
+        }
+      }
+    }
+    if (!out.length) {
+      var pl = [];
+      try { pl = FT.placements(s) || []; } catch (e3) { pl = []; }
+      pl.slice(0, n).forEach(function (tid, i) { if (tid) out.push({ tid: tid, rank: i + 1, g: -1 }); });
+    }
+    return out;
+  }
+
+  /* 权利应用（§8 步骤 4）：strict=true → 先校验 fromSid 阶段全部 done（否则抛带阶段名的中文错误）；
+     strict=false → 估算口径（预览）。多条按配置顺序处理；无 rights → F 原样返回。 */
+  function applyRights(t, st, F, strict) {
+    var rs = st && st.rights;
+    if (!Array.isArray(rs) || !rs.length) return F;
+    if (strict) { var iss = rightsIssue(t, st); if (iss) throw new Error(iss); }
+    if (!F) return F;
+    var out = F;
+    for (var i = 0; i < rs.length; i++) {
+      var r = rs[i];
+      if (!r || !r.fromSid) continue;
+      var holders = rightsHolders(t, r);
+      if (!holders || !holders.length) continue;
+      var seen = {};
+      out.forEach(function (x) { seen[x] = 1; });
+      var users = [];
+      holders.forEach(function (h) { if (!seen[h.tid]) { seen[h.tid] = 1; users.push(h.tid); } });
+      if (!users.length) continue; // U=0：持牌者都进了常规名额 → 完全不变
+      out = out.slice(0, Math.max(0, out.length - users.length)).concat(users);
+    }
+    return out;
+  }
+
+  /* 复活席位标注（ui.buildOrgLabels）：相对常规名单 F 的持牌者 → [{tid, name, rank, g}] */
+  function rightsUsers(t, st, F) {
+    var rs = st && st.rights;
+    if (!Array.isArray(rs) || !rs.length || !F) return [];
+    var out = [], seen = {};
+    F.forEach(function (x) { seen[x] = 1; });
+    for (var i = 0; i < rs.length; i++) {
+      var r = rs[i];
+      if (!r || !r.fromSid) continue;
+      var holders = rightsHolders(t, r);
+      if (!holders) continue;
+      var s = stageById(t, r.fromSid);
+      var nm = s ? s.name : '来源阶段';
+      for (var h = 0; h < holders.length; h++) {
+        var hd = holders[h];
+        if (!hd.tid || seen[hd.tid]) continue;
+        seen[hd.tid] = 1;
+        out.push({ tid: hd.tid, name: nm, rank: hd.rank, g: hd.g });
+      }
+    }
+    return out;
+  }
+
   /* 预览用：不看上一阶段是否结束、不落库（按当前名次估算晋级名单）。
      新来源（quota/eliminated）：来源已结束用最终名次，未结束按现有估算口径逐条估算再合并；
      预览在渲染路径上绝不抛错，失败回退现有 teamIds。 */
-  function previewSrc(t, st) {
+  function previewSrc(t, st, skipRights) {
     if (!st.src) return (st.teamIds || []).slice();
     if (st.src.mode === 'quota' || st.src.mode === 'eliminated') {
       var got = null;
       try {
         got = st.src.mode === 'quota' ? computeQuota(t, st, false) : collectEliminated(t, st, false);
       } catch (e) { got = null; }
-      return (got && got.length) ? got : (st.teamIds || []).slice();
+      if (!(got && got.length)) return (st.teamIds || []).slice();
+      var mgP = entryMerge(t, st, got);
+      return skipRights ? mgP : applyRights(t, st, mgP, false); // 末段：复活权利（估算，不抛错）
     }
     var prev = prevStage(t, st);
     if (!prev) {
       return st.src.mode === 'manual'
         ? (st.teamIds || []).slice()
-        : t.teams.map(function (x) { return x.id; });
+        : entryFilterAll(t, st);
     }
-    return computeSrc(t, st, prev) || (st.teamIds || []).slice();
+    var pvR = skipRights ? computeSrcBase(t, st, prev) : computeSrc(t, st, prev);
+    return pvR || (st.teamIds || []).slice();
   }
 
   /* 组合来源拆分（V1.0.0.52）：直通部分（上上阶段前K，分组交错）+ 附加赛部分（每组前X/总榜前X）。
@@ -565,13 +755,21 @@ var Stage = (function () {
     return { direct: direct, piW: piW };
   }
 
-  /* 来源计算（prev 已存在）；manual 返回 null = 保留现有选择 */
+  /* 来源计算（prev 已存在）；manual 返回 null = 保留现有选择。
+     末段统一叠加可选额外权利（DESIGN §8）：估算口径不抛错（apply 的 done 校验在 applySrc） */
   function computeSrc(t, st, prev) {
+    var F = computeSrcBase(t, st, prev);
+    if (F == null) return null;
+    return applyRights(t, st, F, false);
+  }
+
+  /* 常规来源计算（不含复活权利）；manual 返回 null = 保留现有选择 */
+  function computeSrcBase(t, st, prev) {
     var mode = st.src.mode;
     // 新来源不依赖 prev；此处一律按估算口径计算（是否要求来源 done 由 applySrc/previewSrc 各自把关）
-    if (mode === 'quota') return computeQuota(t, st, false);
-    if (mode === 'eliminated') return collectEliminated(t, st, false);
-    if (mode === 'all') return t.teams.map(function (x) { return x.id; });
+    if (mode === 'quota') return entryMerge(t, st, computeQuota(t, st, false));
+    if (mode === 'eliminated') return entryMerge(t, st, collectEliminated(t, st, false));
+    if (mode === 'all') return entryFilterAll(t, st);
     if (mode === 'manual') return null;
     var out = [];
     if (mode === 'perGroup') {
@@ -616,7 +814,7 @@ var Stage = (function () {
       var n = UT.clamp(parseInt(st.src.n, 10) || 4, 2, 64);
       out = FT.placements(prev).slice(0, n);
     }
-    return out;
+    return entryMerge(t, st, out);
   }
 
   /* 可手动加入本阶段的候选队伍 */
@@ -1113,17 +1311,20 @@ var Stage = (function () {
     return true;
   }
 
-  /* 下一阶段（若存在且为 draft） */
+  /* 下一阶段（若存在且为 draft）——节点感知（遗留3，§9）：
+     串联块（playin）非末子 → 下一子阶段；普通块子阶段 → 块后节点（块则取其首个子阶段）；
+     旧单阶段链与原扁平下标行为一致。 */
   function nextDraft(t, st) {
-    var i = t.stages.indexOf(st);
-    var nx = t.stages[i + 1];
+    var nd = nextNodeOf(t, st);
+    if (!nd) return null;
+    var nx = nd.type === 'stage' ? nd.st : ((nd.stages && nd.stages[0]) || null);
     return nx && nx.status === 'draft' ? nx : null;
   }
 
   return {
     TYPES: TYPES, typeName: typeName, defaultConfig: defaultConfig,
     create: create, applySrc: applySrc, previewSrc: previewSrc, candidates: candidates, autoGroups: autoGroups,
-    srcSplit: srcSplit,
+    srcSplit: srcSplit, rightsUsers: rightsUsers,
     insertPlayin: insertPlayin, derivePlayinRange: derivePlayinRange,
     start: start, submit: submit, submitMaps: submitMaps, clearResult: clearResult,
     hasLostResults: hasLostResults, healSwiss: healSwiss, reset: reset, remove: remove,
