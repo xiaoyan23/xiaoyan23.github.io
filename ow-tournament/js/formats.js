@@ -455,37 +455,67 @@ var FT = (function () {
    * 非 2 的次幂且 startMode='lbStart' → 胜者组缩到下取 2 的次幂（满签无轮空），
    * 其余（低种子）队伍直接从败者组开始；否则标准签位（轮空）。
    * 单败淘汰恒为轮空（无败者组）。 */
+  /* 最近一次开局信息缓存：lbPlanCounts(size, 0)（bye 模式）无法从 size 反推人数 N，
+   * 而调用点恒为 elimStartInfo → lb1Layout 相邻两行，故借缓存解析 N（pow2 回落 n=size）。 */
+  var _planStart = null;
   function elimStartInfo(tids, cfg) {
     var n = tids.length;
     var size = pow2(n);
+    var ret;
     if (cfg && cfg.startMode === 'lbStart' && n > 1 && (n & (n - 1)) !== 0) {
       var w = size / 2; // 最大严格小于 n 的 2 的次幂
-      return { size: w, wb: tids.slice(0, w), lb: tids.slice(w), lbStart: true };
+      ret = { size: w, wb: tids.slice(0, w), lb: tids.slice(w), lbStart: true };
+    } else {
+      ret = { size: size, wb: tids, lb: [], lbStart: false };
     }
-    return { size: size, wb: tids, lb: [], lbStart: false };
+    _planStart = { n: n, size: ret.size, lbLen: ret.lb.length, lbStart: ret.lbStart };
+    return ret;
+  }
+  function planStartN(size, initCount) {
+    if (initCount > 0) return size + initCount; // lbStart：size=S/2 + 直入数 = N
+    if (_planStart && _planStart.size === size && _planStart.lbLen === 0 && !_planStart.lbStart) return _planStart.n;
+    return size;
   }
 
   /* 败者组轮次规划（与 buildLB 同一套推进规则，只算每轮场次数）：
-   * 第1轮 = 初始队伍 + 胜者组R1负方；其后奇数轮跌入下一批胜者组负方，
+   * r0：bye = WB R1 败者按相邻两场 WB 配对（双轮空配对省略=无场，与 buildLB 死槽省略一致）；
+   *     lbStart = 直入队 + WB R1 败者混配。
+   * 其后淘汰轮/掉落轮交替（bye r 奇=掉落；lbStart r 偶=掉落——直入轮胜者先互打再接掉落），
    * 直到胜者组全部跌入且只剩 1 支队伍。 */
   function lbPlanCounts(size, initCount) {
     initCount = initCount || 0;
     var log2 = Math.round(Math.log(size) / Math.log(2));
-    var alive = initCount, dropped = 0, r = 0;
-    var counts = [], guard = 0;
+    var lbStart = initCount > 0;
+    var alive, r = 1, dropped = 1, guard = 0;
+    var counts = [];
+    if (lbStart) {
+      alive = Math.ceil((size / 2 + initCount) / 2);
+    } else {
+      var n = planStartN(size, initCount);
+      var order = seedOrder(size);
+      var byeM = [];
+      for (var i = 0; i < size / 2; i++) {
+        byeM.push(!(order[2 * i] <= n && order[2 * i + 1] <= n));
+      }
+      alive = 0;
+      for (var p = 0; p + 1 < byeM.length; p += 2) {
+        if (!(byeM[p] && byeM[p + 1])) alive++;
+      }
+      if (byeM.length % 2 === 1) alive++;
+    }
+    counts.push(alive);
     while (guard++ < 40) {
-      var pool;
-      if (dropped === 0) { pool = size / 2 + alive; dropped = 1; }
-      else if (r % 2 === 1 && dropped < log2) {
-        pool = alive + size / Math.pow(2, dropped + 1);
+      var matches;
+      var isDrop = lbStart ? (r % 2 === 0) : (r % 2 === 1);
+      if (isDrop && dropped < log2) {
+        matches = Math.ceil((alive + size / Math.pow(2, dropped + 1)) / 2);
         dropped++;
       } else {
-        pool = alive;
+        matches = Math.ceil(alive / 2);
       }
-      if (pool <= 0) break;
-      var m = Math.ceil(pool / 2);
-      counts.push(m);
-      alive = m;
+      if (matches <= 0) break;
+      counts.push(matches);
+      alive = matches;
       r++;
       if (alive === 1 && dropped >= log2) break;
     }
@@ -498,11 +528,18 @@ var FT = (function () {
   }
 
   /* 败者组构建（initTids = 直入败者组的队伍，可为空）
-   * lbSplit=开：WB 第 2 轮败者跨半区落入——与 WB 第 1 轮败者分落败者组不同半区，
-   * 避免同半区的 R1 负方在 LB 第 2 轮就重演 WB 已有对局；只调整槽位/配对归属，
-   * 场次数与轮次数与关闭时完全一致。 */
+   * 标准逐级合并（非 2 的幂同样适用，修「异形分配」）：
+   *   r0：bye 模式 = WB R1 败者按相邻两场 WB 配对（轮空侧=走通；双轮空配对不建场，杜绝死槽）；
+   *       lbStart 模式 = 直入队 × WB R1 败者混配（低种子直入口径，保留）。
+   *   r≥1：淘汰轮（幸存者互打减半，奇数末位轮空）↔ 掉落轮（接胜者组下一波负方）交替：
+   *       bye 模式 r 奇=掉落；lbStart 模式 r 偶=掉落 —— 直入轮胜者先两两互打、
+   *       再与 WB 第二轮掉下来的队伍交战（修复旧版直入轮后立即掉落的错序）。
+   *   末轮恒接 WB 决赛败者 = 败者组决赛。
+   * lbSplit=开：首次掉落（吸收第二波）且本波偶数≥2 → 本波倒序跨半区，防 WB 同对过早重演；
+   *   关=不倒序（同半区）。只调整配对归属，场次数/轮次数与开关无关；2 的幂路径与旧版逐字节一致。 */
   function buildLB(size, srcRounds, stageName, out, initTids, lbSplit) {
     initTids = initTids || [];
+    var lbStart = initTids.length > 0;
     var log2 = Math.round(Math.log(size) / Math.log(2));
     var lbRounds = [];
     var alive = initTids.map(function (t) { return side(t); });
@@ -510,19 +547,23 @@ var FT = (function () {
     while (guard++ < 40) {
       var pool;
       if (dropped === 0) {
-        // 第1轮：胜者组 R1 负方与初始队伍交错配对
+        // 首轮：WB R1 负方（lbStart 时与直入队伍交错配对）
         var a = (srcRounds[0] || []).map(function (m) { return side(null, m.id, 'l'); });
-        pool = [];
-        for (var i = 0; i < Math.max(a.length, alive.length); i++) {
-          if (a[i]) pool.push(a[i]);
-          if (alive[i]) pool.push(alive[i]);
+        if (lbStart) {
+          pool = [];
+          for (var i = 0; i < Math.max(a.length, alive.length); i++) {
+            if (a[i]) pool.push(a[i]);
+            if (alive[i]) pool.push(alive[i]);
+          }
+        } else {
+          pool = a; // 相邻配对在建场阶段处理（含双轮空省略）
         }
         dropped = 1;
-      } else if (r % 2 === 1 && dropped < log2) {
-        // 跌入轮：胜者组下一批负方与本组幸存者交错配对
+      } else if (r % 2 === (lbStart ? 0 : 1) && dropped < log2) {
+        // 掉落轮：胜者组下一批负方与本组幸存者交错配对
         var d = (srcRounds[dropped] || []).map(function (m) { return side(null, m.id, 'l'); });
-        if (lbSplit && dropped === 1 && d.length >= 2 && d.length % 2 === 0 && d.length === alive.length) {
-          // 分半：WB 第 2 轮败者两半对调落入（本半区幸存者接对面半区的掉落）
+        if (lbSplit && dropped === 1 && d.length >= 2 && d.length % 2 === 0) {
+          // 首次掉落分半：本波两半对调落入，避免与 WB 首轮击退自己的对手过早重演
           var halfD = d.length / 2;
           d = d.slice(halfD).concat(d.slice(0, halfD));
         }
@@ -537,7 +578,10 @@ var FT = (function () {
       }
       if (!pool.length) break;
       var rnd = [];
+      var skipDead = (r === 0 && !lbStart);
       for (var p = 0; p + 1 < pool.length; p += 2) {
+        // 双轮空来源（相邻两场 WB R1 都带轮空）→ 无队可进，不建场
+        if (skipDead && byeSlot(srcRounds[0][p]) && byeSlot(srcRounds[0][p + 1])) continue;
         var mm = mkMatch({ round: r, stage: stageName, s1: pool[p], s2: pool[p + 1] });
         rnd.push(mm); out.push(mm);
       }
@@ -546,12 +590,17 @@ var FT = (function () {
         var bm = mkMatch({ round: r, stage: stageName, s1: pool[pool.length - 1], s2: side(null) });
         rnd.push(bm); out.push(bm);
       }
+      if (!rnd.length) break;
       lbRounds.push(rnd);
       alive = rnd.map(function (m) { return side(null, m.id, 'w'); });
       r++;
       if (alive.length === 1 && dropped >= log2) break;
     }
     return lbRounds;
+  }
+  /* WB 场次是否带轮空槽（其败者侧 = 空） */
+  function byeSlot(m) {
+    return !m || m.s1.tid == null || m.s2.tid == null;
   }
 
   /* 手动轮空槽位：把被选中的 k 支队伍换进「对 null」的轮空位（标准签位下是种子靠前者） */
