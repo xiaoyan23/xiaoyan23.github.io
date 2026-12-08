@@ -298,8 +298,13 @@ tr.cut-bye.cut-qual td, tr.cut-pi.cut-qual td { border-bottom-color: rgba(87, 22
   font-size: 13px; font-weight: 700; color: var(--accent2);
   display: flex; align-items: center; gap: 10px; margin-bottom: 10px;
 }
-.matchlist { display: flex; flex-wrap: wrap; gap: 14px; }
+/* 名次战盒右侧的录分/改分按钮（.mok right:-34px）需完整落在盒间空隙里：
+   列距 46px > 34px 按钮外伸，行距 30px 让 .mtag(top:-24px) 不压上一行，
+   padding-right 保证行末盒子的按钮不越出赛区边框；hover 提层兜底 */
+.matchlist { display: flex; flex-wrap: wrap; gap: 30px 46px; padding-right: 36px; }
 .matchlist .mtch { position: relative; }
+.matchlist .mtch:hover { z-index: 3; }
+.matchlist .mok { z-index: 4; }
 
 /* 最终阶段总排名 */
 .plbox.overall { border-color: var(--accent); }
@@ -541,6 +546,9 @@ table.stand.career td.l { text-align: left; }
 .rc[data-act]:hover { text-decoration: underline; }
 /* 首页待录分汇总（V1.0.4.79） */
 .pendbar { background: var(--panel2); border: 1px solid var(--line); border-radius: 10px; padding: 10px 14px; margin-bottom: 14px; font-size: 13px; line-height: 1.8; }
+/* 首页二级菜单：赛事总览折叠抽屉（待录分 + 赛季积分榜，默认折叠） */
+.ovbar { margin-bottom: 14px; }
+.ovbody { margin-bottom: 14px; }
 
 /* ---------- 对阵图 ---------- */
 .brwrap { position: relative; margin-top: 18px; overflow-x: auto; padding-bottom: 10px; }
@@ -634,10 +642,13 @@ table.stand.career td.l { text-align: left; }
 .modal {
   background: var(--panel); border: 1px solid var(--line2);
   border-radius: 14px; padding: 20px 22px; width: 460px; max-width: 100%;
+  max-height: calc(100vh - 40px); overflow-y: auto; /* V1.0.6.94：超屏内容内部滚动 */
   box-shadow: 0 20px 60px rgba(0,0,0,.5);
 }
+.modal-wide { width: 780px; max-width: calc(100vw - 40px); } /* 生涯卡/奖金池等长内容（V1.0.6.94） */
 .modal h3 { font-size: 16px; margin-bottom: 14px; }
-.modal-btns { display: flex; justify-content: flex-end; gap: 10px; margin-top: 18px; }
+.modal-btns { display: flex; justify-content: flex-end; gap: 10px; margin-top: 18px;
+  position: sticky; bottom: -20px; background: var(--panel); padding: 10px 0 2px; z-index: 2; } /* 按钮吸底（V1.0.6.94） */
 .confirm-msg { color: var(--txt); line-height: 1.7; font-size: 13px; }
 .modal .frow { border-bottom: none; padding: 5px 0; }
 .modal .flabel { width: 72px; }
