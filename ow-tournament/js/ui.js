@@ -416,7 +416,8 @@ var UI = (function () {
       '奖金池组内名次绑定：「组内第N名」定价存 gp 档、发奖时按队伍当时的组内名次结算（不再漂移到总体名次）；自动换算同口径；旧的全局名次数据完全兼容',
       '首页二级菜单：待录分汇总与赛季积分榜收入默认折叠的「📋 赛事总览」条（顶部、非右上角）',
       '弹窗通用增强：限高内部滚动+底部按钮吸底（长内容不再冲出屏幕）；生涯战绩等长内容用780px加宽弹窗',
-      '录分键盘增强：每盘明细页签内 +/- 键快捷增减分组'
+      '录分键盘增强：每盘明细页签内 +/- 键快捷增减分组',
+      '奖金头尾定价：奖金弹窗新增「头尾定价」——最终阶段输入冠军与末位金额、小组阶段输入组内第1名与末位金额，中间名次按线性自动分配（生成名次表/组内档，保存即生效）'
     ] },
     { v: 'Beta V1.0.4.79', date: '2026-12-08', items: [
       '撤销上一笔录分：录分前对整阶段赛程+状态做快照，顶栏「↩ 撤销上一笔」一键原子回滚（改分同样可撤）',
@@ -830,7 +831,19 @@ var UI = (function () {
         })() + '</select> <span class="dim">每队</span> ' +
         '<input class="inp num" id="pzqgx" type="number" min="0" placeholder="金额"> 元 ' +
         '<button class="btn-mini" data-act="prize-qgp">应用到该组名次</button>' : '') +
-      '</div>';
+      '</div>' +
+      // 头尾定价（V1.0.6.94）：最终阶段=冠军+末位、小组阶段=组内第1名+末位 → 中间线性自动分配
+      ((gsQ > 1 || finalStyle) ? '<div class="pzquick"><span class="dim">头尾定价</span>' +
+        (gsQ > 1
+          ? '<span class="dim">组内第1名</span> <input class="inp num" id="pzhtA" type="number" min="0" placeholder="头名"> 元 ' +
+            '<span class="dim">组内末位</span> <input class="inp num" id="pzhtB" type="number" min="0" placeholder="末位"> 元 ' +
+            '<button class="btn-mini" data-act="prize-headtail">生成组内档</button>' +
+            '<span class="dim">（中间组内名次按线性分配）</span>'
+          : '<span class="dim">第1名</span> <input class="inp num" id="pzhtA" type="number" min="0" placeholder="冠军"> 元 ' +
+            '<span class="dim">末位</span> <input class="inp num" id="pzhtB" type="number" min="0" placeholder="末位"> 元 ' +
+            '<button class="btn-mini" data-act="prize-headtail">生成名次表</button>' +
+            '<span class="dim">（中间名次按线性分配）</span>') +
+        '</div>' : '');
     if (!places.length && !gp.length) {
       var N = (st.teamIds || []).length;
       var noElim = !finalStyle && (N - prizeAdvCount(t, st)) <= 0;
@@ -4112,6 +4125,49 @@ var UI = (function () {
           var qgTIn = $('modalBody').querySelector('#pzTotal');
           var qgTot = qgTIn ? Math.round(Number(qgTIn.value) || 0) : pzSumOf(qgPlc);
           $('modalBody').innerHTML = prizeModalHTML(t, st, qgTot, qgPlc, qgGp);
+          break;
+        }
+        case 'prize-headtail': { // 头尾定价：冠军/组内第1名 + 末位 → 中间线性分配（V1.0.6.94）
+          if (!t || !st) break;
+          var htInA = $('modalBody').querySelector('#pzhtA');
+          var htInB = $('modalBody').querySelector('#pzhtB');
+          if (!htInA || !htInB || htInA.value === '' || htInB.value === '') {
+            toast('请填写头名与末位金额', false); break;
+          }
+          var htA = Math.round(Number(htInA.value) || 0);
+          var htB = Math.round(Number(htInB.value) || 0);
+          if (htA < 0 || htB < 0) { toast('金额需为非负数', false); break; }
+          if (htA < htB) { var swH = htA; htA = htB; htB = swH; toast('已自动交换：头名金额应 ≥ 末位'); }
+          // 与弹窗同款组数/组规模推算（分组 → gp 档；否则 → 名次表）
+          var htGcnt = (st.groups && st.groups.length > 1) ? st.groups.length
+            : (parseInt(st.config && st.config.groups, 10) || 1);
+          var htGs = 0;
+          if (htGcnt > 1) {
+            if (st.groups && st.groups.length) {
+              st.groups.forEach(function (gq) { if (gq.length > htGs) htGs = gq.length; });
+            } else {
+              htGs = Math.ceil((st.teamIds || []).length / htGcnt);
+            }
+          }
+          var htTIn = $('modalBody').querySelector('#pzTotal');
+          var htTot = htTIn ? Math.round(Number(htTIn.value) || 0) : 0;
+          if (htGs > 1) {
+            var htGp = [];
+            for (var gi2 = 1; gi2 <= htGs; gi2++) {
+              var amtH = htGs === 1 ? htA : Math.round(htA + (htB - htA) * (gi2 - 1) / (htGs - 1));
+              if (amtH > 0) htGp.push({ gp: gi2, amt: amtH }); // 0 = 删除（与既有 gp 语义一致）
+            }
+            $('modalBody').innerHTML = prizeModalHTML(t, st, htTot, pzPlacesFromDOM(), htGp);
+          } else {
+            var htN = (st.teamIds || []).length || FT.placements(st).length || t.teams.length;
+            var htPl = [];
+            for (var pi2 = 1; pi2 <= htN; pi2++) {
+              var amtP = htN === 1 ? htA : Math.round(htA + (htB - htA) * (pi2 - 1) / (htN - 1));
+              if (amtP > 0) htPl.push({ place: pi2, amt: amtP });
+            }
+            htPl.sort(function (a, b) { return a.place - b.place; });
+            $('modalBody').innerHTML = prizeModalHTML(t, st, pzSumOf(htPl), htPl, pzGpFromDOM());
+          }
           break;
         }
         case 'prize-auto': {
