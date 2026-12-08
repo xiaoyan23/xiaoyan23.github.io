@@ -817,10 +817,18 @@ var Stage = (function () {
     return entryMerge(t, st, out);
   }
 
-  /* 可手动加入本阶段的候选队伍 */
+  /* 可手动加入本阶段的候选队伍。
+     大阶段子阶段（st.blockId 存在）：同时排除同块其他子阶段已包含的队伍——
+     甲组已添加的队伍不能出现在乙组候选里（块分配前按各子阶段手动填的 teamIds 同样生效）。 */
   function candidates(t, st) {
     var inStage = {};
     st.teamIds.forEach(function (x) { inStage[x] = true; });
+    if (st.blockId) {
+      stagesOfBlock(t, st.blockId).forEach(function (sb) {
+        if (sb.id === st.id) return;
+        (sb.teamIds || []).forEach(function (x) { inStage[x] = true; });
+      });
+    }
     return t.teams.filter(function (x) { return !inStage[x.id]; });
   }
 
