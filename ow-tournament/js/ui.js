@@ -776,7 +776,8 @@ var UI = (function () {
     { v: 'Beta V1.0.11.132', date: '2026-12-09', cur: true, items: [
       '大阶段子阶段队伍去重：同一块内某子阶段（如甲组）已添加的队伍不再出现在其他子阶段（如乙组）的种子候选下拉中（块分配前后均生效，非块阶段不变）',
       '种子区间批量加入：队伍面板新增「种子 X ~ Y 批量加入」——按种子号区间一键加入、自动跳过已在赛队伍并提示加入/跳过数、反序输入自动纠正',
-      '首页归档：赛事卡片新增「归档」，主列表与待录分只算未归档赛事；顶部总览条并排「📦 已归档赛事（N）」入口（非 topbar 右上角），归档视图可打开/取消归档/导出/删除；赛季积分榜仍计入归档赛事（历史积分不丢）'
+      '首页归档：赛事卡片新增「归档」，主列表与待录分只算未归档赛事；顶部总览条并排「📦 已归档赛事（N）」入口（非 topbar 右上角），归档视图可打开/取消归档/导出/删除；赛季积分榜仍计入归档赛事（历史积分不丢）',
+      '配额来源两处修复：①预览席位按条目标注来源与名次（原先被单池兜底标成「上一阶段第N名」，甲/乙组名额看似消失），来源未就绪的条目显示「签位待定」不再无声丢失；②分组阶段的「整体前N」晋级线恢复显示（画在组表内末位晋级行之后，附加赛黄线不受影响）'
     ] },
     { v: 'Beta V1.0.9.127', date: '2026-12-08', items: [
       '大阶段（并列块）：创建「大阶段」含多个互不干涉的子阶段（独立赛程/榜单/奖金/手动标记），分入方式=种子序均分或蛇形；赛事页分组行展开收起、顶栏按节点序计数；下一阶段来源升级为「配额」条目（来源子阶段+前N名/第a~b名），晋级线/轮空/附加赛色按条目渲染',
@@ -2059,13 +2060,15 @@ var UI = (function () {
           previewPV = pv;
           previewHTML = '<div class="pvpanel"><div class="pv-title">👁 赛程预览 · ' + esc(st.name) +
             ' <span class="badge pi">预览 · 不代表正式开赛</span>' +
-            '<span class="dim">按当前来源与名次估算（上一阶段未结束时按当前排名），不写入任何数据</span></div>' +
+            '<span class="dim">按当前来源与名次估算（上一阶段未结束时按当前排名），不写入任何数据</span>' +
+            quotaPendingNote(t, st) + '</div>' +
             previewInner(t, st, pv) + '</div>';
         } else {
           previewHTML = '<div class="pvpanel"><div class="empty sm">预览生成失败：' + esc(pvErr.message) + '</div></div>';
         }
       } else {
-        previewHTML = '<div class="pvpanel"><div class="empty sm">当前来源不足 2 队，无法预览（先配好来源与名次）。</div></div>';
+        previewHTML = '<div class="pvpanel"><div class="empty sm">当前来源不足 2 队，无法预览（先配好来源与名次）。</div>' +
+          quotaPendingNote(t, st) + '</div>';
       }
     }
 
@@ -2118,6 +2121,41 @@ var UI = (function () {
       sp.piW.forEach(function (e) { if (!map[e.tid]) map[e.tid] = lblOf(prev.name, e); });
       return map;
     }
+    if (mode === 'quota') {
+      /* 配额来源（§3）：席位标注 = 该席位所属条目的来源阶段 + 条目内名次，与 computeQuota 同序去重
+         （修症状A：旧版无 quota 分支 → 落到单池兜底，全部席位都标成「上一阶段名 第N名」，
+         甲组/乙组来源在预览里彻底看不见）。无名次产出的条目由 quotaPendingNote「待定」占位提示。 */
+      var itemsQ = (st.src && st.src.items) || [];
+      var seenQ = {};
+      itemsQ.forEach(function (itQ) {
+        itQ = itQ || {};
+        var sQ = null;
+        for (var kQ = 0; kQ < t.stages.length; kQ++) if (t.stages[kQ].id === itQ.sid) { sQ = t.stages[kQ]; break; }
+        if (!sQ) return; // 无效条目 → 预览面板「待定」提示（不静默吞）
+        var segQ = null, fQ = 1;
+        try {
+          if (itQ.mode === 'rankRange') {
+            fQ = UT.clamp(parseInt(itQ.from, 10) || 1, 1, 64);
+            var tQ = UT.clamp(parseInt(itQ.to, 10) || fQ, fQ, 64);
+            segQ = FT.placements(sQ).slice(fQ - 1, tQ);
+          } else {
+            var nQ = UT.clamp(parseInt(itQ.n, 10) || 4, 1, 64);
+            segQ = FT.placements(sQ).slice(0, nQ);
+          }
+        } catch (eQ) { segQ = null; } // 估算失败：跳过该条目（渲染绝不抛错）
+        if (!segQ || !segQ.length) return;
+        var nmQ = stageOptLabel(t, sQ);
+        segQ.forEach(function (tidQ, iQ) {
+          if (!tidQ || seenQ[tidQ]) return; // 与 computeQuota 同口径：先见条目优先
+          seenQ[tidQ] = 1;
+          map[tidQ] = nmQ + ' 第' + (itQ.mode === 'rankRange' ? (fQ + iQ) : (iQ + 1)) + '名';
+        });
+      });
+      teams.forEach(function (tidQ, iQ) { // 兜底：entry 合并等未归属席位
+        if (!map[tidQ]) map[tidQ] = prev.name + ' 第' + (iQ + 1) + '名';
+      });
+      return map;
+    }
     if ((mode === 'perGroup' || mode === 'rankRange') && G > 1) {
       // 与 computeSrc 同序（名次外层、组内层），rankRange 从 from 起算——
       // 修「第4~5名却标成第1/2名」（V1.0.0.52）；按 tid 精确匹配，跳过空行
@@ -2164,6 +2202,35 @@ var UI = (function () {
       }
     } catch (e) { /* 标注失败不影响预览 */ }
     return map;
+  }
+
+  /* quota 预览「待定」占位（修症状A的静默丢条目）：无名次产出的条目
+     （来源阶段未开始/没队伍/无效 sid）逐条 dim 提示，渲染绝不抛错（逐条 try）。 */
+  function quotaPendingNote(t, st) {
+    if (!st || !st.src || st.src.mode !== 'quota' || !Array.isArray(st.src.items) || !st.src.items.length) return '';
+    var pend = [];
+    st.src.items.forEach(function (it) {
+      it = it || {};
+      var s = null;
+      for (var i = 0; i < t.stages.length; i++) if (t.stages[i].id === it.sid) { s = t.stages[i]; break; }
+      var seg = null, range = '';
+      try {
+        if (it.mode === 'rankRange') {
+          var rf = UT.clamp(parseInt(it.from, 10) || 1, 1, 64);
+          var rt = UT.clamp(parseInt(it.to, 10) || rf, rf, 64);
+          range = '第' + rf + '~' + rt + '名';
+          if (s) seg = FT.placements(s).slice(rf - 1, rt);
+        } else {
+          var nq = UT.clamp(parseInt(it.n, 10) || 4, 1, 64);
+          range = '前' + nq + '名';
+          if (s) seg = FT.placements(s).slice(0, nq);
+        }
+      } catch (e) { seg = null; }
+      if (seg && seg.length) return;
+      pend.push((s ? stageOptLabel(t, s) : '未知阶段') + ' ' + range + ' → 待定');
+    });
+    if (!pend.length) return '';
+    return '<span class="dim">签位待定：' + esc(pend.join('；')) + '（来源尚未产生名次，出结果后自动填入）</span>';
   }
 
   /* 预览内的对阵渲染（复用 bracketPanel 的分组/单组结构；晋级线按真实阶段的下一阶段来源推演） */
@@ -3713,12 +3780,27 @@ var UI = (function () {
     return false;
   }
 
-  /* 行的切线标记（虚线位置由 tr 类控制；按用户要求不加文字标签） */
-  function cutFlags(qi, st, gi, i, row0Tid) {
+  /* 行的切线标记（虚线位置由 tr 类控制；按用户要求不加文字标签）
+     tid/nextTid/topSet：分组 + 整体前N（quota/topN 消费方）时组表内定位「末位晋级行」用 */
+  function cutFlags(qi, st, gi, i, row0Tid, tid, nextTid, topSet) {
     var f = { q: false, b: false, p: false };
     if (!qi) return f;
     var cp = tableCutPos(qi, st);
     if (cp != null && i === cp - 1) f.q = true;
+    else if (cp == null && tid && qi.cut && qi.cut.mode === 'topN' && isGroupedStage(st)) {
+      /* 修症状B：tableCutPos 对「分组阶段 + 整体前N」恒返回 null（旧注释「topN 需整体名次不画线」）
+         → 晋级线整条消失。改为在组表内画在「末位晋级行」之后：本行在整体前N内 且 下一行不在
+         （整体前N与 tintFor 的绿行同口径，来源 = 下一节点 quota 条目的 topN）。 */
+      var tset = topSet || null;
+      if (!tset) {
+        tset = {};
+        try {
+          FT.placements(st).slice(0, Math.max(1, parseInt(qi.cut.n, 10) || 4))
+            .forEach(function (x) { tset[x] = 1; });
+        } catch (e) { tset = null; }
+      }
+      if (tset && tset[tid] && !(nextTid && tset[nextTid])) f.q = true;
+    }
     if (i === 0 && byeLineOn(qi, st, gi, row0Tid)) f.b = true;
     if (qi.playin && i === qi.playin.to - 1) f.p = true;
     return f;
@@ -4032,7 +4114,7 @@ var UI = (function () {
         }
         var body = rows.map(function (r, i) {
           var tm = findTeam(CT, r.tid);
-          var flags = cutFlags(qi, st, gi, i, row0);
+          var flags = cutFlags(qi, st, gi, i, row0, r.tid, rows[i + 1] && rows[i + 1].tid, overallTopSet);
           var tint = gDone
             ? tintFor(qi, st, gi, i, r.tid, overallTopSet)
             : (manualTint(st, r.tid) || lockTint(qi, st, gi, i, r.tid, locks && locks[r.tid],
@@ -4070,7 +4152,7 @@ var UI = (function () {
       }
       var body = rows.map(function (r, i) {
         var tm = findTeam(CT, r.tid);
-        var flags = cutFlags(qi, st, gi, i, row0);
+        var flags = cutFlags(qi, st, gi, i, row0, r.tid, rows[i + 1] && rows[i + 1].tid, overallTopSet);
         var tint = gDone
           ? tintFor(qi, st, gi, i, r.tid, overallTopSet)
           : (manualTint(st, r.tid) || lockTint(qi, st, gi, i, r.tid, locks && locks[r.tid],
@@ -4209,7 +4291,7 @@ var UI = (function () {
       var rows = pl.map(function (tid, i) {
         var tm = findTeam(CT, tid);
         var r = rec[tid] || { w: 0, l: 0 };
-        var flags = cutFlags(qi, st, gi, i, row0);
+        var flags = cutFlags(qi, st, gi, i, row0, tid, pl[i + 1], overallTopSet);
         var tint = gDone
           ? tintFor(qi, st, gi, i, tid, overallTopSet)
           : (manualTint(st, tid) || lockTint(qi, st, gi, i, tid, locks && locks[tid]));
