@@ -424,7 +424,9 @@ var UI = (function () {
       '录分键盘增强：每盘明细页签内 +/- 键快捷增减分组',
       '奖金头尾定价：奖金弹窗新增「头尾定价」——最终阶段输入冠军与末位金额、小组阶段输入组内第1名与末位金额，中间名次按线性自动分配（生成名次表/组内档，保存即生效）',
       '精确排名赛区重构：改为「名次战分组（第5~15名战）→ 轮次分列 → ➜ 晋级方向」的结构，替代平铺堆叠，轮空晋级一目了然',
-      '录分后不再回跳左端：滚动恢复移到对阵图定位完成之后（原先在宽度撑开前恢复会被钳回0），并补一次动画帧幂等恢复'
+      '录分后不再回跳左端：滚动恢复移到对阵图定位完成之后（原先在宽度撑开前恢复会被钳回0），并补一次动画帧幂等恢复',
+      '提前渲染规则修订「钉死层级」（用户复审）：颜色须最坏与最好名次钉在同一层才渲染——最坏在附加赛区但最好还能晋级→不着色、轮空无望才绿、淘汰须两头都出区、败者组须最好也跌出；跨层一律无色',
+      '修复分组式淘汰作为来源消费方时轮空/败者组颜色全部失效：按 autoGroups 同口径轮转分块逐组估算（每组轮空数/胜者组容量），恢复头名轮空蓝、附加赛败者组黄绿与轮空虚线'
     ] },
     { v: 'Beta V1.0.4.79', date: '2026-12-08', items: [
       '撤销上一笔录分：录分前对整阶段赛程+状态做快照，顶栏「↩ 撤销上一笔」一键原子回滚（改分同样可撤）',
@@ -2976,33 +2978,66 @@ var UI = (function () {
       cut = isGroupedStage(st) ? { mode: 'perGroup', k: piX } : { mode: 'topN', n: piX };
     }
     var bye = null;
-    if (cut && (consumer.type === 'single' || consumer.type === 'double' || consumer.type === 'triple') &&
-      !isGroupedStage(consumer)) {
+    if (cut && (consumer.type === 'single' || consumer.type === 'double' || consumer.type === 'triple')) {
       // 按来源估算名额（V1.0.0.52）：下阶段未应用也能算出轮空/败者组开局 → 提前锁定在进行中即可渲染；
       // 轮空虚线仍要求已应用（byeLineOn 的 applied 闸门），行着色不受限。
       var cTeams = [];
       try { cTeams = Stage.previewSrc(t, consumer) || []; } catch (e) { cTeams = consumer.teamIds || []; }
       var nEst = cTeams.length || consumer.teamIds.length;
       var sizeEst = FT.pow2(nEst);
-      var lbStartEst = !!(consumer.config && consumer.config.startMode === 'lbStart' &&
-        nEst > 1 && (nEst & (nEst - 1)) !== 0);
-      var kEst = lbStartEst ? 0 : Math.max(0, sizeEst - nEst);
-      if (nEst >= 2 && (kEst > 0 || lbStartEst)) {
-        var recips = [];
-        if (lbStartEst) {
-          recips = cTeams.slice(sizeEst / 2); // 胜者组取前 w，其余（低种子）直接从败者组开始
-        } else if (consumer.byeMode === 'manual') {
-          recips = (consumer.byeTeams || []).slice();
-        } else {
-          recips = cTeams.slice(0, kEst);
-          var bfx = parseInt(consumer.config && consumer.config.byeFrom, 10) || 1;
-          if (bfx > 1) {
-            try { recips = Stage.byeTargetsOf(t, consumer, cTeams, kEst) || recips; } catch (e) { /* 保持默认 */ }
+      var lbStartCfg = !!(consumer.config && consumer.config.startMode === 'lbStart');
+      if (isGroupedStage(consumer) && nEst >= 2) {
+        // 分组式淘汰消费方（V1.0.9.127）：与 start() 的 autoGroups 同口径轮转分块，逐组估算轮空/败者组开局。
+        // （旧版因 !isGroupedStage 闸门整段丢弃 → 分组消费方的轮空蓝/败者组黄绿全部失效）
+        var gE = parseInt(consumer.config && consumer.config.groups, 10) || 1;
+        gE = Math.max(1, Math.min(gE, Math.floor(nEst / 2)));
+        if (gE > 1) {
+          var chunksE = [];
+          for (var ciE = 0; ciE < gE; ciE++) chunksE.push([]);
+          cTeams.forEach(function (tidE, ixE) { chunksE[ixE % gE].push(tidE); }); // 轮转分块（autoGroups 同款）
+          var recE = [], kMaxE = 0, wbMinE = null;
+          chunksE.forEach(function (chE) {
+            if (chE.length < 2) return;
+            var wbE = 1;
+            while (wbE * 2 <= chE.length) wbE *= 2; // ≤组内人数的最大2的幂 = 该组胜者组容量
+            if (lbStartCfg) {
+              var lbE = chE.slice(wbE); // 超出胜者组容量 → 直入败者组
+              if (lbE.length) {
+                recE = recE.concat(lbE);
+                if (wbMinE == null || wbE < wbMinE) wbMinE = wbE;
+              }
+            } else {
+              var kgE = FT.pow2(chE.length) - chE.length; // 本组轮空数
+              if (kgE > 0) { recE = recE.concat(chE.slice(0, kgE)); if (kgE > kMaxE) kMaxE = kgE; }
+            }
+          });
+          if (recE.length) {
+            bye = { k: lbStartCfg ? 0 : kMaxE, lbStart: lbStartCfg && recE.length > 0, perGroup: true,
+              mode: consumer.byeMode || 'auto', teams: consumer.byeTeams || [], recipients: recE,
+              size: lbStartCfg ? (wbMinE || 0) : sizeEst,
+              applied: !!consumer.teamIds.length };
           }
         }
-        bye = { k: kEst, lbStart: lbStartEst, mode: consumer.byeMode || 'auto',
-          teams: consumer.byeTeams || [], recipients: recips,
-          applied: !!consumer.teamIds.length };
+      } else if (!isGroupedStage(consumer)) {
+        var lbStartEst = lbStartCfg && nEst > 1 && (nEst & (nEst - 1)) !== 0;
+        var kEst = lbStartEst ? 0 : Math.max(0, sizeEst - nEst);
+        if (nEst >= 2 && (kEst > 0 || lbStartEst)) {
+          var recips = [];
+          if (lbStartEst) {
+            recips = cTeams.slice(sizeEst / 2); // 胜者组取前 w，其余（低种子）直接从败者组开始
+          } else if (consumer.byeMode === 'manual') {
+            recips = (consumer.byeTeams || []).slice();
+          } else {
+            recips = cTeams.slice(0, kEst);
+            var bfx = parseInt(consumer.config && consumer.config.byeFrom, 10) || 1;
+            if (bfx > 1) {
+              try { recips = Stage.byeTargetsOf(t, consumer, cTeams, kEst) || recips; } catch (e) { /* 保持默认 */ }
+            }
+          }
+          bye = { k: kEst, lbStart: lbStartEst, mode: consumer.byeMode || 'auto',
+            teams: consumer.byeTeams || [], recipients: recips,
+            applied: !!consumer.teamIds.length };
+        }
       }
     }
     return { cut: cut, playin: playin, bye: bye, consumer: consumer };
@@ -3023,6 +3058,7 @@ var UI = (function () {
     var b = qi.bye;
     if (!b.applied) return false; // 来源未应用前不画轮空虚线（行着色不受此限制，V1.0.0.52）
     if (b.mode === 'manual') return b.teams.indexOf(row0Tid) >= 0;
+    if (b.perGroup) return qi.cut.mode === 'perGroup' && b.k > 0; // 分组消费方：每组头名都有轮空位（V1.0.9.127）
     if (isGroupedStage(st)) return qi.cut.mode === 'perGroup' && gi < b.k; // 组i头名种子 = i+1
     return b.k > 0;
   }
@@ -3075,32 +3111,50 @@ var UI = (function () {
 
   /* ---------- 提前锁定着色（阶段未结束时）：区间推算见 FT.computeLocks ---------- */
   /* 提前锁定着色（仅在该组未结束时调用）。
-   * V1.0.6.94「至少锁定」层级：轮空 > 晋级 > 败者组 > 附加赛 > 淘汰。
-   * 除淘汰仍为「锁定淘汰」（最坏也出区才红）外，其余各层按「最坏情况落在哪一层」即渲染该层：
-   *   最坏仍在附加赛区内 → 黄（不要求完全锁进区间，可能更好但至少附加赛）；
-   *   最坏仍在晋级区 → 绿；最坏跌出胜者组容量（lbStart）→ 黄绿；最坏在轮空前k → 蓝。 */
+   * V1.0.9.127「钉死层级」规则（用户修订）：颜色层级必须由最坏与最好名次**共同钉死**才渲染：
+   *   层级(最坏) === 层级(最好) → 渲染该层颜色；跨越两层 → 无色。
+   *   · 淘汰红 = 两头都在淘汰带（最好情况也出线；有附加赛区时最坏也不在区内）；
+   *   · 附加赛黄 = 最坏在区内 且 最好已无法晋级（best ≥ from）；
+   *   · 晋级绿 = 最坏在晋级线内 且 最好已拿不到轮空（受惠队 best 跌出前 k；无轮空则自动满足）；
+   *   · 轮空蓝 = 最坏在前 k（best ≤ worst ≤ k 自动钉死）；败者组黄绿 = 最好也已跌出胜者组容量。
+   *   例：最坏仍在附加赛区但最好还能晋级 → 不着色；最好还能轮空的晋级不着绿，轮空无望才绿。 */
   function lockTint(qi, st, gi, i, tid, lk, lkAll, Kall) {
     if (!qi || !lk) return '';
     var K = tableCutPos(qi, st);
     var bLk = (Kall != null && lkAll) ? lkAll : lk; // 分组+总排名前N 用整体名次区间
-    // 轮空：最坏仍在来源前 k → 蓝
-    if (qi.bye && !qi.bye.lbStart && bLk.worstRank <= qi.bye.k && byeRecipientOn(qi, tid)) return 'ql-bye';
-    // 晋级：最坏仍在晋级线内 → 绿（lbStart 阶段晋级区 = 胜者组容量前 w 位）
+    var hasBye = !!(qi.bye && !qi.bye.lbStart);
+    var byeRec = hasBye && byeRecipientOn(qi, tid);
+    // 轮空（蓝）：最坏仍在来源前 k 且受惠 → 最好自动也在轮空带
+    if (hasBye && bLk.worstRank <= qi.bye.k && byeRec) return 'ql-bye';
+    // 晋级（绿）：最坏在晋级带内，且最好已进不了轮空带
     var qualHi = K;
     if (qi.bye && qi.bye.lbStart && (qualHi == null || qi.bye.size < qualHi)) qualHi = qi.bye.size;
-    if (qualHi != null && lk.worstRank <= qualHi) return 'ql-qual';
-    // 分组+总排名前N 的整体锁定晋级（层级高于败者组/附加赛 → 前移，V1.0.6.94）
-    if (Kall != null && lkAll && lkAll.worstRank <= Kall) return 'ql-qual';
-    // 败者组开局：最坏跌出胜者组容量 → 黄绿（按最坏落点判层）
-    if (qi.bye && qi.bye.lbStart && bLk.worstRank > qi.bye.size) return 'ql-lb';
-    // 附加赛（V1.0.6.94 至少锁定）：最坏仍落在附加赛区 → 黄（旧规则需完全锁进区间，过严）
-    if (qi.playin && lk.worstRank >= qi.playin.from && lk.worstRank <= qi.playin.to) return 'ql-playin';
-    // 淘汰：「锁定淘汰」——最坏情况也出线才红；有附加赛区时须同时跌出晋级线与附加赛区
-    // （最坏名次在 (晋级线, 附加赛起始) 之间 = 两头都够不着 → 确定淘汰；落在附加赛区内则不算）
-    if (K != null && lk.bestRank > K &&
-      (!qi.playin || lk.bestRank < qi.playin.from || lk.bestRank > qi.playin.to)) return 'ql-out';
-    // 分组 + 总排名前N 的整体锁定淘汰
-    if (Kall != null && lkAll && lkAll.bestRank > Kall) return 'ql-out';
+    var bestBlockedBye = byeRec && lk.bestRank <= qi.bye.k; // 最好还能拿轮空 → 晋级未钉死
+    if (qualHi != null && lk.worstRank <= qualHi && !bestBlockedBye) {
+      // 分组消费方的败者组开局：已钉晋级但落位为败者组 → 黄绿（V1.0.9.127）
+      if (qi.bye && qi.bye.lbStart && byeRecipientOn(qi, tid)) return 'ql-lb';
+      return 'ql-qual';
+    }
+    // 分组+总排名前N 的整体锁定晋级（层级高于败者组/附加赛）
+    if (Kall != null && lkAll && lkAll.worstRank <= Kall &&
+      !(byeRec && lkAll.bestRank <= qi.bye.k)) {
+      if (qi.bye && qi.bye.lbStart && byeRecipientOn(qi, tid)) return 'ql-lb';
+      return 'ql-qual';
+    }
+    // 败者组开局（黄绿）：最好也已跌出胜者组容量（best > size → worst 自动）
+    if (qi.bye && qi.bye.lbStart && bLk.bestRank > qi.bye.size && byeRecipientOn(qi, tid)) return 'ql-lb';
+    // 附加赛（黄）：最坏在区内 且 最好也已无法晋级（best ≥ from；best ≤ worst 保证下界）
+    if (qi.playin && lk.worstRank >= qi.playin.from && lk.worstRank <= qi.playin.to &&
+      lk.bestRank >= qi.playin.from) return 'ql-playin';
+    // 淘汰（红）：两头都在淘汰带——无附加赛区：best > K；有：best 与 worst 都出区
+    if (K != null && lk.bestRank > K) {
+      if (!qi.playin) return 'ql-out';
+      var bestOut = lk.bestRank < qi.playin.from || lk.bestRank > qi.playin.to;
+      var worstOut = lk.worstRank < qi.playin.from || lk.worstRank > qi.playin.to;
+      if (bestOut && worstOut) return 'ql-out';
+    }
+    // 分组+总排名前N 的整体锁定淘汰（两头都出线才红）
+    if (Kall != null && lkAll && lkAll.bestRank > Kall && lkAll.worstRank > Kall) return 'ql-out';
     return '';
   }
   /* 单队整体着色（最终结果列表用） */
