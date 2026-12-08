@@ -397,9 +397,14 @@ var UI = (function () {
     else if (r.view === 'about') app.innerHTML = viewAbout();
     else if (r.view === 'tour') app.innerHTML = viewTour(r.t);
     else app.innerHTML = viewStage(r.t, r.st);
-    restoreScrolls(scrollMem);
     if (r.view === 'stage' && (r.st.type === 'single' || r.st.type === 'double' || r.st.type === 'triple')) {
       drawBrackets(r.t, previewPV || r.st); // 预览开启时按克隆阶段布局
+    }
+    // 滚动恢复必须放在 drawBrackets 之后（V1.0.6.94 修「录分后回跳左端」）：
+    // 定位未完成时容器 scrollWidth 尚未撑开，先恢复会被浏览器钳回 0，随后撑开就停在最左。
+    restoreScrolls(scrollMem);
+    if (scrollMem && scrollMem.els.length) {
+      requestAnimationFrame(function () { restoreScrolls(scrollMem); }); // 布局稳定后再补一次（幂等）
     }
   }
 
@@ -417,7 +422,9 @@ var UI = (function () {
       '首页二级菜单：待录分汇总与赛季积分榜收入默认折叠的「📋 赛事总览」条（顶部、非右上角）',
       '弹窗通用增强：限高内部滚动+底部按钮吸底（长内容不再冲出屏幕）；生涯战绩等长内容用780px加宽弹窗',
       '录分键盘增强：每盘明细页签内 +/- 键快捷增减分组',
-      '奖金头尾定价：奖金弹窗新增「头尾定价」——最终阶段输入冠军与末位金额、小组阶段输入组内第1名与末位金额，中间名次按线性自动分配（生成名次表/组内档，保存即生效）'
+      '奖金头尾定价：奖金弹窗新增「头尾定价」——最终阶段输入冠军与末位金额、小组阶段输入组内第1名与末位金额，中间名次按线性自动分配（生成名次表/组内档，保存即生效）',
+      '精确排名赛区重构：改为「名次战分组（第5~15名战）→ 轮次分列 → ➜ 晋级方向」的结构，替代平铺堆叠，轮空晋级一目了然',
+      '录分后不再回跳左端：滚动恢复移到对阵图定位完成之后（原先在宽度撑开前恢复会被钳回0），并补一次动画帧幂等恢复'
     ] },
     { v: 'Beta V1.0.4.79', date: '2026-12-08', items: [
       '撤销上一笔录分：录分前对整阶段赛程+状态做快照，顶栏「↩ 撤销上一笔」一键原子回滚（改分同样可撤）',
@@ -3412,7 +3419,7 @@ var UI = (function () {
     return renderBracketBase(t, st, null, '') + exactSection(t, st, null);
   }
 
-  /* 精确排名赛区（第5~15名战 + 子轮次）：对阵图下方独立展示（隐藏已失效场次） */
+  /* 精确排名赛区（第5~15名战 + 子轮次）：按名次战分组、组内按轮次分列 → 晋级方向清晰（V1.0.6.94 重构，替代平铺堆叠） */
   function exactSection(t, st, gi) {
     var rankOf = function (s) {
       var m = /^p(\d+)$/.exec(s);
@@ -3423,18 +3430,39 @@ var UI = (function () {
         (gi == null ? m.group == null : m.group === gi);
     });
     if (!ms.length) return '';
-    ms = ms.slice().sort(function (a, b) {
-      var ba = a.exBand ? a.exBand[1] - a.exBand[0] : 0;
-      var bb = b.exBand ? b.exBand[1] - b.exBand[0] : 0;
-      if (ba !== bb) return bb - ba;                 // 外层子轮次在前
-      var ra = rankOf(a.stage), rb = rankOf(b.stage);
-      if (ra !== rb) return ra - rb;                 // 名次战按名次升序
-      return a.stage === 'pex' ? -1 : 1;
+    // 按名次战分组（pex 在前，其余按名次升序）
+    var order = [], byStage = {};
+    ms.forEach(function (m) {
+      if (!byStage[m.stage]) { byStage[m.stage] = []; order.push(m.stage); }
+      byStage[m.stage].push(m);
     });
+    order.sort(function (a, b) {
+      if (a === 'pex') return -1;
+      if (b === 'pex') return 1;
+      return rankOf(a) - rankOf(b);
+    });
+    var blocks = order.map(function (sk) {
+      var list = byStage[sk];
+      // 组内按轮次分列：左 → 右即晋级方向
+      var rounds = [];
+      list.forEach(function (m) { if (rounds.indexOf(m.round) < 0) rounds.push(m.round); });
+      rounds.sort(function (a, b) { return a - b; });
+      var cols = rounds.map(function (r) {
+        var boxes = list.filter(function (m) { return m.round === r; })
+          .map(function (m) { return mbox(t, st, m); }).join('');
+        var rlab = rounds.length > 1 ? '第 ' + (r + 1) + ' 轮' : '决胜';
+        return '<div class="excol"><div class="excol-h">' + rlab + '</div>' +
+          '<div class="matchlist col">' + boxes + '</div></div>';
+      });
+      var pr2 = /^p(\d+)$/.exec(sk);
+      var head = pr2
+        ? '第' + pr2[1] + '名战（' + pr2[1] + '~' + (parseInt(pr2[1], 10) + 1) + '名）'
+        : shortLabel(st, list[0]);
+      return '<div class="exstage"><div class="exstage-h">' + head + '</div>' +
+        '<div class="exrounds">' + cols.join('<div class="exarrow" title="晋级方向">➜</div>') + '</div></div>';
+    }).join('');
     return '<div class="exactbox"><div class="exact-title">精确排名赛区' +
-      '<span class="dim">第5~15名战按需生成；季军战见对阵图</span></div>' +
-      '<div class="matchlist">' + ms.map(function (m) { return mbox(t, st, m); }).join('') +
-      '</div></div>';
+      '<span class="dim">第5~15名战按需生成；季军战见对阵图</span></div>' + blocks + '</div>';
   }
 
   /* 分组淘汰：每组排名表（名次 + 胜负） */
