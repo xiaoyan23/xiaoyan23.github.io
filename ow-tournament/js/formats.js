@@ -492,8 +492,16 @@ var FT = (function () {
     return counts;
   }
 
-  /* 败者组构建（initTids = 直入败者组的队伍，可为空） */
-  function buildLB(size, srcRounds, stageName, out, initTids) {
+  /* lbSplit 开关：败者组分半（缺省视为开；显式 0 / '0' / false 关闭 = 旧版结构） */
+  function lbSplitOn(cfg) {
+    return !(cfg && (cfg.lbSplit === 0 || cfg.lbSplit === '0' || cfg.lbSplit === false));
+  }
+
+  /* 败者组构建（initTids = 直入败者组的队伍，可为空）
+   * lbSplit=开：WB 第 2 轮败者跨半区落入——与 WB 第 1 轮败者分落败者组不同半区，
+   * 避免同半区的 R1 负方在 LB 第 2 轮就重演 WB 已有对局；只调整槽位/配对归属，
+   * 场次数与轮次数与关闭时完全一致。 */
+  function buildLB(size, srcRounds, stageName, out, initTids, lbSplit) {
     initTids = initTids || [];
     var log2 = Math.round(Math.log(size) / Math.log(2));
     var lbRounds = [];
@@ -513,6 +521,11 @@ var FT = (function () {
       } else if (r % 2 === 1 && dropped < log2) {
         // 跌入轮：胜者组下一批负方与本组幸存者交错配对
         var d = (srcRounds[dropped] || []).map(function (m) { return side(null, m.id, 'l'); });
+        if (lbSplit && dropped === 1 && d.length >= 2 && d.length % 2 === 0 && d.length === alive.length) {
+          // 分半：WB 第 2 轮败者两半对调落入（本半区幸存者接对面半区的掉落）
+          var halfD = d.length / 2;
+          d = d.slice(halfD).concat(d.slice(0, halfD));
+        }
         pool = [];
         for (var j = 0; j < Math.max(alive.length, d.length); j++) {
           if (alive[j]) pool.push(alive[j]);
@@ -619,7 +632,7 @@ var FT = (function () {
     var wbRounds = buildElimRounds(slots.map(function (t) { return side(t); }), 'wb', matches);
     var wbFinal = wbRounds[wbRounds.length - 1][0];
 
-    var lbRounds = buildLB(size, wbRounds, 'lb', matches, si.lb);
+    var lbRounds = buildLB(size, wbRounds, 'lb', matches, si.lb, lbSplitOn(cfg));
     var lbFinal = lbRounds.length ? lbRounds[lbRounds.length - 1][0] : null;
 
     var gf1 = mkMatch({
@@ -681,7 +694,7 @@ var FT = (function () {
       : order.map(function (s) { return s <= n ? si.wb[s - 1] : null; });
 
     var wbRounds = buildElimRounds(slots.map(function (t) { return side(t); }), 'wb', matches);
-    var lb1Rounds = buildLB(size, wbRounds, 'lb1', matches, si.lb);
+    var lb1Rounds = buildLB(size, wbRounds, 'lb1', matches, si.lb, lbSplitOn(cfg));
 
     buildTripleTail(wbRounds, lb1Rounds, cfg, matches);
     resolve(matches);
@@ -964,26 +977,55 @@ var FT = (function () {
     return null;
   }
 
-  /* 配对：同分优先 + 回溯避开重复对局；奇数人取轮空 */
-  function perfectPairs(list, faced) {
-    var budget = 20000, out = [];
-    function rec(rest) {
-      if (!rest.length) return true;
-      if (budget-- <= 0) return false;
-      var p1 = rest[0];
-      for (var i = 1; i < rest.length; i++) {
-        var p2 = rest[i];
-        if (faced.has(kk(p1.tid, p2.tid))) continue;
-        out.push([p1.tid, p2.tid]);
-        var rest2 = rest.slice(1);
-        rest2.splice(i - 1, 1);
-        if (rec(rest2)) return true;
-        out.pop();
-        if (budget <= 0) return false;
+  /* 配对：按「战绩差值升序」搜索 + 回溯避开重复对局；奇数人取轮空
+   * metric(row) 与排行同口径（rankBy=pts → 积分差；wins → 胜场差，swissPair 传入）。
+   * 在所有「无重复对战」的完美匹配中取总差值最小者：候选按（差值升序, 名次升序）排，
+   * 全程确定性（无随机源）；预算耗尽则退回已找到的最优解；完全无解 → null 交调用方兜底。 */
+  function perfectPairs(list, faced, metric) {
+    metric = metric || function () { return 0; };
+    var n = list.length;
+    if (n < 2 || n % 2 === 1) return null;
+    var i, j, cand = [];
+    for (i = 0; i < n; i++) {
+      var opts = [];
+      for (j = 0; j < n; j++) {
+        if (j === i) continue;
+        if (faced.has(kk(list[i].tid, list[j].tid))) continue;
+        opts.push(j);
       }
-      return false;
+      opts.sort(function (a, b) {
+        var ga = Math.abs(metric(list[i]) - metric(list[a]));
+        var gb = Math.abs(metric(list[i]) - metric(list[b]));
+        return ga !== gb ? ga - gb : a - b;
+      });
+      cand.push(opts);
     }
-    return rec(list.slice()) ? out : null;
+    var used = [];
+    for (i = 0; i < n; i++) used.push(false);
+    var out = [], score = 0, best = null, bestScore = Infinity;
+    var budget = 20000, cut = false;
+    function rec() {
+      if (budget-- <= 0) { cut = true; return; }
+      var a = -1;
+      for (var x = 0; x < n; x++) if (!used[x]) { a = x; break; }
+      if (a < 0) { // 完美匹配达成
+        bestScore = score; best = out.slice();
+        return;
+      }
+      var ma = metric(list[a]);
+      for (var y = 0; y < cand[a].length; y++) {
+        var b = cand[a][y];
+        if (used[b]) continue;
+        var g = Math.abs(ma - metric(list[b]));
+        if (best !== null && score + g >= bestScore) continue; // 已有不差的解 → 剪枝
+        used[a] = true; used[b] = true; out.push([list[a].tid, list[b].tid]); score += g;
+        rec();
+        score -= g; out.pop(); used[a] = false; used[b] = false;
+        if (cut) return;
+      }
+    }
+    rec();
+    return best;
   }
 
   function greedyPairs(list, faced) {
@@ -1009,6 +1051,7 @@ var FT = (function () {
 
   /* 瑞士配对：严禁二次交手（严格无重赛）；避不开时按轮空算
    *  - 首轮上下半区对开
+   *  - 次轮起：按当前名次从上往下配，优先战绩最接近的对手（差值口径与排行一致）
    *  - 奇数人：挑一位轮空，使其余能严格配对
    *  - 偶数人：先试全员严格配对；不行则两支轮空换取整轮零二次交手
    *  - 以上全部失败才兜底允许一次二次交手 */
@@ -1039,13 +1082,18 @@ var FT = (function () {
       return { pairs: p1, bye: null };
     }
 
+    // 战绩接近度口径：与排行一致（rankBy=wins → 胜场差，否则积分差），配对时取差值最小
+    var metric = rankByOf(stage) === 'wins'
+      ? function (r) { return r.w; }
+      : function (r) { return r.pts; };
+
     var cands = byeCandidates(rows);
 
     if (rows.length % 2 === 1) {
       // 奇数人：挑轮空者，使其余能严格配对（二次交手 → 换人轮空）
       for (var i = 0; i < cands.length; i++) {
         var rest = rows.filter(function (r) { return r.tid !== cands[i].tid; });
-        var pp = perfectPairs(rest, faced);
+        var pp = perfectPairs(rest, faced, metric);
         if (pp) return { pairs: pp, bye: cands[i].tid };
       }
       // 严格配对已不可能 → 轮空照给，此处才允许一次二次交手
@@ -1055,7 +1103,7 @@ var FT = (function () {
     }
 
     // 偶数人：先试全员严格配对
-    var all = perfectPairs(rows, faced);
+    var all = perfectPairs(rows, faced, metric);
     if (all) return { pairs: all, bye: null };
     // 不行 → 两支轮空，换取整轮零二次交手
     var c1List = cands.slice(0, 8);
@@ -1067,7 +1115,7 @@ var FT = (function () {
         var c2 = c2List[b].tid;
         if (c2 === c1) continue;
         var rest2 = rest1.filter(function (r) { return r.tid !== c2; });
-        var pp2 = perfectPairs(rest2, faced);
+        var pp2 = perfectPairs(rest2, faced, metric);
         if (pp2) return { pairs: pp2, bye: c1, bye2: c2 };
       }
     }
@@ -1221,14 +1269,49 @@ var FT = (function () {
     return out;
   }
 
+  /* 分组淘汰的组列表（未分组返回 null）：开赛后用 st.groups（与 setExact 逐组重建同源）；
+   * 草稿按 Stage.start 同规则（组数钳制 + 种子轮转均分）模拟，保证开赛前后的判定一致 */
+  function exactGroupsOf(st) {
+    if (!st || st.kind === 'final') return null;
+    if (st.groups && st.groups.length > 1) return st.groups;
+    if (st.matches && st.matches.length) return null;
+    var tids = st.teamIds || [];
+    var g = parseInt(st.config && st.config.groups, 10) || 1;
+    g = Math.min(g, Math.max(1, Math.floor(tids.length / 2)));
+    if (g < 2) return null;
+    var out = [];
+    for (var i = 0; i < g; i++) out.push([]);
+    tids.forEach(function (tid, i) { out[i % g].push(tid); });
+    return out;
+  }
+
   /* 各名次是否可精确化（UI 自动禁勾）：
-   * 有队伍数据时用 dry-run 结构计算（草稿阶段 matches 为空） */
+   * 分组阶段逐组判定后取并集——任一组能排出即视为可开（setExact 逐组重建，
+   * 排不出的组该名次已由结构直接决定，开与不开都不影响它）；
+   * 无分组时按整阶段批次计算；有队伍数据时用 dry-run 结构计算（草稿阶段 matches 为空） */
   function exactAvail(st) {
     var res = {};
     EXACT_RANKS.forEach(function (r) { res[r] = false; });
     if (!st || (st.type !== 'single' && st.type !== 'double' && st.type !== 'triple')) return res;
     var tids = st.teamIds || [];
     if (tids.length < 4) return res;
+    var gl = exactGroupsOf(st);
+    if (gl) {
+      var acc = null;
+      gl.forEach(function (g, gi) {
+        if (g.length < 2) return;
+        var sub = {
+          type: st.type, teamIds: g,
+          config: Object.assign({}, st.config || {}, { groups: 1, slots: undefined, lb2Order: undefined }),
+          matches: (st.matches || []).filter(function (m) { return m.group === gi; })
+        };
+        var a = exactAvail(sub);
+        if (!acc) acc = a;
+        else EXACT_RANKS.forEach(function (r) { if (a[r]) acc[r] = true; });
+      });
+      if (acc) return acc;
+      return res;
+    }
     var ranges;
     if (st.matches && st.matches.length) {
       ranges = exactBatches(st);
@@ -1533,10 +1616,319 @@ var FT = (function () {
     return n;
   }
 
+  /* ---------------- rr 精确锁定：剩余赛程反向推算（有界穷举） ----------------
+   * 启用条件：循环赛 + result 积分口径 + 本批队伍剩余场次 ≤ LOCK_MAX_REM + 队伍数 ≤ LOCK_MAX_TEAMS，
+   * 任一不满足由 computeLocks 回退积分区间近似（大数据量渲染性能不劣化）。
+   * 每场枚举 t1胜 / t2胜 / 平 三种结果（3^N），逐结果算两两「稳压 / 可能互换」关系，
+   * 再取跨结果包络：worstRank = max(可能在前的对手数)+1，bestRank = min(一定在前的对手数)+1。
+   * 口径与排行引擎一致：单场分 winAdd/drawAdd（rrRows 同款）、rankBy（wins 按胜场）、
+   * 同分规则链 chainOf(stage) → 种子序兜底。
+   * 可精确判定：base（pts/胜场）、md/mw（大分：未来场次比分按 0..99 界区间，与比分录入框 max=99 一致；
+   *   平局大分相同 → md 贡献 0）、h2h（子组内按结果精确累计）、opp（对手分）、winrate、manual、种子序。
+   * 对抗性处理：rd/rw 盘分需要每场具体小分、枚举只给胜负 → 乐观/悲观都不当作优势
+   *   （worstRank 视为该队输、bestRank 视为该队赢）；双方剩余场次都为 0 时盘分已定 → 精确比较。
+   * 结果只可能偏保守：宁可晚锁、绝不假锁（比分超过 99 的脚本录入不在此保证内）。 */
+  var LOCK_MAX_REM = 8;      // 精确枚举的剩余场上限（3^8 = 6561 种结果）
+  var LOCK_MAX_TEAMS = 32;   // 精确枚举的队伍数上限
+  var LOCK_MAX_SCORE = 99;   // 未来场次单场大分差上界（比分录入框 max=99）
+
+  function rrExactLocks(stage, rows, through, isWins) {
+    var c = stage.config || {};
+    var n = rows.length, i, k;
+    if (n < 2 || n > LOCK_MAX_TEAMS || !rows.length || rows[0].tid == null) return null;
+    var ids = {};
+    for (i = 0; i < n; i++) ids[rows[i].tid] = 1;
+
+    // 未来场次：口径与 remainingOf 完全一致，且双方都在本批 rows 内
+    var future = [];
+    stage.matches.forEach(function (m) {
+      if (!m.t1 || !m.t2 || !ids[m.t1] || !ids[m.t2]) return;
+      var fut = through != null
+        ? (m.round > through || m.status === 'pending' || m.status === 'ready')
+        : (m.status === 'pending' || m.status === 'ready');
+      if (fut) future.push(m);
+    });
+    if (future.length > LOCK_MAX_REM) return null;
+    var remOf = {};
+    future.forEach(function (m) {
+      remOf[m.t1] = (remOf[m.t1] || 0) + 1;
+      remOf[m.t2] = (remOf[m.t2] || 0) + 1;
+    });
+    for (i = 0; i < n; i++) {
+      // 每队剩余场次必须与 remainingOf 同口径（枚举范围必须覆盖该队全部未来收益，否则回退近似）
+      if ((remOf[rows[i].tid] || 0) !== remainingOf(stage, rows[i].tid, rows, through)) return null;
+    }
+
+    // 单场分（rrRows 同款；result 口径下每场结果确定即积分确定）
+    var winPts = (c.winPts != null && c.winPts !== '' && !isNaN(Number(c.winPts))) ? Number(c.winPts) : 1;
+    var drawPts = drawPtsOf(stage);
+    var mp = mapPtsOf(stage);
+    var winAdd = winPts + mp.win, drawAdd = drawPts + mp.draw;
+    var gainUnit = Math.max(0, winAdd, drawAdd);
+    var chain = chainOf(stage);
+    var manual = through != null ? null : (stage.manualOrder || null);
+
+    // 配对比赛表（双循环同对两场 → 数组）：fi=-1 已打（结果固定），fi≥0 未来（按枚举下标取结果）
+    function lockPK(a, b) { return a < b ? a + '|' + b : b + '|' + a; }
+    var futIdx = {};
+    future.forEach(function (m, j) { futIdx[m.id] = j; });
+    var pm = {};
+    stage.matches.forEach(function (m) {
+      if (!m.t1 || !m.t2 || !ids[m.t1] || !ids[m.t2] || futIdx[m.id] != null) return;
+      if (m.status !== 'done') return;
+      var arr = pm[lockPK(m.t1, m.t2)] || (pm[lockPK(m.t1, m.t2)] = []);
+      arr.push({ t1: m.t1, t2: m.t2, fi: -1, win: m.sa > m.sb ? 1 : (m.sa < m.sb ? 2 : 0) });
+    });
+    future.forEach(function (m, j) {
+      var arr = pm[lockPK(m.t1, m.t2)] || (pm[lockPK(m.t1, m.t2)] = []);
+      arr.push({ t1: m.t1, t2: m.t2, fi: j, win: 0 });
+    });
+
+    var R = rows.map(function (r) {
+      var x = {
+        tid: r.tid, seed: r.seed || 0, pts: r.pts || 0, w: r.w || 0,
+        played: (r.played || 0) + (remOf[r.tid] || 0), rem: remOf[r.tid] || 0,
+        md0: (r.mw || 0) - (r.ml || 0), mw0: r.mw || 0,
+        rf0: r.rfor || 0, rd0: (r.rfor || 0) - (r.ragainst || 0), faced: {}
+      };
+      if (r.opp) Object.keys(r.opp).forEach(function (kk2) { x.faced[kk2] = 1; });
+      return x;
+    });
+    var byR = {};
+    R.forEach(function (x) { byR[x.tid] = x; });
+    future.forEach(function (m) {
+      if (byR[m.t1] && byR[m.t2]) { byR[m.t1].faced[m.t2] = 1; byR[m.t2].faced[m.t1] = 1; }
+    });
+
+    /* —— 性能：静态对判定与缓存 ——
+     * 双方剩余都为 0 且所咨询的规则输入恒定时，两两判定结果与枚举结果无关 → 只算一次。
+     * h2h 子组恒定性：子组成员须能确凿通过 h2h 之前的规则 —— 若其中有 rd/rw，则有剩余的
+     * 队伍被无条件排除（子组 ⊆ 无剩余队伍 → 值恒定）；否则子组可能随枚举进出 → 不静态。 */
+    var anyRem = false;
+    R.forEach(function (x) { if (x.rem > 0) anyRem = true; });
+    var invOpp = {}, allInvOpp = true; // 每队：所有已打对手都无剩余 → 对手分恒定
+    R.forEach(function (x) {
+      var ok = true, ks = Object.keys(x.faced);
+      for (var q = 0; q < ks.length; q++) { var yq = byR[ks[q]]; if (yq && yq.rem > 0) { ok = false; break; } }
+      invOpp[x.tid] = ok;
+      if (!ok) allInvOpp = false;
+    });
+    function pairStatic(T, U) {
+      if (T.rem !== 0 || U.rem !== 0) return false;
+      if (!anyRem) return true;
+      var sawEx = false, hIdx = chain.indexOf('h2h');
+      var pre = hIdx < 0 ? chain.length : hIdx;
+      for (var q = 0; q < pre; q++) {
+        var key = chain[q];
+        if (key === 'rd' || key === 'rw') sawEx = true;
+        else if (key === 'opp' && !allInvOpp) return false; // 子组成员的对手分可能随他人变动
+      }
+      if (hIdx >= 0 && !sawEx) return false; // 无 rd/rw 前置 → 子组可能纳入有剩余的队伍
+      if (chain.indexOf('opp') >= 0 && (!invOpp[T.tid] || !invOpp[U.tid])) return false;
+      return true;
+    }
+    var pcKind = new Uint8Array(n * n); // 0=未判 1=静态已缓存 2=静态可缓存 3=动态
+    var pcT = new Uint8Array(n * n), pcU = new Uint8Array(n * n);
+    var sCache = null, hCache = null;   // 每个枚举结果下 h2h 子组/分值缓存（键 k#tid）
+
+    // —— 每个枚举结果下的辅助计算（对手分懒算缓存） ——
+    var curFin = null, curOutc = null, oppCache = null;
+    function oppOf(x) {
+      if (!oppCache) {
+        oppCache = {};
+        R.forEach(function (y) {
+          var s = 0, ks = Object.keys(y.faced);
+          for (var q = 0; q < ks.length; q++) { var e = curFin[ks[q]]; if (e) s += e.pts; }
+          oppCache[y.tid] = s;
+        });
+      }
+      return oppCache[x.tid];
+    }
+    function h2hVal(x, S) { // 与 h2hScorer 同口径：胜 +winAdd、平 +drawAdd、负 0
+      var sc = 0;
+      for (var si = 0; si < S.length; si++) {
+        var y = S[si]; if (y.tid === x.tid) continue;
+        var arr = pm[lockPK(x.tid, y.tid)];
+        if (!arr) continue;
+        for (var q = 0; q < arr.length; q++) {
+          var e = arr[q];
+          var win = e.fi >= 0 ? (curOutc[e.fi] === 0 ? 1 : (curOutc[e.fi] === 1 ? 2 : 0)) : e.win;
+          if (win === 0) sc += drawAdd;
+          else if (win === (e.t1 === x.tid ? 1 : 2)) sc += winAdd;
+        }
+      }
+      return sc;
+    }
+    function priorEq(y, fy, T, tf, upto) { // y 与 T 在 base 及 upto 之前各规则上确凿相等
+      var by = isWins ? fy.w : fy.pts, bT = isWins ? tf.w : tf.pts;
+      if (by !== bT) return false;
+      for (var q = 0; q < upto; q++) {
+        var key = chain[q];
+        if (key === 'md') { if (!(fy.mdLo === fy.mdHi && tf.mdLo === tf.mdHi && fy.mdLo === tf.mdLo)) return false; }
+        else if (key === 'mw') { if (!(fy.mwLo === fy.mwHi && tf.mwLo === tf.mwHi && fy.mwLo === tf.mwLo)) return false; }
+        else if (key === 'rd' || key === 'rw') {
+          if (y.rem !== 0 || T.rem !== 0) return false;
+          var v1 = key === 'rd' ? y.rd0 : y.rf0, v2 = key === 'rd' ? T.rd0 : T.rf0;
+          if (v1 !== v2) return false;
+        }
+        else if (key === 'pts') { if (fy.pts !== tf.pts) return false; }
+        else if (key === 'wins') { if (fy.w !== tf.w) return false; }
+        else if (key === 'opp') { if (oppOf(y) !== oppOf(T)) return false; }
+        else if (key === 'winrate') { if ((y.played ? fy.w / y.played : 0) !== (T.played ? tf.w / T.played : 0)) return false; }
+        else if (key === 'manual') {
+          var m1 = manual && manual[y.tid] != null ? manual[y.tid] : null;
+          var m2 = manual && manual[T.tid] != null ? manual[T.tid] : null;
+          if (m1 !== m2) return false;
+        }
+        // 未知规则：引擎跳过 → 不构成约束
+      }
+      return true;
+    }
+
+    var N = future.length, total = Math.pow(3, N);
+    var worstCnt = {}, bestCnt = {}; // 跨结果包络：worst 取 max、best 取 min
+    R.forEach(function (x) { worstCnt[x.tid] = 0; bestCnt[x.tid] = Infinity; });
+    var wTmp = new Array(n), bTmp = new Array(n);
+
+    for (var code = 0; code < total; code++) {
+      var outc = new Array(N), dd = code;
+      for (i = 0; i < N; i++) { outc[i] = dd % 3; dd = (dd - (dd % 3)) / 3; }
+      var fin = {};
+      R.forEach(function (x) {
+        fin[x.tid] = { pts: x.pts, w: x.w, mdLo: x.md0, mdHi: x.md0, mwLo: x.mw0, mwHi: x.mw0 };
+      });
+      for (i = 0; i < N; i++) {
+        var m = future[i], o = outc[i], fa = fin[m.t1], fb = fin[m.t2];
+        if (o === 0) {            // t1 胜：胜方大分差 ∈ [1,99]、负方 ∈ [-99,-1]
+          fa.pts += winAdd; fa.w++;
+          fa.mdLo += 1; fa.mdHi += LOCK_MAX_SCORE;
+          fb.mdLo -= LOCK_MAX_SCORE; fb.mdHi -= 1;
+          fa.mwLo += 1; fa.mwHi += LOCK_MAX_SCORE;
+          fb.mwHi += LOCK_MAX_SCORE - 1;
+        } else if (o === 1) {     // t2 胜
+          fb.pts += winAdd; fb.w++;
+          fb.mdLo += 1; fb.mdHi += LOCK_MAX_SCORE;
+          fa.mdLo -= LOCK_MAX_SCORE; fa.mdHi -= 1;
+          fb.mwLo += 1; fb.mwHi += LOCK_MAX_SCORE;
+          fa.mwHi += LOCK_MAX_SCORE - 1;
+        } else {                  // 平局：积分各 +drawAdd；大分相同 → md 贡献 0
+          fa.pts += drawAdd; fb.pts += drawAdd;
+          fa.mwHi += LOCK_MAX_SCORE; fb.mwHi += LOCK_MAX_SCORE;
+        }
+      }
+      curFin = fin; curOutc = outc; oppCache = null;
+      sCache = {}; hCache = {};
+      for (i = 0; i < n; i++) { wTmp[i] = 0; bTmp[i] = 0; }
+
+      // 两两判定一次算出 sureT/sureU，供双方计数共用
+      for (var ti = 0; ti < n; ti++) {
+        var T = R[ti], tf = fin[T.tid];
+        var bT = isWins ? tf.w : tf.pts;
+        for (var ui = ti + 1; ui < n; ui++) {
+          var U = R[ui], uf = fin[U.tid];
+          var bU = isWins ? uf.w : uf.pts;
+          var pi = ti * n + ui;
+          var sureT = false, sureU = false, decided = false;
+          if (pcKind[pi] === 1) { sureT = pcT[pi] === 1; sureU = pcU[pi] === 1; decided = true; } // 静态对 → 复用
+          else if (pcKind[pi] === 0) pcKind[pi] = pairStatic(T, U) ? 2 : 3;
+          if (bT > bU) { sureT = true; decided = true; }
+          else if (bT < bU) { sureU = true; decided = true; }
+          for (k = 0; !decided && k < chain.length; k++) {
+            var key = chain[k];
+            if (key === 'md' || key === 'mw') {
+              var loT = key === 'md' ? tf.mdLo : tf.mwLo, hiT = key === 'md' ? tf.mdHi : tf.mwHi;
+              var loU = key === 'md' ? uf.mdLo : uf.mwLo, hiU = key === 'md' ? uf.mdHi : uf.mwHi;
+              if (loT === hiT && loU === hiU && loT === loU) continue; // 确凿相等 → 下一条
+              if (loT > hiU) sureT = true;
+              else if (hiT < loU) sureU = true;
+              decided = true; // 区间重叠 → 可能互换（对抗性：悲观算输/乐观算赢 → 都不稳）
+            } else if (key === 'rd' || key === 'rw') {
+              if (T.rem === 0 && U.rem === 0) { // 双方无剩余 → 盘分已定，精确比较
+                var vT = key === 'rd' ? T.rd0 : T.rf0, vU = key === 'rd' ? U.rd0 : U.rf0;
+                if (vT > vU) { sureT = true; decided = true; }
+                else if (vT < vU) { sureU = true; decided = true; }
+                continue;
+              }
+              decided = true; // 对抗性：盘分需每场具体小分、枚举只给胜负 → 双方都不算稳
+            } else if (key === 'h2h') {
+              var sKey = k + '#' + T.tid;
+              var S = sCache[sKey];
+              if (!S) {
+                S = [];
+                for (var xi = 0; xi < n; xi++) {
+                  var X = R[xi];
+                  if (priorEq(X, fin[X.tid], T, tf, k)) S.push(X);
+                }
+                sCache[sKey] = S;
+              }
+              var hT = hCache[sKey];
+              if (hT === undefined) { hT = h2hVal(T, S); hCache[sKey] = hT; }
+              var hUKey = k + '#' + U.tid;
+              var hU = hCache[hUKey];
+              if (hU === undefined) { hU = h2hVal(U, S); hCache[hUKey] = hU; }
+              if (hT > hU) { sureT = true; decided = true; }
+              else if (hT < hU) { sureU = true; decided = true; }
+              continue;
+            } else if (key === 'pts' || key === 'wins' || key === 'opp' || key === 'winrate') {
+              var vT2, vU2;
+              if (key === 'pts') { vT2 = tf.pts; vU2 = uf.pts; }
+              else if (key === 'wins') { vT2 = tf.w; vU2 = uf.w; }
+              else if (key === 'opp') { vT2 = oppOf(T); vU2 = oppOf(U); }
+              else { vT2 = T.played ? tf.w / T.played : 0; vU2 = U.played ? uf.w / U.played : 0; }
+              if (vT2 > vU2) { sureT = true; decided = true; }
+              else if (vT2 < vU2) { sureU = true; decided = true; }
+              continue;
+            } else if (key === 'manual') {
+              var manT = manual && manual[T.tid] != null ? manual[T.tid] : null;
+              var manU = manual && manual[U.tid] != null ? manual[U.tid] : null;
+              if (manT == null && manU == null) continue;
+              if (manT == null) { sureU = true; decided = true; }
+              else if (manU == null) { sureT = true; decided = true; }
+              else if (manT < manU) { sureT = true; decided = true; }
+              else if (manT > manU) { sureU = true; decided = true; }
+              continue;
+            }
+            // 未知规则：引擎跳过 → 继续下一条
+          }
+          if (!decided) { // 全部并列 → 种子序（组内唯一；跨组同种子 → 保守不判）
+            if (T.seed !== U.seed) { if (T.seed < U.seed) sureT = true; else sureU = true; }
+          }
+          if (pcKind[pi] === 2) { pcT[pi] = sureT ? 1 : 0; pcU[pi] = sureU ? 1 : 0; pcKind[pi] = 1; }
+          wTmp[ti] += sureT ? 0 : 1;
+          bTmp[ti] += sureU ? 1 : 0;
+          wTmp[ui] += sureU ? 0 : 1;
+          bTmp[ui] += sureT ? 1 : 0;
+        }
+      }
+      // 取跨结果包络：worst 取该结果下的最大值、best 取最小值
+      for (i = 0; i < n; i++) {
+        var tid = R[i].tid;
+        if (wTmp[i] > worstCnt[tid]) worstCnt[tid] = wTmp[i];
+        if (bTmp[i] < bestCnt[tid]) bestCnt[tid] = bTmp[i];
+      }
+    }
+
+    var out = {};
+    R.forEach(function (x) {
+      out[x.tid] = {
+        worst: isWins ? x.w : x.pts,
+        best: isWins ? x.w + x.rem : x.pts + x.rem * gainUnit,
+        worstRank: worstCnt[x.tid] + 1,
+        bestRank: bestCnt[x.tid] + 1
+      };
+    });
+    return out;
+  }
+
   function computeLocks(stage, rows, through) {
     var c = stage.config || {};
     function num(v, d) { return v != null && v !== '' && !isNaN(Number(v)) ? Number(v) : d; }
     var isWins = rankByOf(stage) === 'wins';
+    // rr：剩余赛程有界穷举 → 精确判定；超限/累计口径/口径不一致 → 回退下方积分区间近似
+    if (stage.type === 'rr' && c.mapPtsMode !== 'cumulative' && rows && rows.length) {
+      var exLocks = rrExactLocks(stage, rows, through, isWins);
+      if (exLocks) return exLocks;
+    }
     var gainMax;
     if (isWins) {
       gainMax = 1;
@@ -1729,7 +2121,7 @@ var FT = (function () {
     seriesInfo: seriesInfo,
     genSingle: genSingle, genDouble: genDouble, genTriple: genTriple,
     buildExactMatches: buildExactMatches, EXACT_STAGES: EXACT_STAGES,
-    EXACT_RANKS: EXACT_RANKS, exactAvail: exactAvail,
+    EXACT_RANKS: EXACT_RANKS, exactAvail: exactAvail, exactGroupsOf: exactGroupsOf,
     genRR: genRR, rrRows: rrRows, rrRounds: rrRounds,
     swissRows: swissRows, swissPair: swissPair, genSwissRound: genSwissRound, groupRows: groupRows,
     groupNextRound: groupNextRound,
