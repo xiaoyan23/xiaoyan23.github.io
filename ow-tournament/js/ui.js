@@ -103,6 +103,7 @@ var UI = (function () {
   var showStats = false;   // 阶段页 📊 数据统计面板（V1.0.1.64）
   var showTrend = false;   // 阶段页 📈 名次趋势折线（V1.0.3.72）
   var showOverview = false; // 首页 📋 赛事总览折叠抽屉（待录分汇总 + 赛季积分榜，默认折叠）
+  var showArchived = false; // 首页 📦 已归档赛事视图（与 showOverview 并列，进列表路由时复位）
   var lastSnap = null;     // 上一笔录分的阶段快照 {tid,sid,matches,status}（V1.0.4.79）
   var standCards = [];     // 各排行榜上下文 → 同分裁决卡（V1.0.1.64）
   var showStageCfg = false; // 阶段页：展开「局内赛程设置」面板
@@ -749,6 +750,7 @@ var UI = (function () {
       lastRouteKey = location.hash;
       showRankCfg = false; _blocks = []; scoreDraft = null; showStageCfg = false;
       viewRound = null; viewGroup = null; showPreview = false; showStats = false; showTrend = false; showOverview = false;
+      showArchived = false;
       showBlocks = {};
     }
     lastBracketDraw = null;
@@ -771,7 +773,12 @@ var UI = (function () {
   /* ================= 赛事列表 ================= */
   /* ================= 关于 / 更新日志 ================= */
   var CHANGELOG = [
-    { v: 'Beta V1.0.9.127', date: '2026-12-08', cur: true, items: [
+    { v: 'Beta V1.0.11.132', date: '2026-12-09', cur: true, items: [
+      '大阶段子阶段队伍去重：同一块内某子阶段（如甲组）已添加的队伍不再出现在其他子阶段（如乙组）的种子候选下拉中（块分配前后均生效，非块阶段不变）',
+      '种子区间批量加入：队伍面板新增「种子 X ~ Y 批量加入」——按种子号区间一键加入、自动跳过已在赛队伍并提示加入/跳过数、反序输入自动纠正',
+      '首页归档：赛事卡片新增「归档」，主列表与待录分只算未归档赛事；顶部总览条并排「📦 已归档赛事（N）」入口（非 topbar 右上角），归档视图可打开/取消归档/导出/删除；赛季积分榜仍计入归档赛事（历史积分不丢）'
+    ] },
+    { v: 'Beta V1.0.9.127', date: '2026-12-08', items: [
       '大阶段（并列块）：创建「大阶段」含多个互不干涉的子阶段（独立赛程/榜单/奖金/手动标记），分入方式=种子序均分或蛇形；赛事页分组行展开收起、顶栏按节点序计数；下一阶段来源升级为「配额」条目（来源子阶段+前N名/第a~b名），晋级线/轮空/附加赛色按条目渲染',
       'LCQ 阶段：全局唯一；自动收集其之前阶段的落败队伍，可限定来源阶段与名次范围；不加子阶段=标准单阶段形态；最终阶段来源可配「来自 LCQ 的 N 张门票」',
       '附加赛大阶段（串联块）：可配模板——小组赛（前N，默认4）→ M进K淘汰（默认4进2）→ 出口前K张票（默认2）；N/K 可改、子阶段可增删、可插入内部附加赛子阶段；内部子阶段间晋级线按串联配额渲染',
@@ -1489,7 +1496,7 @@ var UI = (function () {
       '<a class="about-link" href="https://b23.tv/B35VmGK" target="_blank" rel="noopener">【小严23的个人空间-哔哩哔哩】 https://b23.tv/B35VmGK</a>' +
       '</section>' +
       '<section class="panel">' +
-      '<h2>更新日志 <span class="dim">当前版本 Beta V1.0.9.127（Beta 公测阶段）</span></h2>' +
+      '<h2>更新日志 <span class="dim">当前版本 Beta V1.0.11.132（Beta 公测阶段）</span></h2>' +
       '<div class="log">' + log + '</div>' +
       '</section>' +
       '</main>';
@@ -1536,9 +1543,35 @@ var UI = (function () {
       '<p class="hint">跨赛事聚合：每项已完赛赛事的最终阶段按名次计分（第1~8名 10/8/6/5/4/3/2/1 分），按队名汇总；点队名看生涯战绩。</p></section>';
   }
 
+  /* 首页赛事卡片：arch=true 走归档视图（打开/取消归档/导出/删除，不显示「归档」） */
+  function tcardHTML(t, arch, pendBy) {
+    var teams = t.teams.length, stages = t.stages.length;
+    var doneStages = t.stages.filter(function (s) { return s.status === 'done'; }).length;
+    var acts = '<button class="btn" data-act="open-t" data-id="' + t.id + '">打开</button>' +
+      (arch
+        ? '<button class="btn ghost" data-act="tour-unarchive" data-id="' + t.id + '">取消归档</button>'
+        : '<button class="btn ghost" data-act="dup-t" data-id="' + t.id + '" title="复制为模板（比分清空）">复制</button>' +
+          '<button class="btn ghost" data-act="tour-archive" data-id="' + t.id + '" title="移出主列表（赛季积分仍计入）">归档</button>') +
+      '<button class="btn ghost" data-act="export-t" data-id="' + t.id + '">导出</button>' +
+      '<button class="btn ghost danger" data-act="del-t" data-id="' + t.id + '">删除</button>';
+    return '<div class="card tcard">' +
+      '<div class="tcard-main" data-act="open-t" data-id="' + t.id + '">' +
+      '<h3>' + esc(t.name) + (arch ? ' <span class="dim">📦</span>' : '') + '</h3>' +
+      '<div class="meta">' + teams + ' 支队伍 · ' + stages + ' 个阶段' +
+      (stages ? '（已完赛 ' + doneStages + '）' : '') +
+      (!arch && pendBy && pendBy[t.id] ? ' · <span class="badge run">待录 ' + pendBy[t.id] + ' 场</span>' : '') + '</div>' +
+      '<div class="meta dim">更新于 ' + UT.fmtTime(t.updatedAt) + '</div>' +
+      '</div>' +
+      '<div class="tcard-acts">' + acts + '</div>' +
+      '</div>';
+  }
+
   function viewList() {
-    var list = Store.list();
-    // 待录分聚合（V1.0.4.79）：各赛事未完赛阶段的 ready/pending 场次
+    var all = Store.list();
+    var archN = 0;
+    all.forEach(function (tx) { if (tx.archived) archN++; });
+    var list = all.filter(function (tx) { return !tx.archived; }); // 主列表只显示未归档赛事
+    // 待录分聚合（V1.0.4.79）：各赛事未完赛阶段的 ready/pending 场次（只统计未归档赛事）
     var pendBy = {}, pendTotal = 0, pendTours = [];
     list.forEach(function (t0) {
       var p = 0;
@@ -1555,42 +1588,42 @@ var UI = (function () {
         return '<span class="team-link" data-act="open-t" data-id="' + x.id + '">' +
           esc(x.name) + '（' + x.p + '）</span>';
       }).join('、') + '</div>' : '';
-    var cards = list.map(function (t) {
-      var teams = t.teams.length, stages = t.stages.length;
-      var doneStages = t.stages.filter(function (s) { return s.status === 'done'; }).length;
-      return '<div class="card tcard">' +
-        '<div class="tcard-main" data-act="open-t" data-id="' + t.id + '">' +
-        '<h3>' + esc(t.name) + '</h3>' +
-        '<div class="meta">' + teams + ' 支队伍 · ' + stages + ' 个阶段' +
-        (stages ? '（已完赛 ' + doneStages + '）' : '') +
-        (pendBy[t.id] ? ' · <span class="badge run">待录 ' + pendBy[t.id] + ' 场</span>' : '') + '</div>' +
-        '<div class="meta dim">更新于 ' + UT.fmtTime(t.updatedAt) + '</div>' +
-        '</div>' +
-        '<div class="tcard-acts">' +
-        '<button class="btn" data-act="open-t" data-id="' + t.id + '">打开</button>' +
-        '<button class="btn ghost" data-act="dup-t" data-id="' + t.id + '" title="复制为模板（比分清空）">复制</button>' +
-        '<button class="btn ghost" data-act="export-t" data-id="' + t.id + '">导出</button>' +
-        '<button class="btn ghost danger" data-act="del-t" data-id="' + t.id + '">删除</button>' +
-        '</div>' +
-        '</div>';
-    }).join('');
+    var cards = (showArchived ? all.filter(function (tx) { return tx.archived; }) : list)
+      .map(function (t) { return tcardHTML(t, !!showArchived, pendBy); }).join('');
 
-    if (!list.length) {
-      cards = '<div class="empty">' +
-        '<p>还没有赛事。创建一个开始吧！</p>' +
-        '<div class="empty-btns">' +
-        '<button class="btn primary" data-act="new-t">＋ 新建赛事</button>' +
-        '<button class="btn" data-act="sample">载入示例赛事</button>' +
-        '</div></div>';
+    if (!cards) {
+      if (showArchived) {
+        cards = '<div class="empty"><p>📦 还没有已归档赛事。</p>' +
+          '<div class="empty-btns"><button class="btn" data-act="toggle-archived">← 返回赛事列表</button></div></div>';
+      } else if (all.length) {
+        cards = '<div class="empty"><p>全部赛事已归档。</p>' +
+          '<div class="empty-btns"><button class="btn" data-act="toggle-archived">📦 查看已归档赛事（' + archN + '）</button>' +
+          '<button class="btn primary" data-act="new-t">＋ 新建赛事</button></div></div>';
+      } else {
+        cards = '<div class="empty">' +
+          '<p>还没有赛事。创建一个开始吧！</p>' +
+          '<div class="empty-btns">' +
+          '<button class="btn primary" data-act="new-t">＋ 新建赛事</button>' +
+          '<button class="btn" data-act="sample">载入示例赛事</button>' +
+          '</div></div>';
+      }
     }
 
-    /* 首页二级菜单（默认折叠）：📋 待录分汇总 + 🏆 赛季积分榜收进可展开抽屉 */
+    /* 首页二级菜单（默认折叠）：📋 待录分汇总 + 🏆 赛季积分榜收进可展开抽屉；
+       📦 已归档赛事按钮与总览条并排（V1.0.9.128，归档赛事只在这里进） */
     var ovLabel = pendTotal
       ? '📋 赛事总览（待录分 ' + pendTotal + ' 场 · 赛季积分）'
       : '📋 赛事总览（赛季积分）';
     var ovbar = '<div class="ovbar"><button class="btn ghost" data-act="toggle-overview">' +
-      ovLabel + (showOverview ? ' ▴' : ' ▾') + '</button></div>';
-    var ovBody = showOverview ? '<div class="ovbody">' + pendBar + seasonBoard() + '</div>' : '';
+      ovLabel + (showOverview ? ' ▴' : ' ▾') + '</button>' +
+      '<button class="btn ghost" data-act="toggle-archived">📦 已归档赛事（' + archN + '）</button></div>';
+    var ovBody = (showOverview && !showArchived)
+      ? '<div class="ovbody">' + pendBar + seasonBoard() + '</div>' : '';
+    /* 归档视图顶部：标题 + 返回按钮（与 showArchived 并列复位） */
+    var archHead = showArchived
+      ? '<div class="ovbar"><h2 style="margin:0">📦 已归档赛事</h2>' +
+        '<button class="btn ghost" data-act="toggle-archived">← 返回赛事列表</button></div>'
+      : '';
 
     return '<header class="topbar">' +
       '<div class="brand"><span class="logo">◉</span><div><h1>OW 赛事模拟器</h1>' +
@@ -1601,10 +1634,10 @@ var UI = (function () {
       '<button class="btn primary" data-act="new-t">＋ 新建赛事</button>' +
       '<button class="btn" data-act="import-open">导入</button>' +
       '<button class="btn" data-act="export-all">导出全部</button>' +
-      (list.length ? '<button class="btn" data-act="sample">示例</button>' : '') +
-      (list.length ? '<button class="btn ghost danger" data-act="clear-all">清空数据</button>' : '') +
+      (all.length ? '<button class="btn" data-act="sample">示例</button>' : '') +
+      (all.length ? '<button class="btn ghost danger" data-act="clear-all">清空数据</button>' : '') +
       '</div></header>' +
-      '<main class="wrap">' + ovbar + ovBody + '<section class="grid">' + cards + '</section>' +
+      '<main class="wrap">' + ovbar + ovBody + archHead + '<section class="grid">' + cards + '</section>' +
       '<footer class="foot">数据仅保存在本机浏览器 localStorage，不会上传。同一浏览器多开窗口会实时互通。' +
       ' · <a class="foot-link" href="#/about">关于与更新日志</a></footer>' +
       '</main>';
@@ -1940,6 +1973,12 @@ var UI = (function () {
           return '<option value="' + tm.id + '">' + esc(tm.name) + '</option>';
         }).join('') + '</select><button class="btn" data-act="st-team-add">加入</button>'
       : '<span class="dim">没有可加入的队伍</span>';
+    /* 按种子号区间批量加入：种子号 = t.teams 数组位置（从1起），与候选下拉顺序一致；
+       凡在候选列表（未在本阶段、未在同块兄弟子阶段）的依次加入 */
+    var batchHTML = '<span class="dim">种子</span>' +
+      '<input class="inp num" id="stBatchFrom" type="number" min="1" placeholder="1" style="width:5em"> ~ ' +
+      '<input class="inp num" id="stBatchTo" type="number" min="1" placeholder="' + t.teams.length + '" style="width:5em">' +
+      '<button class="btn ghost" data-act="st-team-batch">批量加入</button>';
 
     // 小组分配
     var groupsHTML = '';
@@ -2051,7 +2090,7 @@ var UI = (function () {
       '</section>' +
       '<section class="panel">' +
       '<h2>参赛队伍 <span class="dim">种子序 ' + st.teamIds.length + ' 支</span></h2>' +
-      '<div class="addbar">' + addSel + '</div>' +
+      '<div class="addbar">' + addSel + batchHTML + '</div>' +
       '<div class="list">' + (teamRows || '<div class="empty sm">先应用来源或手动加入队伍。</div>') + '</div>' +
       groupsHTML + byeHTML + lb2HTML +
       '</section>' +
@@ -4622,6 +4661,10 @@ var UI = (function () {
           showOverview = !showOverview;
           render();
           break;
+        case 'toggle-archived': // 📦 首页已归档赛事视图（与 showOverview 并列，路由切换时复位）
+          showArchived = !showArchived;
+          render();
+          break;
         case 'group-view': {
           var gSel = el.getAttribute('data-g');
           viewGroup = (!gSel || gSel === 'all') ? null : parseInt(gSel, 10);
@@ -4934,6 +4977,27 @@ var UI = (function () {
             if (CT && CT.id === id) nav('#/'); else render();
             toast('已删除');
           });
+          break;
+        }
+
+        case 'tour-archive': { // 📦 归档赛事：移出主列表与待录分，赛季积分榜仍计入
+          var arcT = Store.get(el.getAttribute('data-id'));
+          if (!arcT) break;
+          confirmModal('归档赛事', '将「' + arcT.name + '」移入已归档：主列表与待录分不再显示（赛季积分仍计入）。继续？', function () {
+            arcT.archived = 1;
+            Store.touch(arcT);
+            render();
+            toast('已归档');
+          });
+          break;
+        }
+        case 'tour-unarchive': {
+          var unT = Store.get(el.getAttribute('data-id'));
+          if (!unT) break;
+          delete unT.archived;
+          Store.touch(unT);
+          render();
+          toast('已取消归档');
           break;
         }
 
@@ -5467,6 +5531,30 @@ var UI = (function () {
           st.teamIds.push(sel.value);
           st.groups = null;
           save(); render();
+          break;
+        }
+        case 'st-team-batch': { // 按种子号区间批量加入（种子号 = t.teams 下标+1，与候选下拉同序）
+          if (!st || !t) break;
+          var btFrom = parseInt(($('stBatchFrom') || {}).value, 10);
+          var btTo = parseInt(($('stBatchTo') || {}).value, 10);
+          if (isNaN(btFrom) && isNaN(btTo)) { toast('请填写种子号区间', false); break; }
+          if (isNaN(btFrom)) btFrom = btTo;
+          if (isNaN(btTo)) btTo = btFrom;
+          var btLo = Math.max(1, Math.min(btFrom, btTo)); // 反序自动纠正
+          var btHi = Math.min(t.teams.length, Math.max(btFrom, btTo));
+          if (btLo > btHi) { toast('区间内没有队伍（共 ' + t.teams.length + ' 支）', false); break; }
+          var btCand = {};
+          Stage.candidates(t, st).forEach(function (tmB) { btCand[tmB.id] = 1; }); // 已在本阶段/同块兄弟子阶段 → 跳过
+          var btAdd = 0, btSkip = 0;
+          for (var btIdx = btLo - 1; btIdx < btHi; btIdx++) {
+            var btTm = t.teams[btIdx];
+            if (!btTm) continue;
+            if (btCand[btTm.id]) { st.teamIds.push(btTm.id); btAdd++; } else btSkip++;
+          }
+          if (!btAdd && !btSkip) { toast('区间内没有队伍', false); break; }
+          st.groups = null;
+          save(); render(); // render 重建候选下拉，即时刷新
+          toast('已加入 ' + btAdd + ' 支（跳过 ' + btSkip + ' 支已在赛）');
           break;
         }
         case 'st-team-del':
