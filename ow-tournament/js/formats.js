@@ -333,7 +333,10 @@ var FT = (function () {
   };
 
   function chainOf(stage) {
-    var c = (stage && stage.config && stage.config.tiebreak) || null;
+    var cfg = (stage && stage.config) || {};
+    // V1.0.13.146：规则链迁至 tbChain；旧键 tiebreak 数组=规则链（回退），对象=同分加赛配置
+    var c = Array.isArray(cfg.tbChain) ? cfg.tbChain
+      : (Array.isArray(cfg.tiebreak) ? cfg.tiebreak : null);
     if (!c || !c.length) return (TB_DEFAULT_CHAIN[stage && stage.type] || TB_DEFAULT_CHAIN.rr).slice();
     return c.slice(0, TB_MAX);
   }
@@ -1115,7 +1118,8 @@ var FT = (function () {
         rows[tid] = { tid: tid, seed: i + 1, w: 0, l: 0, d: 0, pts: 0, mw: 0, ml: 0, rfor: 0, ragainst: 0, played: 0, opp: {} };
       });
       stage.matches.forEach(function (m) {
-        if (m.stage !== 'rr' || m.group !== gi || m.status !== 'done') return;
+        // 同分加赛（stage='tiebreak'）按普通循环赛口径并入名次（V1.0.9.x 续）
+        if ((m.stage !== 'rr' && m.stage !== 'tiebreak') || m.group !== gi || m.status !== 'done') return;
         var r1 = rows[m.t1], r2 = rows[m.t2];
         if (!r1 || !r2) return;
         r1.opp[r2.tid] = m; r2.opp[r1.tid] = m;
@@ -2540,6 +2544,11 @@ var FT = (function () {
 
   /* 总名次（用于晋级 / 展示） */
   function placements(stage) {
+    // 交叉淘汰赛：整体名次 = 阶段二淘汰结果；阶段二未生成 → 当前出线序（交叉签位）
+    if (stage.type === 'crossover') {
+      if (crossHasP2(stage)) return elimPlacements(crossP2(stage));
+      return crossField(stage);
+    }
     if (stage.type === 'rr') {
       var groups = rrRows(stage);
       var flat = [];
@@ -2564,6 +2573,437 @@ var FT = (function () {
         .map(function (r) { return r.tid; });
     }
     return elimPlacements(stage);
+  }
+
+  /* ============ earlyExit（已出线不继续进行）+ 同分加赛（Playoff） ============
+   * A earlyExit（st.config.earlyExit，0/1 默认关）：淘汰类阶段（single/double/triple）中，
+   *    某场双方都被数学锁定在同一层级（都出线 / 都出局）→ 自动跳过（status='skipped' + ee 标记）。
+   *    锁定口径与「晋级线」徽标同源（结构模拟，确定性、非启发式）：
+   *      锁定出线 = 输掉本场且之后全输的最差名次 ≤ 名额 N（worstRankAfterWin(win=false)，landed 同款）；
+   *      锁定出局 = 赢下本场且之后全赢的最好名次 > N（bestRankIfWinAll，本区新模拟，worstRankAfterWin 镜像）。
+   *    名额 N 由 stage.js advCut（下一阶段来源 topN/perGroup）传入；null → 不扫描（保守）。
+   *    跳过时按「当前名次高者、并列取种子靠前者」桥接下游席位（fm → 静态 tid，记 _br 供还原）；
+   *    cond（条件/系列赛）依赖侧不桥接 → 沿用既有 skipped 置空语义。关闭时零改动（默认关）。
+   * B 同分加赛（st.config.tiebreak = {on,bo}，仅 rr 单池；分组 rr 暂不支持）：rr 全部打完且
+   *    晋级线两侧（第 N 与第 N+1 名）按现有同分规则链仍并列 → 自动建 stage='tiebreak' 加赛场；
+   *    未打完阶段不算 done；加赛按普通循环赛口径并入名次（胜负直接拆并列，仍同分由规则链兜底）。 */
+
+  /* 桥接取值：跳过场次的下游席位（w→skipWin，l→另一队，a/b→对应槽） */
+  function eeBridgeTid(m, ft) {
+    if (!m || !m.skipWin) return null;
+    if (ft === 'w') return m.skipWin;
+    if (ft === 'l') return m.t1 === m.skipWin ? m.t2 : m.t1;
+    if (ft === 'a') return m.t1 || null;
+    if (ft === 'b') return m.t2 || null;
+    return null;
+  }
+
+  /* 跳过时刻的推进者：当前名次高者（分组按组内淘汰进度表、非分组按全阶段），并列取种子靠前者 */
+  function eeBridgeWinner(stage, m) {
+    var grouped = stage.kind !== 'final' && ((stage.config && stage.config.groups) || 1) > 1;
+    var pl;
+    if (grouped && stage.groups && stage.groups[m.group]) {
+      var clone = Object.assign({}, stage, {
+        matches: stage.matches.filter(function (x) { return x.group === m.group; }),
+        teamIds: stage.groups[m.group]
+      });
+      pl = elimPlacements(clone);
+    } else {
+      pl = elimPlacements(stage);
+    }
+    var i1 = pl.indexOf(m.t1), i2 = pl.indexOf(m.t2);
+    if (i1 < 0 && i2 < 0) return m.t1 || null;
+    if (i1 < 0) return m.t2;
+    if (i2 < 0) return m.t1;
+    if (i1 !== i2) return i1 < i2 ? m.t1 : m.t2;
+    var s1 = stage.teamIds.indexOf(m.t1), s2 = stage.teamIds.indexOf(m.t2);
+    return s1 <= s2 ? m.t1 : m.t2;
+  }
+
+  /* 桥接自愈：来源不再处于 earlyExit 跳过 → 还原 fm 席位；残留 ee 标记清除（撤销/改分后） */
+  function eeHeal(stage) {
+    var changed = false;
+    var byId = indexById(stage.matches);
+    stage.matches.forEach(function (m) {
+      if (m.ee && m.status !== 'skipped') { delete m.ee; delete m.skipWin; changed = true; }
+      var ss = [m.s1, m.s2];
+      for (var i = 0; i < 2; i++) {
+        var s = ss[i];
+        if (!s || !s._br) continue;
+        var src = byId[s._br.fm];
+        if (src && src.status === 'skipped' && src.ee && src.skipWin) continue; // 桥接保持跳过时刻结果
+        s.tid = null; s.fm = s._br.fm; s.ft = s._br.ft; delete s._br;
+        changed = true;
+      }
+    });
+    return changed;
+  }
+
+  /* 赢下本场且之后全赢时的最好名次（worstRankAfterWin 的镜像：tid 见场就赢、他人按两种
+   * policy 推进，取对 tid 最有利结果；模拟内自愈桥接席位，避免静态席位锁死推进） */
+  function bestRankIfWinAll(stage, match, tid, scopeGroup) {
+    function simOnce(policy) {
+      var ms;
+      try { ms = JSON.parse(JSON.stringify(stage.matches)); } catch (e) { return null; }
+      if (scopeGroup != null) ms = ms.filter(function (m) { return m.group === scopeGroup; });
+      var teamIds = (scopeGroup != null && stage.groups && stage.groups[scopeGroup])
+        ? stage.groups[scopeGroup].slice() : stage.teamIds.slice();
+      if (teamIds.indexOf(tid) < 0) return null;
+      var clone = {
+        type: stage.type, teamIds: teamIds, config: stage.config || {}, kind: stage.kind,
+        matches: ms, groups: null, manualOrder: null
+      };
+      var m0 = null;
+      for (var i = 0; i < ms.length; i++) if (ms[i].id === match.id) { m0 = ms[i]; break; }
+      if (!m0) return null;
+      // 桥接席位还原为 fm：来源链（keep 收集）能找到祖先，避免祖先被重置重放导致名次失真
+      if (m0.s1 && m0.s1._br) m0.s1 = { tid: m0.s1.tid, fm: m0.s1._br.fm, ft: m0.s1._br.ft };
+      if (m0.s2 && m0.s2._br) m0.s2 = { tid: m0.s2.tid, fm: m0.s2._br.fm, ft: m0.s2._br.ft };
+      if (!(m0.t1 === tid || m0.t2 === tid)) return null;
+      if (m0.status === 'bye' || m0.status === 'skipped') return null;
+      if (m0.status === 'done') {
+        if (winnerOf(m0) !== tid) return null; // 本场已输 → 「全赢」不再可能
+      } else {
+        m0.sa = m0.t1 === tid ? 3 : 0;
+        m0.sb = m0.t1 === tid ? 0 : 3;
+        m0.status = 'done';
+      }
+      // 保留 m0 的来源祖先（决定对阵链），其余场次重置
+      var keep = {};
+      keep[m0.id] = 1;
+      var changed = true;
+      while (changed) {
+        changed = false;
+        for (var a = 0; a < ms.length; a++) {
+          var xa = ms[a];
+          if (!keep[xa.id]) continue;
+          var s1f = xa.s1 && xa.s1.fm, s2f = xa.s2 && xa.s2.fm;
+          if (s1f && !keep[s1f]) { keep[s1f] = 1; changed = true; }
+          if (s2f && !keep[s2f]) { keep[s2f] = 1; changed = true; }
+        }
+      }
+      for (var b = 0; b < ms.length; b++) {
+        var xb = ms[b];
+        if (keep[xb.id] || xb.id === m0.id) continue;
+        if (xb.status === 'done' || xb.status === 'skipped') {
+          xb.status = 'pending'; xb.sa = null; xb.sb = null;
+        }
+      }
+      // 桥接席位自愈：来源已被重置 → 还原 fm（否则静态席位会锁死模拟推进）
+      var bySim = {};
+      ms.forEach(function (x) { bySim[x.id] = x; });
+      ms.forEach(function (x) {
+        [x.s1, x.s2].forEach(function (s) {
+          if (!s || !s._br) return;
+          var src = bySim[s._br.fm];
+          if (src && src.status === 'skipped' && src.ee && src.skipWin) return;
+          s.tid = null; s.fm = s._br.fm; s.ft = s._br.ft; delete s._br;
+        });
+      });
+      var guard = 0, limit = ms.length * 8 + 60;
+      while (guard++ < limit) {
+        resolve(ms);
+        var ready = null;
+        for (var j = 0; j < ms.length; j++) if (ms[j].status === 'ready') { ready = ms[j]; break; }
+        if (!ready) break;
+        if (ready.t1 === tid) { ready.sa = 3; ready.sb = 0; }
+        else if (ready.t2 === tid) { ready.sa = 0; ready.sb = 3; }
+        else if (policy > 0) { ready.sa = 3; ready.sb = 1; }
+        else { ready.sa = 1; ready.sb = 3; }
+        ready.status = 'done';
+      }
+      for (var k = 0; k < ms.length; k++) {
+        var stt = ms[k].status;
+        if (stt !== 'done' && stt !== 'bye' && stt !== 'skipped') return null; // 未能推进到底
+      }
+      var pl = placements(clone);
+      var idx = pl.indexOf(tid);
+      return idx >= 0 ? idx + 1 : null;
+    }
+    var a = simOnce(1), b = simOnce(-1);
+    if (a == null) return b;
+    if (b == null) return a;
+    return Math.min(a, b);
+  }
+
+  /* 结构模拟用阶段副本：把本场（m0）的 earlyExit 静态桥接席位还原为 fm 引用，
+   * 让 worstRankAfterWin 的来源链收集能找到祖先（否则祖先被重置重放、m0 的队伍
+   * 会在模拟里「同时出现在两处」，名次失真）。其余场次的桥接保持静态（真实推进结果）。 */
+  function eeSimStage(stage, m) {
+    if (!m || !((m.s1 && m.s1._br) || (m.s2 && m.s2._br))) return stage;
+    function fix(s) {
+      if (!s || !s._br) return s;
+      return { tid: s.tid, fm: s._br.fm, ft: s._br.ft };
+    }
+    var mm = Object.assign({}, m, { s1: fix(m.s1), s2: fix(m.s2) });
+    return Object.assign({}, stage, {
+      matches: stage.matches.map(function (x) { return x.id === m.id ? mm : x; })
+    });
+  }
+
+  function eeLockedIn(stage, m, tid, scope, N) {
+    var r = worstRankAfterWin(eeSimStage(stage, m), m, tid, scope, false); // 输掉本场 + 之后全输的最差名次
+    return r != null && r <= N;
+  }
+  function eeLockedOut(stage, m, tid, scope, N) {
+    var r = bestRankIfWinAll(stage, m, tid, scope);
+    return r != null && r > N;
+  }
+
+  /* 找第一场可跳过场次：双方同层锁定（都出线 / 都出局）；scope 口径与晋级线徽标一致 */
+  function eeFindSkippable(stage, cut) {
+    var grouped = stage.kind !== 'final' && ((stage.config && stage.config.groups) || 1) > 1;
+    var N = cut.mode === 'perGroup' ? cut.k : cut.n;
+    if (!(N >= 1)) return null;
+    var ms = stage.matches;
+    for (var i = 0; i < ms.length; i++) {
+      var m = ms[i];
+      if (m.status !== 'ready' || !m.t1 || !m.t2) continue;
+      var scope = (grouped && cut.mode === 'perGroup') ? m.group : null;
+      if (eeLockedIn(stage, m, m.t1, scope, N) && eeLockedIn(stage, m, m.t2, scope, N)) {
+        return { m: m, tier: 'in' };
+      }
+      if (eeLockedOut(stage, m, m.t1, scope, N) && eeLockedOut(stage, m, m.t2, scope, N)) {
+        return { m: m, tier: 'out' };
+      }
+    }
+    return null;
+  }
+
+  function eeSkipOne(stage, hit) {
+    var m = hit.m;
+    m.status = 'skipped';
+    m.ee = hit.tier;
+    m.skipWin = eeBridgeWinner(stage, m);
+    var deps = dependents(stage.matches, m.id);
+    for (var i = 0; i < deps.length; i++) {
+      var d = deps[i];
+      if (d.cond) continue; // 条件/系列赛依赖不桥接 → 由 resolve 按既有 skipped 语义置空
+      var ss = [d.s1, d.s2];
+      for (var j = 0; j < 2; j++) {
+        var s = ss[j];
+        if (!s || s.fm !== m.id) continue;
+        var tid = eeBridgeTid(m, s.ft);
+        if (tid == null) continue;
+        s._br = { fm: s.fm, ft: s.ft };
+        s.tid = tid; s.fm = null; s.ft = null;
+      }
+    }
+  }
+
+  /* earlyExit 主扫描：自愈 → 反复找可跳场次并跳过（每次跳过后重新 resolve 推进签位） */
+  function elimSkipScan(stage, cut) {
+    if (!stage || !stage.config || !stage.config.earlyExit) return false;
+    var ty = stage.type;
+    if (ty !== 'single' && ty !== 'double' && ty !== 'triple') return false;
+    if (!cut || !(cut.n >= 1 || cut.k >= 1)) return false;
+    var changed = eeHeal(stage);
+    if (changed) resolve(stage.matches);
+    var guard = 0;
+    while (guard++ < 40) {
+      var hit = eeFindSkippable(stage, cut);
+      if (!hit) break;
+      eeSkipOne(stage, hit);
+      changed = true;
+      resolve(stage.matches);
+    }
+    return changed;
+  }
+
+  /* rr 同分规则链口径的两行是否全等（基础分 + 链上各条；manual 已人工排定 → 视作已拆） */
+  function rrTieEq(stage, a, b) {
+    var isWins = rankByOf(stage) === 'wins';
+    if ((isWins ? a.w - b.w : a.pts - b.pts) !== 0) return false;
+    var chain = chainOf(stage);
+    for (var i = 0; i < chain.length; i++) {
+      var rule = chain[i];
+      if (rule === 'h2h') {
+        var sc = rrH2h(stage)([a, b]);
+        if (sc && sc[a.tid] != null && sc[b.tid] != null && sc[a.tid] !== sc[b.tid]) return false;
+      } else if (rule === 'manual') {
+        return false;
+      } else {
+        var get = TB_GET[rule];
+        if (!get) return false; // 未知规则 → 保守不判并列
+        if (get(a) !== get(b)) return false;
+      }
+    }
+    return true;
+  }
+
+  /* rrRows 同款 h2h 构造（同分判定用） */
+  function rrH2h(stage) {
+    var c = stage.config || {};
+    function num(v, d) { return v != null && v !== '' && !isNaN(Number(v)) ? Number(v) : d; }
+    var winPts = num(c.winPts, 1), drawPts = drawPtsOf(stage), mp = mapPtsOf(stage);
+    var mode = c.mapPtsMode === 'cumulative' ? 'cumulative' : 'result';
+    return h2hScorer(stage,
+      winPts + (mode === 'result' ? mp.win : 0),
+      drawPts + (mode === 'result' ? mp.draw : 0),
+      mp.win, mp.draw, mode);
+  }
+
+  function tbHasPair(stage, x, y) {
+    return stage.matches.some(function (m) {
+      return m.stage === 'tiebreak' &&
+        ((m.t1 === x && m.t2 === y) || (m.t1 === y && m.t2 === x));
+    });
+  }
+
+  /* rr 同分加赛主扫描（stage.js postSubmitScan 在完成判定前调用） */
+  function rrTiebreakScan(stage, cut) {
+    var cfg = stage.config && stage.config.tiebreak;
+    if (!cfg || typeof cfg !== 'object' || Array.isArray(cfg) || !cfg.on) return false;
+    if (stage.type !== 'rr') return false;
+    if (stage.groups && stage.groups.length > 1) return false; // 分组 rr 暂不支持（仅单池）
+    if (!cut || cut.mode !== 'topN' || !(cut.n >= 1)) return false;
+    var N = cut.n;
+    var tb = null;
+    for (var i = 0; i < stage.matches.length; i++) {
+      if (stage.matches[i].stage === 'tiebreak') tb = stage.matches[i];
+    }
+    var tbPending = !!tb && tb.status !== 'done' && tb.status !== 'bye' && tb.status !== 'skipped';
+    function dropTb() {
+      if (!tbPending) return false;
+      stage.matches = stage.matches.filter(function (x) { return x !== tb; });
+      return true;
+    }
+    var allDone = stage.matches.every(function (m) {
+      if (m.stage === 'tiebreak') return true;
+      return m.status === 'done' || m.status === 'bye' || m.status === 'skipped';
+    });
+    if (!allDone) {
+      // 上游比分被改 → 加赛条件可能已失效：未完成的加赛场先撤掉（完成态保留为历史结果）
+      return dropTb();
+    }
+    var rows = rrRows(stage)[0] || [];
+    var a = rows[N - 1], b = rows[N]; // 第 N 与第 N+1 名（晋级线两侧）
+    if (!a || !b) return dropTb();
+    if (!rrTieEq(stage, a, b)) return dropTb();
+    if (tb) {
+      if (!tbPending) return false; // 已完赛：结果已并入名次；仍同分 → 规则链兜底，不再加赛
+      var same = (tb.t1 === a.tid && tb.t2 === b.tid) || (tb.t1 === b.tid && tb.t2 === a.tid);
+      if (same) return false; // 同对阵未打完 → 等待
+      dropTb(); tb = null; tbPending = false; // 阵容变了 → 换人重开
+    }
+    // 多队同分卡线：优先当前边界对；已打过 → 同分块内找第一对没打过的（链式 A vs B，胜者再 vs C）
+    var lo = N - 1, hi = N;
+    while (lo > 0 && rrTieEq(stage, rows[lo - 1], rows[lo])) lo--;
+    while (hi + 1 < rows.length && rrTieEq(stage, rows[hi], rows[hi + 1])) hi++;
+    var pair = null;
+    if (!tbHasPair(stage, a.tid, b.tid)) pair = [a, b];
+    else {
+      for (var p = lo; p <= hi && !pair; p++) {
+        for (var q = p + 1; q <= hi; q++) {
+          if (!tbHasPair(stage, rows[p].tid, rows[q].tid)) { pair = [rows[p], rows[q]]; break; }
+        }
+      }
+    }
+    if (!pair) return false; // 同分组内两两都打过 → 规则链/种子兜底
+    var round = 0;
+    stage.matches.forEach(function (m) { if (m.round > round) round = m.round; });
+    var tm = mkMatch({
+      round: round + 1, stage: 'tiebreak', group: 0,
+      s1: side(pair[0].tid), s2: side(pair[1].tid)
+    });
+    tm.bo = parseInt(cfg.bo, 10) || 3;
+    stage.matches.push(tm);
+    resolve(stage.matches);
+    return true;
+  }
+
+  /* ---------------- 交叉淘汰赛（crossover）· 两阶段合一 ----------------
+   * st.type='crossover'：设置在 st.config.cross = {rrType, groups, elimType, cutK}；
+   * 运行时签位在 st.cross = {field:[…]}；st.matches 平铺两阶段比赛。
+   * 阶段一 = rr/swiss/swissko（m.stage = 'rr' / 'swiss' / 'tiebreak'），
+   * 阶段二 = single/double/triple（其余 stage 标签）→ 用标签区分两段，无需改既有管线。
+   * crossP1 / crossP2 把平铺数据还原成既有赛制的「虚拟子阶段」（只读克隆），
+   * 榜单 / 对阵图 / 名次 / 扫描全部复用既有函数；写操作后用 crossSyncP1 把阶段一改动写回。 */
+  function isP1Match(m) {
+    return !!m && (m.stage === 'rr' || m.stage === 'swiss' || m.stage === 'tiebreak');
+  }
+  function crossHasP2(st) {
+    return !!(st && st.cross && Array.isArray(st.cross.field) && st.cross.field.length);
+  }
+  /* 第一阶段虚拟子阶段：type/榜单按 rrType，config 与 st.config 同源（groups 即 cross.groups） */
+  function crossP1(st) {
+    var cr = (st && st.config && st.config.cross) || {};
+    var ty = cr.rrType === 'swiss' || cr.rrType === 'swissko' ? cr.rrType : 'rr';
+    var p = Object.assign({}, st);
+    p.type = ty;
+    p.config = st.config;
+    p.matches = st.matches.filter(isP1Match);
+    p._cross = 1;
+    return p;
+  }
+  /* 第二阶段虚拟子阶段：type = elimType，单池签位（groups=1），teamIds = 交叉序 field */
+  function crossP2(st) {
+    var cr = (st && st.config && st.config.cross) || {};
+    var ty = cr.elimType === 'double' || cr.elimType === 'triple' ? cr.elimType : 'single';
+    var p = Object.assign({}, st);
+    p.type = ty;
+    p.config = Object.assign({}, st.config, { groups: 1 });
+    p.groups = null;
+    p.matches = st.matches.filter(function (m) { return !isP1Match(m); });
+    p.teamIds = (st.cross && st.cross.field) || [];
+    p._cross = 2;
+    return p;
+  }
+  /* 阶段一改动写回：阶段一比赛在前、阶段二在后（生成顺序同此） */
+  function crossSyncP1(st, p1) {
+    if (!st || !p1 || p1.matches === st.matches) return;
+    var p2 = st.matches.filter(function (m) { return !isP1Match(m); });
+    st.matches = p1.matches.concat(p2);
+    if (p1.swissPlan !== st.swissPlan) st.swissPlan = p1.swissPlan || null; // 计划消费/过滤写回
+  }
+  /* 阶段一是否全部结束（含轮空/跳过）；一场比赛都没有 → false */
+  function crossPhase1Done(st) {
+    if (!st || !st.matches) return false;
+    var any = false;
+    for (var i = 0; i < st.matches.length; i++) {
+      var m = st.matches[i];
+      if (!isP1Match(m)) continue;
+      any = true;
+      var s = m.status;
+      if (s !== 'done' && s !== 'bye' && s !== 'skipped') return false;
+    }
+    return any;
+  }
+  /* 阶段二是否已开赛（有结果/已跳过）：决定能否自动重建签位与「重新生成」按钮可用性 */
+  function crossP2Started(st) {
+    if (!crossHasP2(st)) return false;
+    return st.matches.some(function (m) {
+      return !isP1Match(m) && (m.status === 'done' || m.status === 'bye' || m.status === 'skipped');
+    });
+  }
+  /* 阶段一出线序（= 阶段二种子序）：每组前 K（K = cross.cutK，默认 2），
+   * 名次位外层、组序内层 → [A1,B1,…,D1, A2,B2,…,D2]。
+   * 淘汰签位的 seedOrder 镜像会把它落成交叉对阵：
+   *   2 组 → A1vB2 / B1vA2；4 组 → A1vD2 / B1vC2 / C1vB2 / D1vA2。 */
+  function crossField(st) {
+    var cr = (st && st.config && st.config.cross) || {};
+    var K = parseInt(cr.cutK, 10);
+    if (!(K >= 1)) K = 2;
+    if (K > 16) K = 16;
+    var p1 = crossP1(st);
+    var rowsG = null;
+    try {
+      if (p1.type === 'swissko') rowsG = [swisskoRows(p1)];
+      else if (p1.type === 'swiss') {
+        rowsG = (p1.groups && p1.groups.length > 1)
+          ? p1.groups.map(function (g, gi) { return swissRows(p1, gi); })
+          : [swissRows(p1, null)];
+      } else rowsG = rrRows(p1);
+    } catch (e) { rowsG = null; }
+    if (!rowsG || !rowsG.length) return [];
+    var out = [];
+    for (var r = 0; r < K; r++) {
+      for (var g = 0; g < rowsG.length; g++) {
+        var row = rowsG[g] && rowsG[g][r];
+        if (row && row.tid) out.push(row.tid);
+      }
+    }
+    return out;
   }
 
   /* ---------------- 通用 ---------------- */
@@ -2617,6 +3057,10 @@ var FT = (function () {
     elimStartInfo: elimStartInfo, lbPlanCounts: lbPlanCounts,
     placements: placements, elimPlacements: elimPlacements, teamRecords: teamRecords,
     stageDone: stageDone, progress: progress,
+    elimSkipScan: elimSkipScan, rrTiebreakScan: rrTiebreakScan,
+    isP1Match: isP1Match, crossHasP2: crossHasP2, crossP1: crossP1, crossP2: crossP2,
+    crossSyncP1: crossSyncP1, crossField: crossField,
+    crossPhase1Done: crossPhase1Done, crossP2Started: crossP2Started,
     nextRoundIndex: nextRoundIndex, findMatch: findMatch,
     manualSlots: manualSlots, buildElimRounds: buildElimRounds, buildLB: buildLB,
     lb1Layout: lb1Layout, roundScores: roundScores,
