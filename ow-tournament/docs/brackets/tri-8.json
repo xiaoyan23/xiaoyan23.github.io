@@ -1,0 +1,273 @@
+{
+ "type": "triple",
+ "size": 8,
+ "matches": [
+  {
+   "id": "mmxgdltxm-b-iwc1c",
+   "stage": "wb",
+   "round": 0,
+   "no": 1,
+   "status": "ready",
+   "a": "T1",
+   "b": "T8",
+   "cond": false
+  },
+  {
+   "id": "mmxgdltxm-c-wzxtd",
+   "stage": "wb",
+   "round": 0,
+   "no": 2,
+   "status": "ready",
+   "a": "T4",
+   "b": "T5",
+   "cond": false
+  },
+  {
+   "id": "mmxgdltxm-d-boza0",
+   "stage": "wb",
+   "round": 0,
+   "no": 3,
+   "status": "ready",
+   "a": "T2",
+   "b": "T7",
+   "cond": false
+  },
+  {
+   "id": "mmxgdltxm-e-4hru7",
+   "stage": "wb",
+   "round": 0,
+   "no": 4,
+   "status": "ready",
+   "a": "T3",
+   "b": "T6",
+   "cond": false
+  },
+  {
+   "id": "mmxgdltxm-f-ouv7u",
+   "stage": "wb",
+   "round": 1,
+   "no": 1,
+   "status": "pending",
+   "a": "胜者·胜者组第1轮#1",
+   "b": "胜者·胜者组第1轮#2",
+   "cond": false
+  },
+  {
+   "id": "mmxgdltxm-g-mnna9",
+   "stage": "wb",
+   "round": 1,
+   "no": 2,
+   "status": "pending",
+   "a": "胜者·胜者组第1轮#3",
+   "b": "胜者·胜者组第1轮#4",
+   "cond": false
+  },
+  {
+   "id": "mmxgdltxm-h-z78sc",
+   "stage": "wb",
+   "round": 2,
+   "no": 1,
+   "status": "pending",
+   "a": "胜者·胜者组第2轮#1",
+   "b": "胜者·胜者组第2轮#2",
+   "cond": false
+  },
+  {
+   "id": "mmxgdltxm-i-0wuqh",
+   "stage": "lb1",
+   "round": 0,
+   "no": 1,
+   "status": "pending",
+   "a": "负者·胜者组第1轮#1",
+   "b": "负者·胜者组第1轮#2",
+   "cond": false
+  },
+  {
+   "id": "mmxgdltxm-j-lcuhx",
+   "stage": "lb1",
+   "round": 0,
+   "no": 2,
+   "status": "pending",
+   "a": "负者·胜者组第1轮#3",
+   "b": "负者·胜者组第1轮#4",
+   "cond": false
+  },
+  {
+   "id": "mmxgdltxm-k-id26w",
+   "stage": "lb1",
+   "round": 1,
+   "no": 1,
+   "status": "pending",
+   "a": "胜者·一败组第1轮#1",
+   "b": "负者·胜者组第2轮#2",
+   "cond": false
+  },
+  {
+   "id": "mmxgdltxm-l-acfig",
+   "stage": "lb1",
+   "round": 1,
+   "no": 2,
+   "status": "pending",
+   "a": "胜者·一败组第1轮#2",
+   "b": "负者·胜者组第2轮#1",
+   "cond": false
+  },
+  {
+   "id": "mmxgdltxm-m-cfg2c",
+   "stage": "lb1",
+   "round": 2,
+   "no": 1,
+   "status": "pending",
+   "a": "胜者·一败组第2轮#1",
+   "b": "胜者·一败组第2轮#2",
+   "cond": false
+  },
+  {
+   "id": "mmxgdltxm-n-g7du8",
+   "stage": "lb1",
+   "round": 3,
+   "no": 1,
+   "status": "pending",
+   "a": "胜者·一败组第3轮#1",
+   "b": "负者·胜者组第3轮#1",
+   "cond": false
+  },
+  {
+   "id": "mmxgdltxm-o-qmwze",
+   "stage": "lb2",
+   "round": 0,
+   "no": 1,
+   "status": "pending",
+   "a": "负者·一败组第4轮#1",
+   "b": "待定",
+   "cond": false
+  },
+  {
+   "id": "mmxgdltxm-p-g6bkq",
+   "stage": "lb2",
+   "round": 0,
+   "no": 2,
+   "status": "pending",
+   "a": "负者·一败组第2轮#1",
+   "b": "负者·一败组第1轮#2",
+   "cond": false
+  },
+  {
+   "id": "mmxgdltxm-q-zv2su",
+   "stage": "lb2",
+   "round": 0,
+   "no": 3,
+   "status": "pending",
+   "a": "负者·一败组第3轮#1",
+   "b": "待定",
+   "cond": false
+  },
+  {
+   "id": "mmxgdltxm-r-71uyt",
+   "stage": "lb2",
+   "round": 0,
+   "no": 4,
+   "status": "pending",
+   "a": "负者·一败组第2轮#2",
+   "b": "负者·一败组第1轮#1",
+   "cond": false
+  },
+  {
+   "id": "mmxgdltxm-s-4a7hr",
+   "stage": "lb2",
+   "round": 1,
+   "no": 1,
+   "status": "pending",
+   "a": "胜者·二败组第1轮#1",
+   "b": "胜者·二败组第1轮#2",
+   "cond": false
+  },
+  {
+   "id": "mmxgdltxm-t-ftjx7",
+   "stage": "lb2",
+   "round": 1,
+   "no": 2,
+   "status": "pending",
+   "a": "胜者·二败组第1轮#3",
+   "b": "胜者·二败组第1轮#4",
+   "cond": false
+  },
+  {
+   "id": "mmxgdltxm-u-nbxwq",
+   "stage": "lb2",
+   "round": 2,
+   "no": 1,
+   "status": "pending",
+   "a": "胜者·二败组第2轮#1",
+   "b": "胜者·二败组第2轮#2",
+   "cond": false
+  },
+  {
+   "id": "mmxgdltxm-v-6h6f8",
+   "stage": "lf",
+   "round": 0,
+   "no": 1,
+   "status": "pending",
+   "a": "胜者·一败组第4轮#1",
+   "b": "胜者·二败组第3轮#1",
+   "cond": false
+  },
+  {
+   "id": "mmxgdltxm-w-tqolp",
+   "stage": "lf",
+   "round": 1,
+   "no": 1,
+   "status": "pending",
+   "a": "胜者·败者组决赛第1轮#1",
+   "b": "胜者·败者组决赛第1轮#1",
+   "cond": true
+  },
+  {
+   "id": "mmxgdltxm-x-ov8ng",
+   "stage": "gf",
+   "round": 0,
+   "no": 1,
+   "status": "pending",
+   "a": "胜者·胜者组第3轮#1",
+   "b": "胜者·败者组决赛第1轮#1",
+   "cond": false
+  },
+  {
+   "id": "mmxgdltxm-y-6rxw8",
+   "stage": "gf",
+   "round": 1,
+   "no": 1,
+   "status": "pending",
+   "a": "胜者·总决赛第1轮#1",
+   "b": "胜者·总决赛第1轮#1",
+   "cond": true
+  },
+  {
+   "id": "mmxgdltxm-z-x8dyv",
+   "stage": "gf",
+   "round": 2,
+   "no": 1,
+   "status": "pending",
+   "a": "胜者·总决赛第1轮#1",
+   "b": "胜者·总决赛第1轮#1",
+   "cond": true
+  },
+  {
+   "id": "mmxgdltxm-10-5k70t",
+   "stage": "gf",
+   "round": 3,
+   "no": 1,
+   "status": "pending",
+   "a": "胜者·总决赛第1轮#1",
+   "b": "胜者·总决赛第1轮#1",
+   "cond": true
+  }
+ ],
+ "stat": {
+  "wb": 7,
+  "lb1": 6,
+  "lb2": 7,
+  "lf": 2,
+  "gf": 4
+ }
+}
