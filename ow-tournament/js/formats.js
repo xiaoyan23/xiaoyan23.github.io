@@ -879,7 +879,22 @@ var FT = (function () {
     rounds.push(r0);
     // R2：前段 = 轮空场（P胜者×轮空，与 R1 签位对齐）；后段 = Q 组互打（波1）
     var r1 = [];
-    if (B > 0) {
+    if (P.length / 2 > B) {
+      /* 上幂侧（Q=0，14/28 队等异形，用户修正规则 2026-12-10）：每半区前 B/2 场 R1 =
+       * 前置决出赛（胜者×轮空，波2入场）；其余 R1 胜者半区内互配。半区块序保证 R3 仍在半区内（纯半区）。 */
+      var rph = P.length / 4, fb = B / 2;
+      for (var h = 0; h < 2; h++) {
+        var base = h * rph;
+        for (var f = 0; f < fb; f++) {
+          var mb2 = mkMatch({ round: 1, stage: 'wb', s1: side(wi.byes[h * fb + f]), s2: side(null, r0[base + f].id, 'w') });
+          r1.push(mb2); out.push(mb2);
+        }
+        for (var g = base + fb; g + 1 < base + rph; g += 2) {
+          var mg = mkMatch({ round: 1, stage: 'wb', s1: side(null, r0[g].id, 'w'), s2: side(null, r0[g + 1].id, 'w') });
+          r1.push(mg); out.push(mg);
+        }
+      }
+    } else if (B > 0) {
       var byeO = wi.byes.slice();                       // 来源名次序 = 种子 1..B
       var pw = r0.map(function (mm, k) {
         return { s: side(null, mm.id, 'w'), k: Math.min(po[2 * k], po[2 * k + 1]) };
@@ -892,11 +907,7 @@ var FT = (function () {
         // comb 中轮空项 = team id 字符串、P胜者项 = side 对象
         r1.push(mb); out.push(mb);
       }
-      // 未与轮空对位的 R1 胜者两两配对：上幂侧轮空（Q=0）时补满 R2（如 14/28 队）；下幂侧 pw=B 为空操作
-      for (var w = B; w + 1 < pw.length; w += 2) {
-        var mw = mkMatch({ round: 1, stage: 'wb', s1: pw[w].s, s2: pw[w + 1].s });
-        r1.push(mw); out.push(mw);
-      }
+      // 下幂侧：pw = B（全部 R1 胜者对位轮空），无剩余；Q 组在下方单独建场
     }
     if (Q.length) {
       var qo = pairOrder(Q.length);
