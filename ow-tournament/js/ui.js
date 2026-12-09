@@ -774,7 +774,7 @@ var UI = (function () {
     else if (r.view === 'about') app.innerHTML = viewAbout();
     else if (r.view === 'tour') app.innerHTML = viewTour(r.t);
     else app.innerHTML = viewStage(r.t, r.st);
-    if (r.view === 'stage' && (r.st.type === 'single' || r.st.type === 'double' || r.st.type === 'triple')) {
+    if (r.view === 'stage' && (r.st.type === 'single' || r.st.type === 'double' || r.st.type === 'triple' || r.st.type === 'ladder')) {
       drawBrackets(r.t, previewPV || r.st); // 预览开启时按克隆阶段布局
     }
     if (r.view === 'stage' && showSim && simData) {
@@ -794,7 +794,13 @@ var UI = (function () {
   /* ================= 赛事列表 ================= */
   /* ================= 关于 / 更新日志 ================= */
   var CHANGELOG = [
-    { v: 'Beta V1.0.17.167', date: '2026-12-09', cur: true, items: [
+    { v: 'Beta V1.0.19.176', date: '2026-12-10', cur: true, items: [
+      '特殊瑞士轮与分级挑战赛支持分组：小组数可配、组内独立闭环（配对/几胜几败/轮空计胜/阶梯链与双败级联全部组内），晋级线=每组前N，整体名次按名次位与组序交错；单组行为与旧版逐字节一致',
+      '分级挑战赛改为对阵图渲染（与单败/双败/三败同路）：胜者组阶梯链纵向列 + 双败模式败者组/让命总决赛盒，草稿预览与 PNG 导出同步生效',
+      '轮空来源与败者组晋级来源「按来源子阶段每组前K」死按钮修复：模式先落库再渲染勾选区（原鸡生蛋死锁100%必现），勾选区标签与来源下拉同款、回显/超限提示/预览轮空标注齐全；波次轮空场开赛前的轮空标注补显',
+      '精确排名适配新淘汰结构：新增结构递归死位判定（sideDead），生成期与完赛期批次一致——修复非2幂默认签位下名次战取错对手、插值跨批次、可开误报；波次签位/三败阶梯/轮空来源/交叉淘汰审计全部通过'
+    ] },
+    { v: 'Beta V1.0.17.167', date: '2026-12-09', items: [
       '新赛制「分级挑战赛」：种子自下而上逐级挑战（5v6 胜者打4号…直至挑战1号），设置可启用双败——败者组按“比赛1/2败者先打、胜者依次接后续败者”级联；总决赛标准重赛式（胜者组冠军两条命、一胜即夺冠，败者组冠军须连赢两场）；只支持单池',
       '新赛制「特殊瑞士轮」（英雄联盟全球总决赛式）：几胜晋级/几败淘汰可配（默认3/3，轮数=胜+负-1），同战绩池配对、不重复交手、第1轮确定性种子位对；轮空按一胜计且已轮空者不再轮空（FIDE 口径）；每场每队显示W-L，榜单带晋级/淘汰状态列',
       '修复导出导入校验白名单：新增赛制（特殊瑞士轮/分级挑战赛）可正常导出再导入',
@@ -1535,7 +1541,7 @@ var UI = (function () {
       '<a class="about-link" href="https://b23.tv/B35VmGK" target="_blank" rel="noopener">【小严23的个人空间-哔哩哔哩】 https://b23.tv/B35VmGK</a>' +
       '</section>' +
       '<section class="panel">' +
-      '<h2>更新日志 <span class="dim">当前版本 Beta V1.0.17.167（Beta 公测阶段）</span></h2>' +
+      '<h2>更新日志 <span class="dim">当前版本 Beta V1.0.19.176（Beta 公测阶段）</span></h2>' +
       '<div class="log">' + log + '</div>' +
       '</section>' +
       '</main>';
@@ -2062,6 +2068,8 @@ var UI = (function () {
       var needW = parseInt(cfg.needWins, 10) || 3;
       var needL = parseInt(cfg.needLosses, 10) || 3;
       cfgHTML =
+        (st.kind === 'final' ? '' : row('小组数', '<input class="inp num" data-cfg="groups" type="number" min="1" max="16" value="' + (parseInt(cfg.groups, 10) || 1) + '">' +
+          '<span class="hint-inline">1 = 单一瑞士池；&gt;1 = 分组特殊瑞士轮（组内配对/轮空、组内几胜晋级几败淘汰、分组榜）</span>')) +
         row('几胜晋级', '<input class="inp num" data-cfg="needWins" type="number" min="1" max="9" value="' + needW + '">') +
         row('几败淘汰', '<input class="inp num" data-cfg="needLosses" type="number" min="1" max="9" value="' + needL + '">') +
         row('轮数', '<span class="inp num dim" style="display:inline-block;text-align:center">' + (needW + needL - 1) + '</span>' +
@@ -2132,6 +2140,8 @@ var UI = (function () {
     } else if (st.type === 'ladder') {
       var ldOn = cfg.ladderDouble === 1 || cfg.ladderDouble === '1';
       cfgHTML =
+        (st.kind === 'final' ? '' : row('小组数', '<input class="inp num" data-cfg="groups" type="number" min="1" max="16" value="' + (parseInt(cfg.groups, 10) || 1) + '">' +
+          '<span class="hint-inline">1 = 单一阶梯；&gt;1 = 每组独立阶梯（组内挑战链、组内双败尾段与组内名次）</span>')) +
         row('是否启用双败', '<select class="sel" data-cfg="ladderDouble">' +
         '<option value="0"' + (ldOn ? '' : ' selected') + '>关（单败：逐级挑战，输一场即淘汰）</option>' +
         '<option value="1"' + (ldOn ? ' selected' : '') + '>开（双败：败者组级联 + 总决赛两条命）</option>' +
@@ -2464,15 +2474,7 @@ var UI = (function () {
   /* 预览内的对阵渲染（复用 bracketPanel 的分组/单组结构；晋级线按真实阶段的下一阶段来源推演） */
   function previewInner(t, st, pv) {
     curQB = qualBadges(t, st, pv);
-    // 分级挑战赛：链式结构没有可画的对阵树 → 预览按轮次列表展示（与正式页一致）
-    if (pv.type === 'ladder') {
-      var byRp = {};
-      pv.matches.forEach(function (m) { (byRp[m.round] = byRp[m.round] || []).push(m); });
-      var rkp = Object.keys(byRp).map(Number).sort(function (a, b) { return a - b; });
-      return '<div class="rounds">' + rkp.map(function (r) {
-        return roundBlock(t, pv, r, byRp[r]);
-      }).join('') + '</div>' + exactSection(t, pv, null);
-    }
+    // 分级挑战赛（ladder）不再回落轮次列表：与正式页同路走对阵图（单败链 / 双败 wb+lb+gf）
     if (isGroupedStage(pv)) {
       var lettersP = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
       var blocksP = (pv.groups || []).map(function (g, gi) {
@@ -2841,25 +2843,27 @@ var UI = (function () {
     });
     return out;
   }
-  /* 轮空来源行（入场方式=含轮空、配额来源时显示，紧挨入场方式行下方） */
+  /* 轮空来源行（入场方式=含轮空、配额来源时显示，紧挨入场方式行下方）：
+   * 模式下拉两项（默认 field 收起勾选区；切「每组前 K」才展开来源子阶段多选+K 输入）。
+   * items 且未勾选 = 配置已落库但引擎键不写（byePattern 落库、byeTids 删除），勾选后启用——
+   * 修复旧版「切到 items 时从尚无勾选框的 DOM 读 picks → 恒空 → 回退 field」的死按钮。 */
   function wavePatternRow(t, st, pvCount, pvK) {
     var srcs = waveSrcList(t, st);
     var bp = st.config.byePattern || { mode: 'field' };
-    if (bp.mode === 'items' && !(bp.picks || []).length) bp = { mode: 'field' };
+    var bpItems = bp.mode === 'items';
+    var picks = bpItems ? (bp.picks || []) : [];
     var html = '<select class="sel" data-bpat="mode">' +
-      '<option value="field"' + (bp.mode !== 'items' ? ' selected' : '') + '>来源总排名前 N（默认）</option>' +
-      '<option value="items"' + (bp.mode === 'items' ? ' selected' : '') + '>按来源子阶段每组前 K</option></select>';
-    if (bp.mode === 'items') {
+      '<option value="field"' + (bpItems ? '' : ' selected') + '>来源总排名前 N（默认）</option>' +
+      '<option value="items"' + (bpItems ? ' selected' : '') + '>按来源子阶段每组前 K</option></select>';
+    if (bpItems) {
       if (!srcs.length) {
-        html += ' <span class="dim">（来源无分组子阶段，已回退默认）</span>';
-        bp = { mode: 'field' };
+        html += ' <span class="dim">（来源无分组子阶段，无法按组选取）</span>';
       } else {
         html += ' ' + srcs.map(function (sid) {
-          var src = waveStageOf(t, sid);
           var pk = null;
-          (bp.picks || []).forEach(function (p) { if (p.sid === sid) pk = p; });
+          picks.forEach(function (p) { if (p.sid === sid) pk = p; });
           return '<label class="ck" style="margin-right:6px"><input type="checkbox" data-bpsid="' + esc(sid) + '"' +
-            (pk ? ' checked' : '') + '> ' + esc(src.name) + ' 每组前 ' +
+            (pk ? ' checked' : '') + '> ' + esc(stageOptLabel(t, waveStageOf(t, sid))) + ' 每组前 ' +
             '<input type="number" min="1" max="9" style="width:46px" data-bpk="' + esc(sid) + '" value="' +
             (pk ? (pk.k || 1) : 1) + '"></label>';
         }).join('');
@@ -2870,59 +2874,71 @@ var UI = (function () {
     var p2f = Math.pow(2, Math.floor(Math.log(pvCount) / Math.LN2));
     var cap = Math.min(pvCount - p2f, 2 * p2f - pvCount);
     var par = (pvCount - p2f) % 2;
-    var sel = waveResolveByeTids(t, st, cap);
+    var needPick = bpItems && (!srcs.length || !picks.length); // 未勾选/无可用来源 → 不写引擎键
+    var sel = needPick ? [] : waveResolveByeTids(t, st, cap);
     var B = sel.length, rest = pvCount - B;
-    var okv = B > 0 && rest >= 4 && B <= cap && (B % 2) === par;
+    var okv = !needPick && B > 0 && rest >= 4 && B <= cap && (B % 2) === par;
     var hint;
     // 仅在用户显式配置（byePattern 落库）后才写引擎键 → 默认零变化（旧结构逐字节不变）
     if (st.config.byePattern && okv) {
       hint = '选中 <b>' + B + '</b> 支轮空（第二波入场，=本规模上限 ' + cap + '）✓';
       st.config.byeTids = sel;
-    } else {
-      if (st.config.byePattern) {
-        var maxB = 0;
-        for (var b = cap; b >= 1; b--) {
-          if ((b % 2) === par && pvCount - b >= 4) { maxB = b; break; }
-        }
-        hint = '✗ 当前选 ' + B + ' 支不满足结构（上限 ' + maxB + ' 支且须与其同奇偶、非轮空 ≥4）';
-      } else {
-        hint = '未配置 = 旧结构（pow2 签位轮空 ' + (pvCount - p2f) + ' 支）；选择或勾选后启用波次签位（本规模轮空 ' + cap + ' 支）';
+    } else if (st.config.byePattern && bpItems && !srcs.length) {
+      hint = '✗ 来源无分组子阶段，无法按组选取（请切回默认模式）';
+      delete st.config.byeTids;
+    } else if (st.config.byePattern && bpItems && !picks.length) {
+      hint = '✗ 至少勾选一个来源子阶段（每组前 K，勾选后启用波次签位）';
+      delete st.config.byeTids;
+    } else if (st.config.byePattern) {
+      var maxB = 0;
+      for (var b = cap; b >= 1; b--) {
+        if ((b % 2) === par && pvCount - b >= 4) { maxB = b; break; }
       }
+      hint = '✗ 当前选 ' + B + ' 支不满足结构（上限 ' + maxB + ' 支且须与其同奇偶、非轮空 ≥4）';
+      delete st.config.byeTids;
+    } else {
+      hint = '未配置 = 旧结构（pow2 签位轮空 ' + (pvCount - p2f) + ' 支）；选择或勾选后启用波次签位（本规模轮空 ' + cap + ' 支）';
       delete st.config.byeTids;
     }
     return row('轮空来源', html + '<span class="hint-inline">' + hint +
       '；改动后启用波次签位，未配置 = 旧结构</span>');
   }
-  /* 败者组晋级来源行（入场方式=从败者组开始时显示）：决定哪些队伍直入败者组 */
+  /* 败者组晋级来源行（入场方式=从败者组开始时显示）：决定哪些队伍直入败者组。
+   * 与轮空来源行同构（同款死按钮修复：items 未勾选时也渲染勾选区，引擎键不写）。 */
   function lbEntryPatternRow(t, st, pvCount) {
     var W = 1; while (W * 2 < pvCount) W *= 2; // 胜者组签位 = 最大严格小于 N 的 2 的次幂
     var target = pvCount - W;
     var srcs = waveSrcList(t, st);
     var lp = st.config.lbEntryPattern || { mode: 'auto' };
-    if (lp.mode === 'items' && !(lp.picks || []).length) lp = { mode: 'auto' };
+    var lpItems = lp.mode === 'items';
+    var picks = lpItems ? (lp.picks || []) : [];
     var html = '<select class="sel" data-lentp="mode">' +
-      '<option value="auto"' + (lp.mode !== 'items' ? ' selected' : '') + '>低种子直入（默认）</option>' +
-      '<option value="items"' + (lp.mode === 'items' ? ' selected' : '') + '>按来源子阶段每组前 K</option></select>';
-    if (lp.mode === 'items') {
+      '<option value="auto"' + (lpItems ? '' : ' selected') + '>低种子直入（默认）</option>' +
+      '<option value="items"' + (lpItems ? ' selected' : '') + '>按来源子阶段每组前 K</option></select>';
+    if (lpItems) {
       if (!srcs.length) {
-        html += ' <span class="dim">（来源无分组子阶段，已回退默认）</span>';
-        lp = { mode: 'auto' };
+        html += ' <span class="dim">（来源无分组子阶段，无法按组选取）</span>';
       } else {
         html += ' ' + srcs.map(function (sid) {
-          var src = waveStageOf(t, sid);
           var pk = null;
-          (lp.picks || []).forEach(function (p) { if (p.sid === sid) pk = p; });
+          picks.forEach(function (p) { if (p.sid === sid) pk = p; });
           return '<label class="ck" style="margin-right:6px"><input type="checkbox" data-lentsid="' + esc(sid) + '"' +
-            (pk ? ' checked' : '') + '> ' + esc(src.name) + ' 每组前 ' +
+            (pk ? ' checked' : '') + '> ' + esc(stageOptLabel(t, waveStageOf(t, sid))) + ' 每组前 ' +
             '<input type="number" min="1" max="9" style="width:46px" data-lentk="' + esc(sid) + '" value="' +
             (pk ? (pk.k || 1) : 1) + '"></label>';
         }).join('');
       }
     }
     var hint;
-    if (lp.mode === 'items') {
+    if (lpItems && !srcs.length) {
+      hint = '✗ 来源无分组子阶段，无法按组选取（请切回默认模式）';
+      delete st.config.lbEntryTids;
+    } else if (lpItems && !picks.length) {
+      hint = '✗ 至少勾选一个来源子阶段（每组前 K，勾选后启用自定义直入）';
+      delete st.config.lbEntryTids;
+    } else if (lpItems) {
       var out = [];
-      (lp.picks || []).forEach(function (p) {
+      picks.forEach(function (p) {
         waveGroupTopTeams(t, st, p.sid, p.k || 1).forEach(function (x) { if (out.indexOf(x) < 0) out.push(x); });
       });
       if (out.length === target) {
@@ -3409,7 +3425,7 @@ var UI = (function () {
     if (showSim && simData && st.status === 'active' && st.type !== 'crossover') main = ''; // 🎲 模拟视图在 simArea 展示（克隆替换此处，关闭即恢复真实视图）
     else if (st.type === 'crossover') main = crossBody(t, st); // 两阶段合一：第一阶段榜单 + 第二阶段对阵图
     else if (st.type === 'rr' || st.type === 'swiss' || st.type === 'swissko') main = (st.type === 'swiss' ? swissPreviewPanel(t, st) : '') + roundsPanel(t, st) + standingsPanel(t, st, viewRound);
-    else if (st.type === 'ladder') main = roundsPanel(t, st); // 分级挑战赛：按轮次展示，对阵图不适用
+    // 分级挑战赛（ladder）与单/双/三败同路：对阵图（WB 挑战链 + 双败 LB 级联/GF）+ 分组组内排名
     else {
       main = bracketPanel(t, st);
       if (isGroupedStage(st)) main += elimGroupTables(t, st);
@@ -5205,7 +5221,9 @@ var UI = (function () {
     }
     var multi = isGroupedStage(st);
     var groupsRows = through == null
-      ? (multi ? st.groups.map(function (g, gi) { return FT.swissRows(st, gi); })
+      ? (multi ? st.groups.map(function (g, gi) {
+        return st.type === 'swissko' ? FT.swisskoRows(st, gi) : FT.swissRows(st, gi);
+      })
         : [st.type === 'swissko' ? FT.swisskoRows(st) : FT.swissRows(st, null)])
       : FT.rowsThrough(st, through);
     var allRowsSW = [];
@@ -5225,9 +5243,19 @@ var UI = (function () {
   }
 
   /* ---------- 对阵图（淘汰） ---------- */
+  /* 分级挑战赛双败开关（与引擎 genLadder 同口径）：决定对阵图走双败布局还是单败链布局 */
+  function ladderIsDouble(st) {
+    var v = st && st.config && st.config.ladderDouble;
+    return v === 1 || v === '1' || v === true;
+  }
+
   function renderBracketBase(t, st, gi, suffix) {
     if (st.type === 'single') return singleBracket(t, st, gi, suffix);
     if (st.type === 'triple') return tripleBracket(t, st, gi, suffix);
+    if (st.type === 'ladder') {
+      // 分级挑战赛：WB = 阶梯挑战链；双败 → 双败布局（wb+lb+gf），单败 → 单败链布局
+      return ladderIsDouble(st) ? doubleBracket(t, st, gi, suffix) : singleBracket(t, st, gi, suffix);
+    }
     return doubleBracket(t, st, gi, suffix);
   }
 
@@ -5390,7 +5418,10 @@ var UI = (function () {
 
   function colLabel(st, grp, r, count, total) {
     if (grp === 'wb') {
-      if (st.type === 'single') {
+      // 单败 / 单败式阶梯（ladderDouble 关）：按位置叫决赛/半决赛/第X轮；双败式按胜者组口径
+      var singleLike = st.type === 'single' ||
+        (st.type === 'ladder' && !ladderIsDouble(st));
+      if (singleLike) {
         if (r === total - 1) return '决赛';
         if (r === total - 2) return '半决赛';        // 按位置判断（隐藏轮空后 R1 可能只有2场）
         if (count === 4) return '1/4 决赛';
@@ -5434,9 +5465,15 @@ var UI = (function () {
       function pendHalf(which) {
         var sd = which === 1 ? m.s1 : m.s2;
         var seat = mk && byeSeatOf(st, sd);
+        /* 波次签位轮空标注（「轮空来源」）：轮空队首场 = WB 第2轮轮空场，两侧已知的 ready 场
+         * 由 halfHTML 标注；波次轮空场（轮空×R1胜者）开赛前是 pending，走本分支——同标「轮空」。
+         * 仅预览/未开赛显示（mk），lbStart（引擎不走波次，byeTids 可能残留）不标。 */
+        var wbye = !seat && mk && sd && sd.tid && st.config && st.config.byeTids &&
+          st.config.startMode !== 'lbStart' &&
+          st.config.byeTids.indexOf(sd.tid) >= 0 && m.stage === 'wb' && m.round === 1;
         return '<div class="mh' + (seat ? ' bye-seat' : ' dim') + '"><span class="tn">' +
           esc(sideDisp(st, m, which)) + '</span>' +
-          (seat ? '<span class="byetag">轮空</span>' : '') + '</div>';
+          (seat || wbye ? '<span class="byetag">轮空</span>' : '') + '</div>';
       }
       inner = pendHalf(1) + pendHalf(2);
       if (m.status === 'skipped') inner = '<div class="mh dim"><span class="tn">' +
@@ -7305,14 +7342,15 @@ var UI = (function () {
           var bpSel = document.querySelector('[data-bpat="mode"]');
           var bpMode = bpSel ? bpSel.value : 'field';
           var bpPicks = readPicks('[data-bpsid]', '[data-bpk]');
-          st.config.byePattern = (bpMode === 'items' && bpPicks.length)
+          // items 落库即使 picks 暂空（渲染会展开勾选区）；引擎键 byeTids 由渲染按校验写/删
+          st.config.byePattern = (bpMode === 'items')
             ? { mode: 'items', picks: bpPicks } : { mode: 'field' };
           if (bpMode === 'items' && !bpPicks.length) toast('至少勾选一个来源子阶段', false);
         } else {
           var lpSel = document.querySelector('[data-lentp="mode"]');
           var lpMode = lpSel ? lpSel.value : 'auto';
           var lpPicks = readPicks('[data-lentsid]', '[data-lentk]');
-          st.config.lbEntryPattern = (lpMode === 'items' && lpPicks.length)
+          st.config.lbEntryPattern = (lpMode === 'items')
             ? { mode: 'items', picks: lpPicks } : { mode: 'auto' };
           if (lpMode === 'items' && !lpPicks.length) toast('至少勾选一个来源子阶段', false);
         }
