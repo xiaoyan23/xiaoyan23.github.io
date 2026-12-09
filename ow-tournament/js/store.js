@@ -131,7 +131,7 @@ var Store = (function () {
       }
     }
     if (!Array.isArray(t.stages)) return path + '缺少 stages 数组';
-    var TYPES = { rr: 1, swiss: 1, single: 1, double: 1, triple: 1, swissko: 1, ladder: 1 };
+    var TYPES = { rr: 1, swiss: 1, single: 1, double: 1, triple: 1, swissko: 1, ladder: 1, crossover: 1 };
     for (var j = 0; j < t.stages.length; j++) {
       var s = t.stages[j];
       var where = path + '的第 ' + (j + 1) + ' 个阶段';
