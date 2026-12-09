@@ -141,7 +141,8 @@ var Store = (function () {
       if (!TYPES[s.type]) return where + '的赛制 type 无法识别：' + s.type;
       if (!Array.isArray(s.matches)) return where + '缺少 matches 数组';
       if (!Array.isArray(s.teamIds)) return where + '缺少 teamIds 数组';
-      if (!s.src || typeof s.src !== 'object') return where + '缺少 src（参赛来源）';
+      // 块内子阶段 src=null（由大阶段统一分配）——合法结构，放宽导入（修复：大阶段赛事导出后无法导入）
+      if (s.src !== null && (typeof s.src !== 'object' || Array.isArray(s.src))) return where + '缺少 src（参赛来源）';
       if (!s.config || typeof s.config !== 'object') return where + '缺少 config（赛制参数）';
       for (var k = 0; k < s.matches.length; k++) {
         var m = s.matches[k];
