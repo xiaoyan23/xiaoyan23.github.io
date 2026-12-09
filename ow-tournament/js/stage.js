@@ -979,10 +979,14 @@ var Stage = (function () {
       st.config.rounds = UT.clamp(rounds, 1, cap);
       FT.genSwissRound(st);
     } else if (st.type === 'swissko') {
-      // 特殊瑞士轮：单池（不分组），轮数 = 几胜 + 几败 - 1，先生成第 1 轮种子位次对
-      st.config.groups = 1;
-      st.groups = null;
+      // 特殊瑞士轮：轮数 = 几胜 + 几败 - 1；分组（>1）时各组独立配对/晋级/淘汰，单组 = 单池旧口径
+      var gcntK = UT.clamp(parseInt(st.config.groups, 10) || 1, 1, 16);
+      gcntK = Math.min(gcntK, Math.max(1, Math.floor(st.teamIds.length / 2)));
+      st.config.groups = gcntK;
       st.config.rounds = FT.swisskoRounds(st);
+      if (gcntK > 1) {
+        if (!st.groups || st.groups.length !== gcntK || !validGroups(st)) autoGroups(st, gcntK);
+      } else st.groups = null;
       FT.genSwissKO(st);
     } else if (st.type === 'crossover') {
       /* 交叉淘汰赛：先生成阶段一（rr/swiss/swissko）；阶段二等阶段一全部结束后
@@ -1025,10 +1029,24 @@ var Stage = (function () {
       else FT.genSwissKO(p1C);
       st.matches = p1C.matches;
     } else if (st.type === 'ladder') {
-      // 分级挑战赛：只支持单池（不分组），种子序即挑战链（链上无空位，不走轮空签位）
-      st.config.groups = 1;
-      st.groups = null;
-      st.matches = FT.genLadder(st.teamIds, st.config).matches;
+      // 分级挑战赛：种子序即挑战链（链上无空位，不走轮空签位）；
+      // 分组（>1）时每组独立跑完整阶梯（组内 n_g 队 → n_g-1 场挑战链 + 组内双败尾段），单组 = 单池旧口径
+      var gcntL = UT.clamp(parseInt(st.config.groups, 10) || 1, 1, 16);
+      gcntL = Math.min(gcntL, Math.max(1, Math.floor(st.teamIds.length / 2)));
+      st.config.groups = gcntL;
+      if (gcntL > 1) {
+        if (!st.groups || st.groups.length !== gcntL || !validGroups(st)) autoGroups(st, gcntL);
+        var allL = [];
+        st.groups.forEach(function (gt, gi) {
+          if (gt.length < 2) return;
+          FT.genLadder(gt, st.config).matches.forEach(function (m) { m.group = gi; allL.push(m); });
+        });
+        st.matches = allL;
+        FT.resolve(allL);
+      } else {
+        st.groups = null;
+        st.matches = FT.genLadder(st.teamIds, st.config).matches;
+      }
     } else if (st.type === 'single' || st.type === 'double' || st.type === 'triple') {
       // 小组阶段可分组（5 种赛制都支持）：每组独立对阵图；最终阶段强制单组
       var gcntE = st.kind === 'final' ? 1
@@ -1191,7 +1209,7 @@ var Stage = (function () {
       reworkSwiss(st.type === 'crossover' ? p1S : st, m.round, m.group);
       if (p1S) FT.crossSyncP1(st, p1S);
     } else if (st.type === 'swissko' || (p1S && p1S.type === 'swissko')) {
-      reworkSwissKO(st.type === 'crossover' ? p1S : st, m.round);
+      reworkSwissKO(st.type === 'crossover' ? p1S : st, m.round, m.group);
       if (p1S) FT.crossSyncP1(st, p1S);
     }
     FT.resolve(st.matches);
@@ -1220,10 +1238,12 @@ var Stage = (function () {
     return lost;
   }
 
-  /* 特殊瑞士轮：修改较早轮次 → 删除其后所有轮次（其结果一并丢失），下一轮待本轮完赛后重新生成 */
-  function reworkSwissKO(st, round) {
-    var lost = st.matches.some(function (x) { return x.round > round && x.status === 'done'; });
-    st.matches = st.matches.filter(function (x) { return x.round <= round; });
+  /* 特殊瑞士轮：修改较早轮次 → 删除其后所有轮次（其结果一并丢失），下一轮待本轮完赛后重新生成。
+   * 分组时只重排该组（gi = 该场 group；单组 gi=null → 全局，与旧版一致） */
+  function reworkSwissKO(st, round, gi) {
+    var inG = function (x) { return gi == null || x.group == gi; };
+    var lost = st.matches.some(function (x) { return inG(x) && x.round > round && x.status === 'done'; });
+    st.matches = st.matches.filter(function (x) { return !(inG(x) && x.round > round); });
     if (FT.swisskoCanNext(st)) FT.genSwissKO(st);
     return lost;
   }
@@ -1453,7 +1473,7 @@ var Stage = (function () {
       var isSwC = st.type === 'crossover' ? p1C2.type === 'swiss' : st.type === 'swiss';
       var isSkoC = st.type === 'crossover' ? p1C2.type === 'swissko' : st.type === 'swissko';
       if (isSwC) reworkSwiss(st.type === 'crossover' ? p1C2 : st, m.round, m.group);
-      else if (isSkoC) reworkSwissKO(st.type === 'crossover' ? p1C2 : st, m.round);
+      else if (isSkoC) reworkSwissKO(st.type === 'crossover' ? p1C2 : st, m.round, m.group);
       if (p1C2) FT.crossSyncP1(st, p1C2);
     } else {
       m.sa = null; m.sb = null; m.status = 'pending'; m.t1 = null; m.t2 = null;
