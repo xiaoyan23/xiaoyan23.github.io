@@ -218,9 +218,12 @@ var FT = (function () {
     });
     if (stage.type === 'rr') return rrRows(clone);
     if (stage.type === 'swiss' || stage.type === 'swissko') {
-      if (stage.type === 'swissko') return [swisskoRows(clone)]; // 单池，不分组
-      var multi = stage.groups && stage.groups.length > 1;
-      if (multi) return stage.groups.map(function (g, gi) { return swissRows(clone, gi); });
+      var multiT = stage.groups && stage.groups.length > 1;
+      if (stage.type === 'swissko') {
+        if (multiT) return stage.groups.map(function (g, gi) { return swisskoRows(clone, gi); });
+        return [swisskoRows(clone)]; // 单池，不分组
+      }
+      if (multiT) return stage.groups.map(function (g, gi) { return swissRows(clone, gi); });
       return [swissRows(clone, null)];
     }
     return null;
@@ -1728,12 +1731,17 @@ var FT = (function () {
   function groupRows(stage) {
     if (stage.type === 'rr') return rrRows(stage);
     if (stage.type === 'swiss' || stage.type === 'swissko') {
-      if (stage.type === 'swissko') return [swisskoRows(stage)]; // 单池，不分组
+      if (stage.type === 'swissko') {
+        var multiK = stage.groups && stage.groups.length > 1;
+        if (!multiK) return [swisskoRows(stage)]; // 单池，不分组
+        return stage.groups.map(function (g, gi) { return swisskoRows(stage, gi); }); // 分组榜：每组一张
+      }
       var multi = stage.groups && stage.groups.length > 1;
       if (!multi) return [swissRows(stage, null)];
       return stage.groups.map(function (g, gi) { return swissRows(stage, gi); });
     }
-    if (stage.type === 'single' || stage.type === 'double' || stage.type === 'triple') {
+    if (stage.type === 'single' || stage.type === 'double' || stage.type === 'triple' ||
+      stage.type === 'ladder') { // 分级挑战赛：组内独立阶梯 → 组内淘汰进度榜（同 elim 口径）
       var multiE = stage.groups && stage.groups.length > 1;
       if (!multiE) return null;
       return stage.groups.map(function (g, gi) {
@@ -2038,11 +2046,12 @@ var FT = (function () {
 
   /* 战绩行：与 type='swiss' 完全同口径（swissRows），仅补一处——轮空按「胜场」计
    * （swissRows 的轮空只加分不加胜场，几胜晋级必须算作一胜）；补完按同一排名引擎重排 */
-  function swisskoRows(stage) {
-    var rows = swissRows(stage);
+  function swisskoRows(stage, group) {
+    var rows = swissRows(stage, group);
     var byed = null;
     (stage.matches || []).forEach(function (m) {
       if (m.stage !== 'swiss' || m.status !== 'bye') return;
+      if (group != null && m.group !== group) return; // 分组：轮空只记本组
       var tid = m.t1 || m.t2;
       if (tid) (byed = byed || {})[tid] = 1;
     });
@@ -2064,15 +2073,27 @@ var FT = (function () {
     });
   }
 
-  /* 未达标队伍（既未拿到几胜、也未吃到几败）= 本轮还可出战者 */
-  function swisskoActiveRows(stage) {
+  /* 未达标队伍（既未拿到几胜、也未吃到几败）= 本轮还可出战者；group 分组时只看该组 */
+  function swisskoActiveRows(stage, group) {
     var w = swisskoWins(stage), l = swisskoLosses(stage);
-    return swisskoRows(stage).filter(function (r) { return r.w < w && r.l < l; });
+    return swisskoRows(stage, group).filter(function (r) { return r.w < w && r.l < l; });
   }
 
-  /* 还能生成下一轮吗：末轮已全部结束 + 未到轮数上限 + 还有未达标队伍 */
+  /* 还能生成下一轮吗：末轮已全部结束 + 未到轮数上限 + 还有未达标队伍。
+   * 分组（stage.groups>1）：逐组判定、任一组可推进即可 —— 各组轮次独立推进。 */
   function swisskoCanNext(stage) {
     var ms = stage.matches || [];
+    if (!ms.length) return false;
+    if (stage.groups && stage.groups.length > 1) {
+      for (var gi = 0; gi < stage.groups.length; gi++) {
+        if (swisskoGroupCanNext(stage, gi)) return true;
+      }
+      return false;
+    }
+    return swisskoGroupCanNext(stage, null);
+  }
+  function swisskoGroupCanNext(stage, gi) {
+    var ms = (stage.matches || []).filter(function (m) { return gi == null || m.group === gi; });
     if (!ms.length) return false;
     var maxR = -1;
     ms.forEach(function (m) { if (m.round > maxR) maxR = m.round; });
@@ -2081,45 +2102,58 @@ var FT = (function () {
     });
     if (open) return false;
     if (maxR + 1 >= swisskoRounds(stage)) return false;
-    return swisskoActiveRows(stage).length > 0;
+    return swisskoActiveRows(stage, gi).length > 0;
   }
 
-  /* 生成特殊瑞士轮的下一轮（第 1 轮 = 种子位次对；其后分池配对）。无可配 → null */
+  /* 生成特殊瑞士轮的下一轮（第 1 轮 = 种子位次对；其后分池配对）。无可配 → null。
+   * 分组（stage.groups>1）：逐组独立推进 —— 独立轮次、组内配对/轮空、组内 W-L 达标判定，
+   * 场次打 group=gi；单组 = 单池（group 恒 null，行为与旧版逐字节一致）。 */
   function genSwissKO(stage) {
-    var rows = swisskoActiveRows(stage);
-    if (!rows.length) return null;
-    var maxR = -1;
-    (stage.matches || []).forEach(function (m) { if (m.round > maxR) maxR = m.round; });
-    var round = maxR + 1;
-    var faced = new Set();
-    (stage.matches || []).forEach(function (m) {
-      if (m.stage !== 'swiss') return;
-      if (m.status === 'done' && m.t1 && m.t2) faced.add(kk(m.t1, m.t2));
-    });
+    var multi = !!(stage.groups && stage.groups.length > 1);
+    var gis = multi ? stage.groups.map(function (_, i) { return i; }) : [null];
     var out = [];
-    function pushPair(a, b) {
-      out.push(mkMatch({ round: round, stage: 'swiss', group: null, s1: side(a), s2: side(b) }));
-    }
-    function pushBye(tid) {
-      out.push(mkMatch({ round: round, stage: 'swiss', group: null, s1: side(tid), s2: side(null) }));
-    }
-    if (round === 0) {
-      // 第 1 轮：种子位次对（上半区 vs 下半区）；奇数队 → 末位（种子最差）轮空
-      var order = stage.teamIds.slice();
-      var bye0 = null;
-      if (order.length % 2 === 1) bye0 = order.pop();
-      var half = order.length / 2;
-      for (var i = 0; i < half; i++) pushPair(order[i], order[i + half]);
-      if (bye0) pushBye(bye0);
-    } else {
-      var pools = [], pidx = {};
-      rows.forEach(function (r) { // 池序 = 名次序 → 结果与输入顺序无关（确定性）
-        var key = r.w + '-' + r.l;
-        if (pidx[key] == null) { pidx[key] = pools.length; pools.push([]); }
-        pools[pidx[key]].push(r);
+    gis.forEach(function (gi) {
+      var gms = (stage.matches || []).filter(function (m) { return gi == null || m.group === gi; });
+      var maxR = -1;
+      gms.forEach(function (m) { if (m.round > maxR) maxR = m.round; });
+      var round = maxR + 1;
+      var rows = swisskoActiveRows(stage, gi);
+      if (!rows.length) return;
+      if (gms.length) { // 本组上一轮未全部完赛 / 已到轮数上限 → 本组本轮不生成（分组独立推进）
+        var open = gms.some(function (m) {
+          return m.round === maxR && m.status !== 'done' && m.status !== 'bye' && m.status !== 'skipped';
+        });
+        if (open || round >= swisskoRounds(stage)) return;
+      }
+      var faced = new Set();
+      gms.forEach(function (m) {
+        if (m.stage !== 'swiss') return;
+        if (m.status === 'done' && m.t1 && m.t2) faced.add(kk(m.t1, m.t2));
       });
-      pools.forEach(function (pool) { swisskoPool(pool, faced, pushPair, pushBye); });
-    }
+      function pushPair(a, b) {
+        out.push(mkMatch({ round: round, stage: 'swiss', group: gi, s1: side(a), s2: side(b) }));
+      }
+      function pushBye(tid) {
+        out.push(mkMatch({ round: round, stage: 'swiss', group: gi, s1: side(tid), s2: side(null) }));
+      }
+      if (round === 0) {
+        // 第 1 轮：种子位次对（上半区 vs 下半区）；奇数队 → 末位（种子最差）轮空；分组 = 组内种子序
+        var order = (gi == null ? stage.teamIds : stage.groups[gi]).slice();
+        var bye0 = null;
+        if (order.length % 2 === 1) bye0 = order.pop();
+        var half = order.length / 2;
+        for (var i = 0; i < half; i++) pushPair(order[i], order[i + half]);
+        if (bye0) pushBye(bye0);
+      } else {
+        var pools = [], pidx = {};
+        rows.forEach(function (r) { // 池序 = 名次序 → 结果与输入顺序无关（确定性）
+          var key = r.w + '-' + r.l;
+          if (pidx[key] == null) { pidx[key] = pools.length; pools.push([]); }
+          pools[pidx[key]].push(r);
+        });
+        pools.forEach(function (pool) { swisskoPool(pool, faced, pushPair, pushBye); });
+      }
+    });
     if (!out.length) return null;
     for (var j = 0; j < out.length; j++) stage.matches.push(out[j]);
     resolve(stage.matches);
@@ -2159,6 +2193,26 @@ var FT = (function () {
 
   function isPow2(n) { return n > 0 && (n & (n - 1)) === 0; }
 
+  /* 结构性空位（生成期判定）：一侧永远拿不出队伍 —— 空槽直连 / 来源场是轮空（负方不存在）/
+   * 来源场本身结构性空位。生成期（appendExact/exactAvail dry-run）matches 多为 pending，
+   * 轮空 status 尚未落定，必须按结构剔除；否则批次区间与完赛期（applyExactResults 按
+   * status 剔除）不一致 → 名次战取错对手、时刻插值越界跨批次（非 2 幂签位的 WB 轮空
+   * 经 LB 负方传播成死位，10/14/20 队双败均命中）。 */
+  function sideDead(s, byId, seen) {
+    if (!s) return true;
+    if (s.tid != null) return false;
+    if (!s.fm) return true;
+    var src = byId[s.fm];
+    if (!src) return true;
+    if (s.ft === 'l') {
+      if (src.status === 'bye' || src.status === 'skipped') return true;
+      if (seen[src.id]) return false;
+      seen[src.id] = 1;
+      return sideDead(src.s1, byId, seen) || sideDead(src.s2, byId, seen);
+    }
+    return src.status === 'skipped'; // 胜方：仅跳过场无胜者
+  }
+
   /* 淘汰赛批次：每层真实淘汰覆盖的名次区间（自底向上） */
   function exactBatches(stage) {
     var N = stage.teamIds.length;
@@ -2173,8 +2227,14 @@ var FT = (function () {
     } else {
       return [];
     }
+    var byId = {};
+    stage.matches.forEach(function (m) { byId[m.id] = m; });
     var real = levels.map(function (ms) {
-      return ms.filter(function (m) { return m.status !== 'bye' && m.status !== 'skipped'; });
+      return ms.filter(function (m) {
+        if (m.status === 'bye' || m.status === 'skipped') return false;
+        if (sideDead(m.s1, byId, {}) || sideDead(m.s2, byId, {})) return false;
+        return true;
+      });
     });
     var bottom = N;
     var ranges = [];
@@ -3086,6 +3146,22 @@ var FT = (function () {
       // 出线顺序：胜场优先（3胜组在前）→ 同分规则链 → 种子
       return (stage.type === 'swissko' ? swisskoRows(stage) : swissRows(stage))
         .map(function (r) { return r.tid; });
+    }
+    // 分组分级挑战赛：整体名次 = 各组组内名次按「名次位外层、组序内层」交错（与 perGroup 交错口径一致）
+    if (stage.type === 'ladder' && stage.groups && stage.groups.length > 1) {
+      var glL = stage.groups.map(function (g, gi) {
+        return elimPlacements(Object.assign({}, stage, {
+          matches: (stage.matches || []).filter(function (m) { return m.group === gi; }),
+          teamIds: g
+        }));
+      });
+      var maxLenL = 0;
+      glL.forEach(function (x) { if (x.length > maxLenL) maxLenL = x.length; });
+      var flatL = [];
+      for (var riL = 0; riL < maxLenL; riL++) {
+        for (var gkL = 0; gkL < glL.length; gkL++) if (glL[gkL][riL]) flatL.push(glL[gkL][riL]);
+      }
+      return flatL;
     }
     return elimPlacements(stage);
   }
