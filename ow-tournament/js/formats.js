@@ -943,7 +943,105 @@ var FT = (function () {
     }
     return pool.length % 2 ? pool[pool.length - 1] : null;
   }
+  /* 上幂侧（Q=0，P/2>B）波次 LB —— 用户修正规则 2026-12-10（14队 ground truth；28队同型）：
+   * 第1轮 = 「其余」R1 败者（前置决出赛、轮空战的败者不从第一轮开），半区内配对；
+   * 第2轮 = 第1轮胜者 + 前置败者 + 全部 R2 败者（半区内配对，余项跨配/轮空）；
+   * 其后淘汰/掉落交替：WB r≥2 败者 → LB 第 2r−1 轮（半决赛→第4轮、WB决赛→败者组决赛）。
+   * lbSplit 不介入（半区纯度优先，开/关场次轮次一致）。 */
+  function buildWaveLBUpper(wi, wbRounds, stageName, out, lbSplit) {
+    var B = wi.B, rph = wi.P.length / 4, fb = B / 2;
+    var R1 = wbRounds[0] || [], R2 = wbRounds[1] || [];
+    var lbRounds = [], guard = 0;
+    function mk(s1, s2, r) { return mkMatch({ round: r, stage: stageName, s1: s1, s2: s2 }); }
+    function pushRound(arr) { lbRounds.push(arr); arr.forEach(function (m) { out.push(m); }); }
+    function pairPool(pool, r, arr, dest) { // 半内两两配对；返回余项
+      for (var p = 0; p + 1 < pool.length; p += 2) {
+        var m = mk(pool[p], pool[p + 1], r); arr.push(m); dest.push(side(null, m.id, 'w'));
+      }
+      return pool.length % 2 ? pool[pool.length - 1] : null;
+    }
+    /* 第1轮（idx0）：其余 R1 败者，半区内配对（末位半内轮空） */
+    var rnd0 = [], n0t = [], n0b = [];
+    for (var h = 0; h < 2; h++) {
+      var base = h * rph, pool = [];
+      for (var i = base; i < base + rph; i++) {
+        if (i - base >= fb) pool.push(side(null, R1[i].id, 'l'));
+      }
+      var dest = h === 0 ? n0t : n0b;
+      var L = pairPool(pool, 0, rnd0, dest);
+      if (L) { var mby = mk(L, side(null), 0); rnd0.push(mby); dest.push(side(null, mby.id, 'w')); }
+    }
+    pushRound(rnd0);
+    /* 第2轮（idx1）：+ 前置败者（每半区前 fb 场）+ 全部 R2 败者（按半区分），半内 interleave 配对 */
+    var w0 = [], w1 = [];
+    for (var f = 0; f < fb; f++) {
+      w0.push(side(null, R1[f].id, 'l'));
+      w1.push(side(null, R1[rph + f].id, 'l'));
+    }
+    var half2 = R2.length / 2;
+    R2.forEach(function (m, i) {
+      (i < half2 ? w0 : w1).push(side(null, m.id, 'l'));
+    });
+    var rnd1 = [], n1t = [], n1b = [];
+    function build2(cur, wav, dest) {
+      var pool = [];
+      for (var i = 0; i < Math.max(cur.length, wav.length); i++) {
+        if (cur[i]) pool.push(cur[i]);
+        if (wav[i]) pool.push(wav[i]);
+      }
+      return pairPool(pool, 1, rnd1, dest);
+    }
+    var L0 = build2(n0t, w0, n1t), L1 = build2(n0b, w1, n1b);
+    var LX = []; if (L0) LX.push(L0); if (L1) LX.push(L1);
+    for (var x = 0; x + 1 < LX.length; x += 2) {
+      var mx = mk(LX[x], LX[x + 1], 1); rnd1.push(mx); n1t.push(side(null, mx.id, 'w'));
+    }
+    if (LX.length % 2 === 1) {
+      var mbx = mk(LX[LX.length - 1], side(null), 1); rnd1.push(mbx); n1t.push(side(null, mbx.id, 'w'));
+    }
+    pushRound(rnd1);
+    /* 其后：淘汰 ↔ 掉落交替；半内配对、双半余项跨配（单半余项半内轮空） */
+    var cur0 = n1t, cur1 = n1b;
+    var r = 2, wbi = 2, elim = true;
+    while (guard++ < 60) {
+      if (cur0.length + cur1.length === 1 && wbi >= wbRounds.length) break;
+      var rndN = [], nx0 = [], nx1 = [];
+      var p0, p1;
+      if (elim) {
+        p0 = cur0.slice(); p1 = cur1.slice();
+      } else {
+        var wr = wbRounds[wbi] || [];
+        var hv = Math.ceil(wr.length / 2), wv0 = [], wv1 = [];
+        wr.forEach(function (m, i) {
+          var aE = m.s1.tid == null && m.s1.fm == null, bE = m.s2.tid == null && m.s2.fm == null;
+          if (aE && bE) return;
+          (i < hv ? wv0 : wv1).push(side(null, m.id, 'l'));
+        });
+        wbi++;
+        p0 = []; p1 = [];
+        for (var i0 = 0; i0 < Math.max(cur0.length, wv0.length); i0++) {
+          if (cur0[i0]) p0.push(cur0[i0]);
+          if (wv0[i0]) p0.push(wv0[i0]);
+          if (cur1[i0]) p1.push(cur1[i0]);
+          if (wv1[i0]) p1.push(wv1[i0]);
+        }
+      }
+      var e0 = pairPool(p0, r, rndN, nx0);
+      var e1 = pairPool(p1, r, rndN, nx1);
+      if (e0 && e1) { var mc = mk(e0, e1, r); rndN.push(mc); nx0.push(side(null, mc.id, 'w')); }
+      else if (e0) { var m0c = mk(e0, side(null), r); rndN.push(m0c); nx0.push(side(null, m0c.id, 'w')); }
+      else if (e1) { var m1c = mk(e1, side(null), r); rndN.push(m1c); nx1.push(side(null, m1c.id, 'w')); }
+      if (!rndN.length) break;
+      pushRound(rndN);
+      cur0 = nx0; cur1 = nx1;
+      r++;
+      elim = !elim;
+    }
+    lbRounds.forEach(function (arr, ri) { arr.forEach(function (m) { m.round = ri; }); });
+    return lbRounds;
+  }
   function buildWaveLB(wi, wbRounds, stageName, out, lbSplit) {
+    if (wi.P.length / 2 > wi.B) return buildWaveLBUpper(wi, wbRounds, stageName, out, lbSplit); // 上幂侧异形
     var B = wi.B, qm = wi.Q.length / 2, lbRounds = [], guard = 0;
     var stageTag = stageName; // 'lb' / 'lb1'
     function mkPair(s1, s2) { return mkMatch({ round: -1, stage: stageTag, s1: s1, s2: s2 }); }
@@ -1036,6 +1134,36 @@ var FT = (function () {
     var Rr = [r1m, r2m]; // 各轮真实败者数（R3 起 = floor(上轮场次/2)）
     for (var i = 2; i < Rb.length; i++) Rr.push(Math.floor(Rb[i - 1] / 2));
     var counts = [];
+    /* 上幂侧（P/2 > B，Q=0）：逐半区模拟 buildWaveLBUpper —— 半内配对、双半余项跨配、单半余项半内轮空 */
+    if (r1m > B) {
+      var fbh = B / 2, oh = (r1m - B) / 2;
+      function simPair(x0, x1) {
+        var m0 = Math.floor(x0 / 2), m1 = Math.floor(x1 / 2);
+        var l0 = x0 % 2, l1 = x1 % 2;
+        if (l0 && l1) return { m: m0 + m1 + 1, h0: m0 + 1, h1: m1 }; // 跨配 → 胜者归半区0
+        if (l0) return { m: m0 + 1 + m1, h0: m0 + 1, h1: m1 };       // 半内轮空
+        if (l1) return { m: m0 + m1 + 1, h0: m0, h1: m1 + 1 };
+        return { m: m0 + m1, h0: m0, h1: m1 };
+      }
+      var a0 = Math.ceil(oh / 2), a1 = a0;
+      counts.push(a0 + a1); // 第1轮 = 其余 R1 败者（半内配对）
+      var pr = simPair(a0 + fbh + r2m / 2, a1 + fbh + r2m / 2); // 第2轮 = +前置败者 + 全部R2败者
+      counts.push(pr.m); a0 = pr.h0; a1 = pr.h1;
+      var wbi = 2, elim = true, g = 0;
+      while (g++ < 60) {
+        if (a0 + a1 === 1 && wbi >= Rb.length) break;
+        if (elim) pr = simPair(a0, a1);
+        else {
+          var rw = Rr[wbi] || 0;
+          pr = simPair(a0 + Math.ceil(rw / 2), a1 + Math.floor(rw / 2));
+          wbi++;
+        }
+        if (!pr.m) break;
+        counts.push(pr.m); a0 = pr.h0; a1 = pr.h1;
+        elim = !elim;
+      }
+      return counts;
+    }
     var alive = Math.ceil((r1m + r2m - B) / 2); // 第1轮 = R1败者 + R2非轮空败者
     counts.push(alive);
     alive = Math.ceil((alive + B) / 2); // 第2轮
