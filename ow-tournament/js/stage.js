@@ -1917,8 +1917,8 @@ var Stage = (function () {
      跨组合取最坏/最好名次包络 —— 对抗性推演（自己全败含比分、他人结果任意、同分对自己最不利）
      全部由枚举覆盖，直接对话/盘分/种子兜底天然精确。
      启用条件：type=rr、rows 恰为某组（或单池全员）、未来场次双方已定、
-     每队剩余场次与 remainingOf 同口径、组合数 ≤ LOCK_ENUM_MAX、非 cumulative 口径；
-     任一不满足 → null 回退（宁可晚锁，绝不假锁）。 */
+     每队剩余场次与 remainingOf 同口径、组合数 ≤ LOCK_ENUM_MAX、组合数 ≤ LOCK_ENUM_MAX（cumulative 同样纳入枚举）；
+     任一不满足 → null 回退（宁可晚锁，绝不假锁）；type=swiss → swissLocks 分析界、其它赛制 → null 回退。 */
   var LOCK_ENUM_MAX = 8192;
   var lkEnumCache = (typeof WeakMap !== 'undefined') ? new WeakMap() : null;
 
@@ -1933,10 +1933,191 @@ var Stage = (function () {
     return Math.min(12, bo);
   }
 
+  /* ---------- 瑞士轮·最坏/最好名次分析界（不枚举配对，O(队数×链长)） ----------
+     swissLocks(st, rows, through) → {tid:{worst,best,worstRank,bestRank}}（与 worstLocks 同形状）。
+     逐键判定「队 Y 能否严格压过队 X」（字典序：基础值 → chainOf 真实同分链 → 种子顺位）：
+       · 基础值：胜场 [w, w+剩余轮]；积分 [pts, pts+剩余轮×单轮最大得分]；
+       · 同分键 md/rd/mw/rw/pts/wins/winrate 按剩余轮给「最不利/最有利」区间（剩余轮×BO 盘分界）；
+         opp（对手分）= 已赛对手最终积分的区间和；h2h 子组成员未知且可能补赛 → 不可证
+         （未赛/可能补赛一律取「可能败界」→ 保守计入可能压过）；
+         manual 双方未排 → 引擎同值组跳过、一排一未排 → 有排定者在前；未知规则键 → 引擎跳过；
+       · 每键要求「X 最不利 ≥ Y 最有利」，首处严格即定序；全链并列 → 种子小者在前。
+     worstRank = 1 + min(可能压过队数, 整体守恒上界)；bestRank = 1 + 必然压过队数（对称区间）。
+     守恒上界：终局总胜场 = 场数、总积分 ≤ Σ 单场上界（+ 奇数队轮空上界）
+       → 能拿到 ≥B（X 的最坏基础值）的队数 ≤ floor(上界/B)，与逐队数取小。
+     方向保证：worstRank ≥ 真实最坏名次（宁可晚锁）、bestRank ≤ 真实最好名次（不假锁）；
+     复杂度 O(队数×(链长+对手数))，结果进 lkEnumCache（同 WeakMap、同回退口径）。
+     启用条件：type=swiss、rows 恰为某组（或单池全员）；不适用 → null 回退 FT.computeLocks。
+     不含 swissko：remainingOf 对其无「剩余轮次」口径（未生成轮次会被算成 0 → 有假锁风险）。 */
+  function swissLocks(st, rows, through) {
+    if (!st || st.type !== 'swiss' || !rows || rows.length < 2 || rows[0].tid == null) return null;
+    var ids = {}, i;
+    for (i = 0; i < rows.length; i++) ids[rows[i].tid] = 1;
+    var gTids = null;
+    if (st.groups && st.groups.length > 1) {
+      for (i = 0; i < st.groups.length; i++) {
+        var g = st.groups[i];
+        if (g.length === rows.length && g.every(function (x) { return ids[x]; })) { gTids = g; break; }
+      }
+      if (!gTids) return null;
+    } else {
+      if (rows.length !== (st.teamIds || []).length) return null;
+      gTids = st.teamIds;
+    }
+    var cfg = st.config || {};
+    function num(v, d) { return v != null && v !== '' && !isNaN(Number(v)) ? Number(v) : d; }
+    var rounds = num(cfg.rounds, 5);
+    if (!(rounds >= 1)) return null;
+    var isWins = FT.rankByOf(st) === 'wins';
+    var chain = FT.chainOf(st);
+    var winPts = num(cfg.winPts, 1), drawPts = FT.drawPtsOf(st);
+    var byePts = num(cfg.byePts, winPts);
+    var mp = FT.mapPtsOf(st);
+    var cumulative = cfg.mapPtsMode === 'cumulative';
+    var bo = lockBoOf(st);
+    var n = rows.length;
+    var rowOf = {};
+    rows.forEach(function (r) { rowOf[r.tid] = r; });
+    var remOf = {};
+    rows.forEach(function (r) { remOf[r.tid] = Math.max(0, FT.remainingOf(st, r.tid, rows, through) || 0); });
+    var winAdd = winPts + (cumulative ? 0 : mp.win), drawAdd = drawPts + (cumulative ? 0 : mp.draw);
+    var gainMax = cumulative
+      ? Math.max(winPts, drawPts, byePts) + bo * Math.max(mp.win, mp.draw)
+      : Math.max(winAdd, drawAdd, byePts);
+    var key = 'swiss:' + through + '|' + gTids.join(',') + '|' + rows.map(function (r) {
+      return r.tid + ':' + (isWins ? r.w : r.pts) + ':' + r.played + ':' + r.seed;
+    }).join(',');
+    if (lkEnumCache) { var hit = lkEnumCache.get(st); if (hit && hit.key === key) return hit.val; }
+    var UNCERT = 0, NULLV = 1, SKIP = 2; // 区间返回标记：不可证 / 手动未排(null) / 引擎跳过
+    function baseR(r) {
+      var rem = remOf[r.tid];
+      if (isWins) return [r.w || 0, (r.w || 0) + rem];
+      return [r.pts || 0, (r.pts || 0) + rem * gainMax];
+    }
+    function keyR(r, k) {
+      var rem = remOf[r.tid], v;
+      if (k === 'pts') return [r.pts || 0, (r.pts || 0) + rem * gainMax];
+      if (k === 'wins') return [r.w || 0, (r.w || 0) + rem];
+      if (k === 'md') { if (r.mw == null || r.ml == null) return UNCERT; v = r.mw - r.ml; return [v - rem * bo, v + rem * bo]; }
+      if (k === 'rd') { if (r.rfor == null || r.ragainst == null) return UNCERT; v = r.rfor - r.ragainst; return [v - rem * bo, v + rem * bo]; }
+      if (k === 'mw') return r.mw == null ? UNCERT : [r.mw, r.mw + rem * bo];
+      if (k === 'rw') return r.rfor == null ? UNCERT : [r.rfor, r.rfor + rem * bo];
+      if (k === 'winrate') { var T = rounds || 1; return [(r.w || 0) / T, ((r.w || 0) + rem) / T]; }
+      if (k === 'opp') {
+        var opps = r.opps;
+        if (!opps) return UNCERT;
+        var lo = 0, hi = 0;
+        for (var j = 0; j < opps.length; j++) {
+          var o = rowOf[opps[j]];
+          if (!o) return UNCERT;
+          var br = baseR(o); lo += br[0]; hi += br[1];
+        }
+        return [lo, hi];
+      }
+      if (k === 'manual') {
+        var mo = st.manualOrder || null;
+        if (!mo || mo[r.tid] == null) return NULLV;
+        v = -Number(mo[r.tid]); return [v, v];
+      }
+      if (k === 'h2h') return UNCERT; // 子组未知 + 可能补赛 → 保守不可证（未赛取可能败界）
+      return SKIP; // 未知规则键 → 排名引擎跳过
+    }
+    // 证 P 恒排在 Q 之前（基础值 → 链 → 种子）；不可证 → false（保守：计作「可能压过」）
+    function proveBefore(P, Q) {
+      var seq = [null].concat(chain);
+      for (var c = 0; c < seq.length; c++) {
+        var k = seq[c];
+        var rp = k == null ? baseR(rowOf[P]) : keyR(rowOf[P], k);
+        var rq = k == null ? baseR(rowOf[Q]) : keyR(rowOf[Q], k);
+        if (rp === UNCERT || rq === UNCERT) return false;
+        if (rp === NULLV || rq === NULLV) {
+          if (rp === NULLV && rq === NULLV) continue; // 同为 null → 引擎同值组 → 下一键
+          return rp === NULLV ? false : true; // 有手动排定者在前
+        }
+        if (rp === SKIP || rq === SKIP) continue;
+        var d = rq[1] - rp[0];
+        if (d < -1e-9) return true;  // Q 最大 < P 最小 → P 恒严格在前
+        if (d > 1e-9) return false;  // Q 可能追平/反超 → 不可证
+        // 恰好并列（P 恒 ≥ Q 且可相等）→ 下一键
+      }
+      return rowOf[P].seed <= rowOf[Q].seed; // 种子兜底：小 seed 在前
+    }
+    var before = {};
+    rows.forEach(function (P) {
+      var mm = {};
+      rows.forEach(function (Q) { if (P.tid !== Q.tid) mm[Q.tid] = proveBefore(P.tid, Q.tid); });
+      before[P.tid] = mm;
+    });
+    // ---- 整体守恒上界：终局总胜场 / 总积分 ----
+    var gset = {}; gTids.forEach(function (x) { gset[x] = 1; });
+    var msAll = [], maxDone = -1;
+    (st.matches || []).forEach(function (m) {
+      if (m.stage !== 'swiss') return;
+      if (m.status === 'bye') {
+        if ((m.t1 && gset[m.t1]) || (m.t2 && gset[m.t2])) { if (m.round > maxDone) maxDone = m.round; }
+        return;
+      }
+      if (!m.t1 || !m.t2 || !gset[m.t1] || !gset[m.t2]) return;
+      msAll.push(m);
+      if (m.status === 'done' && m.round > maxDone) maxDone = m.round;
+    });
+    var concl = through != null ? Math.min(rounds, through + 1) : Math.min(rounds, maxDone + 1);
+    var futureRounds = Math.max(0, rounds - concl);
+    var perRound = Math.floor(gTids.length / 2);
+    var knownFuture = 0;
+    msAll.forEach(function (m) { if (m.round >= concl) knownFuture++; });
+    var unknown = Math.max(0, futureRounds * perRound - knownFuture);
+    var totalMax;
+    if (isWins) {
+      totalMax = msAll.length + unknown; // 每场非轮空恰好 1 胜（轮空不计胜场）
+    } else {
+      var matchMax = cumulative
+        ? Math.max(winPts, 2 * drawPts) + bo * Math.max(mp.win, 2 * mp.draw)
+        : Math.max(winAdd, 2 * drawAdd);
+      totalMax = 0;
+      msAll.forEach(function (m) {
+        if (!(m.status === 'done' && (through == null || m.round <= through))) { totalMax += matchMax; return; }
+        if (cumulative) {
+          var mo = FT.mapOutcome(m);
+          totalMax += (m.sa === m.sb ? 2 * drawPts : winPts) +
+            (mo.wa + mo.wb) * mp.win + (mo.da + mo.db) * mp.draw;
+        } else {
+          totalMax += (m.sa === m.sb) ? 2 * drawAdd : winAdd;
+        }
+      });
+      totalMax += unknown * matchMax;
+      if (gTids.length % 2 === 1) totalMax += Math.max(0, rounds * byePts); // 奇数队：每轮至多 1 轮空
+    }
+    var out = {};
+    rows.forEach(function (X) {
+      var wp = 0, sb = 0, bm = before[X.tid];
+      rows.forEach(function (Y) {
+        if (Y.tid === X.tid) return;
+        if (!bm[Y.tid]) wp++;           // 不可证「X 恒在 Y 前」→ Y 可能压过 X
+        if (before[Y.tid][X.tid]) sb++; // 可证「Y 恒在 X 前」→ Y 必然压过 X
+      });
+      var B = isWins ? (X.w || 0) : (X.pts || 0);
+      var agg = n - 1;
+      if (B > 0) agg = Math.max(0, Math.min(n - 1, Math.floor(totalMax / B + 1e-9) - 1));
+      var rem = remOf[X.tid];
+      out[X.tid] = {
+        worst: isWins ? (X.w || 0) : (X.pts || 0),
+        best: isWins ? (X.w || 0) + rem : (X.pts || 0) + rem * gainMax,
+        worstRank: 1 + Math.min(wp, agg),
+        bestRank: 1 + sb
+      };
+    });
+    if (lkEnumCache) lkEnumCache.set(st, { key: key, val: out });
+    return out;
+  }
+
   function worstLocks(st, rows, through) {
     try {
-      if (!st || st.type !== 'rr' || !rows || rows.length < 2 || rows[0].tid == null) return null;
-      if (st.config && st.config.mapPtsMode === 'cumulative') return null;
+      if (!st || !rows || rows.length < 2 || rows[0].tid == null) return null;
+      if (st.type === 'swiss') return swissLocks(st, rows, through); // 瑞士轮：分析界（不枚举配对，O(队数×链长)）
+      if (st.type !== 'rr') return null;
+      // 优化一：cumulative 不再排除 —— 积分完全由每场比分决定，克隆重算走 FT.rrRows（同 config 同源）
+      // （原「cumulative 直接 return null」闸门已放开：克隆重算对 rankBy/tiebreak 同源正确；组合数上限与其它闸门保留）
       var ids = {}, i;
       for (i = 0; i < rows.length; i++) ids[rows[i].tid] = 1;
       // rows 必须恰为某一组（或单池全员）—— 跨组整体名次不走此路径（回退区间近似）
@@ -1972,7 +2153,8 @@ var Stage = (function () {
       // 结果空间：胜方 × 分差(1..BO) + 平局（默认链下平局小分不影响名次 → 单点；含 mw/rw 链才枚举全部平分）
       var bo = lockBoOf(st);
       var chain = FT.chainOf(st);
-      var drawVars = (chain.indexOf('mw') >= 0 || chain.indexOf('rw') >= 0) ? bo : 1;
+      var drawVars = (chain.indexOf('mw') >= 0 || chain.indexOf('rw') >= 0 ||
+        (st.config && st.config.mapPtsMode === 'cumulative')) ? bo : 1; // cumulative：平局分随平局比分变化 → 平分也全枚举
       var outc = [];
       for (var mm = 1; mm <= bo; mm++) { outc.push([bo, bo - mm]); outc.push([bo - mm, bo]); }
       for (var d = 0; d < drawVars; d++) outc.push([d, d]);
