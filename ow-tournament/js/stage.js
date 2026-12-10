@@ -995,7 +995,7 @@ var Stage = (function () {
       var tyC = crC.rrType === 'swiss' || crC.rrType === 'swissko' ? crC.rrType : 'rr';
       crC.rrType = tyC;
       var gC = UT.clamp(parseInt(crC.groups, 10) || 1, 1, 16);
-      if (tyC === 'swissko' || st.kind === 'final') gC = 1; // 特殊瑞士轮 / 最终阶段单池
+      if (st.kind === 'final') gC = 1; // 最终阶段单池（swissko 分组放开：组内闭环，不再强制 1）
       crC.groups = gC;
       st.config.groups = gC; // 整阶段分组 = 阶段一分组（榜单 / 下游来源口径同源）
       st.cross = null;
@@ -1005,9 +1005,10 @@ var Stage = (function () {
         if (!st.groups || st.groups.length !== gC || !validGroups(st)) autoGroups(st, gC);
       } else if (tyC === 'swiss') {
         if (!st.groups || st.groups.length !== gC || !validGroups(st)) autoGroups(st, gC);
-      } else {
-        st.groups = null;
-      }
+      } else if (gC > 1) {
+        // swissko 分组放开：与独立特殊瑞士轮同款（组内配对/几胜几败/轮空计胜全组内）
+        if (!st.groups || st.groups.length !== gC || !validGroups(st)) autoGroups(st, gC);
+      } else st.groups = null;
       // 出线规模校验：每组前 K 名出线，至少要凑出 2 支阶段二队伍
       var qualC = 0;
       (st.groups || [st.teamIds]).forEach(function (gq) { qualC += Math.min(KC, gq.length); });
@@ -1368,9 +1369,11 @@ var Stage = (function () {
     if (field.length < 2) throw new Error('交叉淘汰赛出线队伍不足 2 支，无法生成第二阶段');
     st.cross = { field: field };
     var p2 = FT.crossP2(st);
-    var genFn = p2.type === 'single' ? FT.genSingle : p2.type === 'double' ? FT.genDouble : FT.genTriple;
+    var genFn = p2.type === 'single' ? FT.genSingle : p2.type === 'double' ? FT.genDouble
+      : p2.type === 'ladder' ? FT.genLadder : FT.genTriple;
     var cfg = Object.assign({}, p2.config);
-    var sl = buildSlots(t, p2); // 轮空（第 N 名起）/ 手动轮空按阶段二签位序
+    /* 分级挑战赛：挑战链上无空位、忽略轮空签位（与 ladder 开赛分支同口径）→ 不走 buildSlots */
+    var sl = p2.type === 'ladder' ? null : buildSlots(t, p2); // 轮空（第 N 名起）/ 手动轮空按阶段二签位序
     if (sl) cfg.slots = sl;
     var r = genFn(field, cfg);
     st.matches = st.matches.concat(r.matches);
