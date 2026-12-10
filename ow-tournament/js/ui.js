@@ -799,7 +799,12 @@ var UI = (function () {
       '分级挑战赛改为对阵图渲染（与单败/双败/三败同路）：胜者组阶梯链纵向列 + 双败模式败者组/让命总决赛盒，草稿预览与 PNG 导出同步生效',
       '轮空来源与败者组晋级来源「按来源子阶段每组前K」死按钮修复：模式先落库再渲染勾选区（原鸡生蛋死锁100%必现），勾选区标签与来源下拉同款、回显/超限提示/预览轮空标注齐全；波次轮空场开赛前的轮空标注补显',
       '精确排名适配新淘汰结构：新增结构递归死位判定（sideDead），生成期与完赛期批次一致——修复非2幂默认签位下名次战取错对手、插值跨批次、可开误报；波次签位/三败阶梯/轮空来源/交叉淘汰审计全部通过',
-      '导出导入放宽：大阶段子阶段（src=null、由大阶段统一分配）不再被误判「缺少 src」——含大阶段的赛事可正常导出再导入；未应用来源的空队伍阶段照常可导'
+      '导出导入放宽：大阶段子阶段（src=null、由大阶段统一分配）不再被误判「缺少 src」——含大阶段的赛事可正常导出再导入；未应用来源的空队伍阶段照常可导',
+      'lbStart 直入败者组的队伍按组序蛇形分半区（A组第5+B组第6 上半区、B组第5+A组第6 下半区；无组身份维持原序），12队断言逐字吻合',
+      '瑞士轮轮空最小化：标准瑞士轮经仿真确认已达数学下限（偶数0/奇数恰1）；特殊瑞士轮改为「池内先配→相邻奇数池剩余者交叉→避无可避才轮空」，96轮仿真轮空 123→39（奇数轮多轮空清零），并修复轮空计数按场次累加（同队连续轮空不再卡级）',
+      '轮空线全链路统一：画线/预览/签位统一消费引擎键 byeTids——「每组前K」按当前名次解析（不再取种子序），甲乙组各内部组按受惠数各画一条轮空线，不再画错到前二或整组缺失',
+      '分级挑战赛总决赛规则：启用双败后可选 标准重赛 / 单场定胜负 / 胜者组冠军1:0起步（含让1/2/3大分下拉），三模式引擎生效、默认逐字节不变，分组按组各自生效',
+      '交叉淘汰赛特性同步6项：轮空来源/败者组晋级来源（含蛇形半区）对交叉第二段开放、阶段一特殊瑞士轮放开分组、败者组分半流通断言、让分与抵消重赛控件验证、淘汰类型新增「分级挑战赛」、录分弹窗默认页签按阶段类型（循环类=每盘明细、淘汰类=原始比分、交叉按所处段）'
     ] },
     { v: 'Beta V1.0.17.167', date: '2026-12-09', items: [
       '新赛制「分级挑战赛」：种子自下而上逐级挑战（5v6 胜者打4号…直至挑战1号），设置可启用双败——败者组按“比赛1/2败者先打、胜者依次接后续败者”级联；总决赛标准重赛式（胜者组冠军两条命、一胜即夺冠，败者组冠军须连赢两场）；只支持单池',
@@ -2081,7 +2086,8 @@ var UI = (function () {
          + 所选类型各自的参数行（复用 rr/swiss/swissko 配置行）+ 阶段一/二既有开关 */
       var crX = cfg.cross || (cfg.cross = { rrType: 'rr', groups: 1, elimType: 'single', cutK: 2 });
       var rrTyX = crX.rrType === 'swiss' || crX.rrType === 'swissko' ? crX.rrType : 'rr';
-      var elTyX = crX.elimType === 'double' || crX.elimType === 'triple' ? crX.elimType : 'single';
+      var elTyX = crX.elimType === 'double' || crX.elimType === 'triple' || crX.elimType === 'ladder'
+        ? crX.elimType : 'single';
       var gX = parseInt(crX.groups, 10) || 1;
       var kX = parseInt(crX.cutK, 10) || 2;
       var structRows =
@@ -2089,12 +2095,12 @@ var UI = (function () {
           [['rr', '循环赛'], ['swiss', '瑞士轮'], ['swissko', '特殊瑞士轮']].map(function (o) {
             return '<option value="' + o[0] + '"' + (rrTyX === o[0] ? ' selected' : '') + '>' + o[1] + '</option>';
           }).join('') + '</select>') +
-        (rrTyX === 'swissko' ? '' : row('分组数', '<input class="inp num" data-cfg="cross.groups" type="number" min="1" max="16" value="' + gX + '">' +
-          '<span class="hint-inline">1 = 单池；&gt;1 = 分组循环/瑞士，每组独立出线</span>')) +
+        row('分组数', '<input class="inp num" data-cfg="cross.groups" type="number" min="1" max="16" value="' + gX + '">' +
+          '<span class="hint-inline">1 = 单池；&gt;1 = 分组循环/瑞士/特殊瑞士（组内闭环），每组独立出线</span>') +
         row('出线名额', '每组前 <input class="inp num" data-cfg="cross.cutK" type="number" min="1" max="16" value="' + kX + '"> 名' +
           '<span class="hint-inline">阶段二签位按交叉规则：胜者组序 [A1,B1,…] 对次名组序逆序（2 组即 A1vB2、B1vA2）</span>') +
         row('淘汰类型', '<select class="sel" data-cfg="cross.elimType">' +
-          [['single', '单败淘汰'], ['double', '双败淘汰'], ['triple', '三败淘汰']].map(function (o) {
+          [['single', '单败淘汰'], ['double', '双败淘汰'], ['triple', '三败淘汰'], ['ladder', '分级挑战赛']].map(function (o) {
             return '<option value="' + o[0] + '"' + (elTyX === o[0] ? ' selected' : '') + '>' + o[1] + '</option>';
           }).join('') + '</select>');
       var p1Rows = '';
@@ -2118,9 +2124,18 @@ var UI = (function () {
             '<span class="hint-inline">自动 = 几胜 + 几败 − 1（只读）</span>') +
           row('平局', '<span class="hint-inline">允许平局（比分相同）：平局不计胜也不计负</span>');
       }
-      // 阶段二开关：已出线跳过（全部淘汰类型）+ 败者组分半/总决赛规则（双败/三败）
-      var p2Rows = earlyExitRow +
-        (elTyX === 'single' ? '' : lbSplitRow + gfRuleRow(cfg, elTyX));
+      // 阶段二开关：已出线跳过（单/双/三败）+ 败者组分半/总决赛规则（双败/三败）；
+      // 分级挑战赛 = 是否启用双败 +（开时）总决赛规则（与单设 ladder 阶段同款显隐；链上无空位 → 无入场/轮空行）
+      var p2Rows;
+      if (elTyX === 'single') p2Rows = earlyExitRow;
+      else if (elTyX === 'ladder') {
+        var ldX = cfg.ladderDouble === 1 || cfg.ladderDouble === '1';
+        p2Rows = row('是否启用双败', '<select class="sel" data-cfg="ladderDouble">' +
+          '<option value="0"' + (ldX ? '' : ' selected') + '>关（单败：逐级挑战，输一场即淘汰）</option>' +
+          '<option value="1"' + (ldX ? ' selected' : '') + '>开（双败：败者组级联 + 总决赛两条命）</option>' +
+          '</select> <span class="hint-inline">开 = 胜者组挑战链 + 败者组级联 + 总决赛规则见下行；仅开赛前可改</span>') +
+          (ldX ? gfRuleRow(cfg, 'ladder') : '');
+      } else p2Rows = earlyExitRow + lbSplitRow + gfRuleRow(cfg, elTyX);
       cfgHTML = structRows + p1Rows + '<div class="setsep"></div>' + p2Rows + exactCfgHTML(st);
     } else if (st.type === 'single') {
       cfgHTML = earlyExitRow + exactCfgHTML(st);
@@ -2146,7 +2161,9 @@ var UI = (function () {
         row('是否启用双败', '<select class="sel" data-cfg="ladderDouble">' +
         '<option value="0"' + (ldOn ? '' : ' selected') + '>关（单败：逐级挑战，输一场即淘汰）</option>' +
         '<option value="1"' + (ldOn ? ' selected' : '') + '>开（双败：败者组级联 + 总决赛两条命）</option>' +
-        '</select> <span class="hint-inline">开 = 胜者组挑战链 + 败者组级联 + 标准重赛总决赛；仅开赛前可改</span>') +
+        '</select> <span class="hint-inline">开 = 胜者组挑战链 + 败者组级联 + 总决赛规则见下行；仅开赛前可改</span>') +
+        // 双败开 → 总决赛胜者组晋级额外权利（与双败/三败同款三选项；type=ladder 不出「抵消重赛数」）
+        (ldOn ? gfRuleRow(cfg, 'ladder') : '') +
         exactCfgHTML(st);
     }
 
@@ -2204,13 +2221,15 @@ var UI = (function () {
     var isElim = st.type === 'single' || st.type === 'double' || st.type === 'triple' || isC;
     // 交叉淘汰赛按阶段二类型取淘汰语义（入场方式/败者组开关等）
     var elTyC = isC ? (((st.config.cross || {}).elimType) || 'single') : st.type;
-    var byeHTML = isElim ? byePanel(t, st) : ''; // 淘汰赛开放手动轮空；交叉淘汰赛按阶段二出线签位（见 byePanel）
-    var seedPoolHTML = isElim ? seedPoolPanel(t, st) : '';
+    // 分级挑战赛（交叉第二段）：挑战链上无空位 → 不显示入场方式/轮空/种子分区（与单设 ladder 阶段同款）
+    var noWaveC = isC && elTyC === 'ladder';
+    var byeHTML = isElim && !noWaveC ? byePanel(t, st) : ''; // 淘汰赛开放手动轮空；交叉淘汰赛按阶段二出线签位（见 byePanel）
+    var seedPoolHTML = isElim && !noWaveC ? seedPoolPanel(t, st) : '';
     var lb2HTML = st.type === 'triple' ? lb2Panel(t, st) : '';
 
     /* ---- 入场方式（V0.29.6）：非满签时可选「含轮空（第N名起）」或「从败者组开始」 ---- */
     var entryHTML = '';
-    if (prev && isElim) {
+    if (prev && isElim && !noWaveC) {
       var pvCount0 = isC ? FT.crossField(st).length : Stage.previewSrc(t, st).length;
       var pvBye0 = pvCount0 > 0 ? FT.pow2(pvCount0) - pvCount0 : 0;
       if (pvBye0 > 0) {
@@ -2233,8 +2252,9 @@ var UI = (function () {
             : ' <span class="dim">胜者组满编、无轮空</span>') +
           '<span class="hint-inline">当前来源 ' + pvCount0 + ' 队 → 需 ' + pvBye0 +
           ' 个轮空位；点右上「👁 赛程预览」查看分配</span>');
-        /* ---- 轮空来源 / 败者组晋级来源（波次签位，用户规则裁决）：紧挨入场方式行下方 ---- */
-        if (!isC && st.src && st.src.mode === 'quota' && Array.isArray(st.src.items) && st.src.items.length) {
+        /* ---- 轮空来源 / 败者组晋级来源（波次签位，用户规则裁决）：紧挨入场方式行下方 ----
+           交叉淘汰赛同样开放（第二段签位/入场消费同一套引擎键 byeTids / lbEntryTids） */
+        if (st.src && st.src.mode === 'quota' && Array.isArray(st.src.items) && st.src.items.length) {
           if (sm0 === 'bye') entryHTML += wavePatternRow(t, st, pvCount0, pvBye0);
           else if (sm0 === 'lbStart') entryHTML += lbEntryPatternRow(t, st, pvCount0);
         }
@@ -2496,7 +2516,8 @@ var UI = (function () {
      复用预览面板与「预览 · 不代表正式开赛」提示。 */
   function crossPreviewHTML(t, st) {
     var crP = st.config.cross || {};
-    var elP = crP.elimType === 'double' || crP.elimType === 'triple' ? crP.elimType : 'single';
+    var elP = crP.elimType === 'double' || crP.elimType === 'triple' || crP.elimType === 'ladder'
+      ? crP.elimType : 'single';
     var pv1 = Object.assign({}, st, {
       status: 'draft', matches: [], groups: null, teamIds: st.teamIds.slice(),
       config: Object.assign({}, st.config), byeMode: 'auto', byeTeams: [], _byeTargets: null,
@@ -2806,6 +2827,16 @@ var UI = (function () {
     for (var i = 0; i < t.stages.length; i++) if (t.stages[i].id === sid) return t.stages[i];
     return null;
   }
+  /* 交叉淘汰赛·第二段签位池：已生成 = st.cross.field，未生成 = FT.crossField 当前估算。
+     波次签位（轮空来源 / 败者组晋级来源）按来源子阶段组身份解析「每组前 K」后，
+     只保留仍在出线池内的队伍 —— 交叉第二段的「来源」= crossField 出线队（解析层级：来源子阶段组 → 出线池过滤）。 */
+  function crossPhase2Pool(st) {
+    if (!st || st.type !== 'crossover') return null;
+    try {
+      if (FT.crossHasP2(st)) return (st.cross.field || []).slice();
+      return FT.crossField(st);
+    } catch (e) { return null; }
+  }
   /* 配额条目引用的、带分组的来源子阶段（去重） */
   function waveSrcList(t, st) {
     var out = [], seen = {};
@@ -2816,16 +2847,22 @@ var UI = (function () {
     });
     return out;
   }
-  /* 「某来源子阶段 · 每组前 K」→ 队伍（组内名次序 groups[g][r-1]） */
+  /* 「某来源子阶段 · 每组前 K」→ 队伍（组内名次序：FT.groupRows 的当前名次行第 r 名）。
+     修：st.groups 只是种子序分组名单（autoGroups 按 teamIds 轮转写入、不随战绩重排），
+     进行中的来源按 groups[g][r-1] 取到的是种子第 r 名而非组内第 r 名 → 受惠队/画线错位。 */
   function waveGroupTopTeams(t, st, sid, k) {
     var src = waveStageOf(t, sid);
     if (!src || !Array.isArray(src.groups)) return [];
+    var poolW = st.type === 'crossover' ? crossPhase2Pool(st) : st.teamIds; // 交叉第二段：只取出线池内队伍
+    var rankG = null;
+    try { rankG = FT.groupRows(src); } catch (e) { rankG = null; }
     var out = [];
     for (var r = 1; r <= k; r++) {
       for (var g = 0; g < src.groups.length; g++) {
-        var tid = src.groups[g][r - 1];
+        var rw = rankG && rankG[g] && rankG[g][r - 1];
+        var tid = rw ? rw.tid : src.groups[g][r - 1];
         if (!tid) continue;
-        if (st.teamIds.length && st.teamIds.indexOf(tid) < 0) continue;
+        if (poolW && poolW.length && poolW.indexOf(tid) < 0) continue;
         if (out.indexOf(tid) < 0) out.push(tid);
       }
     }
@@ -2835,7 +2872,9 @@ var UI = (function () {
   function waveResolveByeTids(t, st, k) {
     var bp = st.config.byePattern;
     if (!bp || bp.mode !== 'items' || !Array.isArray(bp.picks) || !bp.picks.length) {
-      var pool = st.teamIds.length ? st.teamIds : Stage.previewSrc(t, st);
+      var poolX = st.type === 'crossover' ? crossPhase2Pool(st) : null; // 交叉第二段：来源总排名 = 出线池序
+      var pool = poolX && poolX.length ? poolX
+        : (st.teamIds.length ? st.teamIds : Stage.previewSrc(t, st));
       return pool.slice(0, k);
     }
     var out = [];
@@ -2843,6 +2882,15 @@ var UI = (function () {
       waveGroupTopTeams(t, st, p.sid, p.k || 1).forEach(function (x) { if (out.indexOf(x) < 0) out.push(x); });
     });
     return out;
+  }
+  /* 来源子阶段的全部分组（按配额条目顺序展开）→ 供 lbStart 直入队蛇形半区排序 */
+  function waveGroupList(t, st) {
+    var gl = [];
+    waveSrcList(t, st).forEach(function (sid) {
+      var s = waveStageOf(t, sid);
+      (s.groups || []).forEach(function (g) { gl.push(g); });
+    });
+    return gl;
   }
   /* 轮空来源行（入场方式=含轮空、配额来源时显示，紧挨入场方式行下方）：
    * 模式下拉两项（默认 field 收起勾选区；切「每组前 K」才展开来源子阶段多选+K 输入）。
@@ -2944,14 +2992,22 @@ var UI = (function () {
       });
       if (out.length === target) {
         hint = '直入败者组 <b>' + out.length + '</b> 支 ✓（胜者组 ' + W + ' 编满）';
-        st.config.lbEntryTids = out;
+        // 半区蛇形（组序×组内名次交叉）：buildLB 首轮按此顺序落上下半区
+        st.config.lbEntryTids = FT.lbEntrySnake(out, waveGroupList(t, st));
       } else {
         hint = '✗ 选中 ' + out.length + ' 支，需恰为 ' + target + ' 支（= 来源 ' + pvCount + ' − 胜者组 ' + W + '）';
         delete st.config.lbEntryTids;
       }
     } else {
+      // 默认低种子直入：来源带分组 → 蛇形半区排序写入；无分组（总排名）→ 不写（维持现状）
+      var gl0 = waveGroupList(t, st);
+      var pool0X = st.type === 'crossover' ? crossPhase2Pool(st) : null; // 交叉第二段：直入集取自出线池
+      var pool0 = pool0X && pool0X.length ? pool0X
+        : (st.teamIds.length ? st.teamIds : Stage.previewSrc(t, st));
+      var direct0 = pool0.slice(W);
+      if (gl0.length && direct0.length === target) st.config.lbEntryTids = FT.lbEntrySnake(direct0, gl0);
+      else delete st.config.lbEntryTids;
       hint = '胜者组 ' + W + ' 编满、' + target + ' 支低种子直入（默认）；改动后启用自定义';
-      delete st.config.lbEntryTids;
     }
     return row('败者组晋级来源', html + '<span class="hint-inline">' + hint + '</span>');
   }
@@ -4720,15 +4776,40 @@ var UI = (function () {
       cut = isGroupedStage(st) ? { mode: 'perGroup', k: piX } : { mode: 'topN', n: piX };
     }
     var bye = null;
-    if (cut && consumer && (consumer.type === 'single' || consumer.type === 'double' || consumer.type === 'triple')) {
+    if (cut && consumer && (consumer.type === 'single' || consumer.type === 'double' ||
+      consumer.type === 'triple' || consumer.type === 'crossover')) {
       // 按来源估算名额（V1.0.0.52）：下阶段未应用也能算出轮空/败者组开局 → 提前锁定在进行中即可渲染；
       // 轮空虚线仍要求已应用（byeLineOn 的 applied 闸门），行着色不受限。
+      /* 波次签位（「轮空来源」已配置且引擎键已写）：受惠名单 = config.byeTids——与预览轮空标注、
+         波次签位消费是同一集合（渲染时按校验写入）。旧版此处一律走下方 pow2 估算（预览前 kEst 队），
+         多来源配额下只吃到第一来源 → 甲组轮空线画在「前二」后、乙组 0 支无线（用户链路根因）。 */
+      var wTids = (consumer.config && consumer.config.startMode !== 'lbStart' &&
+        consumer.byeMode !== 'manual' &&
+        Array.isArray(consumer.config.byeTids) && consumer.config.byeTids.length)
+        ? consumer.config.byeTids : null;
+      if (wTids) {
+        var kW = wTids.length;
+        if (isGroupedStage(st)) {
+          /* 分组来源：k 与组内名次同空间（lockTint 用组内区间作尺）= 本来源每组受惠数 */
+          var inSrcW = 0;
+          for (var wiW = 0; wiW < wTids.length; wiW++) if (st.teamIds.indexOf(wTids[wiW]) >= 0) inSrcW++;
+          kW = Math.max(1, Math.round(inSrcW / Math.max(1, (st.groups || []).length)));
+        }
+        bye = { k: kW, lbStart: false, perGroup: !!isGroupedStage(consumer),
+          mode: consumer.byeMode || 'auto', teams: consumer.byeTeams || [],
+          recipients: wTids.slice(), applied: !!consumer.teamIds.length };
+      } else {
       var cTeams = [];
-      try { cTeams = Stage.previewSrc(t, consumer) || []; } catch (e) { cTeams = consumer.teamIds || []; }
+      if (consumer.type === 'crossover') {
+        // 交叉淘汰赛消费方：第二段来源 = 出线池（crossField 估算 / 已生成签位），与波次签位同源
+        try { cTeams = crossPhase2Pool(consumer) || []; } catch (e) { cTeams = []; }
+      } else {
+        try { cTeams = Stage.previewSrc(t, consumer) || []; } catch (e) { cTeams = consumer.teamIds || []; }
+      }
       var nEst = cTeams.length || consumer.teamIds.length;
       var sizeEst = FT.pow2(nEst);
       var lbStartCfg = !!(consumer.config && consumer.config.startMode === 'lbStart');
-      if (isGroupedStage(consumer) && nEst >= 2) {
+      if (isGroupedStage(consumer) && consumer.type !== 'crossover' && nEst >= 2) {
         // 分组式淘汰消费方（V1.0.9.127）：与 start() 的 autoGroups 同口径轮转分块，逐组估算轮空/败者组开局。
         // （旧版因 !isGroupedStage 闸门整段丢弃 → 分组消费方的轮空蓝/败者组黄绿全部失效）
         var gE = parseInt(consumer.config && consumer.config.groups, 10) || 1;
@@ -4780,6 +4861,7 @@ var UI = (function () {
             teams: consumer.byeTeams || [], recipients: recips,
             applied: !!consumer.teamIds.length };
         }
+      }
       }
     }
     return { cut: cut, playin: playin, bye: bye, consumer: consumer };
@@ -6952,8 +7034,13 @@ var UI = (function () {
         case 'score': {
           var box = e.target.closest('[data-mid]');
           if (!box || !st) break;
-          // 循环/瑞士默认打开「每盘明细」，淘汰赛默认「原始比分」
+          // 循环/瑞士/特殊瑞士轮默认「每盘明细」，淘汰（单/双/三败/分级挑战）默认「原始比分」；
+          // 交叉淘汰赛按所处段：阶段一（循环/瑞士）→ 盘明细，阶段二（淘汰）→ 原始比分
           var defTab = (st.type === 'rr' || st.type === 'swiss' || st.type === 'swissko') ? 'maps' : 'raw';
+          if (st.type === 'crossover') {
+            var cmD = FT.findMatch(st, box.getAttribute('data-mid'));
+            defTab = cmD && FT.isP1Match(cmD) ? 'maps' : 'raw';
+          }
           openScore(box.getAttribute('data-mid'), el.getAttribute('data-mode') || defTab);
           break;
         }
@@ -7437,7 +7524,6 @@ var UI = (function () {
           st.config.cross = st.config.cross || {};
           if (ckX === 'groups') {
             var gvX = UT.clamp(parseInt(el.value, 10) || 1, 1, 16);
-            if (st.config.cross.rrType === 'swissko') gvX = 1; // 特殊瑞士轮单池
             st.config.cross.groups = gvX;
             st.config.groups = gvX; // 整阶段分组 = 阶段一分组
             st.groups = null;
@@ -7445,11 +7531,10 @@ var UI = (function () {
             st.config.cross.cutK = UT.clamp(parseInt(el.value, 10) || 2, 1, 16);
           } else if (ckX === 'rrType') {
             st.config.cross.rrType = (el.value === 'swiss' || el.value === 'swissko') ? el.value : 'rr';
-            if (st.config.cross.rrType === 'swissko') {
-              st.config.cross.groups = 1; st.config.groups = 1; st.groups = null;
-            }
+            st.groups = null; // 分组结构随主循环类型重算（swissko 分组放开，不再强制单池）
           } else if (ckX === 'elimType') {
-            st.config.cross.elimType = (el.value === 'double' || el.value === 'triple') ? el.value : 'single';
+            st.config.cross.elimType =
+              (el.value === 'double' || el.value === 'triple' || el.value === 'ladder') ? el.value : 'single';
           }
           st.manualOrder = null;
           save(); render();
