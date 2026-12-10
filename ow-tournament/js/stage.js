@@ -509,6 +509,10 @@ var Stage = (function () {
       return entryFilterAll(t, asub[0] || null); // 块填充按块起始子阶段下标过滤 entry
     }
     if (mode === 'eliminated') return collectEliminated(t, blk, true);
+    /* 配额填充（§3，附加赛大阶段常用「甲组第a~b名 + 乙组第c~d名」）：与阶段侧 applySrc 同口径
+       走 computeQuota（blk.src.items / blk.name 天然满足其入参）；此前无此分支 →
+       startBlock 直接抛「未知的大阶段来源：quota」，附加赛大阶段根本开不了赛（症状3根因）。 */
+    if (mode === 'quota') return entryMerge(t, blk, computeQuota(t, blk, true));
     if (mode === 'topN' || mode === 'rankRange') {
       var seq = nodeSeq(t), bi = -1, i;
       for (i = 0; i < seq.length; i++) {
@@ -795,8 +799,80 @@ var Stage = (function () {
   /* 预览用：不看上一阶段是否结束、不落库（按当前名次估算晋级名单）。
      新来源（quota/eliminated）：来源已结束用最终名次，未结束按现有估算口径逐条估算再合并；
      预览在渲染路径上绝不抛错，失败回退现有 teamIds。 */
+  /* 块 fill 的软估算（preview 口径，绝不抛错）：与 blockSrcTeams 同源，但来源未结束也按
+     当前名次估；quota → computeQuota(false)（blk.src.items/name 满足其入参）。 */
+  function blockFillEst(t, blk) {
+    var src = (blk && blk.src) || { mode: 'all' };
+    var mode = src.mode || 'all';
+    if (mode === 'quota') {
+      try { return entryMerge(t, blk, computeQuota(t, blk, false)) || []; } catch (e) { return []; }
+    }
+    if (mode === 'eliminated') {
+      try { return collectEliminated(t, blk, false) || []; } catch (e2) { return []; }
+    }
+    if (mode === 'topN' || mode === 'rankRange') {
+      try {
+        var seqE = nodeSeq(t), biE = -1;
+        for (var iE = 0; iE < seqE.length; iE++) {
+          if (seqE[iE].type === 'block' && seqE[iE].blk.id === blk.id) { biE = iE; break; }
+        }
+        if (biE <= 0) return [];
+        var pnE = seqE[biE - 1];
+        var prevE = pnE.type === 'stage' ? pnE.st : pnE.stages[pnE.stages.length - 1];
+        if (!prevE) return [];
+        var plE = FT.placements(prevE) || [];
+        if (mode === 'topN') return plE.slice(0, UT.clamp(parseInt(src.n, 10) || 4, 1, 64));
+        var rfE = UT.clamp(parseInt(src.from, 10) || 1, 1, 64);
+        var rtE = UT.clamp(parseInt(src.to, 10) || rfE, rfE, 64);
+        return plE.slice(rfE - 1, rtE);
+      } catch (e3) { return []; }
+    }
+    var subsE = stagesOfBlock(t, blk.id);
+    return entryFilterAll(t, subsE[0] || null);
+  }
+
+  /* 块统一分配子阶段（src=null）未开赛时的估算名单 = 本子阶段在块 fill 中的份额。
+     分入口径与 splitInto 逐字同构（seed-order 连续分段 / snake 交错），只读不落库。
+     供 previewSrc 链式估算：下游 quota 条目（如「附加赛·每组前N」）在块未开赛时也能
+     逐位标注 + 按估算名单占位（症状2：此前 previewSrc 直接回 [] → 条目静默丢弃）。 */
+  function blockSubShare(t, st) {
+    var blk = st && st.blockId ? getBlock(t, st.blockId) : null;
+    if (!blk) return [];
+    var fill = blockFillEst(t, blk);
+    if (!fill || !fill.length) return [];
+    var assigned = stagesOfBlock(t, blk.id).filter(function (x) { return !x.src; });
+    var k = assigned.length;
+    if (k <= 1) return fill;
+    var idx = assigned.indexOf(st);
+    if (idx < 0) return fill;
+    var n = fill.length, out = [];
+    if (blk.split === 'snake') {
+      var ptr = 0;
+      for (var r = 0; ptr < n; r++) {
+        for (var p = 0; p < k && ptr < n; p++) {
+          var tgt = (r % 2 === 0) ? p : k - 1 - p;
+          if (tgt === idx) out.push(fill[ptr]);
+          ptr++;
+        }
+      }
+      return out;
+    }
+    var base = Math.floor(n / k), rem = n % k, at = 0;
+    for (var s = 0; s < k; s++) {
+      var sz = base + (s < rem ? 1 : 0);
+      if (s === idx) return fill.slice(at, at + sz);
+      at += sz;
+    }
+    return out;
+  }
+
   function previewSrc(t, st, skipRights) {
-    if (!st.src) return (st.teamIds || []).slice();
+    if (!st.src) {
+      /* 块统一分配子阶段（src=null）：已分入 → 原样返回；未开赛 → 按块 fill 链式估算本子阶段份额 */
+      if ((st.teamIds || []).length) return st.teamIds.slice();
+      var shareE = blockSubShare(t, st);
+      return shareE.length ? shareE : [];
+    }
     if (st.src.mode === 'quota' || st.src.mode === 'eliminated') {
       var got = null;
       try {
