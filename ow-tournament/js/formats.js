@@ -395,12 +395,20 @@ var FT = (function () {
     }
     function rec(list, idx) {
       if (list.length <= 1) return list;
-      var key = idx === 0 ? '__base' : (idx <= o.chain.length ? o.chain[idx - 1] : '__seed');
+      /* o.base2（可选，仅 swissko 榜单传入）：基础键后固定插入的第二键，原同分链整体后移一位
+       * —— 胜场/积分相同后先比负场升序，同分链只在 W-L 完全相同时才生效；不传 = 与旧版逐字节一致 */
+      var off = o.base2 ? 1 : 0;
+      var key;
+      if (idx === 0) key = '__base';
+      else if (idx === 1 && o.base2) key = '__base2';
+      else key = (idx - 1 - off) < o.chain.length ? o.chain[idx - 1 - off] : '__seed';
       if (key === '__seed') return list.slice().sort(function (a, b) { return a.seed - b.seed; });
 
       var get;
       if (key === '__base') {
         get = o.rankBy === 'wins' ? function (r) { return r.w; } : function (r) { return r.pts; };
+      } else if (key === '__base2') {
+        get = o.base2; // 引擎按降序排 → 负场升序 = 取负
       } else if (key === 'h2h') {
         var sc = o.h2h(list);
         if (!sc) return rec(list, idx + 1);
@@ -2082,8 +2090,13 @@ var FT = (function () {
   }
   function swisskoRounds(stage) { return swisskoWins(stage) + swisskoLosses(stage) - 1; }
 
-  /* 战绩行：与 type='swiss' 完全同口径（swissRows），仅补一处——轮空按「胜场」计
-   * （swissRows 的轮空只加分不加胜场，几胜晋级必须算作一胜）；补完按同一排名引擎重排 */
+  /* 战绩行：与 type='swiss' 完全同口径（swissRows），补两处：
+   * ① 轮空按「胜场」计（swissRows 的轮空只加分不加胜场，几胜晋级必须算作一胜）；
+   * ② 榜单排序 = 晋级速度优先（用户钦定）：胜场降序 → 负场升序（W-L 字典序）
+   *    → 原同分链（大分净胜→盘分净胜→直接对话→种子）——同分链只在 W-L 完全相同时才用，
+   *    第一个拿到晋级名额的（如 3-0）永远在最前，不会被后面的同分规则拖下去。
+   *    rankBy 默认 wins（defaultConfig('swissko')）；切到 pts 时第一键 = 积分降序，
+   *    负场升序与同分链位置不变。分组路径（group）同规则、组内独立排序。 */
   function swisskoRows(stage, group) {
     var rows = swissRows(stage, group);
     var byed = null;
@@ -2093,10 +2106,7 @@ var FT = (function () {
       var tid = m.t1 || m.t2;
       if (tid) { byed = byed || {}; byed[tid] = (byed[tid] || 0) + 1; } // 每次轮空各计 1 胜（同队多次轮空累加）
     });
-    if (!byed) return rows;
-    var hit = false;
-    rows.forEach(function (r) { var nb = byed[r.tid]; if (nb) { r.w += nb; hit = true; } });
-    if (!hit) return rows;
+    if (byed) rows.forEach(function (r) { var nb = byed[r.tid]; if (nb) r.w += nb; });
     var winPts = (stage.config && stage.config.winPts != null && stage.config.winPts !== '' &&
       !isNaN(Number(stage.config.winPts))) ? Number(stage.config.winPts) : 1;
     var drawPts = drawPtsOf(stage);
@@ -2107,7 +2117,8 @@ var FT = (function () {
     var bySeed = rows.slice().sort(function (a, b) { return a.seed - b.seed; });
     return rankRows(bySeed, {
       rankBy: rankByOf(stage), chain: chainOf(stage), manual: stage.manualOrder || null,
-      h2h: h2hScorer(stage, winAdd, drawAdd, mp.win, mp.draw, mode)
+      h2h: h2hScorer(stage, winAdd, drawAdd, mp.win, mp.draw, mode),
+      base2: function (r) { return -r.l; } // 第二键：负场升序
     });
   }
 
