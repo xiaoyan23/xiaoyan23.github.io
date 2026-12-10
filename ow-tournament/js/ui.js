@@ -804,7 +804,10 @@ var UI = (function () {
       '瑞士轮轮空最小化：标准瑞士轮经仿真确认已达数学下限（偶数0/奇数恰1）；特殊瑞士轮改为「池内先配→相邻奇数池剩余者交叉→避无可避才轮空」，96轮仿真轮空 123→39（奇数轮多轮空清零），并修复轮空计数按场次累加（同队连续轮空不再卡级）',
       '轮空线全链路统一：画线/预览/签位统一消费引擎键 byeTids——「每组前K」按当前名次解析（不再取种子序），甲乙组各内部组按受惠数各画一条轮空线，不再画错到前二或整组缺失',
       '分级挑战赛总决赛规则：启用双败后可选 标准重赛 / 单场定胜负 / 胜者组冠军1:0起步（含让1/2/3大分下拉），三模式引擎生效、默认逐字节不变，分组按组各自生效',
-      '交叉淘汰赛特性同步6项：轮空来源/败者组晋级来源（含蛇形半区）对交叉第二段开放、阶段一特殊瑞士轮放开分组、败者组分半流通断言、让分与抵消重赛控件验证、淘汰类型新增「分级挑战赛」、录分弹窗默认页签按阶段类型（循环类=每盘明细、淘汰类=原始比分、交叉按所处段）'
+      '交叉淘汰赛特性同步6项：轮空来源/败者组晋级来源（含蛇形半区）对交叉第二段开放、阶段一特殊瑞士轮放开分组、败者组分半流通断言、让分与抵消重赛控件验证、淘汰类型新增「分级挑战赛」、录分弹窗默认页签按阶段类型（循环类=每盘明细、淘汰类=原始比分、交叉按所处段）',
+      '分组榜单提前渲染重构为「最坏情况归属区」：全枚举剩余赛果（BO边界比分）+完整同分链（大分→盘分→直接对话→种子）推演最坏/最好名次——绿=最坏晋级、黄=最坏附加赛区（非底层最坏即上色）、蓝=最坏仍锁定组内第一（轮空受惠）、最底层区必须锁定才上色、跨区不渲染；修复受惠行丢绿与附加赛漏黄',
+      '新增紫色特殊色（层级最高，紫>蓝>绿>黄>红）：复活牌持有者、以及「局空」——跳过紧邻下一阶段到下下阶段才加入的队伍（如每组第一直通淘汰赛而2~5名先打附加赛）提前渲染紫并带悬停说明',
+      '轮空来源改「A至B名」区间：每组第2名=2~2、第2~3名=2~3、标准每组第一=1~1，双输入框落库 {from,to}，旧「每组前K」配置自动兼容，数量校验沿用'
     ] },
     { v: 'Beta V1.0.17.167', date: '2026-12-09', items: [
       '新赛制「分级挑战赛」：种子自下而上逐级挑战（5v6 胜者打4号…直至挑战1号），设置可启用双败——败者组按“比赛1/2败者先打、胜者依次接后续败者”级联；总决赛标准重赛式（胜者组冠军两条命、一胜即夺冠，败者组冠军须连赢两场）；只支持单池',
@@ -2847,17 +2850,22 @@ var UI = (function () {
     });
     return out;
   }
-  /* 「某来源子阶段 · 每组前 K」→ 队伍（组内名次序：FT.groupRows 的当前名次行第 r 名）。
+  /* 「某来源子阶段 · 组内第 from~to 名」→ 队伍（组内名次序：FT.groupRows 的当前名次行）。
      修：st.groups 只是种子序分组名单（autoGroups 按 teamIds 轮转写入、不随战绩重排），
-     进行中的来源按 groups[g][r-1] 取到的是种子第 r 名而非组内第 r 名 → 受惠队/画线错位。 */
+     进行中的来源按 groups[g][r-1] 取到的是种子第 r 名而非组内第 r 名 → 受惠队/画线错位。
+     A~B 区间（V1.0.x 轮空来源改区间）：from/to 均 ≥1、to ≥ from；旧 {k} 口径 = 第 1~k 名。 */
   function waveGroupTopTeams(t, st, sid, k) {
+    return waveGroupRanks(t, st, sid, 1, k);
+  }
+  function waveGroupRanks(t, st, sid, from, to) {
     var src = waveStageOf(t, sid);
     if (!src || !Array.isArray(src.groups)) return [];
     var poolW = st.type === 'crossover' ? crossPhase2Pool(st) : st.teamIds; // 交叉第二段：只取出线池内队伍
     var rankG = null;
     try { rankG = FT.groupRows(src); } catch (e) { rankG = null; }
     var out = [];
-    for (var r = 1; r <= k; r++) {
+    var r0 = Math.max(1, from || 1), r1 = Math.max(r0, to || r0);
+    for (var r = r0; r <= r1; r++) {
       for (var g = 0; g < src.groups.length; g++) {
         var rw = rankG && rankG[g] && rankG[g][r - 1];
         var tid = rw ? rw.tid : src.groups[g][r - 1];
@@ -2868,7 +2876,8 @@ var UI = (function () {
     }
     return out;
   }
-  /* 配置 → 轮空队伍（field = 来源总排名前 K；items = 各来源「每组前 k」并集） */
+  /* 配置 → 轮空队伍（field = 来源总排名前 K；items = 各来源「组内第 from~to 名」并集；
+     旧 {sid,k} 兼容 → 第 1~k 名） */
   function waveResolveByeTids(t, st, k) {
     var bp = st.config.byePattern;
     if (!bp || bp.mode !== 'items' || !Array.isArray(bp.picks) || !bp.picks.length) {
@@ -2879,7 +2888,9 @@ var UI = (function () {
     }
     var out = [];
     bp.picks.forEach(function (p) {
-      waveGroupTopTeams(t, st, p.sid, p.k || 1).forEach(function (x) { if (out.indexOf(x) < 0) out.push(x); });
+      var from = Math.max(1, parseInt(p.from, 10) || 1);
+      var to = Math.max(from, parseInt(p.to, 10) || parseInt(p.k, 10) || 1);
+      waveGroupRanks(t, st, p.sid, from, to).forEach(function (x) { if (out.indexOf(x) < 0) out.push(x); });
     });
     return out;
   }
@@ -2903,7 +2914,7 @@ var UI = (function () {
     var picks = bpItems ? (bp.picks || []) : [];
     var html = '<select class="sel" data-bpat="mode">' +
       '<option value="field"' + (bpItems ? '' : ' selected') + '>来源总排名前 N（默认）</option>' +
-      '<option value="items"' + (bpItems ? ' selected' : '') + '>按来源子阶段每组前 K</option></select>';
+      '<option value="items"' + (bpItems ? ' selected' : '') + '>按来源子阶段每组名次区间（第 A~B 名）</option></select>';
     if (bpItems) {
       if (!srcs.length) {
         html += ' <span class="dim">（来源无分组子阶段，无法按组选取）</span>';
@@ -2911,10 +2922,13 @@ var UI = (function () {
         html += ' ' + srcs.map(function (sid) {
           var pk = null;
           picks.forEach(function (p) { if (p.sid === sid) pk = p; });
+          // A~B 双输入（data-bpk = B/终点，兼容旧断言；data-bbpfrom = A/起点），落库 {from,to,k:to}
           return '<label class="ck" style="margin-right:6px"><input type="checkbox" data-bpsid="' + esc(sid) + '"' +
-            (pk ? ' checked' : '') + '> ' + esc(stageOptLabel(t, waveStageOf(t, sid))) + ' 每组前 ' +
-            '<input type="number" min="1" max="9" style="width:46px" data-bpk="' + esc(sid) + '" value="' +
-            (pk ? (pk.k || 1) : 1) + '"></label>';
+            (pk ? ' checked' : '') + '> ' + esc(stageOptLabel(t, waveStageOf(t, sid))) + ' 第 ' +
+            '<input type="number" min="1" max="9" style="width:40px" data-bpfrom="' + esc(sid) + '" value="' +
+            (pk ? (pk.from || 1) : 1) + '"> ~ ' +
+            '<input type="number" min="1" max="9" style="width:40px" data-bpk="' + esc(sid) + '" value="' +
+            (pk ? (pk.to || pk.k || 1) : 1) + '"> 名</label>';
         }).join('');
       }
     }
@@ -2936,7 +2950,7 @@ var UI = (function () {
       hint = '✗ 来源无分组子阶段，无法按组选取（请切回默认模式）';
       delete st.config.byeTids;
     } else if (st.config.byePattern && bpItems && !picks.length) {
-      hint = '✗ 至少勾选一个来源子阶段（每组前 K，勾选后启用波次签位）';
+      hint = '✗ 至少勾选一个来源子阶段（每组第 A~B 名，勾选后启用波次签位）';
       delete st.config.byeTids;
     } else if (st.config.byePattern) {
       var maxB = 0;
@@ -4953,57 +4967,66 @@ var UI = (function () {
     return 'ql-out';
   }
 
-  /* ---------- 提前锁定着色（阶段未结束时）：区间推算见 FT.computeLocks ---------- */
-  /* 提前锁定着色（仅在该组未结束时调用）。
-   * V1.0.9.127「钉死层级」规则（用户修订）：颜色层级必须由最坏与最好名次**共同钉死**才渲染：
-   *   层级(最坏) === 层级(最好) → 渲染该层颜色；跨越两层 → 无色。
-   *   · 淘汰红 = 两头都在淘汰带（最好情况也出线；有附加赛区时最坏也不在区内）；
-   *   · 附加赛黄 = 最坏在区内 且 最好已无法晋级（best ≥ from）；
-   *   · 晋级绿 = 最坏在晋级线内 且 最好已拿不到轮空（受惠队 best 跌出前 k；无轮空则自动满足）；
-   *   · 轮空蓝 = 最坏在前 k（best ≤ worst ≤ k 自动钉死）；败者组黄绿 = 最好也已跌出胜者组容量。
-   *   例：最坏仍在附加赛区但最好还能晋级 → 不着色；最好还能轮空的晋级不着绿，轮空无望才绿。 */
+  /* ---------- 提前锁定着色（仅在该组未结束时调用）：最坏情况归属区（用户钦定语义） ----------
+   * 颜色 = 该队在最坏情况下仍归属的区域（worst-case destination），推演走完整同分链
+   * （大分净胜 → 盘分净胜 → 直接对话 → 种子兜底，由 Stage.worstLocks 全枚举，回退 FT.computeLocks）。
+   * 层级：紫（复活牌/局空，调用方先判覆盖）> 蓝 > 绿 > 黄 > 红：
+   *   · 蓝 = 轮空受惠者 且 最坏仍锁定受惠位（worst ≤ 受惠带宽 k；分组须 worst ≤ 组出线数）；
+   *   · 绿 = 最坏仍在直接晋级区（worst ≤ 出线数），独立于蓝（不再看 best 还能否轮空）；
+   *   · 黄 = 最坏在附加赛区；该区非最底层 → 按最坏归属直接渲染（无需锁定）；
+   *          是最底层（组内末位名次落在区内）→ 须 best 也锁定在区内，跨区 → 空；
+   *   · 红 = 最坏在出局区；出局区是最底层 → 须 best 也锁定（跨区 → 空）；
+   *          出局区非最底层（如晋级线与附加赛之间的夹层）→ 按最坏归属即红。
+   * 底层/非底层分界 = 该链最末名次 S（分组 → 组内行数；单池 → 队伍总数）落在哪个区。
+   * 未开赛回退（worst=S、best=1）不满足任何区带 → ''（零色回归保持）。 */
   function lockTint(qi, st, gi, i, tid, lk, lkAll, Kall) {
     if (!qi || !lk) return '';
-    var K = tableCutPos(qi, st);
-    var bLk = (Kall != null && lkAll) ? lkAll : lk; // 分组+总排名前N 用整体名次区间
+    var K = tableCutPos(qi, st); // 组内/单池出线数（分组+总排名前N → null，用 Kall）
+    var pi = qi.playin;
+    var useAll = (Kall != null && lkAll); // 分组+总排名前N：晋级/淘汰区带在整体名次空间
+    var L = useAll ? lkAll : lk;
+    var cut = useAll ? Kall : K;
+    var S = (st.groups && st.groups[gi] != null) ? st.groups[gi].length
+      : (st.teamIds || []).length; // 本空间最末名次
+    // 区带（K/单池空间）：晋级 ≤ cut；附加赛 pi 区间；其余出局（含夹层）
+    function zOf(r) {
+      if (cut != null && r <= cut) return 'qual';
+      if (pi && r >= pi.from && r <= pi.to) return 'playin';
+      return 'out';
+    }
+    var bLk = useAll ? lkAll : lk;
     var hasBye = !!(qi.bye && !qi.bye.lbStart);
     var byeRec = hasBye && byeRecipientOn(qi, tid);
-    // 轮空（蓝）：最坏仍在来源前 k 且受惠 → 最好自动也在轮空带
-    // 分组子阶段例外（用户口径「色块必须锁定才渲染」）：locks 是组内名次区间而 bye.k 是整体轮空数，
-    // 两把尺子不同空间 → 组内最坏 ≤ k 几乎恒真，受惠即上蓝（未开赛每组前 N 全蓝的误色）。
-    // 须先钉死组内晋级（组内最坏 ≤ 组出线数 K）再看受惠；未锁 → 无色。整体名次路径（Kall/lkAll）
-    // 与非分组阶段空间一致，且 k < 出线数 → 最坏 ≤ k 已蕴含晋级锁定，保持原判。
-    if (hasBye && bLk.worstRank <= qi.bye.k && byeRec &&
+    // ① 轮空（蓝）：最坏仍在受惠带（worst ≤ k）且在受惠名单；分组须先钉死组内晋级（worst ≤ K）
+    if (hasBye && byeRec && bLk.worstRank <= qi.bye.k &&
       (!(isGroupedStage(st) && bLk === lk) || K == null || lk.worstRank <= K)) return 'ql-bye';
-    // 晋级（绿）：最坏在晋级带内，且最好已进不了轮空带
-    var qualHi = K;
-    if (qi.bye && qi.bye.lbStart && (qualHi == null || qi.bye.size < qualHi)) qualHi = qi.bye.size;
-    var bestBlockedBye = byeRec && lk.bestRank <= qi.bye.k; // 最好还能拿轮空 → 晋级未钉死
-    if (qualHi != null && lk.worstRank <= qualHi && !bestBlockedBye) {
-      // 分组消费方的败者组开局：已钉晋级但落位为败者组 → 黄绿（V1.0.9.127）
-      if (qi.bye && qi.bye.lbStart && byeRecipientOn(qi, tid)) return 'ql-lb';
-      return 'ql-qual';
+    // ② 败者组开局受惠者 → 黄绿（层级高于绿）：最坏仍晋级（≤出线数）或最好已跌出胜者组容量
+    if (qi.bye && qi.bye.lbStart && byeRecipientOn(qi, tid)) {
+      var lbHi = K != null ? K : qi.bye.size;
+      if ((useAll ? lkAll.worstRank <= Kall : lk.worstRank <= lbHi) ||
+        bLk.bestRank > qi.bye.size) return 'ql-lb';
     }
-    // 分组+总排名前N 的整体锁定晋级（层级高于败者组/附加赛）
-    if (Kall != null && lkAll && lkAll.worstRank <= Kall &&
-      !(byeRec && lkAll.bestRank <= qi.bye.k)) {
-      if (qi.bye && qi.bye.lbStart && byeRecipientOn(qi, tid)) return 'ql-lb';
-      return 'ql-qual';
+    // ③ 晋级（绿）：最坏在直接晋级带 —— 独立于蓝（best 还能轮空不再挡绿）
+    if (cut != null && L.worstRank <= cut) return 'ql-qual';
+    // ④ 区带渲染（K/单池空间）：黄 → 非最底层按最坏归属、最底层须锁定；红同理
+    if (K != null) {
+      var zw = zOf(lk.worstRank), zb = zOf(lk.bestRank), bot = zOf(S);
+      if (zw === 'playin') return (bot !== 'playin' || zb === 'playin') ? 'ql-playin' : '';
+      if (zw === 'out') return (bot !== 'out' || zb === 'out') ? 'ql-out' : '';
+    } else if (useAll) {
+      // 分组+总排名前N：附加赛区按组内名次（同终局 tintPlayin 口径）
+      if (pi && lk.worstRank >= pi.from && lk.worstRank <= pi.to) {
+        var Sg = (st.groups && st.groups[gi] != null) ? st.groups[gi].length : S;
+        var botG = (Sg < pi.from) ? 'qual' : (Sg <= pi.to ? 'playin' : 'out');
+        if (botG !== 'playin' || (lk.bestRank >= pi.from && lk.bestRank <= pi.to)) return 'ql-playin';
+        return '';
+      }
+      // 整体出局：两头都出线才红（最底层=出局带时的锁定）
+      if (Kall != null && lkAll.worstRank > Kall) return lkAll.bestRank > Kall ? 'ql-out' : '';
+    } else if (pi && lk.worstRank >= pi.from && lk.worstRank <= pi.to && lk.bestRank >= pi.from) {
+      // 无晋级线（all/manual）：保持旧口径（须 best 也已无法晋级）
+      return 'ql-playin';
     }
-    // 败者组开局（黄绿）：最好也已跌出胜者组容量（best > size → worst 自动）
-    if (qi.bye && qi.bye.lbStart && bLk.bestRank > qi.bye.size && byeRecipientOn(qi, tid)) return 'ql-lb';
-    // 附加赛（黄）：最坏在区内 且 最好也已无法晋级（best ≥ from；best ≤ worst 保证下界）
-    if (qi.playin && lk.worstRank >= qi.playin.from && lk.worstRank <= qi.playin.to &&
-      lk.bestRank >= qi.playin.from) return 'ql-playin';
-    // 淘汰（红）：两头都在淘汰带——无附加赛区：best > K；有：best 与 worst 都出区
-    if (K != null && lk.bestRank > K) {
-      if (!qi.playin) return 'ql-out';
-      var bestOut = lk.bestRank < qi.playin.from || lk.bestRank > qi.playin.to;
-      var worstOut = lk.worstRank < qi.playin.from || lk.worstRank > qi.playin.to;
-      if (bestOut && worstOut) return 'ql-out';
-    }
-    // 分组+总排名前N 的整体锁定淘汰（两头都出线才红）
-    if (Kall != null && lkAll && lkAll.bestRank > Kall && lkAll.worstRank > Kall) return 'ql-out';
     return '';
   }
   /* 单队整体着色（最终结果列表用） */
@@ -5037,6 +5060,89 @@ var UI = (function () {
     var mk = st.marks[tid];
     if (!mk) return '';
     return { qual: 'ql-qual', out: 'ql-out', playin: 'ql-playin', bye: 'ql-bye', lb: 'ql-lb' }[mk] || '';
+  }
+
+  /* ---------- 紫色特殊色（层级最高，覆盖蓝绿黄）：复活牌 / 局空 ----------
+   * ① 复活牌：某阶段配置 rights 且 fromSid = 本阶段 → 持牌者（分组 = 每组前 n，按当前名次）
+   *    在本组榜单标紫「复活牌」；
+   * ② 局空：会跳过紧邻下一阶段（nextNodeOf 口径：不在下一阶段参赛名单），但会加入更后续阶段
+   *    （nodeSeq 中下一节点之后的节点名单）→ 标紫「局空」。
+   * 闸门：该组已开赛（≥1 场完赛）且该组未结束（终局 tintFor 不叠紫，零色回归保持）；
+   * 局空按 previewSrc 结构口径判定（配额结构决定的名单差集，下一阶段无需已开赛）。
+   * 返回 {tid:'revive'|'skip'}（无命中 = {}），异常 → null。渲染层加 ql-revive 类 + 内联底色 + title。 */
+  function purpleSets(t, st, gi) {
+    try {
+      if (!t || !st) return null;
+      var grouped = !!(isGroupedStage(st) && st.groups && st.groups[gi]);
+      var gTids = grouped ? st.groups[gi] : (st.teamIds || []);
+      if (!gTids || !gTids.length) return null;
+      var started = (st.matches || []).some(function (m) {
+        return m.status === 'done' && (!grouped || m.group === gi);
+      });
+      if (!started) return null; // 未开赛 → 零色（闸门）
+      var out = {};
+      // ① 复活牌
+      var stages = t.stages || [];
+      for (var si = 0; si < stages.length; si++) {
+        var rs = stages[si].rights;
+        if (!Array.isArray(rs) || !rs.length) continue;
+        for (var ri = 0; ri < rs.length; ri++) {
+          var r = rs[ri];
+          if (!r || r.fromSid !== st.id) continue;
+          var holders = Stage.rightsHolders(t, r) || [];
+          for (var hi = 0; hi < holders.length; hi++) {
+            var h = holders[hi];
+            if (h && h.tid && gTids.indexOf(h.tid) >= 0) out[h.tid] = 'revive';
+          }
+        }
+      }
+      // ② 局空（previewSrc 结构口径：「不在下一阶段名单」由配额结构决定，如每组2~5 不含第1名。
+      //    不做开赛闸门——Stage.start 要求来源结束后才可开赛下一阶段，闸门会让该特性永远无法触发）
+      var nd = Stage.nextNodeOf(t, st);
+      if (nd) {
+        var nextIds = nodeEnterIds(t, nd);
+        if (nextIds) {
+          var seq = Stage.nodeSeq(t), nidx = -1;
+          for (var xi = 0; xi < seq.length; xi++) if (nodeSame(seq[xi], nd)) { nidx = xi; break; }
+          if (nidx >= 0) {
+            for (var xj = nidx + 1; xj < seq.length; xj++) {
+              var lat = nodeEnterIds(t, seq[xj]);
+              if (!lat) continue;
+              for (var xk = 0; xk < gTids.length; xk++) {
+                var tid = gTids[xk];
+                if (!out[tid] && !nextIds[tid] && lat[tid]) out[tid] = 'skip';
+              }
+            }
+          }
+        }
+      }
+      return out;
+    } catch (e) { return null; }
+  }
+  function nodeSame(a, b) {
+    if (!a || !b || a.type !== b.type) return false;
+    if (a.type === 'stage') return a.st === b.st;
+    return !!(a.blk && b.blk && a.blk.id === b.blk.id);
+  }
+  /* 节点参赛名单：已开赛 → teamIds（名单已确定）；草稿 → previewSrc 估算（含链式） */
+  function nodeEnterIds(t, nd) {
+    var list = nd.type === 'stage' ? [nd.st] : (nd.stages || []);
+    var ids = {}, any = false;
+    for (var i = 0; i < list.length; i++) {
+      var s = list[i];
+      if (!s) continue;
+      var pv = null;
+      if (s.status && s.status !== 'draft') pv = (s.teamIds || []).slice();
+      else { try { pv = Stage.previewSrc(t, s); } catch (e) { pv = null; } }
+      if (pv && pv.length) { any = true; for (var j = 0; j < pv.length; j++) if (pv[j]) ids[pv[j]] = 1; }
+    }
+    return any ? ids : null;
+  }
+  /* 行色辅助：紫类 / 悬停注明（复活牌 · 局空） */
+  function purpleOf(ppl, tid) { return ppl && ppl[tid] ? 'ql-revive' : ''; }
+  function purpleWhy(ppl, tid) {
+    if (!ppl || !ppl[tid]) return '';
+    return ppl[tid] === 'revive' ? '复活牌' : '局空';
   }
   /* 手动标记弹窗（V1.0.6.94 引入，V1.0.9.127 抽为共用：循环/瑞士名次菜单与分组淘汰组表共用） */
   function openMarkMenu(t, st, tid) {
@@ -5209,14 +5315,19 @@ var UI = (function () {
     }
     // 分组 + 总排名前N：提前锁定按整体名次区间推算（组内名次不适用，V1.0.0.52）
     var groupedTopN = !!(qi && qi.cut && qi.cut.mode === 'topN' && isGroupedStage(st));
-    var rowCls = function (flags, tint, i) {
+    var rowCls = function (flags, tint, i, why) {
       var cls = [];
       if (i < 1) cls.push('qline');
       if (tint) cls.push(tint);
       if (flags.q) cls.push('cut-qual');
       if (flags.b) cls.push('cut-bye');
       if (flags.p) cls.push('cut-pi');
-      return cls.length ? ' class="' + cls.join(' ') + '"' : '';
+      var s = cls.length ? ' class="' + cls.join(' ') + '"' : '';
+      // 紫（复活牌/局空）：css 禁改 → 内联底色 + title 悬停注明
+      if (tint === 'ql-revive') {
+        s += ' style="background:rgba(168,120,255,.16)" title="' + esc(why || '特殊状态') + '"';
+      }
+      return s;
     };
 
     if (st.type === 'rr') {
@@ -5233,9 +5344,10 @@ var UI = (function () {
         standCards.push({ rows: rows, chain: chain, rankBy: rankBy, ctx: ctx, title: title, stRef: st });
         var row0 = rows.length ? rows[0].tid : null;
         var gDone = gDoneAsOf(gi);
-        var locks = null, locksAll = null; // 提前锁定推算
+        var locks = null, locksAll = null; // 提前锁定推算（枚举精确优先，回退区间近似）
+        var ppl = gDone ? null : purpleSets(t, st, gi); // 紫（复活牌/局空）
         if (!gDone && qi) {
-          locks = FT.computeLocks(st, rows, through);
+          locks = Stage.worstLocks(st, rows, through) || FT.computeLocks(st, rows, through);
           if (groupedTopN) locksAll = FT.computeLocks(st, allRows, through);
         }
         var body = rows.map(function (r, i) {
@@ -5243,7 +5355,7 @@ var UI = (function () {
           var flags = cutFlags(qi, st, gi, i, row0, r.tid, rows[i + 1] && rows[i + 1].tid, overallTopSet);
           var tint = gDone
             ? tintFor(qi, st, gi, i, r.tid, overallTopSet)
-            : (manualTint(st, r.tid) || lockTint(qi, st, gi, i, r.tid, locks && locks[r.tid],
+            : (manualTint(st, r.tid) || purpleOf(ppl, r.tid) || lockTint(qi, st, gi, i, r.tid, locks && locks[r.tid],
                 locksAll && locksAll[r.tid], groupedTopN ? qi.cut.n : null));
           var cells =
             '<td class="tbrk" data-act="rank-menu" data-tbl="' + tblIdx + '" data-i="' + i + '" title="菜单：同分裁决 / 手动标记">' + (i + 1) + '</td>' +
@@ -5253,7 +5365,7 @@ var UI = (function () {
             chainCells(chain, r, ctx) +
             roundColsRow(rcRR, r.tid) +
             chgCell(prev, r.tid, i);
-          return '<tr' + rowCls(flags, tint, i) + '>' + cells + '</tr>';
+          return '<tr' + rowCls(flags, tint, i, purpleWhy(ppl, r.tid)) + '>' + cells + '</tr>';
         }).join('');
         return '<div class="standbox"><h4>' + title + '</h4><table class="stand">' +
           '<thead><tr><th>#</th><th>队伍</th><th>胜</th><th>负</th><th>平</th>' +
@@ -5271,9 +5383,10 @@ var UI = (function () {
       standCards.push({ rows: rows, chain: chain, rankBy: rankBy, ctx: ctx, title: title, stRef: st });
       var row0 = rows.length ? rows[0].tid : null;
       var gDone = gDoneAsOf(gi);
-      var locks = null, locksAll = null; // 提前锁定推算
+      var locks = null, locksAll = null; // 提前锁定推算（枚举精确优先，回退区间近似）
+      var ppl = gDone ? null : purpleSets(t, st, gi); // 紫（复活牌/局空）
       if (!gDone && qi) {
-        locks = FT.computeLocks(st, rows, through);
+        locks = Stage.worstLocks(st, rows, through) || FT.computeLocks(st, rows, through);
         if (groupedTopN) locksAll = FT.computeLocks(st, allRowsSW, through);
       }
       var body = rows.map(function (r, i) {
@@ -5281,7 +5394,7 @@ var UI = (function () {
         var flags = cutFlags(qi, st, gi, i, row0, r.tid, rows[i + 1] && rows[i + 1].tid, overallTopSet);
         var tint = gDone
           ? tintFor(qi, st, gi, i, r.tid, overallTopSet)
-          : (manualTint(st, r.tid) || lockTint(qi, st, gi, i, r.tid, locks && locks[r.tid],
+          : (manualTint(st, r.tid) || purpleOf(ppl, r.tid) || lockTint(qi, st, gi, i, r.tid, locks && locks[r.tid],
               locksAll && locksAll[r.tid], groupedTopN ? qi.cut.n : null));
         var ss = st.type === 'swissko' ? skoState(st, r) : null; // 特殊瑞士轮：已晋级/已淘汰/进行中
         var cells =
@@ -5293,7 +5406,7 @@ var UI = (function () {
           chainCells(chain, r, ctx) +
           roundColsRow(rcSW, r.tid) +
           chgCell(prev, r.tid, i);
-        return '<tr' + rowCls(flags, tint, i) + '>' + cells + '</tr>';
+        return '<tr' + rowCls(flags, tint, i, purpleWhy(ppl, r.tid)) + '>' + cells + '</tr>';
       }).join('');
       return '<div class="standbox"><h4>' + title + thruTag + '</h4>' +
         '<table class="stand"><thead><tr><th>#</th><th>队伍</th><th>战绩</th>' +
@@ -5432,25 +5545,30 @@ var UI = (function () {
         return { tid: tid, w: rr0.w, pts: rr0.w, played: rr0.w + rr0.l };
       });
       var locks = (!gDone && qi) ? FT.computeLocks(st, lockRows) : null; // 提前锁定（V1.0.0.52）
+      var ppl = gDone ? null : purpleSets(t, st, gi); // 紫（复活牌/局空）
       var rows = pl.map(function (tid, i) {
         var tm = findTeam(CT, tid);
         var r = rec[tid] || { w: 0, l: 0 };
         var flags = cutFlags(qi, st, gi, i, row0, tid, pl[i + 1], overallTopSet);
         var tint = gDone
           ? tintFor(qi, st, gi, i, tid, overallTopSet)
-          : (manualTint(st, tid) || lockTint(qi, st, gi, i, tid, locks && locks[tid]));
+          : (manualTint(st, tid) || purpleOf(ppl, tid) || lockTint(qi, st, gi, i, tid, locks && locks[tid]));
         var cls = [];
         if (i < 1) cls.push('qline');
         if (tint) cls.push(tint);
         if (flags.q) cls.push('cut-qual');
         if (flags.b) cls.push('cut-bye');
         if (flags.p) cls.push('cut-pi');
+        var trCls = cls.length ? ' class="' + cls.join(' ') + '"' : '';
+        if (tint === 'ql-revive') {
+          trCls += ' style="background:rgba(168,120,255,.16)" title="' + esc(purpleWhy(ppl, tid)) + '"';
+        }
         // 名次号可点 → 手动标记（无裁决卡，V1.0.9.127；终局完全排名覆盖手动标记）
         var cells = '<td class="tbrk" data-act="rank-menu" data-tbl="-1" data-i="' + i +
           '" data-tid="' + tid + '" title="手动标记">' + (i + 1) + '</td>' +
           '<td class="l">' + teamLink(tid, esc(tm ? tm.name : '—')) + '</td>' +
           '<td>' + r.w + '</td><td>' + r.l + '</td>';
-        return '<tr' + (cls.length ? ' class="' + cls.join(' ') + '"' : '') + '>' + cells + '</tr>';
+        return '<tr' + trCls + '>' + cells + '</tr>';
       }).join('');
       return '<div class="standbox"><h4>' + letters[gi] + ' 组排名</h4><table class="stand">' +
         '<thead><tr><th>#</th><th>队伍</th><th>胜</th><th>负</th></tr></thead>' +
@@ -7415,21 +7533,31 @@ var UI = (function () {
       }
       /* ---- 波次签位：轮空来源 / 败者组晋级来源（用户规则裁决）---- */
       if (el.hasAttribute('data-bpat') || el.hasAttribute('data-bpsid') || el.hasAttribute('data-bpk') ||
+        el.hasAttribute('data-bpfrom') ||
         el.hasAttribute('data-lentp') || el.hasAttribute('data-lentsid') || el.hasAttribute('data-lentk')) {
-        function readPicks(sidSel, kSel) {
+        function readPicks(sidSel, kSel, fromSel) {
           var picks = [];
           Array.prototype.forEach.call(document.querySelectorAll(sidSel + ':checked'), function (c) {
             var sid = c.getAttribute(sidSel.indexOf('lent') >= 0 ? 'data-lentsid' : 'data-bpsid');
             var kin = document.querySelector(kSel + '[data-' + (sidSel.indexOf('lent') >= 0 ? 'lentk' : 'bpk') + '="' + sid + '"]');
             var k = kin ? Math.max(1, Math.min(9, parseInt(kin.value, 10) || 1)) : 1;
-            picks.push({ sid: sid, k: k });
+            if (fromSel && sidSel.indexOf('lent') < 0) {
+              // 轮空来源 A~B 区间：落库 {from,to,k:to}（k=to 兼容旧 {k} 读取方；A>B → A 收敛到 B）
+              var fin = document.querySelector(fromSel + '[data-bpfrom="' + sid + '"]');
+              var from = fin ? Math.max(1, Math.min(9, parseInt(fin.value, 10) || 1)) : 1;
+              if (from > k) from = k;
+              picks.push({ sid: sid, from: from, to: k, k: k });
+            } else {
+              picks.push({ sid: sid, k: k });
+            }
           });
           return picks;
         }
-        if (el.hasAttribute('data-bpat') || el.hasAttribute('data-bpsid') || el.hasAttribute('data-bpk')) {
+        if (el.hasAttribute('data-bpat') || el.hasAttribute('data-bpsid') || el.hasAttribute('data-bpk') ||
+          el.hasAttribute('data-bpfrom')) {
           var bpSel = document.querySelector('[data-bpat="mode"]');
           var bpMode = bpSel ? bpSel.value : 'field';
-          var bpPicks = readPicks('[data-bpsid]', '[data-bpk]');
+          var bpPicks = readPicks('[data-bpsid]', '[data-bpk]', '[data-bpfrom]');
           // items 落库即使 picks 暂空（渲染会展开勾选区）；引擎键 byeTids 由渲染按校验写/删
           st.config.byePattern = (bpMode === 'items')
             ? { mode: 'items', picks: bpPicks } : { mode: 'field' };
@@ -7699,5 +7827,5 @@ var UI = (function () {
     render();
   }
 
-  return { init: init, render: render, toast: toast, _export: { build: buildExportSVG, png: exportPNG, report: buildReport, lock: lockTint, tint: tintFor, orgLabels: buildOrgLabels, prizeAdvCount: prizeAdvCount, autoSplitPrize: autoSplitPrize } };
+  return { init: init, render: render, toast: toast, _export: { build: buildExportSVG, png: exportPNG, report: buildReport, lock: lockTint, tint: tintFor, qi: qualInfo, purple: purpleSets, wave: waveResolveByeTids, waveRanks: waveGroupRanks, waveRow: wavePatternRow, orgLabels: buildOrgLabels, prizeAdvCount: prizeAdvCount, autoSplitPrize: autoSplitPrize } };
 })();
