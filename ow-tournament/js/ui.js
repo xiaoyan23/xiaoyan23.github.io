@@ -806,8 +806,9 @@ var UI = (function () {
       '分级挑战赛总决赛规则：启用双败后可选 标准重赛 / 单场定胜负 / 胜者组冠军1:0起步（含让1/2/3大分下拉），三模式引擎生效、默认逐字节不变，分组按组各自生效',
       '交叉淘汰赛特性同步6项：轮空来源/败者组晋级来源（含蛇形半区）对交叉第二段开放、阶段一特殊瑞士轮放开分组、败者组分半流通断言、让分与抵消重赛控件验证、淘汰类型新增「分级挑战赛」、录分弹窗默认页签按阶段类型（循环类=每盘明细、淘汰类=原始比分、交叉按所处段）',
       '分组榜单提前渲染重构为「最坏情况归属区」：全枚举剩余赛果（BO边界比分）+完整同分链（大分→盘分→直接对话→种子）推演最坏/最好名次——绿=最坏晋级、黄=最坏附加赛区（非底层最坏即上色）、蓝=最坏仍锁定组内第一（轮空受惠）、最底层区必须锁定才上色、跨区不渲染；修复受惠行丢绿与附加赛漏黄',
-      '新增紫色特殊色（层级最高，紫>蓝>绿>黄>红）：复活牌持有者、以及「局空」——跳过紧邻下一阶段到下下阶段才加入的队伍（如每组第一直通淘汰赛而2~5名先打附加赛）提前渲染紫并带悬停说明',
-      '轮空来源改「A至B名」区间：每组第2名=2~2、第2~3名=2~3、标准每组第一=1~1，双输入框落库 {from,to}，旧「每组前K」配置自动兼容，数量校验沿用'
+      '新增紫色特殊色（层级最高，紫>蓝>绿>黄>红）：复活牌持有者与「局空」——草稿设置可配组内名次区间 A~B（如1~1=每组第一跳过附加赛直通下阶段），被标队伍提前渲染紫并带悬停说明；未配置永不紫',
+      '轮空来源改「A至B名」区间：每组第2名=2~2、第2~3名=2~3、标准每组第一=1~1，双输入框落库 {from,to}，旧「每组前K」配置自动兼容，数量校验沿用',
+      '按盘累计（cumulative）纳入最坏情况枚举（平分随比分全枚举补齐）；新增瑞士轮最坏情况分析界（剩余轮次×胜场×同分链对抗界+总胜场/总积分守恒上界）——5轮8队前6、3胜队提前渲染晋级绿（区间近似给不出的漏渲染修复），按积分/按胜场双口径，复杂度O(队数×链长)'
     ] },
     { v: 'Beta V1.0.17.167', date: '2026-12-09', items: [
       '新赛制「分级挑战赛」：种子自下而上逐级挑战（5v6 胜者打4号…直至挑战1号），设置可启用双败——败者组按“比赛1/2败者先打、胜者依次接后续败者”级联；总决赛标准重赛式（胜者组冠军两条命、一胜即夺冠，败者组冠军须连赢两场）；只支持单池',
@@ -2312,6 +2313,12 @@ var UI = (function () {
       }
     }
 
+    // 局空（显式配置 st.config.idleRanks={from,to}）：组内名次区间的队伍提前渲染标紫；未配置 = 永不紫
+    var irCfg = (st.config && st.config.idleRanks) || {};
+    var idleOn = !!st.config.idleRanks;
+    var idleF = UT.clamp(parseInt(irCfg.from, 10) || 1, 1, 64);
+    var idleT = UT.clamp(parseInt(irCfg.to, 10) || idleF, idleF, 64);
+
     return '<div class="grid2">' +
       '<section class="panel">' +
       '<h2>阶段设置 ' + statusBadge('draft') +
@@ -2322,6 +2329,10 @@ var UI = (function () {
       row('赛制', typeSel(st.type)) +
       row('阶段类型', kindSel(st)) +
       row('赛制参数', cfgHTML || '<span class="dim">—</span>') +
+      row('局空（名次区间标紫）', '<label class="ck"><input type="checkbox" data-idleon' + (idleOn ? ' checked' : '') +
+        '> 启用</label> 组内第 <input class="inp num" data-idlefrom type="number" min="1" max="64" value="' + idleF +
+        '"> ~ <input class="inp num" data-idleto type="number" min="1" max="64" value="' + idleT + '"> 名' +
+        '<span class="hint-inline">该名次区间的队伍在榜单提前渲染标紫（悬停注明「局空」）；未启用 = 永不紫</span>') +
       (isElim ? elimGroupsRow(st) : '') +
       row('赛制标注', boSel(st.bo)) +
       row('参赛来源', '<div class="srcbar">' + srcHTML + '</div>') +
@@ -5065,10 +5076,10 @@ var UI = (function () {
   /* ---------- 紫色特殊色（层级最高，覆盖蓝绿黄）：复活牌 / 局空 ----------
    * ① 复活牌：某阶段配置 rights 且 fromSid = 本阶段 → 持牌者（分组 = 每组前 n，按当前名次）
    *    在本组榜单标紫「复活牌」；
-   * ② 局空：会跳过紧邻下一阶段（nextNodeOf 口径：不在下一阶段参赛名单），但会加入更后续阶段
-   *    （nodeSeq 中下一节点之后的节点名单）→ 标紫「局空」。
-   * 闸门：该组已开赛（≥1 场完赛）且该组未结束（终局 tintFor 不叠紫，零色回归保持）；
-   * 局空按 previewSrc 结构口径判定（配额结构决定的名单差集，下一阶段无需已开赛）。
+   * ② 局空（显式配置，用户否决自动推断）：本阶段 config.idleRanks = {from,to} 已配置时，
+   *    当前组内名次 ∈ [from,to] 的队伍标紫「局空」。未配置 = 永不紫 ——
+   *    从配额拓扑自动推断会把「前N直通淘汰、跳过附加赛」这类正常直接晋级误判为局空（真机踩坑）。
+   * 闸门：该组已开赛（≥1 场完赛）且该组未结束（终局 tintFor 不叠紫，零色回归保持）。
    * 返回 {tid:'revive'|'skip'}（无命中 = {}），异常 → null。渲染层加 ql-revive 类 + 内联底色 + title。 */
   function purpleSets(t, st, gi) {
     try {
@@ -5096,47 +5107,25 @@ var UI = (function () {
           }
         }
       }
-      // ② 局空（previewSrc 结构口径：「不在下一阶段名单」由配额结构决定，如每组2~5 不含第1名。
-      //    不做开赛闸门——Stage.start 要求来源结束后才可开赛下一阶段，闸门会让该特性永远无法触发）
-      var nd = Stage.nextNodeOf(t, st);
-      if (nd) {
-        var nextIds = nodeEnterIds(t, nd);
-        if (nextIds) {
-          var seq = Stage.nodeSeq(t), nidx = -1;
-          for (var xi = 0; xi < seq.length; xi++) if (nodeSame(seq[xi], nd)) { nidx = xi; break; }
-          if (nidx >= 0) {
-            for (var xj = nidx + 1; xj < seq.length; xj++) {
-              var lat = nodeEnterIds(t, seq[xj]);
-              if (!lat) continue;
-              for (var xk = 0; xk < gTids.length; xk++) {
-                var tid = gTids[xk];
-                if (!out[tid] && !nextIds[tid] && lat[tid]) out[tid] = 'skip';
-              }
+      // ② 局空（显式配置 idleRanks 才触发；组内名次按当前名次行）
+      var ir = st.config && st.config.idleRanks;
+      var irF = ir ? parseInt(ir.from, 10) : 0;
+      if (irF >= 1) {
+        var irT = Math.max(irF, parseInt(ir.to, 10) || irF);
+        var gR = null;
+        try { gR = FT.groupRows(st); } catch (e2) { gR = null; }
+        var gL = gR && gR[gi];
+        if (gL) {
+          for (var xi = 0; xi < gL.length; xi++) {
+            var rT = gL[xi] && gL[xi].tid;
+            if (rT && (xi + 1) >= irF && (xi + 1) <= irT && gTids.indexOf(rT) >= 0 && !out[rT]) {
+              out[rT] = 'skip';
             }
           }
         }
       }
       return out;
     } catch (e) { return null; }
-  }
-  function nodeSame(a, b) {
-    if (!a || !b || a.type !== b.type) return false;
-    if (a.type === 'stage') return a.st === b.st;
-    return !!(a.blk && b.blk && a.blk.id === b.blk.id);
-  }
-  /* 节点参赛名单：已开赛 → teamIds（名单已确定）；草稿 → previewSrc 估算（含链式） */
-  function nodeEnterIds(t, nd) {
-    var list = nd.type === 'stage' ? [nd.st] : (nd.stages || []);
-    var ids = {}, any = false;
-    for (var i = 0; i < list.length; i++) {
-      var s = list[i];
-      if (!s) continue;
-      var pv = null;
-      if (s.status && s.status !== 'draft') pv = (s.teamIds || []).slice();
-      else { try { pv = Stage.previewSrc(t, s); } catch (e) { pv = null; } }
-      if (pv && pv.length) { any = true; for (var j = 0; j < pv.length; j++) if (pv[j]) ids[pv[j]] = 1; }
-    }
-    return any ? ids : null;
   }
   /* 行色辅助：紫类 / 悬停注明（复活牌 · 局空） */
   function purpleOf(ppl, tid) { return ppl && ppl[tid] ? 'ql-revive' : ''; }
@@ -7586,6 +7575,20 @@ var UI = (function () {
       if (el.hasAttribute('data-srcfrom')) { st.src.from = UT.clamp(parseInt(el.value, 10) || 3, 1, 64); save(); return; }
       if (el.hasAttribute('data-srcto')) { st.src.to = UT.clamp(parseInt(el.value, 10) || 4, 1, 64); save(); return; }
       if (el.hasAttribute('data-srcpi')) { st.src.pi = UT.clamp(parseInt(el.value, 10) || 1, 0, 64); save(); return; }
+      if (el.hasAttribute('data-idleon') || el.hasAttribute('data-idlefrom') || el.hasAttribute('data-idleto')) {
+        // 局空（显式配置）：启用 → st.config.idleRanks={from,to}；停用 → 删除字段（= 永不紫）
+        var idleOnEl = document.querySelector('[data-idleon]');
+        if (idleOnEl && idleOnEl.checked) {
+          var iFEl = document.querySelector('[data-idlefrom]'), iTEl = document.querySelector('[data-idleto]');
+          var iF = UT.clamp(parseInt(iFEl && iFEl.value, 10) || 1, 1, 64);
+          var iT = UT.clamp(parseInt(iTEl && iTEl.value, 10) || iF, iF, 64);
+          st.config.idleRanks = { from: iF, to: iT };
+        } else {
+          delete st.config.idleRanks;
+        }
+        save(); render();
+        return;
+      }
       if (el.hasAttribute('data-rights-from') || el.hasAttribute('data-rights-n') || el.hasAttribute('data-rights-pg')) {
         // 可选额外权利：读回现值写 st.rights（全删 = 删除字段），并刷新预览席位标注
         var rBoxC = $('stRights');
