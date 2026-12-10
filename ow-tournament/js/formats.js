@@ -625,7 +625,8 @@ var FT = (function () {
       if (cfg.lbEntryTids && cfg.lbEntryTids.length) {
         var pk = {};
         cfg.lbEntryTids.forEach(function (x) { pk[x] = true; });
-        var inLb = tids.filter(function (x) { return pk[x]; });
+        // 保序取交集：数组顺序=UI 写入的半区蛇形序（buildLB 首轮按相邻配对落半区）
+        var inLb = cfg.lbEntryTids.filter(function (x) { return tids.indexOf(x) >= 0; });
         if (inLb.length === n - w) {
           lbL = inLb;
           wbL = tids.filter(function (x) { return !pk[x]; });
@@ -1043,6 +1044,32 @@ var FT = (function () {
     lbRounds.forEach(function (arr, ri) { arr.forEach(function (m) { m.round = ri; }); });
     return lbRounds;
   }
+  /* lbStart 直入队半区蛇形排序（用户修正 2026-12-10，12队场景）：
+   * 组序蛇形 × 组内名次：组 i 偶数正序、奇数镜像（A5上/A6下、B5下/B6上），
+   * half = (组序 i + 组内相对名次 j) % 2；返回 [上半区…, 下半区…]，
+   * buildLB 首轮按相邻配对（直入队 × WB R1 败者交错）→ 上半区场次在前。
+   * 任一直入队无组身份（不在 groupList）→ 原序返回（维持现状）。 */
+  function lbEntrySnake(directTids, groupList) {
+    if (!directTids || !directTids.length || !groupList || !groupList.length) return directTids;
+    var top = [], bot = [];
+    for (var t = 0; t < directTids.length; t++) {
+      var tid = directTids[t], gi = -1, pos = -1;
+      for (var g = 0; g < groupList.length; g++) {
+        var k = groupList[g].indexOf(tid);
+        if (k >= 0) { gi = g; pos = k; break; }
+      }
+      if (gi < 0) return directTids; // 无组身份 → 维持现状
+      var minPos = pos;
+      for (var d = 0; d < directTids.length; d++) {
+        var kk = groupList[gi].indexOf(directTids[d]);
+        if (kk >= 0 && kk < minPos) minPos = kk;
+      }
+      var j = pos - minPos; // 组内相对名次（直入集内 0 起）
+      ((gi + j) % 2 === 0 ? top : bot).push(tid);
+    }
+    return top.concat(bot);
+  }
+
   function buildWaveLB(wi, wbRounds, stageName, out, lbSplit) {
     if (wi.P.length / 2 > wi.B) return buildWaveLBUpper(wi, wbRounds, stageName, out, lbSplit); // 上幂侧异形
     var B = wi.B, qm = wi.Q.length / 2, lbRounds = [], guard = 0;
@@ -1278,8 +1305,10 @@ var FT = (function () {
    *   n-1 场、每轮 1 场（round 0..n-2，stage='wb'），冠军 = 链顶胜者。
    * 双败（cfg.ladderDouble=1）：胜者组同上（比赛1..比赛n-1）；败者组级联 ——
    *   LB1 = 比赛1败者 vs 比赛2败者，其胜者依次接后续每场败者（LB1..LBn-2）；
-   *   总决赛标准重赛式：胜者组冠军（两条命）vs 败者组冠军（一条命），
-   *   gf1 败者组冠军赢下才打 gf2（cond.mustWinSide=2，与 genDouble 同款标记）。
+   *   总决赛规则消费 gfRuleOf（与 genDouble 同款三模式）：reset（默认）= 标准重赛式
+   *   （胜者组冠军两条命 vs 败者组冠军一条命，gf1 败者组冠军赢下才打 gf2，
+   *   cond.mustWinSide=2）；single = 只打一场无 gf2；advantage = 一场 + gfHandicap
+   *   （默认1）让分起步。分组阶梯按组各自生效（stage.js 逐组带 cfg 调本函数）。
    * 轮次全局递增（WB → LB → GF）供轮次视图直接分组；全程确定性、无随机；
    * 挑战链上没有空位，忽略手动轮空签位（cfg.slots）。 */
   function genLadder(tids, cfg) {
@@ -1318,11 +1347,17 @@ var FT = (function () {
       s2: side(null, (lbTop || top).id, lbTop ? 'w' : 'l')
     });
     matches.push(gf1);
-    matches.push(mkMatch({
-      round: 2 * n - 2, stage: 'gf2',
-      s1: side(null, gf1.id, 'l'), s2: side(null, gf1.id, 'w'),
-      cond: { mustWinSide: 2 } // 败者组冠军（gf1 第2侧）赢下首场才加赛
-    }));
+    var gfRule = gfRuleOf(cfg); // 与 genDouble 同款消费（reset=默认逐字节不变）
+    if (gfRule === 'advantage') {
+      // 让分可选化（默认1，旧赛事不变）：cfg.gfHandicap 由 UI 下拉写入 —— genDouble 同口径
+      gf1.handicap = (parseInt(cfg.gfHandicap, 10) >= 1) ? parseInt(cfg.gfHandicap, 10) : 1;
+    } else if (gfRule === 'reset') {
+      matches.push(mkMatch({
+        round: 2 * n - 2, stage: 'gf2',
+        s1: side(null, gf1.id, 'l'), s2: side(null, gf1.id, 'w'),
+        cond: { mustWinSide: 2 } // 败者组冠军（gf1 第2侧）赢下首场才加赛
+      }));
+    }
     resolve(matches);
     appendExact('ladder', tids, cfg, matches);
     return { matches: matches, size: n, wbRounds: n - 1, lbRounds: lbCount };
@@ -1865,7 +1900,10 @@ var FT = (function () {
 
   /* 后续轮自动配对（swissPair 与预览计划 planPairing 共用）：
    * 战绩接近度口径与排行一致（rankBy=wins → 胜场差，否则积分差），取差值最小的严格无重赛匹配；
-   * 奇数人挑轮空、偶数人先全员严格配对，失败才双轮空 / 兜底允许一次二次交手 */
+   * 奇数人挑轮空、偶数人先全员严格配对，失败才双轮空 / 兜底允许一次二次交手。
+   * 轮空频率口径（V1.0.19.x 核查）：标准瑞士轮不分池，奇数人恰 1 个轮空 = 总数奇数的数学下限、
+   * 偶数人 0 轮空；双轮空仅出现在「全员严格配对不可能」（每种完美匹配都含重赛）的病态局面，
+   * 此时 2 已是无重赛约束下的最小值（formats[19] 锁定该行为）。分组时逐组独立、组内各自守奇偶。 */
   function autoPairRows(stage, rows, faced) {
     var metric = rankByOf(stage) === 'wins'
       ? function (r) { return r.w; }
@@ -2053,11 +2091,11 @@ var FT = (function () {
       if (m.stage !== 'swiss' || m.status !== 'bye') return;
       if (group != null && m.group !== group) return; // 分组：轮空只记本组
       var tid = m.t1 || m.t2;
-      if (tid) (byed = byed || {})[tid] = 1;
+      if (tid) { byed = byed || {}; byed[tid] = (byed[tid] || 0) + 1; } // 每次轮空各计 1 胜（同队多次轮空累加）
     });
     if (!byed) return rows;
     var hit = false;
-    rows.forEach(function (r) { if (byed[r.tid]) { r.w++; hit = true; } });
+    rows.forEach(function (r) { var nb = byed[r.tid]; if (nb) { r.w += nb; hit = true; } });
     if (!hit) return rows;
     var winPts = (stage.config && stage.config.winPts != null && stage.config.winPts !== '' &&
       !isNaN(Number(stage.config.winPts))) ? Number(stage.config.winPts) : 1;
@@ -2151,7 +2189,7 @@ var FT = (function () {
           if (pidx[key] == null) { pidx[key] = pools.length; pools.push([]); }
           pools[pidx[key]].push(r);
         });
-        pools.forEach(function (pool) { swisskoPool(pool, faced, pushPair, pushBye); });
+        swisskoPairPools(pools, faced, pushPair, pushBye);
       }
     });
     if (!out.length) return null;
@@ -2160,19 +2198,98 @@ var FT = (function () {
     return out;
   }
 
-  /* 池内配对：奇数人 → 池内轮空（没轮空过优先 → 种子靠后者）；其余在无重复交手约束下
-   * 按种子就近配（perfectPairs 全确定性），无解才兜底允许一次重复交手 */
-  function swisskoPool(pool, faced, pushPair, pushBye) {
-    var list = pool.slice();
-    if (list.length % 2 === 1) {
-      var bye = byeCandidates(list)[0].tid;
-      pushBye(bye);
-      list = list.filter(function (r) { return r.tid !== bye; });
+  /* 分池配对（消轮空口径，V1.0.19.x 起）：
+   *  1) 实力接近第一优先级：池内先配 —— 偶数池全员池内严格配对（无解才贪心兜底允许一次重复）；
+   *     奇数池按「没轮空过优先 → 种子靠后」候选序选一位剩余者，其余人池内严格配对。
+   *  2) 尽量不轮空：相邻奇数池的剩余者交叉配对（成绩相邻、未交手 → 一次省掉 2 个轮空）；
+   *     首选组合已交手 → 在两池可行剩余者中依次换人；相邻对整组不可行 → 与更远的奇数池再试
+   *     （均按池序、全程确定性）。交叉只发生在本 pools 内 → 分组模式天然组内闭环。
+   *  3) 避无可避才轮空：交叉后仍剩单池 → 该池剩余者按既有规则轮空（没轮空过优先 → 种子靠后）。
+   *  结果：本轮总数偶数 → 0 轮空；总数奇数 → 恰 1 轮空。无重复交手、每队至多一场、无随机源；
+   *  同战绩池全为偶数时与旧实现逐字节同路（配对与轮空频率均不变）。
+   *  输出顺序按池序：被交叉的两池在靠前池位置输出交叉对（替代原轮空位），保证无交叉局面零差异。 */
+  function swisskoPairPools(pools, faced, pushPair, pushBye) {
+    var seedM = function (r) { return r.seed; };
+    var plans = pools.map(function (pool) {
+      var list = pool.slice();
+      if (list.length % 2 === 0) {
+        var pp0 = perfectPairs(list, faced, seedM);
+        if (!pp0) pp0 = greedyPairs(list, faced);
+        return { odd: false, pairs: pp0 };
+      }
+      var order = byeCandidates(list), memo = [];
+      function at(i) { // 第 i 候选的可行剩余者 {tid, pairs}；池内严格配对失败 / 越界 → null
+        if (i in memo) return memo[i];
+        var o = null;
+        if (i < 10 && order[i]) { // 候选上限 10：防病态局面组合爆炸（首推即中是常态）
+          var rest = list.filter(function (r) { return r.tid !== order[i].tid; });
+          var pp = rest.length ? perfectPairs(rest, faced, seedM) : [];
+          if (pp) o = { tid: order[i].tid, pairs: pp };
+        }
+        memo[i] = o;
+        return o;
+      }
+      return { odd: true, at: at };
+    });
+
+    // 相邻优先的交叉组合：A 候选序外层、B 内层，取首个未交手且两池池内都严格可配者
+    function cross(A, B) {
+      for (var i = 0; i < 10; i++) {
+        var oa = A.at(i);
+        if (!oa) continue;
+        for (var j = 0; j < 10; j++) {
+          var ob = B.at(j);
+          if (!ob) continue;
+          if (!faced.has(kk(oa.tid, ob.tid))) return [oa, ob];
+        }
+      }
+      return null;
     }
-    if (list.length < 2) return;
-    var pp = perfectPairs(list, faced, function (r) { return r.seed; });
-    if (!pp) pp = greedyPairs(list, faced);
-    pp.forEach(function (p) { pushPair(p[0], p[1]); });
+
+    // 决策（不推送）：奇数池按池序两两交叉，相邻整组不可行 → 顺延；落单池补配一轮 → 仍剩 = 轮空
+    var oddIdx = [];
+    plans.forEach(function (pl, pi) { if (pl.odd) oddIdx.push(pi); });
+    var crossWith = {}; // pi → { pj, pair:[optA,optB] }（只记靠前池，输出时用）
+    var byeOpt = {};    // pi → 轮空候选 opt
+    var pending = null, singles = [];
+    oddIdx.forEach(function (pi) {
+      if (pending == null) { pending = pi; return; }
+      var c = cross(plans[pending], plans[pi]);
+      if (c) { crossWith[pending] = { pj: pi, pair: c }; pending = null; }
+      else { singles.push(pending); pending = pi; }
+    });
+    if (pending != null) singles.push(pending);
+    while (singles.length) { // 落单池按池序与后续落单池再试（相邻已试者会再失败，代价可忽略）
+      var x = singles.shift(), hit = -1, cc = null;
+      for (var si = 0; si < singles.length; si++) {
+        cc = cross(plans[x], plans[singles[si]]);
+        if (cc) { hit = si; break; }
+      }
+      if (hit >= 0) { crossWith[x] = { pj: singles[hit], pair: cc }; singles.splice(hit, 1); }
+      else byeOpt[x] = plans[x].at(0);
+    }
+
+    // 按池序输出（无交叉时与旧 swisskoPool 的输出顺序逐字节一致）
+    var asLater = {};
+    Object.keys(crossWith).forEach(function (k) { asLater[crossWith[k].pj] = 1; }); // 靠后池：交叉对已在其伙伴处输出
+    plans.forEach(function (pl, pi) {
+      function emitPairs(pp) { pp.forEach(function (p) { pushPair(p[0], p[1]); }); }
+      if (!pl.odd) { emitPairs(pl.pairs); return; }
+      if (asLater[pi]) return;
+      var cw = crossWith[pi];
+      if (cw) { // 交叉对在靠前池位置输出（替代原轮空位）；靠后池只输出池内对
+        pushPair(cw.pair[0].tid, cw.pair[1].tid);
+        emitPairs(cw.pair[0].pairs); emitPairs(cw.pair[1].pairs);
+        return;
+      }
+      var o = byeOpt[pi];
+      if (o) { pushBye(o.tid); emitPairs(o.pairs); return; }
+      // 池内严格配对对所有候选都失败（at(0)=null）→ 与旧实现同路：首位候选轮空 + 贪心配对
+      var list = pools[pi];
+      var byeT = byeCandidates(list)[0].tid;
+      pushBye(byeT);
+      emitPairs(greedyPairs(list.filter(function (r) { return r.tid !== byeT; }), faced));
+    });
   }
 
   /* ---------------- 精确排名（名次战） ----------------
@@ -3527,10 +3644,12 @@ var FT = (function () {
     p._cross = 1;
     return p;
   }
-  /* 第二阶段虚拟子阶段：type = elimType，单池签位（groups=1），teamIds = 交叉序 field */
+  /* 第二阶段虚拟子阶段：type = elimType（单败/双败/三败/分级挑战赛），单池签位（groups=1），
+   * teamIds = 交叉序 field */
   function crossP2(st) {
     var cr = (st && st.config && st.config.cross) || {};
-    var ty = cr.elimType === 'double' || cr.elimType === 'triple' ? cr.elimType : 'single';
+    var ty = cr.elimType === 'double' || cr.elimType === 'triple' || cr.elimType === 'ladder'
+      ? cr.elimType : 'single';
     var p = Object.assign({}, st);
     p.type = ty;
     p.config = Object.assign({}, st.config, { groups: 1 });
@@ -3579,7 +3698,8 @@ var FT = (function () {
     var p1 = crossP1(st);
     /* 草稿（阶段一组尚未生成）按 start 同规则估算分组（种子轮转均分，swissko/最终阶段单池），
        保证出线估算（入场方式/名次战可用性/预览）与开赛后的交叉签位同口径 */
-    if ((!p1.groups || !p1.groups.length) && p1.type !== 'swissko' && st.kind !== 'final') {
+    /* swissko 分组放开（组内闭环口径）：分组数同样按 cross.groups 估算，与 rr/swiss 同源 */
+    if ((!p1.groups || !p1.groups.length) && st.kind !== 'final') {
       var gEst = parseInt(cr.groups, 10) || 1;
       if (gEst < 1) gEst = 1;
       if (gEst > 16) gEst = 16;
@@ -3593,8 +3713,12 @@ var FT = (function () {
     }
     var rowsG = null;
     try {
-      if (p1.type === 'swissko') rowsG = [swisskoRows(p1)];
-      else if (p1.type === 'swiss') {
+      if (p1.type === 'swissko') {
+        // swissko 分组放开：分组 >1 → 逐组取组内名次（组内闭环，agent-32 口径），单池保持旧序
+        rowsG = (p1.groups && p1.groups.length > 1)
+          ? p1.groups.map(function (g, gi) { return swisskoRows(p1, gi); })
+          : [swisskoRows(p1)];
+      } else if (p1.type === 'swiss') {
         rowsG = (p1.groups && p1.groups.length > 1)
           ? p1.groups.map(function (g, gi) { return swissRows(p1, gi); })
           : [swissRows(p1, null)];
@@ -3668,7 +3792,7 @@ var FT = (function () {
     crossPhase1Done: crossPhase1Done, crossP2Started: crossP2Started,
     nextRoundIndex: nextRoundIndex, findMatch: findMatch,
     manualSlots: manualSlots, buildElimRounds: buildElimRounds, buildLB: buildLB,
-    lb1Layout: lb1Layout, roundScores: roundScores,
+    lb1Layout: lb1Layout, roundScores: roundScores, lbEntrySnake: lbEntrySnake,
     buildTripleTail: buildTripleTail, roundGroups: roundGroups, rebuildTripleTail: rebuildTripleTail,
     TB_RULES: TB_RULES, TB_DEFAULT_CHAIN: TB_DEFAULT_CHAIN, TB_MAX: TB_MAX,
     chainOf: chainOf, rankByOf: rankByOf, h2hScorer: h2hScorer, rankRows: rankRows,
