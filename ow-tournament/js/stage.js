@@ -1909,10 +1909,125 @@ var Stage = (function () {
     return { n: n, rule: rule, slots: slots, rows: rows, grouped: !!(st.groups && st.groups.length > 1) };
   }
 
+  /* ---------- 提前锁定·最坏情况归属（剩余赛程全枚举 + 完整同分链） ----------
+     worstLocks(st, rows, through) → {tid:{worst,best,worstRank,bestRank}}（与 FT.computeLocks 同形状）；
+     不适用 → 返回 null，调用方回退 FT.computeLocks（积分区间近似 → 旧回退口径逐字节不变）。
+     枚举：组内（或单池）全部未来场次 × BO 边界比分（胜方 BO:x，x=0..BO-1；平局 d:d），
+     每个组合用 FT.rrRows 重算最终名次（base → 同分链 md/rd/h2h → 种子兜底），
+     跨组合取最坏/最好名次包络 —— 对抗性推演（自己全败含比分、他人结果任意、同分对自己最不利）
+     全部由枚举覆盖，直接对话/盘分/种子兜底天然精确。
+     启用条件：type=rr、rows 恰为某组（或单池全员）、未来场次双方已定、
+     每队剩余场次与 remainingOf 同口径、组合数 ≤ LOCK_ENUM_MAX、非 cumulative 口径；
+     任一不满足 → null 回退（宁可晚锁，绝不假锁）。 */
+  var LOCK_ENUM_MAX = 8192;
+  var lkEnumCache = (typeof WeakMap !== 'undefined') ? new WeakMap() : null;
+
+  function lockBoOf(st) {
+    if (typeof st.bo === 'number' && st.bo >= 1) return Math.min(12, st.bo);
+    var m = /(?:BO|FT)\s*(\d{1,2})/i.exec(String(st.bo == null ? '' : st.bo));
+    if (m) return Math.min(12, parseInt(m[1], 10));
+    var bo = 3; // 无 BO 配置 → 按已赛场次最大比分推断（至少 3），避免低估边界
+    (st.matches || []).forEach(function (x) {
+      if (x.status === 'done') bo = Math.max(bo, x.sa || 0, x.sb || 0);
+    });
+    return Math.min(12, bo);
+  }
+
+  function worstLocks(st, rows, through) {
+    try {
+      if (!st || st.type !== 'rr' || !rows || rows.length < 2 || rows[0].tid == null) return null;
+      if (st.config && st.config.mapPtsMode === 'cumulative') return null;
+      var ids = {}, i;
+      for (i = 0; i < rows.length; i++) ids[rows[i].tid] = 1;
+      // rows 必须恰为某一组（或单池全员）—— 跨组整体名次不走此路径（回退区间近似）
+      var gTids = null;
+      if (st.groups && st.groups.length > 1) {
+        for (i = 0; i < st.groups.length; i++) {
+          var g = st.groups[i];
+          if (g.length === rows.length && g.every(function (x) { return ids[x]; })) { gTids = g; break; }
+        }
+        if (!gTids) return null;
+      } else {
+        if (rows.length !== (st.teamIds || []).length) return null;
+        gTids = st.teamIds;
+      }
+      // 未来场次（口径同 remainingOf/rrExactLocks：pending/ready；through 视角下 round>through 也算未来）
+      var future = [], ok = true;
+      (st.matches || []).forEach(function (m) {
+        if (!m.t1 || !m.t2) { if (ids[m.t1] || ids[m.t2]) ok = false; return; }
+        var inG = ids[m.t1] && ids[m.t2];
+        if (!inG) { if (ids[m.t1] || ids[m.t2]) ok = false; return; } // 跨组对手 → 回退
+        var fut = through != null
+          ? (m.round > through || m.status === 'pending' || m.status === 'ready')
+          : (m.status === 'pending' || m.status === 'ready');
+        if (fut) future.push(m);
+      });
+      if (!ok || !future.length) return null;
+      // 每队剩余场次必须与 remainingOf 同口径（否则回退，避免口径漂移）
+      var remOf = {};
+      future.forEach(function (m) { remOf[m.t1] = (remOf[m.t1] || 0) + 1; remOf[m.t2] = (remOf[m.t2] || 0) + 1; });
+      for (i = 0; i < rows.length; i++) {
+        if ((remOf[rows[i].tid] || 0) !== FT.remainingOf(st, rows[i].tid, rows, through)) return null;
+      }
+      // 结果空间：胜方 × 分差(1..BO) + 平局（默认链下平局小分不影响名次 → 单点；含 mw/rw 链才枚举全部平分）
+      var bo = lockBoOf(st);
+      var chain = FT.chainOf(st);
+      var drawVars = (chain.indexOf('mw') >= 0 || chain.indexOf('rw') >= 0) ? bo : 1;
+      var outc = [];
+      for (var mm = 1; mm <= bo; mm++) { outc.push([bo, bo - mm]); outc.push([bo - mm, bo]); }
+      for (var d = 0; d < drawVars; d++) outc.push([d, d]);
+      var N = future.length, per = outc.length;
+      if (Math.pow(per, N) > LOCK_ENUM_MAX) return null;
+      // 缓存：同一未来状态直接复用（渲染重复调用零成本）
+      var key = through + '|' + gTids.join(',') + '|' + future.map(function (m) {
+        return m.id + ':' + m.status + ':' + (m.sa || 0) + '-' + (m.sb || 0);
+      }).join(',');
+      if (lkEnumCache) { var hit = lkEnumCache.get(st); if (hit && hit.key === key) return hit.val; }
+      // 克隆本组场次（group 归 0 供 rrRows 单组消费），逐组合覆写未来场次比分
+      var gset = {}; gTids.forEach(function (x) { gset[x] = 1; });
+      var base = [];
+      (st.matches || []).forEach(function (m) {
+        if (!m.t1 || !m.t2 || !gset[m.t1] || !gset[m.t2]) return;
+        base.push({ id: m.id, round: m.round, stage: m.stage, t1: m.t1, t2: m.t2,
+          status: m.status, sa: m.sa, sb: m.sb, maps: m.maps || null, group: 0 });
+      });
+      var posOf = {}; base.forEach(function (m, ix) { posOf[m.id] = ix; });
+      var fpos = future.map(function (m) { return posOf[m.id]; });
+      for (i = 0; i < fpos.length; i++) if (fpos[i] == null) return null;
+      var sim = { type: 'rr', config: st.config, groups: [gTids.slice()], teamIds: gTids.slice(),
+        matches: base, manualOrder: through != null ? null : (st.manualOrder || null) };
+      var worst = {}, best = {};
+      rows.forEach(function (r) { worst[r.tid] = 1; best[r.tid] = rows.length; });
+      var total = Math.pow(per, N);
+      for (var code = 0; code < total; code++) {
+        var c = code;
+        for (var fi = 0; fi < N; fi++) {
+          var o = outc[c % per]; c = (c - (c % per)) / per;
+          var mf = base[fpos[fi]];
+          mf.status = 'done'; mf.sa = o[0]; mf.sb = o[1]; mf.maps = null;
+        }
+        var fin = FT.rrRows(sim)[0];
+        if (!fin || fin.length !== rows.length) return null;
+        for (var p = 0; p < fin.length; p++) {
+          var tid = fin[p].tid, rk = p + 1;
+          if (rk > worst[tid]) worst[tid] = rk;
+          if (rk < best[tid]) best[tid] = rk;
+        }
+      }
+      var out = {};
+      rows.forEach(function (r) {
+        out[r.tid] = { worst: r.pts || 0, best: r.pts || 0, worstRank: worst[r.tid], bestRank: best[r.tid] };
+      });
+      if (lkEnumCache) lkEnumCache.set(st, { key: key, val: out });
+      return out;
+    } catch (e) { return null; }
+  }
+
   return {
     TYPES: TYPES, typeName: typeName, defaultConfig: defaultConfig,
     create: create, applySrc: applySrc, previewSrc: previewSrc, candidates: candidates, autoGroups: autoGroups,
-    srcSplit: srcSplit, rightsUsers: rightsUsers,
+    srcSplit: srcSplit, rightsUsers: rightsUsers, rightsHolders: rightsHolders,
+    worstLocks: worstLocks,
     insertPlayin: insertPlayin, derivePlayinRange: derivePlayinRange,
     start: start, submit: submit, submitMaps: submitMaps, clearResult: clearResult,
     hasLostResults: hasLostResults, healSwiss: healSwiss, reset: reset, remove: remove,
