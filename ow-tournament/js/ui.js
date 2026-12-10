@@ -774,7 +774,8 @@ var UI = (function () {
     else if (r.view === 'about') app.innerHTML = viewAbout();
     else if (r.view === 'tour') app.innerHTML = viewTour(r.t);
     else app.innerHTML = viewStage(r.t, r.st);
-    if (r.view === 'stage' && (r.st.type === 'single' || r.st.type === 'double' || r.st.type === 'triple' || r.st.type === 'ladder')) {
+    if (r.view === 'stage' && (r.st.type === 'single' || r.st.type === 'double' || r.st.type === 'triple' || r.st.type === 'ladder' || r.st.type === 'crossover')) {
+      // crossover：第二阶段对阵图与淘汰赛同管线（crossBody→bracketPanel），漏掉则 brwrap 绝对定位不生效→整块 0 高空白
       drawBrackets(r.t, previewPV || r.st); // 预览开启时按克隆阶段布局
     }
     if (r.view === 'stage' && showSim && simData) {
@@ -808,7 +809,11 @@ var UI = (function () {
       '分组榜单提前渲染重构为「最坏情况归属区」：全枚举剩余赛果（BO边界比分）+完整同分链（大分→盘分→直接对话→种子）推演最坏/最好名次——绿=最坏晋级、黄=最坏附加赛区（非底层最坏即上色）、蓝=最坏仍锁定组内第一（轮空受惠）、最底层区必须锁定才上色、跨区不渲染；修复受惠行丢绿与附加赛漏黄',
       '新增紫色特殊色（层级最高，紫>蓝>绿>黄>红）：复活牌持有者与「局空」——草稿设置可配组内名次区间 A~B（如1~1=每组第一跳过附加赛直通下阶段），被标队伍提前渲染紫并带悬停说明；未配置永不紫',
       '轮空来源改「A至B名」区间：每组第2名=2~2、第2~3名=2~3、标准每组第一=1~1，双输入框落库 {from,to}，旧「每组前K」配置自动兼容，数量校验沿用',
-      '按盘累计（cumulative）纳入最坏情况枚举（平分随比分全枚举补齐）；新增瑞士轮最坏情况分析界（剩余轮次×胜场×同分链对抗界+总胜场/总积分守恒上界）——5轮8队前6、3胜队提前渲染晋级绿（区间近似给不出的漏渲染修复），按积分/按胜场双口径，复杂度O(队数×链长)'
+      '按盘累计（cumulative）纳入最坏情况枚举（平分随比分全枚举补齐）；新增瑞士轮最坏情况分析界（剩余轮次×胜场×同分链对抗界+总胜场/总积分守恒上界）——5轮8队前6、3胜队提前渲染晋级绿（区间近似给不出的漏渲染修复），按积分/按胜场双口径，复杂度O(队数×链长)',
+      '轮空线防漂移：来源页轮空线与行色改为按「当前名次区间」现场解析（新增 waveByeLive），不再匹配消费方页面写入的过期名单——同胜场大分分先后的组不再把线画到第2名、战况推进线不再移动；交叉淘汰第一阶段同修',
+      '交叉淘汰第二阶段空白修复：对阵图渲染闸门补 crossover（落地时即漏接的0高空白）+ 预览布局改用第二阶段克隆——绿色标题下的空白与「名次子签位」孤立悬浮一并归位',
+      '特殊瑞士轮榜单改按晋级速度排序：胜场降序 → 负场升序 → 才走同分链——3-0永远第一、3-1第二、3-2第三、2-3第四，首个拿到晋级名额者绝不被大分拖下；分组组内同规则',
+      '大阶段·附加赛三修复：①子阶段晋级线可看穿 playin 块直达其后消费方（直通门票绿线+块fill黄区恢复）；②未开赛的块来源按份额软估算，下游「附加赛·第X名」逐位标注与占位提示可追溯；③playin 块支持配额来源开赛（原直接报错），附加赛徽标/串联执行文案区分'
     ] },
     { v: 'Beta V1.0.17.167', date: '2026-12-09', items: [
       '新赛制「分级挑战赛」：种子自下而上逐级挑战（5v6 胜者打4号…直至挑战1号），设置可启用双败——败者组按“比赛1/2败者先打、胜者依次接后续败者”级联；总决赛标准重赛式（胜者组冠军两条命、一胜即夺冠，败者组冠军须连赢两场）；只支持单池',
@@ -1805,17 +1810,21 @@ var UI = (function () {
       var openB = showBlocks[blk.id] !== false;
       var head = '<div class="srow" data-blkid="' + blk.id + '">' +
         '<span class="sidx">' + (ni + 1) + '</span>' +
-        '<span class="stype">📦 大阶段' + (blk.kind === 'lcq' ? ' <span class="badge pi">LCQ</span>' : '') + '</span>' +
+        '<span class="stype">📦 大阶段' + (blk.kind === 'lcq' ? ' <span class="badge pi">LCQ</span>' :
+          blk.kind === 'playin' ? ' <span class="badge pi">附加赛</span>' : '') + '</span>' +
         '<span class="snm" data-act="block-toggle" data-blkid="' + blk.id + '" title="展开 / 收起子阶段">' +
         esc(blk.name) + (openB ? ' ▲' : ' ▼') + '</span>' +
         statusBadge(bDone ? 'done' : bActive ? 'active' : 'draft') +
-        '<span class="sprog">' + subs.length + ' 个子阶段 · ' + (blk.split === 'snake' ? '蛇形分入' : '种子序均分') + '</span>' +
+        '<span class="sprog">' + subs.length + ' 个子阶段 · ' +
+          (blk.kind === 'playin' ? '串联执行' : (blk.split === 'snake' ? '蛇形分入' : '种子序均分')) + '</span>' +
         '<span class="row-acts">' +
         '<button class="btn-mini" data-act="block-toggle" data-blkid="' + blk.id + '">' + (openB ? '收起' : '展开') + '</button>' +
         (blk.kind === 'playin' && !bDone ? '<button class="btn-mini" data-act="blk-pi-add" data-blkid="' + blk.id +
           '" title="插入附加赛子阶段（取前一子阶段的落败名次段，可改）">＋附</button>' : '') +
         (bDone ? '' : '<button class="btn-mini" data-act="block-start" data-blkid="' + blk.id +
-          '" title="按填充来源取队伍并分入各子阶段，各自独立开赛">开赛</button>') +
+          '" title="' + (blk.kind === 'playin' ?
+            '按填充来源取队伍分入子1并开赛；后续子阶段按其 quota 串联等待' :
+            '按填充来源取队伍并分入各子阶段，各自独立开赛') + '">开赛</button>') +
         '<button class="btn-mini danger" data-act="block-del" data-blkid="' + blk.id +
         '" title="删除大阶段及其全部子阶段">✕</button>' +
         '</span></div>';
@@ -2576,7 +2585,8 @@ var UI = (function () {
       body += '<div class="empty sm">出线队伍不足 2 队，无法预览第二阶段（先配好分组与出线名额）。</div>';
     }
     previewOrg = buildOrgLabels(t, st, pv1.teamIds);
-    previewPV = pv1;
+    // drawBrackets 消费 previewPV 取轮次/连线：交叉预览里 .brwrap 属于第二阶段克隆 pv2（pv1 是循环段、无对阵图）
+    previewPV = pv2 || pv1;
     return '<div class="pvpanel">' + title + body + '</div>';
   }
 
@@ -2906,6 +2916,31 @@ var UI = (function () {
     return out;
   }
   /* 来源子阶段的全部分组（按配额条目顺序展开）→ 供 lbStart 直入队蛇形半区排序 */
+  /* 来源页受惠名单「现场名次」解析（修轮空线/蓝随身份漂移）：与 wavePatternRow 写引擎键完全
+     同一套解析+校验（waveResolveByeTids + cap/奇偶/上限），但不读、不写 config.byeTids——
+     该键是上次渲染消费方时的快照（写入时刻的第 1 名，可能基于种子序/旧名次），来源页直接复用
+     会把线/蓝画到过期队伍的当前行上（该队掉到第 2 → 线跟到第 2，随战况持续漂移，用户真机根因）。
+     口径：items A~B = 各内部组第 A~B 名（FT.groupRows 当前名次）、field = 来源总排名前 N；
+     交叉消费方按 crossField/出线池过滤（waveGroupRanks 内置）。
+     返回 null = 未配置/校验不通过/解析失败 → 调用方走原估算口径（引擎路径不受影响）。 */
+  function waveByeLive(t, st) {
+    try {
+      var cfgL = st && st.config;
+      if (!cfgL || !cfgL.byePattern || cfgL.startMode === 'lbStart' || st.byeMode === 'manual') return null;
+      var pvL = st.type === 'crossover' ? FT.crossField(st).length : Stage.previewSrc(t, st).length;
+      if (!(pvL > 0)) return null;
+      var p2L = Math.pow(2, Math.floor(Math.log(pvL) / Math.LN2));
+      var capL = Math.min(pvL - p2L, 2 * p2L - pvL);
+      var bpL = cfgL.byePattern;
+      if (bpL.mode === 'items' && (!Array.isArray(bpL.picks) || !bpL.picks.length ||
+        !waveSrcList(t, st).length)) return null;
+      var selL = waveResolveByeTids(t, st, capL);
+      if (!selL || !selL.length) return null;
+      var parL = (pvL - p2L) % 2;
+      if (selL.length > capL || selL.length % 2 !== parL || pvL - selL.length < 4) return null;
+      return selL;
+    } catch (eL) { return null; }
+  }
   function waveGroupList(t, st) {
     var gl = [];
     waveSrcList(t, st).forEach(function (sid) {
@@ -4735,11 +4770,51 @@ var UI = (function () {
         if (subsS.length && subsS[subsS.length - 1] !== st) serialNext = nd.st;
       }
     }
+    var pastPlayin = false; // 已穿过串联块（§9）向块后节点取直通门票（症状1）
     if (serialNext && serialNext.kind !== 'playin') {
       consumer = serialNext;
       src = consumer.src || {};
     } else if (nd.type === 'block') {
       src = nd.blk.src || {}; // 下一节点是大阶段：其填充来源 = 喂给它的前一阶段的晋级/淘汰线
+      /* 串联块（§9 附加赛大阶段）：块 fill 只回答「谁进附加赛」（黄区），不是直通晋级线——
+         直通门票与消费方在块之后的节点。与单阶段 playin 分支同构地向后看一层：
+         否则上游子阶段的 cut/consumer 全丢（症状1：甲/乙组晋级线被冲烂）。 */
+      if (nd.blk.kind === 'playin') {
+        pastPlayin = true;
+        var subsP = Stage.stagesOfBlock(t, nd.blk.id);
+        var lastP = subsP[subsP.length - 1];
+        var ndP = lastP ? Stage.nextNodeOf(t, lastP) : null;
+        if (src.mode === 'quota' && Array.isArray(src.items)) {
+          // 块 fill 的配额条目指名本阶段的 rankRange = 黄区（逐条精确，不看取名次来源）
+          for (var zqP = 0; zqP < src.items.length; zqP++) {
+            var zitP = src.items[zqP] || {};
+            if (zitP.sid !== st.id || (zitP.mode !== 'rankRange' && zitP.mode !== 'perGroupRange')) continue;
+            var zfP = Math.max(1, parseInt(zitP.from, 10) || 3);
+            var ztP = Math.max(zfP, parseInt(zitP.to, 10) || zfP);
+            playin = { from: zfP, to: ztP };
+          }
+        } else if (src.mode === 'rankRange' || src.mode === 'topN') {
+          // 单值 fill（topN/rankRange）只喂给「前一节点的末子」（blockSrcTeams 同口径）→ 黄区只画在取名次来源上
+          var feedP = !isSub;
+          if (isSub) {
+            var sbP = Stage.stagesOfBlock(t, st.blockId);
+            feedP = !!(sbP.length && sbP[sbP.length - 1] === st);
+          }
+          if (feedP) {
+            if (src.mode === 'rankRange') {
+              var zfR = Math.max(1, parseInt(src.from, 10) || 3);
+              var ztR = Math.max(zfR, parseInt(src.to, 10) || zfR);
+              playin = { from: zfR, to: ztR };
+            } else {
+              var znP = Math.max(1, parseInt(src.n, 10) || 4);
+              playin = { from: 1, to: znP };
+            }
+          }
+        }
+        if (!ndP) return { cut: null, playin: playin, bye: null, consumer: null };
+        if (ndP.type === 'block') src = ndP.blk.src || {};
+        else { consumer = ndP.st; src = consumer.src || {}; }
+      }
     } else {
       var next = nd.st;
       if (next.kind === 'playin') {
@@ -4790,7 +4865,8 @@ var UI = (function () {
       // 子阶段：非配额下游没有逐条指名 → 不画线；块内非末子阶段无下游消费节点（cut=null，§2）。
       // 末子阶段是块的对外名次来源 → 可吃下一节点（块）的 src。
       var subsB = Stage.stagesOfBlock(t, st.blockId);
-      if (nd.type === 'block' && subsB.length && subsB[subsB.length - 1] === st) cut = cutFromSrc(src, consumer);
+      // pastPlayin：src 已换成块后节点的来源，不能再套「末子吃本块 fill」规则
+      if (!pastPlayin && nd.type === 'block' && subsB.length && subsB[subsB.length - 1] === st) cut = cutFromSrc(src, consumer);
     } else {
       cut = cutFromSrc(src, consumer);
     }
@@ -4805,13 +4881,18 @@ var UI = (function () {
       consumer.type === 'triple' || consumer.type === 'crossover')) {
       // 按来源估算名额（V1.0.0.52）：下阶段未应用也能算出轮空/败者组开局 → 提前锁定在进行中即可渲染；
       // 轮空虚线仍要求已应用（byeLineOn 的 applied 闸门），行着色不受限。
-      /* 波次签位（「轮空来源」已配置且引擎键已写）：受惠名单 = config.byeTids——与预览轮空标注、
+      /* 波次签位（「轮空来源」已配置）：受惠名单改由 waveByeLive 按「当前名次」现场解析（不再直接读 config.byeTids 快照——过期名单会把线/蓝画到写入时刻第 1 名的当前行上、随战况漂移）——与预览轮空标注、
          波次签位消费是同一集合（渲染时按校验写入）。旧版此处一律走下方 pow2 估算（预览前 kEst 队），
          多来源配额下只吃到第一来源 → 甲组轮空线画在「前二」后、乙组 0 支无线（用户链路根因）。 */
       var wTids = (consumer.config && consumer.config.startMode !== 'lbStart' &&
         consumer.byeMode !== 'manual' &&
         Array.isArray(consumer.config.byeTids) && consumer.config.byeTids.length)
         ? consumer.config.byeTids : null;
+      /* 名次化落点：模式已配置 → 受惠名单按当前名次现场解析（waveByeLive：items 各内部组第 A~B 名 /
+         field 来源总排名前 N，交叉按出线池过滤，与消费方渲染写引擎键同一套解析+校验），
+         不依赖、不重写过期的 config.byeTids 快照；未配置模式（旧赛事/直写引擎键）→ 沿用上方旧口径读键；
+         解析失败 → wTids=null 走下方估算（回退口径）。引擎写键/波次签位消费路径不变。 */
+      if (consumer.config && consumer.config.byePattern) wTids = waveByeLive(t, consumer) || null;
       if (wTids) {
         var kW = wTids.length;
         if (isGroupedStage(st)) {
