@@ -2482,39 +2482,98 @@ var FT = (function () {
     return out;
   }
 
-  /* 分池配对（消轮空口径，V1.0.19.x 起）：
+  /* 分池配对（消轮空 + 实力就近交叉，定稿口径）：
    *  1) 实力接近第一优先级：池内先配 —— 偶数池全员池内严格配对（无解才贪心兜底允许一次重复）；
    *     奇数池按「没轮空过优先 → 种子靠后」候选序选一位剩余者，其余人池内严格配对。
-   *  2) 尽量不轮空：相邻奇数池的剩余者交叉配对（成绩相邻、未交手 → 一次省掉 2 个轮空）；
-   *     首选组合已交手 → 在两池可行剩余者中依次换人；相邻对整组不可行 → 与更远的奇数池再试
-   *     （均按池序、全程确定性）。交叉只发生在本 pools 内 → 分组模式天然组内闭环。
-   *  3) 避无可避才轮空：交叉后仍剩单池 → 该池剩余者按既有规则轮空（没轮空过优先 → 种子靠后）。
-   *  结果：本轮总数偶数 → 0 轮空；总数奇数 → 恰 1 轮空。无重复交手、每队至多一场、无随机源；
-   *  同战绩池全为偶数时与旧实现逐字节同路（配对与轮空频率均不变）。
-   *  输出顺序按池序：被交叉的两池在靠前池位置输出交叉对（替代原轮空位），保证无交叉局面零差异。 */
+   *  2) 尽量不轮空 + 交叉派谁按实力就近（定稿）：
+   *     - 吸收对象 = 战绩序紧邻池且档距 ≤1 档（|Δw|+|Δl| ≤ 2；2-0 的邻居是 1-1、绝不是 0-2）；
+   *     - 派谁/取谁 = {强池大分最低者, 弱池大分最高者}（两边实力差最小化；大分 = r.mw，
+   *       并列走既有「种子/未轮空」兜底序 = byeCandidates 序）；已交手 → 依次换人；
+   *     - 被抽走后变奇数的池按同规则顺延；按池序、全程确定性；
+   *     - 消轮空预算 = 奇数池数 − 奇偶下限（2×⌊k/2⌋）：只在「净减少轮空」时才跨池拆邻池，
+   *       达到下限即停（如 7/6 单奇数池预算 0 → 完全保持池内配对与既有轮空，不做无收益拆对）。
+   *  3) 避无可避才轮空：无紧邻可吸收（档距 >1 档，如只有 2-0 与 0-2 两奇数池无 1-1，或预算耗尽/
+   *     抽取全失败）→ 回到既有字典序（奇数池列表相邻交叉 + 换人 + 轮空兜底：没轮空过优先 → 种子靠后）。
+   *  结果：总数偶 → 0 轮空；总数奇 → 恰 1 轮空（可达时）；无重复交手、每队至多一场、无随机源；
+   *  无交叉局面与旧 swisskoPool 逐字节同路；交叉只在本 pools 内 → 分组模式天然组内闭环。
+   *  输出按池序：交叉对在其派出池位置输出（替代原轮空位）。 */
   function swisskoPairPools(pools, faced, pushPair, pushBye) {
     var seedM = function (r) { return r.seed; };
-    var plans = pools.map(function (pool) {
-      var list = pool.slice();
+    var occupied = {}; // 已在交叉对中的成员
+    function plan(pi) { // 池 pi 的内部配对计划（基于未被交叉占用的成员）
+      var list = pools[pi].filter(function (r) { return !occupied[r.tid]; });
       if (list.length % 2 === 0) {
-        var pp0 = perfectPairs(list, faced, seedM);
-        if (!pp0) pp0 = greedyPairs(list, faced);
-        return { odd: false, pairs: pp0 };
+        var pp = perfectPairs(list, faced, seedM);
+        if (!pp) pp = greedyPairs(list, faced);
+        return { odd: false, pairs: pp, list: list };
       }
       var order = byeCandidates(list), memo = [];
       function at(i) { // 第 i 候选的可行剩余者 {tid, pairs}；池内严格配对失败 / 越界 → null
         if (i in memo) return memo[i];
         var o = null;
-        if (i < 10 && order[i]) { // 候选上限 10：防病态局面组合爆炸（首推即中是常态）
+        if (i < 10 && order[i]) {
           var rest = list.filter(function (r) { return r.tid !== order[i].tid; });
-          var pp = rest.length ? perfectPairs(rest, faced, seedM) : [];
-          if (pp) o = { tid: order[i].tid, pairs: pp };
+          var pp2 = rest.length ? perfectPairs(rest, faced, seedM) : [];
+          if (pp2) o = { tid: order[i].tid, pairs: pp2 };
         }
         memo[i] = o;
         return o;
       }
-      return { odd: true, at: at };
-    });
+      return { odd: true, at: at, list: list };
+    }
+    // 方向序：大分升/降序，大分并列走既有「没轮空过优先 → 种子靠后」序（sort 稳定 → 复合键）
+    function dirOrder(list, lo) {
+      return byeCandidates(list).slice().sort(function (a, b) {
+        return lo ? (a.mw - b.mw) : (b.mw - a.mw);
+      });
+    }
+    // ===== 阶段A：邻池吸收（消轮空预算内、按池序；每轮只处理轮初为奇数的池，顺延池下轮处理） =====
+    var kOdd = 0;
+    pools.forEach(function (p) { if (p.length % 2 === 1) kOdd++; });
+    var budget = kOdd - (kOdd % 2); // 奇偶下限之外、可被消掉的轮空数
+    var crossPre = {};              // pi → [[a,b],...]（派出池位置输出）
+    var guard = 0;
+    while (budget > 0 && guard++ < 64) {
+      var oddFlag = pools.map(function (p) { return p.length % 2 === 1; }); // 轮初快照（防同轮级联过度）
+      var did = false;
+      for (var pi = 0; pi < pools.length && budget > 0; pi++) {
+        if (!oddFlag[pi]) continue;
+        var pl = plan(pi); // 实时（本轮前面的成交已生效）
+        if (!pl.odd || !pl.list.length) continue;
+        var wl = pools[pi][0]; // 池战绩（同池同战绩）
+        for (var d = -1; d <= 1 && budget > 0; d += 2) {
+          var pj = pi + d;
+          if (pj < 0 || pj >= pools.length) continue;
+          var wj = pools[pj][0];
+          if (Math.abs(wl.w - wj.w) + Math.abs(wl.l - wj.l) > 2) continue; // 档距 >1 档 → 不可吸收
+          var availJ = pools[pj].filter(function (r) { return !occupied[r.tid]; });
+          if (!availJ.length) continue;
+          var strong = pi < pj; // 强池派最弱 × 弱侧最强（两边实力差最小化）
+          var xs = dirOrder(pl.list, strong);   // 派出者序
+          var ys = dirOrder(availJ, !strong);   // 对方序
+          for (var a = 0; a < xs.length; a++) {
+            var x = xs[a];
+            var rest = pl.list.filter(function (r) { return r.tid !== x.tid; });
+            if (rest.length % 2 !== 0) continue; // 派走后本池必须仍可全配
+            var strict = rest.length ? perfectPairs(rest, faced, seedM) : [];
+            if (!strict) continue;
+            for (var b = 0; b < ys.length; b++) {
+              var y = ys[b];
+              if (y.tid === x.tid || faced.has(kk(x.tid, y.tid))) continue;
+              occupied[x.tid] = 1; occupied[y.tid] = 1;
+              (crossPre[pi] = crossPre[pi] || []).push([x.tid, y.tid]);
+              budget--; did = true; break;
+            }
+            if (did) break;
+          }
+          if (did) break;
+        }
+      }
+      if (!did) break;
+    }
+
+    // ===== 阶段B：仍为奇数的池 → 既有字典序回退（奇数池列表相邻交叉 + 换人 + 轮空兜底） =====
+    var plans = pools.map(function (_, pi) { return plan(pi); });
 
     // 相邻优先的交叉组合：A 候选序外层、B 内层，取首个未交手且两池池内都严格可配者
     function cross(A, B) {
@@ -2558,6 +2617,7 @@ var FT = (function () {
     Object.keys(crossWith).forEach(function (k) { asLater[crossWith[k].pj] = 1; }); // 靠后池：交叉对已在其伙伴处输出
     plans.forEach(function (pl, pi) {
       function emitPairs(pp) { pp.forEach(function (p) { pushPair(p[0], p[1]); }); }
+      if (crossPre[pi]) crossPre[pi].forEach(function (p) { pushPair(p[0], p[1]); }); // 阶段A交叉对（派出池位置）
       if (!pl.odd) { emitPairs(pl.pairs); return; }
       if (asLater[pi]) return;
       var cw = crossWith[pi];
@@ -2574,6 +2634,77 @@ var FT = (function () {
       pushBye(byeT);
       emitPairs(greedyPairs(list.filter(function (r) { return r.tid !== byeT; }), faced));
     });
+  }
+
+  /* ============ 特殊瑞士轮状态徽章（权威口径；ui.js skoState 落点改调此函数） ============
+   * cut = {mode:'topN',n} / {mode:'perGroup',k} / null（晋级名额，与 stage.advCut 同源同形）。
+   * 返回 {tid:{cls,txt}}；进行中未定 → {cls:'',txt:''}（不打徽章，绝不乐观提前标）。
+   * 阶段已结束（st.status==='done'）→ 按最终真实情况（淘汰优先，与 topN 消费口径一致）：
+   *   已淘汰 = l≥needL 或（有名额且最终名次 > N）；否则 已晋级 = w≥needW 或（有名额且名次 ≤ N）；
+   *   仍未晋级 → 已淘汰（结束态无「进行中」；不允许冻结/沿用旧状态，每次现算随改分重排即时变化）。
+   * 阶段进行中 → 数学可达性（宁可晚锁绝不假锁）：
+   *   已淘汰 = l≥needL 或（有名额且最好名次 > N）；
+   *   已晋级 =（无名额：w≥needW）或（有名额：最坏名次 ≤ N 且 l+剩余轮 < needL）。
+   * 名次：cut=perGroup 且分组 → 组内榜；否则全阶段榜（与 advCut/qualBadges 同口径）。
+   * 区间分析（swissLocks 同款保守方向，swissko 专用）：剩余轮 = swisskoRounds−1−maxR（冻结队 0，
+   * 未生成轮次计入）；主键 pts/wins 区间 [v, v+rem×maxAdd]；同分一律保守（可能压过计入 worst、
+   * 不计入 best）→ worstRank ≥ 真实最坏、bestRank ≤ 真实最好。 */
+  function swisskoStates(st, cut) {
+    var out = {};
+    if (!st || st.type !== 'swissko') return out;
+    var cfg = st.config || {};
+    function num(v, d) { return v != null && v !== '' && !isNaN(Number(v)) ? Number(v) : d; }
+    var needW = num(cfg.needWins, 3), needL = num(cfg.needLosses, 3);
+    var N = null;
+    if (cut && (cut.mode === 'topN' || cut.mode === 'perGroup')) {
+      var vN = cut.mode === 'topN' ? cut.n : cut.k;
+      if (num(vN, 0) >= 1) N = num(vN, 0);
+    }
+    var grouped = !!(st.groups && st.groups.length > 1);
+    var perG = grouped && cut && cut.mode === 'perGroup';
+    var scopes = perG
+      ? st.groups.map(function (g, gi) { return { gi: gi, tids: g }; })
+      : [{ gi: null, tids: st.teamIds }];
+    // 区间上界：单轮主键最大增量（含轮空分防御；cumulative 按 BO≤12 盘分界放宽）
+    var winPts = num(cfg.winPts, 1), drawPts = drawPtsOf(st), mp = mapPtsOf(st);
+    var cum = cfg.mapPtsMode === 'cumulative';
+    var winAdd = winPts + (cum ? 0 : mp.win), drawAdd = drawPts + (cum ? 0 : mp.draw);
+    var byePts = num(cfg.byePts, winPts);
+    var maxAdd = Math.max(winAdd, drawAdd, byePts);
+    if (cum) maxAdd = Math.max(maxAdd, winPts + 12 * (mp.win + mp.draw));
+    var isWins = rankByOf(st) === 'wins';
+    var R = swisskoRounds(st);
+    var maxR = -1;
+    (st.matches || []).forEach(function (m) { if (m.round > maxR) maxR = m.round; });
+    var rem0 = Math.max(0, R - (maxR + 1));
+    var done = st.status === 'done';
+    scopes.forEach(function (sc) {
+      var rows = swisskoRows(st, sc.gi);
+      function frozen(r) { return r.w >= needW || r.l >= needL; }
+      function val(r) { return isWins ? r.w : r.pts; }
+      function rem(r) { return frozen(r) ? 0 : rem0; }
+      function bestV(r) { return val(r) + rem(r) * maxAdd; }
+      rows.forEach(function (r, i) {
+        var rank = i + 1, s;
+        if (done) {
+          if (r.l >= needL || (N != null && rank > N)) s = { cls: 'draft', txt: '已淘汰' };
+          else if (r.w >= needW || (N != null && rank <= N)) s = { cls: 'ok', txt: '已晋级' };
+          else s = { cls: 'draft', txt: '已淘汰' }; // 结束态未晋级即淘汰（无「进行中」）
+        } else {
+          var worstRank = 1, bestRank = 1; // 同分保守：worst 计入、best 不计
+          rows.forEach(function (o) {
+            if (o.tid === r.tid) return;
+            if (bestV(o) >= val(r)) worstRank++;
+            if (val(o) > bestV(r)) bestRank++;
+          });
+          if (r.l >= needL || (N != null && bestRank > N)) s = { cls: 'draft', txt: '已淘汰' };
+          else if (N == null ? (r.w >= needW) : (worstRank <= N && r.l + rem(r) < needL)) s = { cls: 'ok', txt: '已晋级' };
+          else s = { cls: '', txt: '' }; // 未定 = 不打徽章
+        }
+        out[r.tid] = s;
+      });
+    });
+    return out;
   }
 
   /* ---------------- 精确排名（名次战） ----------------
@@ -4083,6 +4214,6 @@ var FT = (function () {
     mapOutcome: mapOutcome, mapPtsOf: mapPtsOf,
     worstRankAfterWin: worstRankAfterWin, worstFromNow: worstFromNow,
     subtreeTeams: subtreeTeams,
-    computeLocks: computeLocks, remainingOf: remainingOf,
+    computeLocks: computeLocks, remainingOf: remainingOf, swisskoStates: swisskoStates,
   };
 })();
