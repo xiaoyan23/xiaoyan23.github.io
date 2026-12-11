@@ -835,7 +835,10 @@ var UI = (function () {
       '修复波次模式奇数尺寸开赛崩溃（7/13/15/25…63：上幂侧非整数下标取到undefined）——整数半区+奇数余项跨半配对，15个尺寸全部可建赛且计划同步',
       '败者组轮内排布按半区铁律落实：败者组第1轮一律来源交叉配对、掉落轮胜者组输入上下半区±1、回文序优先均衡序兜底；三败二败组同口径（原语义→类型最优→前置收敛三策略）；聚块三分结构=测试红',
       '新增全尺寸结构穷举审计 audit.test（4~64全整数×双败/三败×波次/直入/默认=366组合：场次公式、逐轮来源表、半区不变量、入口两档，注入自检必红）——370/370，结构错误由测试自动拦截，不再依赖人工审图',
-      '淘汰赛场次来源文字修正：方框/录分行的「负者·X第N轮」改按可见轮次编号（与列头同源）——修复默认签位下首轮走通场被隐藏导致的轮号错位（如三败二败组第1轮误标"一败组第2轮"）；双败/三败/交叉全结构逐侧对拍断言（460+35侧）永久拦截此类回归'
+      '淘汰赛场次来源文字修正：方框/录分行的「负者·X第N轮」改按可见轮次编号（与列头同源）——修复默认签位下首轮走通场被隐藏导致的轮号错位（如三败二败组第1轮误标"一败组第2轮"）；双败/三败/交叉全结构逐侧对拍断言（460+35侧）永久拦截此类回归',
+      '交叉淘汰第一阶段榜补齐三区带渲染：轮空（线+蓝）、败者组晋级直入色、附加赛区带——根因为 qualInfo 交叉分支恒返回 null 与两个估算分支的类型排除，修复后进行中/已完成/已填充三态稳定渲染（消灭"偶尔出现"），配置与引擎键零改动',
+      '特殊瑞士轮配对公平性：奇数池交叉按完整战绩序相邻（|Δw|+|Δl|≤2，杜绝2-0对0-2跨档对撞）、派谁取谁按大分就近（2-0派最弱打1-1最强、0-2派最强打1-1最弱）、消轮空预算只在净减少时拆邻池；12队局面逐场断言=用户处方，标准瑞士轮经核查天然规避跨档',
+      '特殊瑞士轮状态徽章改权威口径（FT.swisskoStates）：结束=最终真实结果（名次优先于阈值、与下阶段消费一致、改分即重算无冻结）、进行中=数学锁定（最坏仍晋级/最好进不了才打标）、未定不打——修复"显示已晋级实际被淘汰"'
     ] },
     { v: 'Beta V1.0.17.167', date: '2026-12-09', items: [
       '新赛制「分级挑战赛」：种子自下而上逐级挑战（5v6 胜者打4号…直至挑战1号），设置可启用双败——败者组按“比赛1/2败者先打、胜者依次接后续败者”级联；总决赛标准重赛式（胜者组冠军两条命、一胜即夺冠，败者组冠军须连赢两场）；只支持单池',
@@ -4447,13 +4450,20 @@ var UI = (function () {
     _skoCache = { st: st, key: key, map: map };
     return map;
   }
-  /* 状态：几胜晋级 / 几败淘汰 / 进行中（badge 复用现有 ok / draft / run 类） */
-  function skoState(st, r) {
-    var needW = parseInt(st.config && st.config.needWins, 10) || 3;
-    var needL = parseInt(st.config && st.config.needLosses, 10) || 3;
-    if (r.w >= needW) return { cls: 'ok', txt: '已晋级' };
-    if (r.l >= needL) return { cls: 'draft', txt: '已淘汰' };
-    return { cls: 'run', txt: '进行中' };
+  /* 状态徽章（V1.0.19.176 权威口径）：结束=最终真实结果（名次优先于阈值，与下阶段 topN 消费一致）；
+     进行中=数学锁定（swissLocks 同向保守），未定不打标——杜绝"显示已晋级实际被淘汰"与冻结态 */
+  var _skoSF = { fp: null, map: null };
+  function skoState(t, st, r) {
+    var cut = null;
+    try { var qi = qualInfo(t, st); cut = qi && qi.cut ? qi.cut : null; } catch (e) { cut = null; }
+    var ms = st.matches || [], fpn = 0;
+    for (var i = 0; i < ms.length; i++) {
+      fpn += (ms[i].sa || 0) * 7 + (ms[i].sb || 0) * 13 + (ms[i].status === 'done' ? 1 : 0);
+    }
+    var fp = st.id + '|' + (st.status || '') + '|' + ms.length + '|' + fpn;
+    if (_skoSF.fp !== fp) { _skoSF.fp = fp; _skoSF.map = FT.swisskoStates(st, cut); }
+    var s = _skoSF.map && _skoSF.map[r.tid];
+    return s || { cls: 'run', txt: '' };
   }
 
   function mrow(t, st, m) {
@@ -4491,9 +4501,9 @@ var UI = (function () {
     var sko = st.type === 'swissko' ? swisskoRecMap(st) : null;
     function skoHTML(tid) {
       if (!sko || !tid || !sko[tid]) return '';
-      var r = sko[tid], s = skoState(st, r);
+      var r = sko[tid], s = skoState(t, st, r);
       var out = ' <span class="dim">' + r.w + '-' + r.l + (r.d ? '-' + r.d : '') + '</span>';
-      if (s.txt !== '进行中') out += ' <span class="badge ' + s.cls + '">' + s.txt + '</span>';
+      if (s.txt) out += ' <span class="badge ' + s.cls + '">' + s.txt + '</span>';
       return out;
     }
     return '<div class="' + cls + '" data-mid="' + m.id + '">' +
@@ -4767,10 +4777,23 @@ var UI = (function () {
     if (st && st._cross === 1) {
       var crQ = (st.config && st.config.cross) || {};
       var kQ = parseInt(crQ.cutK, 10) || 2;
-      return {
-        cut: isGroupedStage(st) ? { mode: 'perGroup', k: kQ } : { mode: 'topN', n: kQ },
-        playin: null, bye: null, consumer: null
-      };
+      var cutQ = isGroupedStage(st) ? { mode: 'perGroup', k: kQ } : { mode: 'topN', n: kQ };
+      /* 三区带接线（纯渲染；此前 early-return 把 playin/bye 恒置 null → 第一阶段榜上轮空线/蓝、
+         败者组晋级色、附加赛区带整条缺失，只有晋级/淘汰两类能画）：
+         · 附加赛黄区 = 与真实阶段同源（下游条目按本阶段 id 指名，两处 id 相同）；
+         · 轮空/败者组 = 消费方 = 本阶段自身（第二段配置同在 st.config）→ calcBye 与来源榜完全同口径
+           （waveByeLive 现场解析覆盖过期键、lbEntryTids 直入、pow2 估算）。 */
+      var byeQ = null, playinQ = null, consumerQ = null;
+      var realQ = null;
+      for (var iqQ = 0; iqQ < ((t && t.stages) || []).length; iqQ++) {
+        if (t.stages[iqQ].id === st.id) { realQ = t.stages[iqQ]; break; }
+      }
+      if (realQ) {
+        consumerQ = realQ;
+        try { var qiRQ = qualInfo(t, realQ); if (qiRQ) playinQ = qiRQ.playin; } catch (eQ) { playinQ = null; }
+        byeQ = calcBye(t, st, realQ);
+      }
+      return { cut: cutQ, playin: playinQ, bye: byeQ, consumer: consumerQ };
     }
     var idx = t.stages.indexOf(st);
     if (idx < 0) return null;
@@ -4898,8 +4921,16 @@ var UI = (function () {
       var piX = Math.max(1, parseInt(src.pi, 10) || 1);
       cut = isGroupedStage(st) ? { mode: 'perGroup', k: piX } : { mode: 'topN', n: piX };
     }
+    var bye = (cut && consumer) ? calcBye(t, st, consumer) : null;
+    return { cut: cut, playin: playin, bye: bye, consumer: consumer };
+  }
+
+  /* 轮空/败者组开局（qualInfo 共用口径）：consumer = 下游消费阶段。
+     交叉第一阶段榜（_cross=1）以本阶段自身（第二段 elimType/轮空来源/lbStart 配置同在 st.config）
+     为消费方复用同一套现场解析/估算 —— 纯渲染接线，引擎键与配置零改动。 */
+  function calcBye(t, st, consumer) {
     var bye = null;
-    if (cut && consumer && (consumer.type === 'single' || consumer.type === 'double' ||
+    if (consumer && (consumer.type === 'single' || consumer.type === 'double' ||
       consumer.type === 'triple' || consumer.type === 'crossover')) {
       // 按来源估算名额（V1.0.0.52）：下阶段未应用也能算出轮空/败者组开局 → 提前锁定在进行中即可渲染；
       // 轮空虚线仍要求已应用（byeLineOn 的 applied 闸门），行着色不受限。
@@ -4969,13 +5000,23 @@ var UI = (function () {
               applied: !!consumer.teamIds.length };
           }
         }
-      } else if (!isGroupedStage(consumer)) {
+      } else if (!isGroupedStage(consumer) || (consumer.type === 'crossover' &&
+        (((consumer.config && consumer.config.cross) || {}).elimType || 'single') !== 'ladder')) {
+        /* 交叉消费方也走本分支：第二段是单池签位（crossP2 groups=1），阶段一的分组只是阶段一身份，
+           不能按组轮转估算（旧版两分支都跳过 → 交叉消费方的轮空/败者组区带在来源榜恒不渲染）；
+           ladder 除外（无轮空/败者组，与类型闸门口径一致）。 */
         var lbStartEst = lbStartCfg && nEst > 1 && (nEst & (nEst - 1)) !== 0;
         var kEst = lbStartEst ? 0 : Math.max(0, sizeEst - nEst);
         if (nEst >= 2 && (kEst > 0 || lbStartEst)) {
           var recips = [];
           if (lbStartEst) {
-            recips = cTeams.slice(sizeEst / 2); // 胜者组取前 w，其余（低种子）直接从败者组开始
+            /* 直入名单优先消费「败者组晋级来源」引擎键 lbEntryTids（交叉按出线池过滤）；
+               未配置 → 低种子估算（原口径）。仅交叉消费方启用，普通消费方逐字不变。 */
+            var lbTidsC = consumer.type === 'crossover' && consumer.config &&
+              Array.isArray(consumer.config.lbEntryTids) ? consumer.config.lbEntryTids : null;
+            recips = lbTidsC && lbTidsC.length
+              ? lbTidsC.filter(function (xC) { return cTeams.indexOf(xC) >= 0; }) : [];
+            if (!recips.length) recips = cTeams.slice(sizeEst / 2); // 胜者组取前 w，其余（低种子）直接从败者组开始
           } else if (consumer.byeMode === 'manual') {
             recips = (consumer.byeTeams || []).slice();
           } else {
@@ -4992,7 +5033,7 @@ var UI = (function () {
       }
       }
     }
-    return { cut: cut, playin: playin, bye: bye, consumer: consumer };
+    return bye;
   }
 
   /* 表内切线位置（null = 不画线） */
@@ -5488,12 +5529,12 @@ var UI = (function () {
           ? tintFor(qi, st, gi, i, r.tid, overallTopSet)
           : (manualTint(st, r.tid) || purpleOf(ppl, r.tid) || lockTint(qi, st, gi, i, r.tid, locks && locks[r.tid],
               locksAll && locksAll[r.tid], groupedTopN ? qi.cut.n : null));
-        var ss = st.type === 'swissko' ? skoState(st, r) : null; // 特殊瑞士轮：已晋级/已淘汰/进行中
+        var ss = st.type === 'swissko' ? skoState(t, st, r) : null; // 已晋级/已淘汰/未定（权威口径，未定空）
         var cells =
           '<td class="tbrk" data-act="rank-menu" data-tbl="' + tblIdx + '" data-i="' + i + '" title="菜单：同分裁决 / 手动标记">' + (i + 1) + '</td>' +
           '<td class="l">' + teamLink(r.tid, esc(tm ? tm.name : '—')) + (r.bye ? ' <span class="dim">（轮空过）</span>' : '') + '</td>' +
           '<td>' + (r.d ? r.w + '-' + r.d + '-' + r.l : r.w + '-' + r.l) + '</td>' +
-          (ss ? '<td><span class="badge ' + ss.cls + '">' + ss.txt + '</span></td>' : '') +
+          (ss ? '<td>' + (ss.txt ? '<span class="badge ' + ss.cls + '">' + ss.txt + '</span>' : '') + '</td>' : '') +
           (showPts ? '<td><b>' + r.pts + '</b></td>' : '') +
           chainCells(chain, r, ctx) +
           roundColsRow(rcSW, r.tid) +
