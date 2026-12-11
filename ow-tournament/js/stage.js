@@ -232,10 +232,50 @@ var Stage = (function () {
     return (est && est.length) ? { list: est, est: true } : { list: [], est: false };
   }
 
+  /* crossover 来源分流（问题2 / 设计总纲 §4 功能侧）：perGroup* 条目指名「交叉第一阶段·组内名次」
+     → 用 FT.crossP1 虚拟子阶段的分组榜（与第一阶段榜同源：真实分组 st.groups + rr/swiss/swisskoRows；
+     未开赛按 config.cross.groups 轮转估算，与 FT.crossField 同口径）。
+     此前 crossover 落到 FT.groupRows 恒 null（type 不在分支内）→ 回退「teamIds 轮转 + 种子序」当名次，
+     小组4~6名取到的是种子序/出线池而非组内名次（用户症状：取不到队、逐位标注缺失）。
+     出线条目（topN/rankRange）不走本函数 → 维持现状 FT.placements（出线池/阶段二名次）。 */
+  function crossP1GroupRows(s) {
+    if (!s || s.type !== 'crossover') return null;
+    var cr = (s.config && s.config.cross) || {};
+    var p1 = null;
+    try { p1 = FT.crossP1(s); } catch (e) { return null; }
+    if (!p1) return null;
+    if ((!p1.groups || p1.groups.length <= 1) && s.kind !== 'final') {
+      var gEst = parseInt(cr.groups, 10) || 1; // 未开赛：crossField 同款轮转均分估算
+      if (gEst < 1) gEst = 1;
+      if (gEst > 16) gEst = 16;
+      if (gEst > 1) {
+        var tEst = s.teamIds || [], gsEst = [];
+        for (var iEst = 0; iEst < gEst; iEst++) gsEst.push([]);
+        tEst.forEach(function (tid, iX) { gsEst[iX % gEst].push(tid); });
+        p1.groups = gsEst;
+      }
+    }
+    if (!p1.groups || p1.groups.length <= 1) return null;
+    var rowsG = null;
+    try {
+      if (p1.type === 'swissko') rowsG = p1.groups.map(function (g2, gi) { return FT.swisskoRows(p1, gi); });
+      else if (p1.type === 'swiss') rowsG = p1.groups.map(function (g3, gi) { return FT.swissRows(p1, gi); });
+      else rowsG = FT.rrRows(p1);
+    } catch (eR) { rowsG = null; }
+    if (!rowsG || rowsG.length <= 1) return null;
+    return rowsG;
+  }
+
   /* quota 条目分组行：已分组 → FT.groupRows；未开赛 → previewSrc 估算名单 + config.groups
-     轮转均分模拟；组数不可解析/无名单 → null（调用方回退总排名 + dim 提示）。 */
+     轮转均分模拟；组数不可解析/无名单 → null（调用方回退总排名 + dim 提示）。
+     crossover 来源 → crossP1 第一阶段榜（上方分流，问题2）。 */
   function quotaGroupRows(t, s, allowEst) {
     if (!s) return null;
+    if (s.type === 'crossover') {
+      var xRows = null;
+      try { xRows = crossP1GroupRows(s); } catch (eX) { xRows = null; }
+      return (xRows && xRows.length > 1) ? xRows : null; // 单组交叉/取不出 → 调用方回退总排名（出线池口径）
+    }
     var g = s.kind === 'final' ? 1 : (parseInt(s.config && s.config.groups, 10) || 1);
     if (g <= 1) return null;
     if (s.groups && s.groups.length > 1) {
@@ -281,7 +321,11 @@ var Stage = (function () {
         }
         var plG = null;
         try { plG = FT.placements(s); } catch (eG) { plG = null; }
-        return { seg: segG, est: !(plG && plG.length), note: '' };
+        /* crossover：placements 恒非空（出线池估算）→ est 以「第一阶段是否已结束」为准，
+           未结束的组内名次是估算 → 预览 dim「按估算名单占位」如实提示 */
+        var estG = !(plG && plG.length);
+        if (s.type === 'crossover') { try { estG = !FT.crossPhase1Done(s); } catch (eX2) { /* 保持 estG */ } }
+        return { seg: segG, est: estG, note: '' };
       }
       // 组数不可解析（≤1 / 来源无名单）→ 回退总排名切片 + dim 提示（不抛错）
       var fb = quotaSrcList(t, s, allowEst);
