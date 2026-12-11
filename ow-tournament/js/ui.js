@@ -114,7 +114,11 @@ var UI = (function () {
   var showStageCfg = false; // 阶段页：展开「局内赛程设置」面板
   var viewRound = null;     // 轮次快捷切换：null=全部，数字=仅看该轮（含截至该轮排名）
 
-  /* 比赛来源的友好标签（待定席位显示“等谁”） */
+  /* 比赛来源的友好标签（待定席位显示“等谁”）。
+   * 轮号 = 源场次在其阶段的「可见轮次位置」（与对阵图列头 colLabel→roundsOf 同口径：
+   * 隐藏的轮空/直通场、失效场不占轮号）。根因修复（用户报 2026-12-11）：默认签位（如 6 队）
+   * 一败组/败者组首轮全是走通场被整轮隐藏，按原始 round+1 会比列头多报 1 轮 ——
+   * 二败组第 1 轮来源标成「一败组第 2 轮」而 fm 实接可见第 1 轮的错位即此。 */
   function shortLabel(st, m) {
     var NAMES = { wb: '胜者组', lb: '败者组', lb1: '一败组', lb2: '二败组', rr: '循环赛', swiss: '瑞士轮' };
     if (!m) return '未知';
@@ -131,13 +135,26 @@ var UI = (function () {
     if (m.stage === 'pex') return '名次子签位';
     var pr = /^p(\d+)$/.exec(m.stage);
     if (pr) return '第' + pr[1] + '名战';
-    var rs = st.matches.filter(function (x) { return x.stage === m.stage; });
-    var maxR = -1;
-    rs.forEach(function (x) { if (x.round > maxR) maxR = x.round; });
-    var lastCnt = rs.filter(function (x) { return x.round === maxR; }).length;
     var base = NAMES[m.stage] || m.stage;
-    if (m.round === maxR && lastCnt === 1) return base + '决赛';
-    return base + '第 ' + (m.round + 1) + ' 轮';
+    // 可见轮次（roundsOf 同口径：skipped 失效场与轮空/直通隐藏场不计；按 stage+分组过滤）
+    var vis = [], visM = [];
+    st.matches.forEach(function (x) {
+      if (x.stage !== m.stage) return;
+      if ((x.group == null) !== (m.group == null)) return;
+      if (m.group != null && x.group !== m.group) return;
+      if (x.status === 'skipped' && !x.ee) return;
+      if (isPassMatch(st, x)) return;
+      visM.push(x);
+      if (vis.indexOf(x.round) < 0) vis.push(x.round);
+    });
+    vis.sort(function (a, b) { return a - b; });
+    var pos = vis.indexOf(m.round);
+    if (pos < 0) pos = m.round; // 源场次本身不可见（极端兜底）→ 原始轮号
+    var lastR = vis.length ? vis[vis.length - 1] : -1;
+    var lastCnt = 0;
+    visM.forEach(function (x) { if (x.round === lastR) lastCnt++; });
+    if (pos === vis.length - 1 && lastCnt === 1) return base + '决赛';
+    return base + '第 ' + (pos + 1) + ' 轮';
   }
 
   /* 赛制标注：历史数据是数字（3 → BO3），新数据存完整字符串（BO3/FT2/…） */
@@ -817,7 +834,8 @@ var UI = (function () {
       '双败1/3档（6/12/24/48）败者组按定稿规格归一：败者组第1轮=胜者组第1、2轮败者交叉一一配对 → 第2轮=第1轮胜者两两配对 → 第3轮起接胜者组最新掉落后转标准双败；修复中点档边界（P/2=B 时掉错分支，24队出1/3区）、6/12同病一并修正，de-24 结构图可查',
       '修复波次模式奇数尺寸开赛崩溃（7/13/15/25…63：上幂侧非整数下标取到undefined）——整数半区+奇数余项跨半配对，15个尺寸全部可建赛且计划同步',
       '败者组轮内排布按半区铁律落实：败者组第1轮一律来源交叉配对、掉落轮胜者组输入上下半区±1、回文序优先均衡序兜底；三败二败组同口径（原语义→类型最优→前置收敛三策略）；聚块三分结构=测试红',
-      '新增全尺寸结构穷举审计 audit.test（4~64全整数×双败/三败×波次/直入/默认=366组合：场次公式、逐轮来源表、半区不变量、入口两档，注入自检必红）——370/370，结构错误由测试自动拦截，不再依赖人工审图'
+      '新增全尺寸结构穷举审计 audit.test（4~64全整数×双败/三败×波次/直入/默认=366组合：场次公式、逐轮来源表、半区不变量、入口两档，注入自检必红）——370/370，结构错误由测试自动拦截，不再依赖人工审图',
+      '淘汰赛场次来源文字修正：方框/录分行的「负者·X第N轮」改按可见轮次编号（与列头同源）——修复默认签位下首轮走通场被隐藏导致的轮号错位（如三败二败组第1轮误标"一败组第2轮"）；双败/三败/交叉全结构逐侧对拍断言（460+35侧）永久拦截此类回归'
     ] },
     { v: 'Beta V1.0.17.167', date: '2026-12-09', items: [
       '新赛制「分级挑战赛」：种子自下而上逐级挑战（5v6 胜者打4号…直至挑战1号），设置可启用双败——败者组按“比赛1/2败者先打、胜者依次接后续败者”级联；总决赛标准重赛式（胜者组冠军两条命、一胜即夺冠，败者组冠军须连赢两场）；只支持单池',
@@ -7915,5 +7933,5 @@ var UI = (function () {
     render();
   }
 
-  return { init: init, render: render, toast: toast, _export: { build: buildExportSVG, png: exportPNG, report: buildReport, lock: lockTint, tint: tintFor, qi: qualInfo, purple: purpleSets, wave: waveResolveByeTids, waveRanks: waveGroupRanks, waveRow: wavePatternRow, orgLabels: buildOrgLabels, prizeAdvCount: prizeAdvCount, autoSplitPrize: autoSplitPrize } };
+  return { init: init, render: render, toast: toast, _export: { build: buildExportSVG, png: exportPNG, report: buildReport, lock: lockTint, tint: tintFor, qi: qualInfo, purple: purpleSets, wave: waveResolveByeTids, waveRanks: waveGroupRanks, waveRow: wavePatternRow, orgLabels: buildOrgLabels, prizeAdvCount: prizeAdvCount, autoSplitPrize: autoSplitPrize, shortLabel: shortLabel, sideDisp: sideDisp, colLabel: colLabel } };
 })();
