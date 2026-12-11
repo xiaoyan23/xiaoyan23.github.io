@@ -892,19 +892,30 @@ var FT = (function () {
     // R2：前段 = 轮空场（P胜者×轮空，与 R1 签位对齐）；后段 = Q 组互打（波1）
     var r1 = [];
     if (P.length / 2 > B) {
-      /* 上幂侧（Q=0，14/28 队等异形，用户修正规则 2026-12-10）：每半区前 B/2 场 R1 =
-       * 前置决出赛（胜者×轮空，波2入场）；其余 R1 胜者半区内互配。半区块序保证 R3 仍在半区内（纯半区）。 */
-      var rph = P.length / 4, fb = B / 2;
+      /* 上幂侧（Q=0，14/28 等异形）：每半区前 fbH 场 R1 = 前置决出赛（胜者×轮空，波2入场）；
+       * 其余 R1 胜者半区内互配，两半各剩 1 支时跨半配对（总数恒偶）。
+       * 奇数尺寸守卫：半区场数/轮空数按上/下取整分配（杜绝非整下标，任意队数可建赛）。 */
+      var r1m = P.length / 2;
+      var h0m = Math.ceil(r1m / 2), h1m = r1m - h0m;
+      var fbT = Math.ceil(B / 2), fbB = B - fbT;
+      var hs = [[0, h0m, fbT, 0], [h0m, h1m, fbB, fbT]]; // [base, 半区R1场数, 前置场数, 轮空起点]
+      var lg = [null, null]; // 每半区「其余」奇数余项胜者
       for (var h = 0; h < 2; h++) {
-        var base = h * rph;
-        for (var f = 0; f < fb; f++) {
-          var mb2 = mkMatch({ round: 1, stage: 'wb', s1: side(wi.byes[h * fb + f]), s2: side(null, r0[base + f].id, 'w') });
+        var base = hs[h][0], hsz = hs[h][1], fbh = hs[h][2], boff = hs[h][3];
+        for (var f = 0; f < fbh; f++) {
+          var mb2 = mkMatch({ round: 1, stage: 'wb', s1: side(wi.byes[boff + f]), s2: side(null, r0[base + f].id, 'w') });
           r1.push(mb2); out.push(mb2);
         }
-        for (var g = base + fb; g + 1 < base + rph; g += 2) {
+        var g0 = base + fbh;
+        for (var g = g0; g + 1 < base + hsz; g += 2) {
           var mg = mkMatch({ round: 1, stage: 'wb', s1: side(null, r0[g].id, 'w'), s2: side(null, r0[g + 1].id, 'w') });
           r1.push(mg); out.push(mg);
         }
+        if ((hsz - fbh) % 2 === 1) lg[h] = side(null, r0[base + hsz - 1].id, 'w');
+      }
+      if (lg[0] && lg[1]) { // 两半各余 1 → 跨半配对（r1m−B 恒偶，不会落单）
+        var mX = mkMatch({ round: 1, stage: 'wb', s1: lg[0], s2: lg[1] });
+        r1.push(mX); out.push(mX);
       }
     } else if (B > 0) {
       var byeO = wi.byes.slice();                       // 来源名次序 = 种子 1..B
@@ -955,62 +966,194 @@ var FT = (function () {
     }
     return pool.length % 2 ? pool[pool.length - 1] : null;
   }
+  /* 按来源标签配对：同一轮来源类型 ≤2（铁律：聚块三分=红、交叉/交替=绿）。
+   * 策略1=同类优先、策略2=异类优先，取类型数更少者（平手取策略1）。pool=[{s,t}] */
+  function pairTagged(pool) {
+    // 按标签频次降序预排（稀有标签靠后 → 交叉优先时不易过早耗尽，保证来源类型 ≤2）
+    var freq = {};
+    pool.forEach(function (x) { freq[x.t] = (freq[x.t] || 0) + 1; });
+    var sorted = pool.slice().sort(function (x, y) { return (freq[y.t] || 0) - (freq[x.t] || 0); });
+    function run(strat) {
+      var rest = sorted.slice(), pairs = [], bye = null;
+      function take(same) {
+        for (var i = 0; i < rest.length; i++) {
+          for (var j = i + 1; j < rest.length; j++) {
+            if ((rest[i].t === rest[j].t) === same) {
+              pairs.push([rest[i], rest[j]]); rest.splice(j, 1); rest.splice(i, 1); return true;
+            }
+          }
+        }
+        return false;
+      }
+      var guard = 0;
+      while (rest.length > 1 && guard++ < 64) {
+        var ok = strat === 'same' ? (take(true) || take(false)) : (take(false) || take(true));
+        if (!ok) break;
+      }
+      if (rest.length === 1) bye = rest[0];
+      var types = {};
+      pairs.forEach(function (p) { types[[p[0].t, p[1].t].sort().join('')] = 1; });
+      if (bye) types['E' + bye.t] = 1;
+      return { pairs: pairs, bye: bye, n: Object.keys(types).length };
+    }
+    var a = run('same'), b = run('cross');
+    return a.n < b.n ? a : b; // 平手取异类优先（保证 LB1 恒为交叉作战）
+  }
+  /* 来源签名（与 audit.test sideLabel 同口径）：用于镜像重排分组 */
+  function makeSigOf(srcMap) {
+    return function (m) {
+      return [m.s1, m.s2].map(function (s) {
+        if (s.tid) return 'T';
+        if (!s.fm) return 'E';
+        var x = srcMap[s.fm];
+        if (!x) return '?';
+        if (x.stage === 'wb') {
+          var real = (x.s1.tid != null || x.s1.fm != null) && (x.s2.tid != null || x.s2.fm != null);
+          return 'w' + x.round + (s.ft === 'l' ? (real ? 'L' : 'D') : 'W');
+        }
+        var tok = x.stage === 'lb1' ? 'l1_' + x.round : (x.stage === 'lb' ? 'lb' + x.round : x.stage + x.round);
+        return tok + s.ft.toUpperCase();
+      }).sort().join('|');
+    };
+  }
+  /* 可回文排列 → 重排为镜像序（左半=右半倒序）；不可回文（奇偶池余项/单轮空）原样返回（审计豁免） */
+  function arrangePalindromic(arr, sigOf) {
+    if (arr.length < 3) return arr;
+    var cnt = {};
+    arr.forEach(function (m) { var k = sigOf(m); cnt[k] = (cnt[k] || 0) + 1; });
+    var odds = Object.keys(cnt).filter(function (k) { return cnt[k] % 2 === 1; });
+    if (arr.length % 2 === 0 ? odds.length > 0 : odds.length > 1) return arr;
+    var buckets = {};
+    arr.forEach(function (m) { var k = sigOf(m); (buckets[k] = buckets[k] || []).push(m); });
+    var left = [], right = [], center = [];
+    Object.keys(cnt).forEach(function (k) {
+      var b = buckets[k];
+      while (b.length >= 2) { left.push(b.pop()); right.push(b.pop()); }
+      if (b.length === 1) center.push(b.pop());
+    });
+    return left.concat(center, right.reverse());
+  }
+  /* 轮内排序：含 WB 来源的场次排两端（前半在顶、后半在底倒序）、无 WB 来源的居中 ——
+   * 兼顾镜像对称与掉落轮 WB 输入半区 ±1（全同类 → 顺序无关原样返回） */
+  function orderWaveEdges(arr, wbIds) {
+    var wv = [], nv = [];
+    arr.forEach(function (m) {
+      var hasW = [m.s1, m.s2].some(function (s) { return s.fm && wbIds[s.fm]; });
+      (hasW ? wv : nv).push(m);
+    });
+    if (!nv.length || !wv.length) return arr;
+    var cut = Math.ceil(wv.length / 2);
+    return wv.slice(0, cut).concat(nv, wv.slice(cut).reverse());
+  }
+  /* 每场 WB 输入权重（两侧中来自 WB 的来源数） */
+  function wbWeight(m, wbIds) {
+    return [m.s1, m.s2].reduce(function (n, s) { return n + (s.fm && wbIds[s.fm] ? 1 : 0); }, 0);
+  }
+  /* 掉落轮 WB 输入半区 ±1 校验（全 WB 来源的奇数轮两侧场数不等 → 数学例外，放行） */
+  function waveBalanceOK(arr, wbIds) {
+    var c = arr.length;
+    if (c < 2) return true;
+    var half = Math.ceil(c / 2), top = 0, bot = 0, nonWb = 0;
+    arr.forEach(function (m, i) {
+      var w = wbWeight(m, wbIds);
+      if (i < half) top += w; else bot += w;
+      [m.s1, m.s2].forEach(function (s) {
+        if (s.tid) nonWb++;
+        else if (s.fm && !wbIds[s.fm]) nonWb++; // 败者组来源
+      });
+    });
+    if (nonWb === 0 && c % 2 === 1) return true; // 全 WB 来源的奇数轮豁免（审计同口径）
+    return Math.abs(top - bot) <= 1;
+  }
+  /* 权重均衡排序：按 WB 输入权重降序贪心放入当前波次输入和更小的半区（容量顶 ceil/底 floor）。
+   * 用于回文序会破坏 ±1 平衡的掉落轮（镜像在审计侧同源豁免）。 */
+  function orderWaveBalanced(arr, wbIds) {
+    var c = arr.length;
+    if (c < 2) return arr;
+    var ws = arr.map(function (m) { return wbWeight(m, wbIds); });
+    if (!ws.some(function (w) { return w; }) || ws.every(function (w) { return w === ws[0]; })) return arr;
+    var idx = arr.map(function (_, i) { return i; });
+    idx.sort(function (a, b) { return ws[b] - ws[a]; }); // 稳定：同权重保持原序
+    var capT = Math.ceil(c / 2), capB = c - capT;
+    var top = [], bot = [], sT = 0, sB = 0;
+    idx.forEach(function (i) {
+      var w = ws[i];
+      var takeT = top.length < capT, takeB = bot.length < capB;
+      var toTop;
+      if (!takeT) toTop = false;
+      else if (!takeB) toTop = true;
+      else if (sT !== sB) toTop = sT < sB;
+      else toTop = (capT - top.length) < (capB - bot.length); // 平手 → 剩余容量更小的半区先入（防顶重）
+      if (toTop) { top.push(arr[i]); sT += w; } else { bot.push(arr[i]); sB += w; }
+    });
+    return top.concat(bot);
+  }
   /* 上幂侧（Q=0，P/2>B）波次 LB —— 用户修正规则 2026-12-10（14队 ground truth；28队同型）：
-   * 第1轮 = 「其余」R1 败者（前置决出赛、轮空战的败者不从第一轮开），半区内配对；
-   * 第2轮 = 第1轮胜者 + 前置败者 + 全部 R2 败者（半区内配对，余项跨配/轮空）；
+   * 第1轮 = 「其余」R1 败者（前置决出赛、轮空战的败者不从第一轮开），半区内配对（双半余项跨配）；
+   * 第2轮 = 第1轮胜者 + 前置败者 + 全部 R2 败者（类型最优配对 ≤2 种来源，镜像序 [上, 中, 下逆]）；
    * 其后淘汰/掉落交替：WB r≥2 败者 → LB 第 2r−1 轮（半决赛→第4轮、WB决赛→败者组决赛）。
-   * lbSplit 不介入（半区纯度优先，开/关场次轮次一致）。 */
+   * lbSplit 不介入（半区纯度优先，开/关场次轮次一致）。奇数尺寸整数守卫。 */
   function buildWaveLBUpper(wi, wbRounds, stageName, out, lbSplit) {
-    var B = wi.B, rph = wi.P.length / 4, fb = B / 2;
+    var B = wi.B, r1m = wi.P.length / 2;
+    var h0m = Math.ceil(r1m / 2), h1m = r1m - h0m;      // 每半区 R1 场数（整数）
+    var fbT = Math.ceil(B / 2), fbB = B - fbT;           // 每半区前置（轮空）场数（整数）
     var R1 = wbRounds[0] || [], R2 = wbRounds[1] || [];
+    var wbIds = {};
+    wbRounds.forEach(function (r) { r.forEach(function (m) { wbIds[m.id] = 1; }); });
     var lbRounds = [], guard = 0;
+    var srcMapU = {};
+    wbRounds.forEach(function (r) { r.forEach(function (m) { srcMapU[m.id] = m; }); });
+    var sigOfU = makeSigOf(srcMapU);
     function mk(s1, s2, r) { return mkMatch({ round: r, stage: stageName, s1: s1, s2: s2 }); }
-    function pushRound(arr) { lbRounds.push(arr); arr.forEach(function (m) { out.push(m); }); }
-    function pairPool(pool, r, arr, dest) { // 半内两两配对；返回余项
+    function pushRound(arr) {
+      // 镜像重排（可回文时）；胜者数组在配对时按半区入列，不受显示重排影响
+      arr.forEach(function (m) { m.stage = stageName; });
+      var ord = arrangePalindromic(arr, sigOfU);
+      lbRounds.push(ord);
+      ord.forEach(function (m) { srcMapU[m.id] = m; out.push(m); });
+    }
+    /* 第1轮（idx0）：其余 R1 败者，半区内配对（双半各余1 → 跨配；单余项半内轮空） */
+    var rnd0 = [], n0t = [], n0b = [];
+    var o0 = h0m - fbT, o1 = h1m - fbB;
+    function lb0Half(base, n, dest) {
+      var pool = [];
+      for (var i = base; i < base + n; i++) pool.push(side(null, R1[i].id, 'l'));
       for (var p = 0; p + 1 < pool.length; p += 2) {
-        var m = mk(pool[p], pool[p + 1], r); arr.push(m); dest.push(side(null, m.id, 'w'));
+        var m = mk(pool[p], pool[p + 1], 0); rnd0.push(m); dest.push(side(null, m.id, 'w'));
       }
       return pool.length % 2 ? pool[pool.length - 1] : null;
     }
-    /* 第1轮（idx0）：其余 R1 败者，半区内配对（末位半内轮空） */
-    var rnd0 = [], n0t = [], n0b = [];
-    for (var h = 0; h < 2; h++) {
-      var base = h * rph, pool = [];
-      for (var i = base; i < base + rph; i++) {
-        if (i - base >= fb) pool.push(side(null, R1[i].id, 'l'));
-      }
-      var dest = h === 0 ? n0t : n0b;
-      var L = pairPool(pool, 0, rnd0, dest);
-      if (L) { var mby = mk(L, side(null), 0); rnd0.push(mby); dest.push(side(null, mby.id, 'w')); }
-    }
+    var g0 = lb0Half(fbT, o0, n0t), g1 = lb0Half(h0m + fbB, o1, n0b); // 起点跳过前置（轮空）场
+    if (g0 && g1) { var mX0 = mk(g0, g1, 0); rnd0.push(mX0); n0t.push(side(null, mX0.id, 'w')); }
+    else if (g0) { var mB0 = mk(g0, side(null), 0); rnd0.push(mB0); n0t.push(side(null, mB0.id, 'w')); }
+    else if (g1) { var mB1 = mk(g1, side(null), 0); rnd0.push(mB1); n0b.push(side(null, mB1.id, 'w')); }
     pushRound(rnd0);
-    /* 第2轮（idx1）：+ 前置败者（每半区前 fb 场）+ 全部 R2 败者（按半区分），半内 interleave 配对 */
-    var w0 = [], w1 = [];
-    for (var f = 0; f < fb; f++) {
-      w0.push(side(null, R1[f].id, 'l'));
-      w1.push(side(null, R1[rph + f].id, 'l'));
-    }
+    /* 第2轮（idx1）：标签池 = a:第1轮胜者 / b:前置败者(wb r0) / c:R2败者(wb r1)
+     * 类型最优配对 ≤2 种；顺序 [上半区, 跨/轮空居中, 下半区逆序] → 镜像对称 */
+    var fT = [], fB = [], cT = [], cB = [];
+    for (var f = 0; f < fbT; f++) fT.push({ s: side(null, R1[f].id, 'l'), t: 'b' });
+    for (var f2 = 0; f2 < fbB; f2++) fB.push({ s: side(null, R1[h0m + f2].id, 'l'), t: 'b' });
     var half2 = R2.length / 2;
     R2.forEach(function (m, i) {
-      (i < half2 ? w0 : w1).push(side(null, m.id, 'l'));
+      var it = { s: side(null, m.id, 'l'), t: 'c' };
+      (i < half2 ? cT : cB).push(it);
     });
-    var rnd1 = [], n1t = [], n1b = [];
-    function build2(cur, wav, dest) {
+    function rnd1Half(A, Bv, Cv, dest) {
       var pool = [];
-      for (var i = 0; i < Math.max(cur.length, wav.length); i++) {
-        if (cur[i]) pool.push(cur[i]);
-        if (wav[i]) pool.push(wav[i]);
-      }
-      return pairPool(pool, 1, rnd1, dest);
+      A.forEach(function (x) { pool.push({ s: x, t: 'a' }); });
+      Bv.forEach(function (x) { pool.push(x); });
+      Cv.forEach(function (x) { pool.push(x); });
+      var best = pairTagged(pool);
+      var made = [];
+      best.pairs.forEach(function (p) {
+        var m = mk(p[0].s, p[1].s, 1); made.push(m); dest.push(side(null, m.id, 'w'));
+      });
+      if (best.bye) { var mb = mk(best.bye.s, side(null), 1); made.push(mb); dest.push(side(null, mb.id, 'w')); }
+      return made;
     }
-    var L0 = build2(n0t, w0, n1t), L1 = build2(n0b, w1, n1b);
-    var LX = []; if (L0) LX.push(L0); if (L1) LX.push(L1);
-    for (var x = 0; x + 1 < LX.length; x += 2) {
-      var mx = mk(LX[x], LX[x + 1], 1); rnd1.push(mx); n1t.push(side(null, mx.id, 'w'));
-    }
-    if (LX.length % 2 === 1) {
-      var mbx = mk(LX[LX.length - 1], side(null), 1); rnd1.push(mbx); n1t.push(side(null, mbx.id, 'w'));
-    }
+    var topM = rnd1Half(n0t, fT, cT, n1t = []);
+    var botM = rnd1Half(n0b, fB, cB, n1b = []);
+    var rnd1 = topM.concat(botM.reverse());
     pushRound(rnd1);
     /* 其后：淘汰 ↔ 掉落交替；半内配对、双半余项跨配（单半余项半内轮空） */
     var cur0 = n1t, cur1 = n1b;
@@ -1078,83 +1221,146 @@ var FT = (function () {
     return top.concat(bot);
   }
 
-  function buildWaveLB(wi, wbRounds, stageName, out, lbSplit) {
-    if (wi.P.length / 2 > wi.B) return buildWaveLBUpper(wi, wbRounds, stageName, out, lbSplit); // 上幂侧异形
-    var B = wi.B, qm = wi.Q.length / 2, lbRounds = [], guard = 0;
-    var stageTag = stageName; // 'lb' / 'lb1'
-    function mkPair(s1, s2) { return mkMatch({ round: -1, stage: stageTag, s1: s1, s2: s2 }); }
-    function pushRound(arr) { // 轮次入列 + 统一收集进 out（pairPool/mkPair 建场都走这里）
-      lbRounds.push(arr);
-      arr.forEach(function (m) { m.stage = stageTag; out.push(m); });
+  /* 1/3 档（中点 N=3·2ᵐ：6/12/24/48，B=N/3，P/2=B 且 Q=0）—— 用户钦定 2026-12-11：
+   * LB1 = 「R1败者 × R2败者」交叉一一配对（数量恰好相等 B×B；绝不同轮互配、绝无1/3区）；
+   * 胜者组第1、2轮败者全部从败者组第1轮开打；其后淘汰/掉落交替（WB r≥2 败者 → LB 2r−2）。
+   * WB 不动（R1=B场、R2=B场轮空战已正确）；lbSplit 不介入（开/关轮次一致）。 */
+  function buildWaveLBMid(wi, wbRounds, stageName, out, lbSplit) {
+    var lbRounds = [];
+    function mk(s1, s2, r) { return mkMatch({ round: r, stage: stageName, s1: s1, s2: s2 }); }
+    function pushRound(arr) { lbRounds.push(arr); arr.forEach(function (m) { out.push(m); }); }
+    // LB1：R1 败者 × R2 败者 交叉（按轮内序号一一配对）
+    var l1 = waveRealLosers(wbRounds[0]);
+    var l2 = waveRealLosers(wbRounds[1] || []);
+    var pool = [];
+    for (var i = 0; i < Math.max(l1.length, l2.length); i++) {
+      if (l1[i]) pool.push(l1[i]);
+      if (l2[i]) pool.push(l2[i]);
     }
-    // LB 第1轮：P-R1 败者 + Q 败者（各自配对 → 跨组余项成对 → 单余项轮空）
-    var rnd = [];
-    var pL = waveRealLosers(wbRounds[0]);
-    // R2 中除轮空场（前 B 场）外 = 剩余胜者配对 + Q 组互打 → 败者全进 LB 第1轮
-    var qL = waveRealLosers((wbRounds[1] || []).slice(B));
-    var n0 = [];
-    var L0 = pairPool(pL, 0, rnd, n0);
-    var L1 = pairPool(qL, 0, rnd, n0);
-    var Lft = []; if (L0) Lft.push(L0); if (L1) Lft.push(L1);
-    for (var x = 0; x + 1 < Lft.length; x += 2) {
-      var mc = mkPair(Lft[x], Lft[x + 1]); rnd.push(mc); n0.push(side(null, mc.id, 'w'));
+    var rnd0 = [], alive = [];
+    for (var p = 0; p + 1 < pool.length; p += 2) {
+      var m0 = mk(pool[p], pool[p + 1], 0); rnd0.push(m0); alive.push(side(null, m0.id, 'w'));
     }
-    if (Lft.length % 2 === 1) {
-      var mb0 = mkPair(Lft[Lft.length - 1], side(null)); rnd.push(mb0);
-      n0.push(side(null, mb0.id, 'w'));
+    if (pool.length % 2 === 1) {
+      var mb0 = mk(pool[pool.length - 1], side(null), 0); rnd0.push(mb0); alive.push(side(null, mb0.id, 'w'));
     }
-    pushRound(rnd);
-    var alive = n0;
-    // LB 第2轮：+ 轮空场（R2b）败者（lbSplit 首次掉落两半对调）
-    var w2 = waveRealLosers((wbRounds[1] || []).slice(0, B));
-    if (lbSplit && w2.length >= 2 && w2.length % 2 === 0) {
-      var h = w2.length / 2; w2 = w2.slice(h).concat(w2.slice(0, h));
-    }
-    var rnd1 = [], n1 = [];
-    var pool1 = [];
-    for (var i1 = 0; i1 < Math.max(alive.length, w2.length); i1++) {
-      if (alive[i1]) pool1.push(alive[i1]);
-      if (w2[i1]) pool1.push(w2[i1]);
-    }
-    var LA = pairPool(pool1, 1, rnd1, n1);
-    if (LA) { var mA = mkPair(LA, side(null)); rnd1.push(mA); n1.push(side(null, mA.id, 'w')); }
-    pushRound(rnd1);
-    alive = n1;
-    // LB 第3轮：+ 胜者组1/4决赛（WB R3）败者
-    var w3 = waveRealLosers(wbRounds[2]);
-    var rnd2 = [], n2 = [];
-    var pool2 = [];
-    for (var i2 = 0; i2 < Math.max(alive.length, w3.length); i2++) {
-      if (alive[i2]) pool2.push(alive[i2]);
-      if (w3[i2]) pool2.push(w3[i2]);
-    }
-    var LB2 = pairPool(pool2, 2, rnd2, n2);
-    if (LB2) { var mB = mkPair(LB2, side(null)); rnd2.push(mB); n2.push(side(null, mB.id, 'w')); }
-    pushRound(rnd2);
-    alive = n2;
-    // 其后淘汰/掉落交替：WB 第 i≥3 轮败者 → LB 第 2i-2 轮（半决赛败者 → 倒数第三轮）
-    var r = 3, wbi = 3, elim = true;
+    pushRound(rnd0);
+    // 其后：淘汰 ↔ 掉落交替（WB r≥2 → LB 2r−2）
+    var r = 1, wbi = 2, elim = true, guard = 0;
     while (guard++ < 60) {
       if (alive.length === 1 && wbi >= wbRounds.length) break;
-      var rndN = [], nN = [];
-      var poolN;
+      var rndN = [], nx = [], poolN;
       if (elim) {
         poolN = alive.slice();
       } else {
         var wv = waveRealLosers(wbRounds[wbi] || []);
         wbi++;
         poolN = [];
-        for (var iN = 0; iN < Math.max(alive.length, wv.length); iN++) {
-          if (alive[iN]) poolN.push(alive[iN]);
-          if (wv[iN]) poolN.push(wv[iN]);
+        for (var i2 = 0; i2 < Math.max(alive.length, wv.length); i2++) {
+          if (alive[i2]) poolN.push(alive[i2]);
+          if (wv[i2]) poolN.push(wv[i2]);
         }
       }
       if (!poolN.length) break;
-      var LC = pairPool(poolN, r, rndN, nN);
-      if (LC) { var mC = mkPair(LC, side(null)); rndN.push(mC); nN.push(side(null, mC.id, 'w')); }
+      for (var q = 0; q + 1 < poolN.length; q += 2) {
+        var m1 = mk(poolN[q], poolN[q + 1], r); rndN.push(m1); nx.push(side(null, m1.id, 'w'));
+      }
+      if (poolN.length % 2 === 1) {
+        var m2 = mk(poolN[poolN.length - 1], side(null), r); rndN.push(m2); nx.push(side(null, m2.id, 'w'));
+      }
       if (!rndN.length) break;
       pushRound(rndN);
-      alive = nN;
+      alive = nx; r++; elim = !elim;
+    }
+    lbRounds.forEach(function (arr, ri) { arr.forEach(function (m) { m.round = ri; }); });
+    return lbRounds;
+  }
+  function buildWaveLB(wi, wbRounds, stageName, out, lbSplit) {
+    if (wi.P.length / 2 > wi.B) return buildWaveLBUpper(wi, wbRounds, stageName, out, lbSplit); // 上幂侧异形（14/28）
+    if (wi.Q.length === 0 && wi.P.length / 2 === wi.B) return buildWaveLBMid(wi, wbRounds, stageName, out, lbSplit); // 1/3档中点（6/12/24/48）
+    var B = wi.B, qm = wi.Q.length / 2, lbRounds = [], guard = 0;
+    var stageTag = stageName; // 'lb' / 'lb1'
+    var wbIds = {};
+    wbRounds.forEach(function (r) { r.forEach(function (m) { wbIds[m.id] = 1; }); });
+    function mkPair(s1, s2) { return mkMatch({ round: -1, stage: stageTag, s1: s1, s2: s2 }); }
+    var srcMap = {};
+    wbRounds.forEach(function (r) { r.forEach(function (m) { srcMap[m.id] = m; }); });
+    var sigOf = makeSigOf(srcMap);
+    function pushRound(arr) { // 轮次入列：镜像重排（可回文且不破坏 ±1 时）→ 否则权重均衡序
+      arr.forEach(function (m) { m.stage = stageTag; });
+      var ord = arrangePalindromic(arr, sigOf);
+      if (!waveBalanceOK(ord, wbIds)) ord = orderWaveBalanced(arr, wbIds);
+      lbRounds.push(ord);
+      ord.forEach(function (m) { srcMap[m.id] = m; out.push(m); });
+      return ord;
+    }
+    /* 类型最优配对建场：pool=[{s,t}] → 场次（同类/异类策略取来源类型更少者）；单余项轮空 */
+    function buildTagged(pool, r, arr) {
+      var best = pairTagged(pool);
+      best.pairs.forEach(function (p) {
+        var m = mkPair(p[0].s, p[1].s); m.round = r; arr.push(m);
+      });
+      if (best.bye) {
+        var mb = mkPair(best.bye.s, side(null)); mb.round = r; arr.push(mb);
+      }
+    }
+    const winOf = m => side(null, m.id, 'w');
+    // LB 第1轮：R1 败者 × R2 败者 交叉（铁律：同时含 R1/R2 处一律交叉，绝不同轮互配）
+    var rnd = [];
+    var pL = waveRealLosers(wbRounds[0]).map(function (s) { return { s: s, t: 'b' }; });
+    var qL = waveRealLosers((wbRounds[1] || []).slice(B)).map(function (s) { return { s: s, t: 'c' }; });
+    var pool0 = [];
+    for (var i0 = 0; i0 < Math.max(pL.length, qL.length); i0++) {
+      if (pL[i0]) pool0.push(pL[i0]);
+      if (qL[i0]) pool0.push(qL[i0]);
+    }
+    buildTagged(pool0, 0, rnd);
+    var alive = pushRound(rnd).map(winOf); // 镜像重排后按场次导出胜者
+    // LB 第2轮：+ 轮空场（R2b）败者（lbSplit 首次掉落两半对调）→ 掉落轮 WB 输入两端均衡排序
+    var w2 = waveRealLosers((wbRounds[1] || []).slice(0, B));
+    if (lbSplit && w2.length >= 2 && w2.length % 2 === 0) {
+      var h = w2.length / 2; w2 = w2.slice(h).concat(w2.slice(0, h));
+    }
+    var rnd1 = [];
+    var pool1 = [];
+    for (var i1 = 0; i1 < Math.max(alive.length, w2.length); i1++) {
+      if (alive[i1]) pool1.push({ s: alive[i1], t: 'a' });
+      if (w2[i1]) pool1.push({ s: w2[i1], t: 'c' });
+    }
+    buildTagged(pool1, 1, rnd1);
+    var n1 = pushRound(rnd1).map(winOf); // 镜像/均衡重排后按场次导出胜者
+    alive = n1;
+    // LB 第3轮：+ 胜者组1/4决赛（WB R3）败者
+    var w3 = waveRealLosers(wbRounds[2] || []);
+    var rnd2 = [];
+    var pool2 = [];
+    for (var i2 = 0; i2 < Math.max(alive.length, w3.length); i2++) {
+      if (alive[i2]) pool2.push({ s: alive[i2], t: 'a' });
+      if (w3[i2]) pool2.push({ s: w3[i2], t: 'd' });
+    }
+    buildTagged(pool2, 2, rnd2);
+    var n2 = pushRound(rnd2).map(winOf);
+    alive = n2;
+    // 其后淘汰/掉落交替：WB 第 i≥3 轮败者 → LB 第 2i−2 轮（半决赛败者 → 倒数第三轮）
+    var r = 3, wbi = 3, elim = true;
+    while (guard++ < 60) {
+      if (alive.length === 1 && wbi >= wbRounds.length) break;
+      var rndN = [];
+      if (elim) {
+        var poolA = alive.map(function (s) { return { s: s, t: 'a' }; });
+        if (poolA.length) buildTagged(poolA, r, rndN);
+      } else {
+        var wv = waveRealLosers(wbRounds[wbi] || []);
+        wbi++;
+        var poolD = [];
+        for (var iN = 0; iN < Math.max(alive.length, wv.length); iN++) {
+          if (alive[iN]) poolD.push({ s: alive[iN], t: 'a' });
+          if (wv[iN]) poolD.push({ s: wv[iN], t: 'e' });
+        }
+        if (poolD.length) buildTagged(poolD, r, rndN);
+      }
+      if (!rndN.length) break;
+      alive = pushRound(rndN).map(winOf);
       r++;
       elim = !elim;
     }
@@ -1172,9 +1378,24 @@ var FT = (function () {
     var Rr = [r1m, r2m]; // 各轮真实败者数（R3 起 = floor(上轮场次/2)）
     for (var i = 2; i < Rb.length; i++) Rr.push(Math.floor(Rb[i - 1] / 2));
     var counts = [];
+    /* 1/3 档（中点 N=3·2ᵐ，Q=0 且 P/2=B）：LB1 = R1×R2 交叉（B 场），
+     * LB2 = 纯淘汰（无新掉落），LB3 起接 WB 最新一轮掉落 → 标准交替 */
+    if (!wi.Q.length && r1m === B) {
+      var al = Math.ceil((r1m + r2m) / 2); // 交叉配对：B 败者 × B 败者 → B 场
+      counts.push(al);
+      var wbiM = 2, elimM = true, gM = 0;
+      while (gM++ < 60) {
+        if (al === 1 && wbiM >= Rb.length) break;
+        if (elimM) al = Math.ceil(al / 2);
+        else { al = Math.ceil((al + (Rr[wbiM] || 0)) / 2); wbiM++; }
+        if (al <= 0) break;
+        counts.push(al);
+        elimM = !elimM;
+      }
+      return counts;
+    }
     /* 上幂侧（P/2 > B，Q=0）：逐半区模拟 buildWaveLBUpper —— 半内配对、双半余项跨配、单半余项半内轮空 */
     if (r1m > B) {
-      var fbh = B / 2, oh = (r1m - B) / 2;
       function simPair(x0, x1) {
         var m0 = Math.floor(x0 / 2), m1 = Math.floor(x1 / 2);
         var l0 = x0 % 2, l1 = x1 % 2;
@@ -1183,10 +1404,20 @@ var FT = (function () {
         if (l1) return { m: m0 + m1 + 1, h0: m0, h1: m1 + 1 };
         return { m: m0 + m1, h0: m0, h1: m1 };
       }
-      var a0 = Math.ceil(oh / 2), a1 = a0;
-      counts.push(a0 + a1); // 第1轮 = 其余 R1 败者（半内配对）
-      var pr = simPair(a0 + fbh + r2m / 2, a1 + fbh + r2m / 2); // 第2轮 = +前置败者 + 全部R2败者
-      counts.push(pr.m); a0 = pr.h0; a1 = pr.h1;
+      /* 整数半区（奇数尺寸守卫）：与 buildWaveLBUpper 逐轮同拍 */
+      var h0m = Math.ceil(r1m / 2), h1m = r1m - h0m;
+      var fbT = Math.ceil(B / 2), fbB = B - fbT;
+      var o0 = h0m - fbT, o1 = h1m - fbB;
+      var pr = simPair(o0, o1); // 第1轮 = 其余 R1 败者（半内配对、双半余项跨配）
+      counts.push(pr.m);
+      var a0 = pr.h0, a1 = pr.h1;
+      // 第2轮池 = 第1轮胜者 + 前置败者 + R2本半区败者（半内 ceil 配对，单余项半内轮空）
+      // 下半区另计「其余胜者跨半配对」场（两半各余1时建于 R2 末尾、归入下半区）
+      var cross1 = (o0 % 2 === 1 && o1 % 2 === 1) ? 1 : 0;
+      var pw0 = a0 + 2 * fbT + Math.floor(o0 / 2);
+      var pw1 = a1 + 2 * fbB + Math.floor(o1 / 2) + cross1;
+      counts.push(Math.ceil(pw0 / 2) + Math.ceil(pw1 / 2));
+      a0 = Math.ceil(pw0 / 2); a1 = Math.ceil(pw1 / 2);
       var wbi = 2, elim = true, g = 0;
       while (g++ < 60) {
         if (a0 + a1 === 1 && wbi >= Rb.length) break;
@@ -1494,21 +1725,63 @@ var FT = (function () {
 
     /* —— 3. 逐轮构造 lb2 —— */
     var lb2Rounds = [], pool = [], lastLb2 = null;
-    /* 一轮配对：pool × group 同位交叉（同半区对同半区）；余项组内相邻成对；
-     * 奇数末位轮空（带入下一轮）。不产生任何无来源空槽。 */
-    function pairRound(pa, ga) {
-      var ms = [], nx = [], mm = Math.min(pa.length, ga.length), j;
+    /* 来源标签（与 audit.test T3 sideLabel / triple.test [6] 同口径）：类型配对 + 镜像重排共用 */
+    var srcById = {};
+    out.forEach(function (m) { srcById[m.id] = m; });
+    function lb2Lab(s) {
+      if (s.tid != null) return 'T';
+      if (!s.fm) return 'E';
+      var x = srcById[s.fm];
+      if (!x) return '?';
+      if (x.stage === 'wb') {
+        var real = (x.s1.tid != null || x.s1.fm != null) && (x.s2.tid != null || x.s2.fm != null);
+        return 'w' + x.round + (s.ft === 'l' ? (real ? 'L' : 'D') : 'W');
+      }
+      var tok = x.stage === 'lb1' ? 'l1_' + x.round : 'l2_' + x.round;
+      return tok + s.ft.toUpperCase();
+    }
+    function sigKey(m) { return [lb2Lab(m.s1), lb2Lab(m.s2)].sort().join('|'); }
+    function kindCnt(pairs) { // 非轮空签名种类数（audit T3：≤2，3=聚块三分=1/3区）
+      var k = {};
+      pairs.forEach(function (p) { k[[lb2Lab(p[0]), lb2Lab(p[1])].sort().join('|')] = 1; });
+      return Object.keys(k).length;
+    }
+    function isPalSig(arr) { // 当前序是否已镜像对称（audit T3 镜像口径）
+      for (var i = 0; i < (arr.length >> 1); i++)
+        if (sigKey(arr[i]) !== sigKey(arr[arr.length - 1 - i])) return false;
+      return true;
+    }
+    /* 一轮配对（不改轮次/场次/挑战位/级联语义——总场次恒 = 入场者−1，与配对方式无关）：
+     *  A = pool × group 同位交叉 + 余项组内相邻（档位口诀④级联语义；来源种类 ≤2 时恒取 A，
+     *      保证非三分形态逐字节不变）；
+     *  B = 全侧来源类型最优配对（复用波次区 pairTagged：同类/异类两策略取种类更少者）——
+     *      仅 A≥3 种（聚块三分=1/3区）时启用，且仅在 B ≤2 种时采纳（奇数末位带入、绝不建轮空场）；
+     *  C = B 仍 ≥3 种（如 W×3 + 异类带入×1 + 组×8，数学上单轮不可满足）→ 先内部收敛吸收
+     *      异类带入（pool ≤2 标签恒 ≤2 种），pool 单一化后再交叉 —— 轮次内重分配、总场次不变；
+     *  入列序：已回文原样；多重集可回文而当前序不对称 → arrangePalindromic 镜像重排
+     *      （不可回文 = 奇偶池余项数学例外，原样=audit 豁免）。 */
+    function pairRound(pa, ga, depth) {
+      depth = depth || 0;
+      var ms = [], mm = Math.min(pa.length, ga.length), j;
       for (j = 0; j < mm; j++) ms.push([pa[j], ga[j]]);
       var rest = pa.length > mm ? pa.slice(mm) : ga.slice(mm);
       for (j = 0; j + 1 < rest.length; j += 2) ms.push([rest[j], rest[j + 1]]);
       var sit = (rest.length % 2 === 1) ? rest[rest.length - 1] : null;
-      var made = [];
+      var ka = kindCnt(ms);
+      if (ka >= 3 && depth < 6) {
+        var best = pairTagged(pa.concat(ga).map(function (s) { return { s: s, t: lb2Lab(s) }; }));
+        var bp = best.pairs.map(function (p) { return [p[0].s, p[1].s]; });
+        if (kindCnt(bp) <= 2) { ms = bp; sit = best.bye ? best.bye.s : null; }
+        else if (pa.length > 1) return pairRound(pairRound(pa, [], depth + 1), ga, depth + 1);
+      }
+      var nx = [], made = [];
       for (var mi = 0; mi < ms.length; mi++) {
         var m = mkMatch({ round: lb2Rounds.length, stage: 'lb2', s1: ms[mi][0], s2: ms[mi][1] });
-        out.push(m); made.push(m); nx.push(side(null, m.id, 'w')); lastLb2 = m;
+        srcById[m.id] = m; made.push(m); nx.push(side(null, m.id, 'w')); lastLb2 = m;
       }
-      if (sit) nx.push(sit);
-      if (made.length) lb2Rounds.push(made);
+      if (sit) nx.push(sit); // 奇数末位轮空带入下一轮（档位口诀④）
+      var disp = isPalSig(made) ? made : arrangePalindromic(made, sigKey);
+      if (disp.length) { lb2Rounds.push(disp); disp.forEach(function (m) { out.push(m); }); }
       return nx;
     }
     /* 入口（分档） */
