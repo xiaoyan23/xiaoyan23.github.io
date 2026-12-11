@@ -2691,15 +2691,11 @@ var FT = (function () {
           else if (r.w >= needW || (N != null && rank <= N)) s = { cls: 'ok', txt: '已晋级' };
           else s = { cls: 'draft', txt: '已淘汰' }; // 结束态未晋级即淘汰（无「进行中」）
         } else {
-          var worstRank = 1, bestRank = 1; // 同分保守：worst 计入、best 不计
-          rows.forEach(function (o) {
-            if (o.tid === r.tid) return;
-            if (bestV(o) >= val(r)) worstRank++;
-            if (val(o) > bestV(r)) bestRank++;
-          });
-          if (r.l >= needL || (N != null && bestRank > N)) s = { cls: 'draft', txt: '已淘汰' };
-          else if (N == null ? (r.w >= needW) : (worstRank <= N && r.l + rem(r) < needL)) s = { cls: 'ok', txt: '已晋级' };
-          else s = { cls: '', txt: '' }; // 未定 = 不打徽章
+          // 未结束（用户定稿）：按原始设定阈值——满几胜立即「已晋级」、满几败立即「已淘汰」；
+          // 名次冲突留到结束时由上面的 done 分支按名次兜底纠正（如3名额4个满胜，第4名结束时判淘汰）
+          if (r.l >= needL) s = { cls: 'draft', txt: '已淘汰' };
+          else if (r.w >= needW) s = { cls: 'ok', txt: '已晋级' };
+          else s = { cls: '', txt: '' }; // 未到阈值 = 不打徽章
         }
         out[r.tid] = s;
       });
