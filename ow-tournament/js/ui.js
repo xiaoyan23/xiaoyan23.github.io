@@ -812,6 +812,10 @@ var UI = (function () {
   /* ================= 赛事列表 ================= */
   /* ================= 关于 / 更新日志 ================= */
   var CHANGELOG = [
+    { v: 'Beta V1.0.20.185', date: '2026-12-12', cur: true, items: [
+      '附加赛改为「上一个或几个阶段的共同附加赛」：任何下游阶段的配额条目可指名链上任意前面阶段（取数/校验本就支持），本次补齐渲染——跨代区带收集遍历所有下游消费者的条目，被指名的每个上游榜上画出对应黄线/黄区（与晋级绿线叠加共存），例：第一阶段7~10名 + 第二阶段7~12名共同追逐',
+      '交叉淘汰赛第一阶段完整分组名次可被下游识别：crossover 作为来源时按条目分流——指名组内名次的条目走第一阶段虚拟子阶段的真实分组榜（crossP1GroupRows），「交叉淘汰赛·A组 第4名」逐位标注与名次追溯恢复、附加赛取「小组4~6名」等非出线队正常取到；出线条目仍走出线池（现状不变），未结束阶段如实标估算'
+    ] },
     { v: 'Beta V1.0.19.176', date: '2026-12-10', cur: true, items: [
       '特殊瑞士轮与分级挑战赛支持分组：小组数可配、组内独立闭环（配对/几胜几败/轮空计胜/阶梯链与双败级联全部组内），晋级线=每组前N，整体名次按名次位与组序交错；单组行为与旧版逐字节一致',
       '分级挑战赛改为对阵图渲染（与单败/双败/三败同路）：胜者组阶梯链纵向列 + 双败模式败者组/让命总决赛盒，草稿预览与 PNG 导出同步生效',
@@ -1581,7 +1585,7 @@ var UI = (function () {
       '<a class="about-link" href="https://b23.tv/B35VmGK" target="_blank" rel="noopener">【小严23的个人空间-哔哩哔哩】 https://b23.tv/B35VmGK</a>' +
       '</section>' +
       '<section class="panel">' +
-      '<h2>更新日志 <span class="dim">当前版本 Beta V1.0.19.176（Beta 公测阶段）</span></h2>' +
+      '<h2>更新日志 <span class="dim">当前版本 Beta V1.0.20.185（Beta 公测阶段）</span></h2>' +
       '<div class="log">' + log + '</div>' +
       '</section>' +
       '</main>';
@@ -4770,6 +4774,53 @@ var UI = (function () {
     return null;
   }
 
+  /* 隔代消费者区带收集（问题1 / 设计总纲 §4 渲染侧）：遍历 nodeSeq 中本阶段之后的全部下游节点
+     （阶段 + 块，块含 blk.src 与各子阶段 src），收集条目里指名本阶段（sid === st.id）的：
+       · rankRange / perGroupRange → 附加赛区带（多消费者叠加：区间取并集 min from / max to）；
+       · topN / perGroupTopN → 晋级区带（仅在紧邻消费没给出 cut 时兜底，紧邻优先）。
+     此前只看紧邻下一节点 →「第一阶段 → 淘汰赛 → 附加赛」里附加赛直接指名第一阶段的隔代条目
+     永远看不到，第一阶段榜上黄线/黄区整条缺失（附加赛不只是上一个阶段的附加赛，
+     是上一个或几个阶段的附加赛——见设计总纲）。取数侧 Stage.quotaEntries/computeQuota 本就按
+     条目 sid 定位任意上游阶段，本函数让渲染与取数两头一致。 */
+  function downstreamQualZones(t, st) {
+    if (!t || !st) return null;
+    var seq = null;
+    try { seq = Stage.nodeSeq(t); } catch (e) { return null; }
+    if (!seq || !seq.length) return null;
+    var pos = -1;
+    for (var i = 0; i < seq.length; i++) {
+      var n = seq[i];
+      if (n.type === 'stage' ? n.st === st : (n.stages || []).indexOf(st) >= 0) { pos = i; break; }
+    }
+    if (pos < 0) return null;
+    var zf0 = 0, zt0 = 0, anyZ = false, cut = null;
+    function scanSrc(src) {
+      if (!src || src.mode !== 'quota' || !Array.isArray(src.items)) return;
+      for (var k = 0; k < src.items.length; k++) {
+        var it = src.items[k] || {};
+        if (it.sid !== st.id) continue;
+        if (it.mode === 'rankRange' || it.mode === 'perGroupRange') {
+          var zf = Math.max(1, parseInt(it.from, 10) || 3);
+          var zt = Math.max(zf, parseInt(it.to, 10) || zf);
+          if (!anyZ) { zf0 = zf; zt0 = zt; anyZ = true; }
+          else { if (zf < zf0) zf0 = zf; if (zt > zt0) zt0 = zt; }
+        } else if (!cut && (it.mode === 'topN' || it.mode === 'perGroupTopN')) {
+          var kn = Math.max(1, parseInt(it.n, 10) || 4);
+          cut = it.mode === 'perGroupTopN' ? { mode: 'perGroup', k: kn } : { mode: 'topN', n: kn };
+        }
+      }
+    }
+    for (var j = pos + 1; j < seq.length; j++) {
+      var nd = seq[j];
+      if (nd.type === 'block') {
+        scanSrc(nd.blk && nd.blk.src);
+        (nd.stages || []).forEach(function (s2) { if (s2) scanSrc(s2.src); });
+      } else if (nd.st) scanSrc(nd.st.src);
+    }
+    if (!anyZ && !cut) return null;
+    return { pi: anyZ ? { from: zf0, to: zt0 } : null, cut: cut };
+  }
+
   function qualInfo(t, st) {
     /* 交叉淘汰赛·第一阶段榜单（虚拟子阶段，不在 t.stages 里）：
        晋级线 = 每组前 K（cross.cutK，单池即总榜前 K），与 perGroup 切线同口径渲染；
@@ -4921,6 +4972,17 @@ var UI = (function () {
       var piX = Math.max(1, parseInt(src.pi, 10) || 1);
       cut = isGroupedStage(st) ? { mode: 'perGroup', k: piX } : { mode: 'topN', n: piX };
     }
+    /* 隔代消费者区带叠加（问题1）：下游所有指名本阶段的区间条目 → 黄区并集；
+       紧邻消费没给出晋级线时，下游指名本阶段的前N条目兜底（紧邻优先，逐字保留既有口径）。 */
+    try {
+      var dzQ = downstreamQualZones(t, st);
+      if (dzQ) {
+        if (dzQ.pi) playin = playin
+          ? { from: Math.min(playin.from, dzQ.pi.from), to: Math.max(playin.to, dzQ.pi.to) }
+          : dzQ.pi;
+        if (!cut && dzQ.cut) cut = dzQ.cut;
+      }
+    } catch (eDZ) { /* 区带收集失败不影响既有渲染 */ }
     var bye = (cut && consumer) ? calcBye(t, st, consumer) : null;
     return { cut: cut, playin: playin, bye: bye, consumer: consumer };
   }
