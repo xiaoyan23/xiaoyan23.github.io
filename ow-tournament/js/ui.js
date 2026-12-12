@@ -814,7 +814,8 @@ var UI = (function () {
   var CHANGELOG = [
     { v: 'Beta V1.0.20.185', date: '2026-12-12', cur: true, items: [
       '附加赛改为「上一个或几个阶段的共同附加赛」：任何下游阶段的配额条目可指名链上任意前面阶段（取数/校验本就支持），本次补齐渲染——跨代区带收集遍历所有下游消费者的条目，被指名的每个上游榜上画出对应黄线/黄区（与晋级绿线叠加共存），例：第一阶段7~10名 + 第二阶段7~12名共同追逐',
-      '交叉淘汰赛第一阶段完整分组名次可被下游识别：crossover 作为来源时按条目分流——指名组内名次的条目走第一阶段虚拟子阶段的真实分组榜（crossP1GroupRows），「交叉淘汰赛·A组 第4名」逐位标注与名次追溯恢复、附加赛取「小组4~6名」等非出线队正常取到；出线条目仍走出线池（现状不变），未结束阶段如实标估算'
+      '交叉淘汰赛第一阶段完整分组名次可被下游识别：crossover 作为来源时按条目分流——指名组内名次的条目走第一阶段虚拟子阶段的真实分组榜（crossP1GroupRows），「交叉淘汰赛·A组 第4名」逐位标注与名次追溯恢复、附加赛取「小组4~6名」等非出线队正常取到；出线条目仍走出线池（现状不变），未结束阶段如实标估算',
+      '淘汰赛方框侧序优化（纯显示层）：混源方框中掉得更晚/组别更高的一侧排上行（报告框、对阵图、预览、录入弹窗同序）——组序 胜者组<一败组<二败组、同组轮次越深越在上；总决赛与三败败决例外天然符合；结构数据零变化（s1/s2、晋级路线、审计签名逐字节），录入提交改按 data-raw 属性读值杜绝翻转错位'
     ] },
     { v: 'Beta V1.0.19.176', date: '2026-12-10', cur: true, items: [
       '特殊瑞士轮与分级挑战赛支持分组：小组数可配、组内独立闭环（配对/几胜几败/轮空计胜/阶梯链与双败级联全部组内），晋级线=每组前N，整体名次按名次位与组序交错；单组行为与旧版逐字节一致',
@@ -3783,6 +3784,7 @@ var UI = (function () {
       tab: tab === 'maps' ? 'maps' : 'raw',
       a: sideDisp(st, m, 1),
       b: sideDisp(st, m, 2),
+      ord: boxSides(st, m), // 显示侧序（与方框/报告框一致）；a/b、rawA/rawB 仍是数据侧
       handicap: m.handicap || 0, // 让分场：录入按原始盘分，提交时并入大分（m.handicap 仅作标记）
       rawA: m.status === 'done' && m.sa != null ? String(m.sa - (m.handicap || 0))
         : (m.handicap ? String(m.handicap) : ''), // 未开打 → 预填让分初值 1:0
@@ -3803,7 +3805,8 @@ var UI = (function () {
 
   function scoreTitle() {
     var d = scoreDraft;
-    return esc(d.a) + ' <span class="sc-vs">VS</span> ' + esc(d.b) +
+    var fl = d.ord && d.ord[0] === 2; // 显示序翻转：弹窗首位 = 方框上行侧
+    return esc(fl ? d.b : d.a) + ' <span class="sc-vs">VS</span> ' + esc(fl ? d.a : d.b) +
       ' <span class="dim">· ' + esc(fmtLabel(CS)) + '</span>';
   }
 
@@ -3844,20 +3847,23 @@ var UI = (function () {
     var st = CS;
     var elim = isElimType(st);
     var der = scoreDerived();
+    /* 显示侧序（boxSides）：弹窗行序与方框一致 —— 首行/左侧 = 方框上行侧；
+     * 输入仍按数据侧绑定（data-raw / data-mapside → rawA/rawB → sa/sb），提交不随显示序变化 */
+    var fl = d.ord && d.ord[0] === 2;
+    function dside(i) { var ds = fl ? 1 - i : i; return { ds: ds, nm: ds === 0 ? d.a : d.b }; }
     var main;
     if (d.tab === 'maps') {
       var head = d.maps.map(function (p, i) { return '<th>第 ' + (i + 1) + ' 组</th>'; }).join('');
-      var rowA = d.maps.map(function (p, i) {
-        return '<td><input class="scinp" data-mapi="' + i + '" data-mapside="0" value="' + esc(p[0]) + '" aria-label="第' + (i + 1) + '组A比分"></td>';
-      }).join('');
-      var rowB = d.maps.map(function (p, i) {
-        return '<td><input class="scinp" data-mapi="' + i + '" data-mapside="1" value="' + esc(p[1]) + '" aria-label="第' + (i + 1) + '组B比分"></td>';
-      }).join('');
+      var rowOf = function (i) {
+        var sd = dside(i);
+        var cells = d.maps.map(function (p, k) {
+          return '<td><input class="scinp" data-mapi="' + k + '" data-mapside="' + sd.ds + '" value="' + esc(p[sd.ds]) + '" aria-label="第' + (k + 1) + '组' + esc(sd.nm) + '比分"></td>';
+        }).join('');
+        return '<tr><td class="scg-name">' + esc(sd.nm) + '</td>' + cells + '<td class="scg-act"></td></tr>';
+      };
       main = '<div class="scgrid-wrap"><table class="scgrid">' +
         '<thead><tr><th class="scg-name">选手</th>' + head + '<th class="scg-act"></th></tr></thead>' +
-        '<tbody>' +
-        '<tr><td class="scg-name">' + esc(d.a) + '</td>' + rowA + '<td class="scg-act"></td></tr>' +
-        '<tr><td class="scg-name">' + esc(d.b) + '</td>' + rowB + '<td class="scg-act"></td></tr>' +
+        '<tbody>' + rowOf(0) + rowOf(1) +
         '</tbody></table></div>' +
         '<div class="scmap-acts">' +
         '<button class="btn-mini" data-act="sc-col" data-dir="1">＋ 加一组</button>' +
@@ -3865,23 +3871,24 @@ var UI = (function () {
         '<span class="hint-inline">大分 = 赢组数' + (der ? ' → ' + der.sa + ':' + der.sb : '') +
         '；盘分合计进入同分规则</span></div>';
     } else {
-      main = '<div class="scraw">' +
-        '<div class="scraw-side"><span class="scname">' + esc(d.a) + '</span>' +
-        '<input class="inp scnum" data-raw="0" type="number" min="0" max="99" value="' + esc(d.rawA) + '" aria-label="' + esc(d.a) + '比分"></div>' +
-        '<span class="sc-colon">:</span>' +
-        '<div class="scraw-side"><span class="scname">' + esc(d.b) + '</span>' +
-        '<input class="inp scnum" data-raw="1" type="number" min="0" max="99" value="' + esc(d.rawB) + '" aria-label="' + esc(d.b) + '比分"></div>' +
-        '</div>';
+      var sOf = function (i) {
+        var sd = dside(i);
+        return '<div class="scraw-side"><span class="scname">' + esc(sd.nm) + '</span>' +
+          '<input class="inp scnum" data-raw="' + sd.ds + '" type="number" min="0" max="99" value="' + esc(sd.ds === 0 ? d.rawA : d.rawB) + '" aria-label="' + esc(sd.nm) + '比分"></div>';
+      };
+      main = '<div class="scraw">' + sOf(0) + '<span class="sc-colon">:</span>' + sOf(1) + '</div>';
     }
-    // 确认胜者（推导高亮；原始比分模式下可点击快速定胜负）
-    var wa = der && der.sa > der.sb, wb = der && der.sb > der.sa;
+    // 确认胜者（推导高亮；原始比分模式下可点击快速定胜负）——药丸顺序随显示侧序
+    var iT = dside(0), iB = dside(1);
+    var wa = der && (iT.ds === 0 ? der.sa > der.sb : der.sb > der.sa);
+    var wb = der && (iB.ds === 0 ? der.sa > der.sb : der.sb > der.sa);
     var draw = der && der.sa === der.sb;
     var interactive = d.tab === 'raw';
     var win = '<div class="scwin"><div class="scwin-title">确认胜者</div><div class="scpills">' +
-      '<button class="scpill' + (wa ? ' on' : '') + '" data-act="sc-win" data-w="0"' + (interactive ? '' : ' disabled') + '>' + esc(d.a) + '</button>' +
+      '<button class="scpill' + (wa ? ' on' : '') + '" data-act="sc-win" data-w="' + iT.ds + '"' + (interactive ? '' : ' disabled') + '>' + esc(iT.nm) + '</button>' +
       '<button class="scpill' + (draw ? ' on' : '') + '" data-act="sc-win" data-w="d"' +
       (interactive && !elim ? '' : ' disabled') + '>-- 平 --</button>' +
-      '<button class="scpill' + (wb ? ' on' : '') + '" data-act="sc-win" data-w="1"' + (interactive ? '' : ' disabled') + '>' + esc(d.b) + '</button>' +
+      '<button class="scpill' + (wb ? ' on' : '') + '" data-act="sc-win" data-w="' + iB.ds + '"' + (interactive ? '' : ' disabled') + '>' + esc(iB.nm) + '</button>' +
       '</div>' +
       '<div class="scwin-hint">' + scoreHint(der) + '</div></div>';
     var tabs = '<div class="sctabs">' +
@@ -3928,8 +3935,13 @@ var UI = (function () {
     // 从弹窗 DOM 同步最新输入（程序化赋值不触发 change）
     var body = $('modalBody');
     if (d.tab === 'raw') {
+      // 按 data-raw 绑定数据侧（显示序可翻转，DOM 位置 ≠ 数据侧；提交恒按原数据 sa/sb）
       var rins = body.querySelectorAll('.scnum');
-      if (rins.length >= 2) { d.rawA = rins[0].value; d.rawB = rins[1].value; }
+      Array.prototype.forEach.call(rins, function (inp) {
+        var rs = inp.getAttribute('data-raw');
+        if (rs === '0') d.rawA = inp.value;
+        else if (rs === '1') d.rawB = inp.value;
+      });
     } else {
       Array.prototype.forEach.call(body.querySelectorAll('.scinp[data-mapi]'), function (cell) {
         var mi = parseInt(cell.getAttribute('data-mapi'), 10);
@@ -4472,7 +4484,10 @@ var UI = (function () {
 
   function mrow(t, st, m) {
     var cls = 'mrow st-' + m.status;
-    var n1 = sideDisp(st, m, 1), n2 = sideDisp(st, m, 2);
+    /* 显示侧序（boxSides）：混源掉落框走得更远的一侧排前（横排=左/首位）；只换显示，数据侧不变 */
+    var ord = boxSides(st, m), f1 = ord[0], f2 = ord[1];
+    var n1 = sideDisp(st, m, f1), n2 = sideDisp(st, m, f2);
+    var sc1 = f1 === 1 ? m.sa : m.sb, sc2 = f2 === 1 ? m.sa : m.sb;
     var score = '', act = '';
 
     if (m.status === 'pending') {
@@ -4483,10 +4498,10 @@ var UI = (function () {
     } else if (m.status === 'bye') {
       score = '<span class="vs">轮空</span>';
     } else if (m.status === 'done') {
-      // 胜方比分绿色、负方暗白（V0.30.1）
-      var s1c = m.sa > m.sb ? ' win' : (m.sa < m.sb ? ' lose' : '');
-      var s2c = m.sb > m.sa ? ' win' : (m.sb < m.sa ? ' lose' : '');
-      score = '<span class="sc' + s1c + '">' + m.sa + '</span><span class="vs">:</span><span class="sc' + s2c + '">' + m.sb + '</span>' +
+      // 胜方比分绿色、负方暗白（V0.30.1）；比分随显示侧序换位（sc1=sc_首位侧）
+      var s1c = sc1 > sc2 ? ' win' : (sc1 < sc2 ? ' lose' : '');
+      var s2c = sc2 > sc1 ? ' win' : (sc2 < sc1 ? ' lose' : '');
+      score = '<span class="sc' + s1c + '">' + sc1 + '</span><span class="vs">:</span><span class="sc' + s2c + '">' + sc2 + '</span>' +
         (m.handicap ? ' <span class="dim" title="胜者组冠军大分 1:0 起步（比分已含让 1）">（让1）</span>' : '');
       act = '<button class="btn-mini" data-act="score" title="修改比分">✎ 改</button>';
     } else { // ready
@@ -4494,13 +4509,13 @@ var UI = (function () {
         (m.handicap ? ' <span class="dim" title="胜者组冠军大分 1:0 起步">（让1）</span>' : '');
       act = '<button class="btn-mini ok" data-act="score" title="录入比分">✓ 录入</button>';
     }
-    var w1 = isWinner(m, 1) ? ' win' : '';
-    var w2 = isWinner(m, 2) ? ' win' : '';
+    var w1 = isWinner(m, f1) ? ' win' : '';
+    var w2 = isWinner(m, f2) ? ' win' : '';
     if ((st.type === 'rr' || st.type === 'swiss' || st.type === 'swissko') && (m.status === 'ready' || m.status === 'done')) {
       act += '<button class="btn-mini" data-act="score" data-mode="maps" title="每盘明细（自动算大分）">盘</button>';
     }
-    var t1id = (m.status === 'ready' || m.status === 'done' || m.status === 'bye') ? m.t1 : null;
-    var t2id = (m.status === 'ready' || m.status === 'done' || m.status === 'bye') ? m.t2 : null;
+    var t1id = (m.status === 'ready' || m.status === 'done' || m.status === 'bye') ? (f1 === 1 ? m.t1 : m.t2) : null;
+    var t2id = (m.status === 'ready' || m.status === 'done' || m.status === 'bye') ? (f2 === 1 ? m.t1 : m.t2) : null;
     // 特殊瑞士轮：队名后挂 W-L；已定（晋级/淘汰）再挂状态 badge（进行中不重复标注）
     var sko = st.type === 'swissko' ? swisskoRecMap(st) : null;
     function skoHTML(tid) {
@@ -4511,9 +4526,9 @@ var UI = (function () {
       return out;
     }
     return '<div class="' + cls + '" data-mid="' + m.id + '">' +
-      '<span class="tn a' + w1 + '"' + (t1id ? ' data-act="team-card" data-tid="' + t1id + '"' : '') + '>' + esc(n1) + skoHTML(m.t1) + '</span>' +
+      '<span class="tn a' + w1 + '"' + (t1id ? ' data-act="team-card" data-tid="' + t1id + '"' : '') + '>' + esc(n1) + skoHTML(t1id) + '</span>' +
       '<span class="score">' + (m.stage === 'tiebreak' ? '<span class="dim" title="同分加赛">〔同分加赛〕</span>' : '') + score + '</span>' +
-      '<span class="tn b' + w2 + '"' + (t2id ? ' data-act="team-card" data-tid="' + t2id + '"' : '') + '>' + esc(n2) + skoHTML(m.t2) + '</span>' +
+      '<span class="tn b' + w2 + '"' + (t2id ? ' data-act="team-card" data-tid="' + t2id + '"' : '') + '>' + esc(n2) + skoHTML(t2id) + '</span>' +
       '<span class="mact">' + act + '</span></div>';
   }
 
@@ -5798,6 +5813,36 @@ var UI = (function () {
   }
   function isPassMatch(st, m) { return !!m && (sideNever(st, m.s1, 0) || sideNever(st, m.s2, 0)); }
 
+  /* ---------- 混源方框显示侧序（boxSides，纯显示层） ----------
+   * 双败/三败（含分级挑战赛双败尾段）的报告框/方框中，两侧来自不同上游时：
+   * 按来源场次 (组序, 轮次深浅) 排 —— 组序 wb=0 < lb1/lb=1 < lf/lb2=2 < gf/gf2/3rd=3
+   * （越「高组」越靠上）；同组内轮次越深（掉下得越晚）越靠上（WB R2 败者 > WB R1 败者）。
+   * 任一侧无 fm（直入/轮空占位）或同源同轮 → 保持现状顺序；非淘汰阶段（rr/swiss/名次战）不参与。
+   * 只交换显示取侧（mrow / mbox / 录入弹窗行序），结构数据 s1/s2/t1/t2 与录入提交不变。 */
+  var BOX_GRP = { wb: 0, lb: 1, lb1: 1, lf: 2, lb2: 2, gf: 3, gf2: 3, '3rd': 3 };
+  function boxSrcKey(st, s) {
+    if (!s || !s.fm) return null;
+    var src = FT.findMatch(st, s.fm), g = 0;
+    while (src && isPassMatch(st, src) && g++ < 12) { // 穿透隐藏的轮空/空轮直通场
+      var realS = sideNever(st, src.s1, 0) ? src.s2 : src.s1;
+      if (!realS || realS.tid || !realS.fm) return null;
+      src = FT.findMatch(st, realS.fm);
+    }
+    if (!src) return null;
+    var gr = BOX_GRP[src.stage];
+    if (gr === undefined) return null;
+    return { g: gr, r: src.round || 0 };
+  }
+  /* 返回 [上行侧, 下行侧]（侧号 1/2 = m.s1/s2；mrow 等横排场景 = [前, 后]） */
+  function boxSides(st, m) {
+    if (!m || !st) return [1, 2];
+    var a = boxSrcKey(st, m.s1), b = boxSrcKey(st, m.s2);
+    if (!a || !b) return [1, 2];
+    if (a.g !== b.g) return a.g < b.g ? [1, 2] : [2, 1];
+    if (a.r !== b.r) return a.r > b.r ? [1, 2] : [2, 1];
+    return [1, 2];
+  }
+
   function roundsOf(st, grp, gi) {
     var by = {};
     st.matches.forEach(function (m) {
@@ -5855,6 +5900,8 @@ var UI = (function () {
 
   function mbox(t, st, m) {
     var cls = 'mtch st-' + m.status;
+    /* 显示侧序（boxSides）：混源掉落框走得更远的一侧在上行；只换显示取侧，结构数据不动 */
+    var ord = boxSides(st, m);
     var inner;
     if (m.status === 'pending' || m.status === 'skipped') {
       var mk = seatMarkOn(st);
@@ -5871,7 +5918,7 @@ var UI = (function () {
           esc(sideDisp(st, m, which)) + '</span>' +
           (seat || wbye ? '<span class="byetag">轮空</span>' : '') + '</div>';
       }
-      inner = pendHalf(1) + pendHalf(2);
+      inner = pendHalf(ord[0]) + pendHalf(ord[1]);
       if (m.status === 'skipped') inner = '<div class="mh dim"><span class="tn">' +
         (m.ee === 'in' ? '已出线，跳过' : m.ee === 'out' ? '已出局，跳过' : '不适用') + '</span></div>';
     } else if (m.status === 'bye') {
@@ -5879,7 +5926,7 @@ var UI = (function () {
       inner = (m.t1 ? halfHTML(t, st, m, 1) : halfHTML(t, st, m, 2)) +
         '<div class="mh bye"><span class="tn">轮空晋级</span></div>';
     } else {
-      inner = halfHTML(t, st, m, 1) + halfHTML(t, st, m, 2);
+      inner = halfHTML(t, st, m, ord[0]) + halfHTML(t, st, m, ord[1]);
     }
     var tag = '';
     if (m.stage === 'gf' || m.stage === 'lf') {
