@@ -815,7 +815,8 @@ var UI = (function () {
     { v: 'Beta V1.0.20.185', date: '2026-12-12', cur: true, items: [
       '附加赛改为「上一个或几个阶段的共同附加赛」：任何下游阶段的配额条目可指名链上任意前面阶段（取数/校验本就支持），本次补齐渲染——跨代区带收集遍历所有下游消费者的条目，被指名的每个上游榜上画出对应黄线/黄区（与晋级绿线叠加共存），例：第一阶段7~10名 + 第二阶段7~12名共同追逐',
       '交叉淘汰赛第一阶段完整分组名次可被下游识别：crossover 作为来源时按条目分流——指名组内名次的条目走第一阶段虚拟子阶段的真实分组榜（crossP1GroupRows），「交叉淘汰赛·A组 第4名」逐位标注与名次追溯恢复、附加赛取「小组4~6名」等非出线队正常取到；出线条目仍走出线池（现状不变），未结束阶段如实标估算',
-      '淘汰赛方框侧序优化（纯显示层）：混源方框中掉得更晚/组别更高的一侧排上行（报告框、对阵图、预览、录入弹窗同序）——组序 胜者组<一败组<二败组、同组轮次越深越在上；总决赛与三败败决例外天然符合；结构数据零变化（s1/s2、晋级路线、审计签名逐字节），录入提交改按 data-raw 属性读值杜绝翻转错位'
+      '淘汰赛方框侧序优化（纯显示层）：混源方框中掉得更晚/组别更高的一侧排上行（报告框、对阵图、预览、录入弹窗同序）——组序 胜者组<一败组<二败组、同组轮次越深越在上；总决赛与三败败决例外天然符合；结构数据零变化（s1/s2、晋级路线、审计签名逐字节），录入提交改按 data-raw 属性读值杜绝翻转错位',
+      '特殊瑞士轮榜四修复：①新增 swisskoLocks 冻结推演（阈值即停算、追赶者胜场上界 min(w+rem,needW)、负场同理、负场第二键、轮空按一胜守恒）——根治"全表黄"（区间近似把2-1队算到4胜、最坏全撑进附加赛区）与局中锁定偏晚；②轮空跨代收集（跳过附加赛取第一个淘汰型消费方）——CDH 3-0 第三轮即亮蓝；③徽章缓存指纹携带 cut 签名——先开榜后配下游时状态同屏纠正（rank7 附加赛区正确显示已淘汰）；④普通瑞士轮打满轮次无冻结、现口径零变化'
     ] },
     { v: 'Beta V1.0.19.176', date: '2026-12-10', cur: true, items: [
       '特殊瑞士轮与分级挑战赛支持分组：小组数可配、组内独立闭环（配对/几胜几败/轮空计胜/阶梯链与双败级联全部组内），晋级线=每组前N，整体名次按名次位与组序交错；单组行为与旧版逐字节一致',
@@ -4476,7 +4477,11 @@ var UI = (function () {
     for (var i = 0; i < ms.length; i++) {
       fpn += (ms[i].sa || 0) * 7 + (ms[i].sb || 0) * 13 + (ms[i].status === 'done' ? 1 : 0);
     }
-    var fp = st.id + '|' + (st.status || '') + '|' + ms.length + '|' + fpn;
+    /* fp 必须带 cut 签名：切线来自下游拓扑（下游阶段创建/改条目不改本阶段比分），
+       旧版只看比分指纹 → 「先开榜后建淘汰赛」的榜缓存住 cut=null 的阈值口径徽章
+       （第7名 3-2 显示已晋级），改分前一直不刷新（问题4 真机根因）。 */
+    var fp = st.id + '|' + (st.status || '') + '|' + ms.length + '|' + fpn + '|cut:' +
+      (cut ? cut.mode + ':' + (cut.n != null ? cut.n : (cut.k != null ? cut.k : '')) : '-');
     if (_skoSF.fp !== fp) { _skoSF.fp = fp; _skoSF.map = FT.swisskoStates(st, cut); }
     var s = _skoSF.map && _skoSF.map[r.tid];
     return s || { cls: 'run', txt: '' };
@@ -4998,8 +5003,38 @@ var UI = (function () {
         if (!cut && dzQ.cut) cut = dzQ.cut;
       }
     } catch (eDZ) { /* 区带收集失败不影响既有渲染 */ }
+    /* 轮空跨代收集（问题1③ / 与黄区同口径）：紧邻消费方没有轮空（附加赛无轮空、
+       消费方不是淘汰型、块后直通消费未走到淘汰赛）时，向后遍历 nodeSeq 找第一个淘汰型
+       消费方（跳过附加赛 kind='playin' 与附加赛块）解析轮空 —— 晋级/轮空/黄区三者同口径，
+       非紧邻下游淘汰赛的轮空不再丢失（CDH 前排轮空蓝）。 */
     var bye = (cut && consumer) ? calcBye(t, st, consumer) : null;
+    if (!bye) {
+      try {
+        var seqB = Stage.nodeSeq(t), posB = -1;
+        for (var ib = 0; ib < seqB.length; ib++) {
+          var nb = seqB[ib];
+          if (nb.type === 'stage' ? nb.st === st : (nb.stages || []).indexOf(st) >= 0) { posB = ib; break; }
+        }
+        if (posB >= 0) {
+          for (var jb = posB + 1; jb < seqB.length && !bye; jb++) {
+            var ndb = seqB[jb];
+            if (ndb.type === 'block') {
+              if (ndb.blk && ndb.blk.kind === 'playin') continue; // 附加赛大阶段自身无轮空
+              var subsB2 = ndb.stages || [];
+              for (var cb = 0; cb < subsB2.length && !bye; cb++) bye = byeFromCand(t, st, subsB2[cb]);
+            } else if (ndb.st) bye = byeFromCand(t, st, ndb.st);
+          }
+        }
+      } catch (eB) { /* 跨代轮空收集失败不影响既有渲染 */ }
+    }
     return { cut: cut, playin: playin, bye: bye, consumer: consumer };
+  }
+
+  /* 跨代轮空候选：淘汰型（single/double/triple/crossover）且非附加赛 → calcBye，否则 null */
+  function byeFromCand(t, st, sB) {
+    if (!sB || sB.kind === 'playin') return null;
+    if (sB.type !== 'single' && sB.type !== 'double' && sB.type !== 'triple' && sB.type !== 'crossover') return null;
+    try { return calcBye(t, st, sB) || null; } catch (eC) { return null; }
   }
 
   /* 轮空/败者组开局（qualInfo 共用口径）：consumer = 下游消费阶段。
