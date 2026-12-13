@@ -1191,7 +1191,7 @@ var Stage = (function () {
           FT.genLadder(gt, st.config).matches.forEach(function (m) { m.group = gi; allL.push(m); });
         });
         st.matches = allL;
-        FT.resolve(allL);
+        FT.resolve(allL, null);
       } else {
         st.groups = null;
         st.matches = FT.genLadder(st.teamIds, st.config).matches;
@@ -1227,7 +1227,7 @@ var Stage = (function () {
           r.matches.forEach(function (m) { m.group = gi; allM.push(m); });
         });
         st.matches = allM;
-        FT.resolve(allM);
+        FT.resolve(allM, null);
       } else {
         st.groups = null;
         var sl = buildSlots(t, st);
@@ -1236,6 +1236,13 @@ var Stage = (function () {
       }
     } else {
       throw new Error('未知赛制：' + st.type);
+    }
+    /* 跨组精确排名（总名次1~4）：分组建好后一次性生成（exactCross 关 = 零场次 = 零影响）；
+       席位是符号来源 {gr,r}，组完赛前保持 pending，组完赛后由 resolve 解析出队 */
+    if (FT.crossWant(st).length) {
+      var cxMs = FT.buildCrossMatches(st);
+      for (var ciX = 0; ciX < cxMs.length; ciX++) st.matches.push(cxMs[ciX]);
+      FT.resolve(st.matches, st);
     }
     st.status = 'active';
     if (FT.stageDone(st)) st.status = 'done';
@@ -1361,7 +1368,7 @@ var Stage = (function () {
       reworkSwissKO(st.type === 'crossover' ? p1S : st, m.round, m.group);
       if (p1S) FT.crossSyncP1(st, p1S);
     }
-    FT.resolve(st.matches);
+    FT.resolve(st.matches, st);
     postSubmitScan(t, st);
     afterChange(st);
     return m;
@@ -1372,7 +1379,7 @@ var Stage = (function () {
     var inG = function (x) { return gi === undefined || x.group == gi; };
     var maxR = -1;
     st.matches.forEach(function (x) { if (inG(x) && x.round > maxR) maxR = x.round; });
-    if (round >= maxR) { FT.resolve(st.matches); return; }
+    if (round >= maxR) { FT.resolve(st.matches, st); return; }
     var lost = st.matches.some(function (x) { return inG(x) && x.round > round && x.status === 'done'; });
     st.matches = st.matches.filter(function (x) { return !(inG(x) && x.round > round); });
     // 删除了后续轮次 = 时间线重写 → 该组的下一轮预览计划作废（不带入重排，避免残留错误配对）
@@ -1468,7 +1475,7 @@ var Stage = (function () {
     } else if (st.type === 'rr' && st.config && st.config.tiebreak &&
       typeof st.config.tiebreak === 'object' && !Array.isArray(st.config.tiebreak) &&
       st.config.tiebreak.on) {
-      if (FT.rrTiebreakScan(st, advCut(t, st))) FT.resolve(st.matches);
+      if (FT.rrTiebreakScan(st, advCut(t, st))) FT.resolve(st.matches, st);
     }
   }
 
@@ -1482,7 +1489,7 @@ var Stage = (function () {
       var p1 = FT.crossP1(st);
       if (FT.rrTiebreakScan(p1, { mode: 'topN', n: cutKOf(st) })) {
         FT.crossSyncP1(st, p1);
-        FT.resolve(st.matches);
+        FT.resolve(st.matches, st);
       }
     }
     var p1Done = FT.crossPhase1Done(st);
@@ -1525,7 +1532,7 @@ var Stage = (function () {
     if (sl) cfg.slots = sl;
     var r = genFn(field, cfg);
     st.matches = st.matches.concat(r.matches);
-    FT.resolve(st.matches);
+    FT.resolve(st.matches, st);
     return true;
   }
 
@@ -1619,7 +1626,7 @@ var Stage = (function () {
     if ((st.type === 'rr' || st.type === 'swiss' || st.type === 'swissko' || p1C2) && st.manualOrder) st.manualOrder = null;
     if (st.type === 'rr' || st.type === 'swiss' || st.type === 'swissko' || p1C2) {
       m.sa = null; m.sb = null; m.status = 'pending';
-      FT.resolve(st.matches);
+      FT.resolve(st.matches, st);
       // 瑞士轮撤销后需重排该组后续轮；特殊瑞士轮撤销 → 删除其后轮次，待本轮完赛重新生成
       var isSwC = st.type === 'crossover' ? p1C2.type === 'swiss' : st.type === 'swiss';
       var isSkoC = st.type === 'crossover' ? p1C2.type === 'swissko' : st.type === 'swissko';
@@ -1629,7 +1636,7 @@ var Stage = (function () {
     } else {
       m.sa = null; m.sb = null; m.status = 'pending'; m.t1 = null; m.t2 = null;
       FT.cascadeReset(st.matches, m.id);
-      FT.resolve(st.matches);
+      FT.resolve(st.matches, st);
     }
     postSubmitScan(t, st);
     afterChange(st);
@@ -1711,7 +1718,14 @@ var Stage = (function () {
         var ms = FT.buildExactMatches(st, ex);
         for (var i = 0; i < ms.length; i++) st.matches.push(ms[i]);
       }
-      FT.resolve(st.matches);
+      FT.resolve(st.matches, st);
+    }
+    /* 跨组精确排名场（1~4名）随 EXACT_STAGES 一并剥离重建：开赛后改 1~4 勾选仍可用
+       （与组内名次战同口径——已有比分的重建场次比分清空，主赛程不动） */
+    if (FT.crossWant(st).length) {
+      var cxMs2 = FT.buildCrossMatches(st);
+      for (var ciE = 0; ciE < cxMs2.length; ciE++) st.matches.push(cxMs2[ciE]);
+      FT.resolve(st.matches, st);
     }
     recomputeStatus(st);
     return true;
@@ -1766,7 +1780,7 @@ var Stage = (function () {
         }));
         added++;
       });
-      if (added) FT.resolve(st.matches);
+      if (added) FT.resolve(st.matches, st);
     } else if (!on && has) {
       st.matches = st.matches.filter(function (m) { return m.stage !== '3rd'; });
     }
@@ -1788,7 +1802,7 @@ var Stage = (function () {
         s1: FT.side(null, gf1.id, 'l'), s2: FT.side(null, gf1.id, 'w'),
         cond: { mustWinSide: 2 }
       }));
-      FT.resolve(st.matches);
+      FT.resolve(st.matches, st);
     } else if (!on && gf2) {
       st.matches = st.matches.filter(function (m) { return m.stage !== 'gf2'; });
     }
@@ -1822,7 +1836,7 @@ var Stage = (function () {
         }
       }
     }
-    FT.resolve(st.matches);
+    FT.resolve(st.matches, st);
     recomputeStatus(st);
     return true;
   }
@@ -1895,7 +1909,7 @@ var Stage = (function () {
       }
       if (!wave) break;
       if ((sim.type === 'rr' || sim.type === 'swiss') && sim.manualOrder) sim.manualOrder = null;
-      FT.resolve(sim.matches);
+      FT.resolve(sim.matches, null);
       afterChange(sim);
     }
     return { played: played, complete: FT.stageDone(sim) };
