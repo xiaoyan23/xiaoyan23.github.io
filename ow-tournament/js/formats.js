@@ -2348,6 +2348,21 @@ var FT = (function () {
       ? function (r) { return r.w; }
       : function (r) { return r.pts; };
 
+    // 跨带取人口径（谁过界，与特殊瑞士轮 crossPick 同一强弱键）：先按战绩带（metric 降序），
+    // 带内按 大分降序 → 大分净胜降序 → 盘分净胜降序 → 种子升序（强先弱后）重排 —— perfectPairs
+    // 等差值时按列表索引偏好，故带内最弱者自然「剩下来」过界、跨带对手取弱带最强；
+    // 最小总差值 / 轮空选择（byeCandidates 自排序）/ 确定性 / 无重赛口径全部不变，只改并列取序。
+    rows = rows.slice().sort(function (a, b) {
+      var d = metric(b) - metric(a);
+      if (d) return d;
+      if (b.mw !== a.mw) return b.mw - a.mw;
+      var am = (b.mw - b.ml) - (a.mw - a.ml);
+      if (am) return am;
+      var ar = (b.rfor - b.ragainst) - (a.rfor - a.ragainst);
+      if (ar) return ar;
+      return a.seed - b.seed;
+    });
+
     var cands = byeCandidates(rows);
 
     if (rows.length % 2 === 1) {
@@ -2679,10 +2694,18 @@ var FT = (function () {
       }
       return { odd: true, at: at, list: list };
     }
-    // 方向序：大分升/降序，大分并列走既有「没轮空过优先 → 种子靠后」序（sort 稳定 → 复合键）
+    // 方向序：大分(mw)升/降 → 大分净胜(md=mw−ml) → 盘分净胜(rd=rfor−ragainst) 二级同向
+    //（mw 并列比盘分，表现最差/最好不再退到种子）；仍并列 → 既有「没轮空过优先 → 种子靠后」
+    //（byeCandidates 预排序 + 稳定 sort → 末键）
     function dirOrder(list, lo) {
       return byeCandidates(list).slice().sort(function (a, b) {
-        return lo ? (a.mw - b.mw) : (b.mw - a.mw);
+        var d = lo ? (a.mw - b.mw) : (b.mw - a.mw);
+        if (d) return d;
+        var am = (a.mw - a.ml) - (b.mw - b.ml); // 大分净胜
+        if (am) return lo ? am : -am;
+        var ar = (a.rfor - a.ragainst) - (b.rfor - b.ragainst); // 盘分净胜
+        if (ar) return lo ? ar : -ar;
+        return 0;
       });
     }
     /* 联合互配（跨对候选可行性整体求解，防「先选人后验配」短视）：
