@@ -43,6 +43,14 @@ var UI = (function () {
     uiPrefs.scoreSize = Number(uiPrefs.scoreSize);
     if (isNaN(uiPrefs.scoreSize) || uiPrefs.scoreSize < 100 || uiPrefs.scoreSize > 220) uiPrefs.scoreSize = 100; // 比分弹窗大小 %（V1.0.0.52）
     uiPrefs.fastScore = uiPrefs.fastScore === 1 || uiPrefs.fastScore === true ? 1 : 0; // 快速录分开关（V1.0.3.72）
+    // 赛季积分榜（V1.0.20.x 后续批次）：1~16名自定义积分 + 展示列开关（同一全局偏好键落库）
+    if (!Array.isArray(uiPrefs.sbPts) || uiPrefs.sbPts.length !== 16 ||
+      uiPrefs.sbPts.some(function (x) { return typeof x !== 'number' || !isFinite(x); })) delete uiPrefs.sbPts; // 缺省/坏数据 → 默认映射
+    if (!uiPrefs.sbCols || typeof uiPrefs.sbCols !== 'object') uiPrefs.sbCols = {};
+    Object.keys(SB_COL_DEF).forEach(function (k) {
+      if (!(k in uiPrefs.sbCols)) uiPrefs.sbCols[k] = SB_COL_DEF[k]; // 未配置键取默认（best/tours/top3/top10 开，top5/prize 关）
+      else uiPrefs.sbCols[k] = uiPrefs.sbCols[k] === 0 || uiPrefs.sbCols[k] === false ? 0 : 1;
+    });
     applyWidePref();
     applyLosePref();
     if (migrated) saveUiPrefs(); // 旧合并键一次性回写，之后不再带 scoreColor
@@ -109,6 +117,7 @@ var UI = (function () {
   var probN = 1000;        // 概率榜模拟次数（100~10000）
   var showOverview = false; // 首页 📋 赛事总览折叠抽屉（待录分汇总 + 赛季积分榜，默认折叠）
   var showArchived = false; // 首页 📦 已归档赛事视图（与 showOverview 并列，进列表路由时复位）
+  var showBoardCfg = false; // 赛季积分榜右上角 ⚙ 设置面板（1~16名积分 + 展示列；换路由复位、保存后保持展开）
   var lastSnap = null;     // 上一笔录分的阶段快照 {tid,sid,matches,status}（V1.0.4.79）
   var standCards = [];     // 各排行榜上下文 → 同分裁决卡（V1.0.1.64）
   var showStageCfg = false; // 阶段页：展开「局内赛程设置」面板
@@ -716,6 +725,7 @@ var UI = (function () {
     var h = (location.hash || '').replace(/^#/, '');
     var parts = h.split('/').filter(Boolean);
     if (parts[0] === 'about') return { view: 'about' };
+    if (parts[0] === 'board') return { view: 'board' }; // 赛季积分榜二级页（全部队伍，沿用 hash 约定）
     if (parts[0] === 't' && parts[1]) {
       var t = Store.get(parts[1]);
       if (!t) return { view: 'list' };
@@ -781,6 +791,7 @@ var UI = (function () {
       lastRouteKey = location.hash;
       showRankCfg = false; _blocks = []; scoreDraft = null; showStageCfg = false;
       viewRound = null; viewGroup = null; showPreview = false; showStats = false; showTrend = false; showOverview = false;
+      showBoardCfg = false;
       showSim = false; simData = null; showProb = false; probData = null; // 换路由复位模拟/概率榜
       showArchived = false;
       showBlocks = {};
@@ -789,6 +800,7 @@ var UI = (function () {
     previewPV = null; previewOrg = null; // 每次渲染先清，draftBody 需要时再设
     if (r.view === 'list') app.innerHTML = viewList();
     else if (r.view === 'about') app.innerHTML = viewAbout();
+    else if (r.view === 'board') app.innerHTML = viewBoard();
     else if (r.view === 'tour') app.innerHTML = viewTour(r.t);
     else app.innerHTML = viewStage(r.t, r.st);
     if (r.view === 'stage' && (r.st.type === 'single' || r.st.type === 'double' || r.st.type === 'triple' || r.st.type === 'ladder' || r.st.type === 'crossover')) {
@@ -816,7 +828,13 @@ var UI = (function () {
       '附加赛改为「上一个或几个阶段的共同附加赛」：任何下游阶段的配额条目可指名链上任意前面阶段（取数/校验本就支持），本次补齐渲染——跨代区带收集遍历所有下游消费者的条目，被指名的每个上游榜上画出对应黄线/黄区（与晋级绿线叠加共存），例：第一阶段7~10名 + 第二阶段7~12名共同追逐',
       '交叉淘汰赛第一阶段完整分组名次可被下游识别：crossover 作为来源时按条目分流——指名组内名次的条目走第一阶段虚拟子阶段的真实分组榜（crossP1GroupRows），「交叉淘汰赛·A组 第4名」逐位标注与名次追溯恢复、附加赛取「小组4~6名」等非出线队正常取到；出线条目仍走出线池（现状不变），未结束阶段如实标估算',
       '淘汰赛方框侧序优化（纯显示层）：混源方框中掉得更晚/组别更高的一侧排上行（报告框、对阵图、预览、录入弹窗同序）——组序 胜者组<一败组<二败组、同组轮次越深越在上；总决赛与三败败决例外天然符合；结构数据零变化（s1/s2、晋级路线、审计签名逐字节），录入提交改按 data-raw 属性读值杜绝翻转错位',
-      '特殊瑞士轮榜四修复：①新增 swisskoLocks 冻结推演（阈值即停算、追赶者胜场上界 min(w+rem,needW)、负场同理、负场第二键、轮空按一胜守恒）——根治"全表黄"（区间近似把2-1队算到4胜、最坏全撑进附加赛区）与局中锁定偏晚；②轮空跨代收集（跳过附加赛取第一个淘汰型消费方）——CDH 3-0 第三轮即亮蓝；③徽章缓存指纹携带 cut 签名——先开榜后配下游时状态同屏纠正（rank7 附加赛区正确显示已淘汰）；④普通瑞士轮打满轮次无冻结、现口径零变化'
+      '特殊瑞士轮榜四修复：①新增 swisskoLocks 冻结推演（阈值即停算、追赶者胜场上界 min(w+rem,needW)、负场同理、负场第二键、轮空按一胜守恒）——根治"全表黄"（区间近似把2-1队算到4胜、最坏全撑进附加赛区）与局中锁定偏晚；②轮空跨代收集（跳过附加赛取第一个淘汰型消费方）——CDH 3-0 第三轮即亮蓝；③徽章缓存指纹携带 cut 签名——先开榜后配下游时状态同屏纠正（rank7 附加赛区正确显示已淘汰）；④普通瑞士轮打满轮次无冻结、现口径零变化',
+      '单组结束即刷新状态：分组特殊瑞士轮按组级 done 判定——哪组打完哪组立刻按最终名次出徽章（组内被淘汰但达阈值者显示已淘汰，杜绝"单组结束仍显示已晋级"），其余组进行中照旧阈值口径',
+      '锁定渲染稳定性：蓝不再回退——修复"截至第N轮"视图下锁定推演回退旧区间（worst 在4~8跳动致蓝变绿变黄）与锁存指纹缺同分键（同胜负改盘分不失效缓存）两条确定性通道；逐场录入12步断言蓝0回退、冻结队 worst 单调不增',
+      '录分弹窗显示序修复：混源方框翻转后，确认胜者药丸默认高亮与大分提示改按显示序推导（此前用数据侧下标排显示侧药丸，输入瞬间跳反侧、提示0:3）——未翻转场逐字节不变，提交链路（data-raw/data-w）零改动',
+      '三败败决规则三选项（败决规则行，仅三败）：按生命数（默认，逐字节不变）/ 一场定胜负 / 一败组冠军1:0起步（让分1/2/3默认1，落第1侧，复用GF让分通路）；分组按组各自生效、交叉淘汰三败同源生效；分级挑战/双败无此行（无败决结构）',
+      '首页赛事积分榜增强：①名次积分自定义1~16名（展开页右上⚙设置，落localStorage与页面宽度同通道，默认映射不变）；②新增互斥分段计数列——冠军仅记冠军、Top3仅记第2/3名、Top10仅记第4~10名（另可选Top5=第4~5名）；③列开关：积分/冠军固定，最佳名次/参赛/Top3/Top10/Top5/总奖金可增减；④列表下方「展开全部」进二级页显示全队（同一套列设置）'
+    ] },
     ] },
     { v: 'Beta V1.0.19.176', date: '2026-12-10', cur: true, items: [
       '特殊瑞士轮与分级挑战赛支持分组：小组数可配、组内独立闭环（配对/几胜几败/轮空计胜/阶梯链与双败级联全部组内），晋级线=每组前N，整体名次按名次位与组序交错；单组行为与旧版逐字节一致',
@@ -1593,9 +1611,51 @@ var UI = (function () {
       '</main>';
   }
 
-  /* 🏆 赛季积分榜（V1.0.1.64）：跨赛事聚合已完赛赛事的最终阶段名次积分 */
-  function seasonBoard() {
-    var P = [10, 8, 6, 5, 4, 3, 2, 1];
+  /* ---------- 赛季积分榜设置（V1.0.20.x 后续批次）：存储通道 = 全局界面偏好 ow-tournament-ui-v1（沿用现有配置通道，不新增键位体系） ---------- */
+  var SB_PTS_DEF = [10, 8, 6, 5, 4, 3, 2, 1, 0, 0, 0, 0, 0, 0, 0, 0]; // 第1~16名默认积分：前8沿用旧映射、9~16=0（默认行为不变）
+  var SB_COL_DEF = { best: 1, tours: 1, top3: 1, top10: 1, top5: 0, prize: 0 }; // 展示列默认：现状4列 + Top3/Top10 开；Top5/总奖金 关
+  /* 展示列定义（积分/冠军 fixed 必选，不进开关表、面板里禁用勾选框关不掉）。
+     互斥分段：{冠军} / {第2,3名→Top3} / {第4~10名→Top10}——冠军不计 Top3、2/3名不计 Top10；
+     Top5=第4~5名【独立】计数：与 Top10 并存时两列各自数各自的（Top5 ⊂ Top10 区间，注释钦定口径） */
+  var SB_COLS = [
+    { key: 'pts', label: '积分', fixed: 1 }, { key: 'champs', label: '冠军', fixed: 1 },
+    { key: 'best', label: '最佳名次' }, { key: 'tours', label: '参赛' },
+    { key: 'top3', label: 'Top3' }, { key: 'top10', label: 'Top10' },
+    { key: 'top5', label: 'Top5' }, { key: 'prize', label: '获得总奖金' }
+  ];
+  function sbPts() { // 当前 1~16 名积分映射（未配置/坏数据 → 默认映射）
+    var p = uiPrefs.sbPts;
+    return (Array.isArray(p) && p.length === 16) ? p : SB_PTS_DEF;
+  }
+  function sbColOn(key) {
+    var c = uiPrefs.sbCols || {};
+    return c[key] == null ? !!SB_COL_DEF[key] : !(c[key] === 0 || c[key] === false);
+  }
+  function sbActiveCols() { return SB_COLS.filter(function (c) { return c.fixed || sbColOn(c.key); }); }
+  /* 设置面板 HTML（首页排行榜展开页与 #/board 二级页共用，右上角 ⚙ 入口切换） */
+  function sbCfgHTML() {
+    if (!showBoardCfg) return '';
+    var inputs = sbPts().map(function (v, i) {
+      return '<label style="display:inline-block;margin:2px 6px 2px 0">第' + (i + 1) + '名 ' +
+        '<input class="inp num" type="number" step="1" data-sbpts="' + i + '" value="' + v + '" style="width:66px"></label>';
+    }).join('');
+    var cols = SB_COLS.map(function (c) {
+      return '<label style="display:inline-block;margin:2px 10px 2px 0"' + (c.fixed ? ' title="固定列，不可关闭"' : '') + '>' +
+        '<input type="checkbox" data-sbcol="' + c.key + '"' + (c.fixed ? ' disabled checked' : (sbColOn(c.key) ? ' checked' : '')) + '> ' +
+        esc(c.label) + (c.fixed ? '（必选）' : '') + '</label>';
+    }).join('');
+    return '<div id="sbCfg" style="border:1px dashed #999;border-radius:6px;padding:8px 10px;margin:0 0 8px">' +
+      '<div style="font-weight:600;margin-bottom:4px">积分（第1~16名 · 保存后积分列立即重算）</div>' + inputs +
+      '<div style="font-weight:600;margin:8px 0 4px">展示列（积分、冠军固定必选）</div>' + cols +
+      '<div style="margin-top:8px"><button class="btn primary" data-act="sb-save">保存</button> ' +
+      '<span class="hint">分段互斥：冠军只计「冠军」列 · Top3=仅第2/3名 · Top10=仅第4~10名 · Top5=仅第4~5名（与 Top10 各自独立计数）</span></div></div>';
+  }
+
+  /* 🏆 赛季积分榜（V1.0.1.64）：跨赛事聚合已完赛赛事的最终阶段名次积分。
+     V1.0.20.x：①积分按第1~16名自定义（默认=旧映射）；②互斥分段计数 冠军/Top3(2,3名)/Top10(4~10名) + 独立 Top5(4~5名)；
+     ③展示列开关持久化；④limit 缺省=首页前12队+「展开全部」，limit=true=二级页全量 */
+  function seasonBoard(limit) {
+    var P = sbPts();
     var agg = {}, any = false;
     try {
       Store.list().forEach(function (t) {
@@ -1606,32 +1666,73 @@ var UI = (function () {
           var tm = findTeam(t, tid);
           if (!tm) return;
           any = true;
-          var a = agg[tm.name] = agg[tm.name] || { name: tm.name, pts: 0, champs: 0, best: 99, tours: 0 };
+          var a = agg[tm.name] = agg[tm.name] ||
+            { name: tm.name, pts: 0, champs: 0, top3: 0, top10: 0, top5: 0, best: 99, tours: 0, prize: 0 };
           a.tours++;
-          a.pts += i < P.length ? P[i] : 0;
-          if (i === 0) a.champs++;
-          if (i + 1 < a.best) a.best = i + 1;
+          a.pts += i < P.length ? (Number(P[i]) || 0) : 0;
+          var place = i + 1;
+          if (place === 1) a.champs++;            // 互斥分段：冠军只进冠军列，不计 Top3/Top10/Top5
+          else if (place <= 3) a.top3++;           // 第2、3名 → Top3
+          else if (place <= 10) a.top10++;         // 第4~10名 → Top10（冠军与2/3名都不计）
+          if (place >= 4 && place <= 5) a.top5++;  // Top5=第4~5名独立计数（与 Top10 并存时两列各自计数）
+          if (place < a.best) a.best = place;
         });
+        // 获得总奖金：各赛事/阶段奖金池按发放表结算到队名（gp 档 + 名次档，仅 done 阶段）
+        try {
+          var aw = stagePrizeAwards(t, last);
+          if (aw) Object.keys(aw).forEach(function (tid) {
+            var tm = findTeam(t, tid);
+            if (tm && agg[tm.name]) agg[tm.name].prize += Number(aw[tid]) || 0;
+          });
+        } catch (e) { /* 奖金结算失败不影响积分榜 */ }
       });
     } catch (e) { return ''; }
     if (!any) return '';
-    var arr = Object.keys(agg).map(function (k) { return agg[k]; })
-      .sort(function (a, b) { return b.pts - a.pts || a.best - b.best || b.champs - a.champs; })
-      .slice(0, 12);
+    var all = Object.keys(agg).map(function (k) { return agg[k]; })
+      .sort(function (a, b) { return b.pts - a.pts || a.best - b.best || b.champs - a.champs; });
+    var total = all.length;
+    var arr = limit ? all : all.slice(0, 12); // 首页默认 12 队，二级页全量
+    var cols = sbActiveCols();
     var medals = ['🥇', '🥈', '🥉'];
+    function cellVal(a, key) {
+      switch (key) {
+        case 'pts': return '<b>' + a.pts + '</b>';
+        case 'champs': return '' + a.champs;
+        case 'best': return '#' + a.best;
+        case 'tours': return '' + a.tours;
+        case 'top3': return '' + a.top3;
+        case 'top10': return '' + a.top10;
+        case 'top5': return '' + a.top5;
+        case 'prize': return fmtMoney(a.prize);
+      }
+      return '';
+    }
     var rows = arr.map(function (a, i) {
       return '<tr' + (i < 3 ? ' class="qline"' : '') + '>' +
         '<td>' + (i < 3 ? medals[i] + ' ' : '') + (i + 1) + '</td>' +
         '<td class="l"><span class="team-link" data-act="team-name" data-name="' + esc(a.name) + '">' + esc(a.name) + '</span></td>' +
-        '<td><b>' + a.pts + '</b></td>' +
-        '<td>' + a.champs + '</td>' +
-        '<td>#' + a.best + '</td>' +
-        '<td>' + a.tours + '</td></tr>';
+        cols.map(function (c) { return '<td>' + cellVal(a, c.key) + '</td>'; }).join('') + '</tr>';
     }).join('');
-    return '<section class="panel"><h2>🏆 赛季积分榜</h2>' +
-      '<table class="stand"><thead><tr><th>#</th><th>队伍</th><th>积分</th><th>冠军</th><th>最佳名次</th><th>参赛</th></tr></thead>' +
-      '<tbody>' + rows + '</tbody></table>' +
-      '<p class="hint">跨赛事聚合：每项已完赛赛事的最终阶段按名次计分（第1~8名 10/8/6/5/4/3/2/1 分），按队名汇总；点队名看生涯战绩。</p></section>';
+    var thead = '<th>#</th><th>队伍</th>' + cols.map(function (c) { return '<th>' + esc(c.label) + '</th>'; }).join('');
+    var expand = limit ? '' : '<div style="margin-top:6px"><button class="btn ghost" data-act="board-expand">' +
+      '展开全部（共 ' + total + ' 队）</button> <span class="hint">首页显示前 12 队 · 展开进二级页看全部</span></div>';
+    return '<section class="panel" id="sbBoard"><h2 style="display:flex;justify-content:space-between;align-items:center">' +
+      '<span>🏆 赛季积分榜</span>' +
+      '<button class="btn ghost" data-act="sb-settings" title="积分（1~16名）与展示列设置">⚙ 设置</button></h2>' +
+      sbCfgHTML() +
+      '<table class="stand"><thead><tr>' + thead + '</tr></thead>' +
+      '<tbody>' + rows + '</tbody></table>' + expand +
+      '<p class="hint">跨赛事聚合：每项已完赛赛事的最终阶段按名次计分（第1~16名默认 10/8/6/5/4/3/2/1，第9~16名 0 分，可在 ⚙ 设置逐名次自定义），按队名汇总；' +
+      '计数列分段互斥——冠军只进「冠军」列、Top3 只数第2/3名、Top10 只数第4~10名、Top5 只数第4~5名（与 Top10 并存时各自独立计数）；点队名看生涯战绩。</p></section>';
+  }
+
+  /* 赛季积分榜二级页（#/board）：全部队伍（不封顶），吃同一套积分/展示列设置 */
+  function viewBoard() {
+    return '<header class="topbar">' +
+      '<div class="brand"><span class="logo">◉</span><div><h1>OW 赛事模拟器</h1>' +
+      '<div class="sub">🏆 赛季积分榜 · 全部队伍</div></div></div>' +
+      '<div class="topbar-acts"><button class="btn ghost" data-act="nav-list">← 返回首页</button></div></header>' +
+      '<main class="wrap">' + seasonBoard(true) + '</main>';
   }
 
   /* 首页赛事卡片：arch=true 走归档视图（打开/取消归档/导出/删除，不显示「归档」） */
@@ -2179,7 +2280,8 @@ var UI = (function () {
           '<option value="1"' + (ldX ? ' selected' : '') + '>开（双败：败者组级联 + 总决赛两条命）</option>' +
           '</select> <span class="hint-inline">开 = 胜者组挑战链 + 败者组级联 + 总决赛规则见下行；仅开赛前可改</span>') +
           (ldX ? gfRuleRow(cfg, 'ladder') : '');
-      } else p2Rows = earlyExitRow + lbSplitRow + gfRuleRow(cfg, elTyX);
+      } else p2Rows = earlyExitRow + lbSplitRow + gfRuleRow(cfg, elTyX) +
+        (elTyX === 'triple' ? lfRuleRow(cfg) : ''); // 交叉淘汰的三败尾段同样出「败决规则」
       cfgHTML = structRows + p1Rows + '<div class="setsep"></div>' + p2Rows + exactCfgHTML(st);
     } else if (st.type === 'single') {
       cfgHTML = earlyExitRow + exactCfgHTML(st);
@@ -2191,12 +2293,16 @@ var UI = (function () {
         gfRuleRow(cfg, 'double') +
         exactCfgHTML(st);
     } else if (st.type === 'triple') {
+      var lfLife = !(cfg.lfRule === 'single' || cfg.lfRule === 'advantage');
       cfgHTML =
         lbSplitRow +
         earlyExitRow +
         gfRuleRow(cfg, 'triple') +
+        lfRuleRow(cfg) +
         exactCfgHTML(st) +
-        row('结构', '<span class="hint-inline">胜者组 → 一败组 → 二败组；败者组决赛两场制（1负方赢1场 / 2负方赢2场）</span>');
+        row('结构', '<span class="hint-inline">胜者组 → 一败组 → 二败组；' +
+          (lfLife ? '败者组决赛两场制（1负方赢1场 / 2负方赢2场）'
+                  : '败者组决赛单场定胜负（一败组冠军让分起步）') + '</span>');
     } else if (st.type === 'ladder') {
       var ldOn = cfg.ladderDouble === 1 || cfg.ladderDouble === '1';
       cfgHTML =
@@ -2651,6 +2757,29 @@ var UI = (function () {
         (cfg.gfCancelReset ? ' checked' : '') + '> 抵消重赛数</label>';
     }
     return row('总决赛规则', html + ' <span class="hint-inline">仅影响总决赛，开赛前可改</span>');
+  }
+
+  /* 败决规则下拉（仅三败草稿，紧邻总决赛规则行；data-cfg 写字符串 st.config.lfRule）
+   * life（默认）= 让命系列赛（一败组冠军赢1场 / 二败组冠军赢2场，逐字节同旧结构）
+   * | single 一场定胜负 | advantage 一场 + 一败组冠军（第1侧）大分 lfHandicap 起步
+   * （默认1，1/2/3，与 gfHandicap 同交互同通路）。 */
+  function lfRuleRow(cfg) {
+    var cur = (cfg.lfRule === 'single' || cfg.lfRule === 'advantage') ? cfg.lfRule : 'life';
+    var html = '<select class="sel" data-cfg="lfRule">' +
+      '<option value="life"' + (cur === 'life' ? ' selected' : '') + '>按生命数（默认）</option>' +
+      '<option value="single"' + (cur === 'single' ? ' selected' : '') + '>一场定胜负</option>' +
+      '<option value="advantage"' + (cur === 'advantage' ? ' selected' : '') + '>一败组冠军 1:0 起步（单场让分）</option>' +
+      '</select>';
+    // 让分大分可选（与 gfHandicap 同款）：advantage 模式下一败组冠军起步分 1/2/3，默认1
+    if (cur === 'advantage') {
+      var lh = parseInt(cfg.lfHandicap, 10);
+      if (!(lh === 1 || lh === 2 || lh === 3)) lh = 1;
+      html += ' <span class="hint-inline">让</span> <select class="sel sm" data-cfg="lfHandicap">' +
+        [1, 2, 3].map(function (n) {
+          return '<option value="' + n + '"' + (lh === n ? ' selected' : '') + '>' + n + ' 大分</option>';
+        }).join('') + '</select>';
+    }
+    return row('败决规则', html + ' <span class="hint-inline">一败组冠军 vs 二败组冠军，仅影响败决，开赛前可改</span>');
   }
   function ptsSel(key, v, mode) {
     var opts, lbl;
@@ -3834,11 +3963,19 @@ var UI = (function () {
     return { sa: a2 + (d.handicap || 0), sb: b2, filled: 1 }; // 让分并入大分
   }
 
+  /* 显示序判定（与 scoreBody dside 同源）：ord[0]===2 → 显示首位 = 方框上行侧 = 数据侧 b */
+  function dispFlip() { return !!(scoreDraft && scoreDraft.ord && scoreDraft.ord[0] === 2); }
+  /* 数据侧数值对 [sa,sb] → 显示序 [上/左, 下/右]；未翻转时逐字节等于原顺序 */
+  function dispOrder(x, y) { return dispFlip() ? [y, x] : [x, y]; }
+
   function scoreHint(der) {
     var elim = isElimType(CS);
-    var main = der
-      ? (der.sa === der.sb ? '当前大分平局' : '当前大分 ' + der.sa + ':' + der.sb) // 队伍序：左=正上方左队（V1.0.3.72 修胜方居左）
-      : '填写比分后自动判定';
+    var main;
+    if (!der) main = '填写比分后自动判定';
+    else {
+      var p = dispOrder(der.sa, der.sb); // 显示序：上/左先行（display≠data 翻转场不再按数据侧错位）
+      main = p[0] === p[1] ? '当前大分平局' : '当前大分 ' + p[0] + ':' + p[1]; // V1.0.3.72 队伍序 → 显示序
+    }
     var h = (scoreDraft && scoreDraft.handicap) || 0;
     return main + (elim ? '；淘汰赛不可平局' : '') + (h ? '；胜者组冠军已让 1 大分（显示比分含让分，填原始盘分即可）' : '');
   }
@@ -3848,6 +3985,7 @@ var UI = (function () {
     var st = CS;
     var elim = isElimType(st);
     var der = scoreDerived();
+    var derP = der ? dispOrder(der.sa, der.sb) : null; // 大分提示按显示序（与行序一致）
     /* 显示侧序（boxSides）：弹窗行序与方框一致 —— 首行/左侧 = 方框上行侧；
      * 输入仍按数据侧绑定（data-raw / data-mapside → rawA/rawB → sa/sb），提交不随显示序变化 */
     var fl = d.ord && d.ord[0] === 2;
@@ -3869,7 +4007,7 @@ var UI = (function () {
         '<div class="scmap-acts">' +
         '<button class="btn-mini" data-act="sc-col" data-dir="1">＋ 加一组</button>' +
         '<button class="btn-mini" data-act="sc-col" data-dir="-1" ' + (d.maps.length <= 1 ? 'disabled' : '') + '>－ 减一组</button>' +
-        '<span class="hint-inline">大分 = 赢组数' + (der ? ' → ' + der.sa + ':' + der.sb : '') +
+        '<span class="hint-inline">大分 = 赢组数' + (derP ? ' → ' + derP[0] + ':' + derP[1] : '') +
         '；盘分合计进入同分规则</span></div>';
     } else {
       var sOf = function (i) {
@@ -3913,14 +4051,19 @@ var UI = (function () {
     if (hint) hint.textContent = scoreHint(der);
     var pills = body.querySelectorAll('.scpill');
     if (pills.length === 3) {
-      var on0 = !!der && der.sa > der.sb, onD = !!der && der.sa === der.sb, on1 = !!der && der.sb > der.sa;
+      // 药丸按 DOM=显示序排列 → 按该药丸所绑数据侧换算胜负（display≠data 翻转场不再按数据侧硬排）
+      var fl = dispFlip();
+      var on0 = !!der && (fl ? der.sb > der.sa : der.sa > der.sb); // 显示首位药丸
+      var onD = !!der && der.sa === der.sb;
+      var on1 = !!der && (fl ? der.sa > der.sb : der.sb > der.sa); // 显示末位药丸
       pills[0].classList.toggle('on', on0);
       pills[1].classList.toggle('on', onD);
       pills[2].classList.toggle('on', on1);
     }
     var mapHint = body.querySelector('.scmap-acts .hint-inline');
     if (mapHint) {
-      mapHint.innerHTML = '大分 = 赢组数' + (der ? ' → ' + der.sa + ':' + der.sb : '') +
+      var mp = der ? dispOrder(der.sa, der.sb) : null;
+      mapHint.innerHTML = '大分 = 赢组数' + (mp ? ' → ' + mp[0] + ':' + mp[1] : '') +
         '；盘分合计进入同分规则';
     }
     var addBtn = body.querySelector('[data-act="sc-col"][data-dir="-1"]');
@@ -6078,7 +6221,10 @@ var UI = (function () {
       }).join('');
     }
     var lfAll = st.matches.filter(function (m) { return m.stage === 'lf'; }).length;
-    var lfTitle = lfAll > lfM.length ? '败者组决赛' : '败者组决赛（两场制）';
+    // 败决规则：单场两模式（lfRuleOf 同口径）→ 无第2场，列头不再标「两场制」
+    var lfSingle = st.config && (st.config.lfRule === 'single' || st.config.lfRule === 'advantage');
+    var lfTitle = lfSingle ? '败者组决赛（单场定胜负）'
+      : lfAll > lfM.length ? '败者组决赛' : '败者组决赛（两场制）';
     return '<div class="brwrap dbl" id="brWrap' + suffix + '"' + (gi != null ? ' data-g="' + gi + '"' : '') + '>' +
       '<svg class="brsvg" id="brSvg' + suffix + '"></svg>' +
       '<div class="brbox" id="wbBox' + suffix + '" data-stage="wb">' + heads(wb, 'wb') + boxes(wb) + '</div>' +
@@ -6344,6 +6490,34 @@ var UI = (function () {
           showArchived = !showArchived;
           render();
           break;
+        case 'board-expand': // 赛季积分榜「展开全部」→ 二级页 #/board（全量队伍，吃同一套列设置）
+          nav('#/board');
+          break;
+        case 'sb-settings': // 排行榜右上角 ⚙：展开/收起积分与展示列设置面板
+          showBoardCfg = !showBoardCfg;
+          render();
+          break;
+        case 'sb-save': { // 保存 1~16 名积分 + 展示列开关（落库全局界面偏好，积分列立即重算、刷新持久）
+          var sbPtsIn = app.querySelectorAll('[data-sbpts]');
+          var sbNew = SB_PTS_DEF.slice();
+          Array.prototype.forEach.call(sbPtsIn, function (elm) {
+            var ix = parseInt(elm.getAttribute('data-sbpts'), 10);
+            var vv = Number(elm.value);
+            if (ix >= 0 && ix < 16 && isFinite(vv)) sbNew[ix] = vv;
+          });
+          uiPrefs.sbPts = sbNew;
+          var sbSc = uiPrefs.sbCols = uiPrefs.sbCols || {};
+          SB_COLS.forEach(function (cc) { // 固定列（积分/冠军）不读勾选框，永远保持必选
+            if (cc.fixed) return;
+            var cb = app.querySelector('[data-sbcol="' + cc.key + '"]');
+            sbSc[cc.key] = cb && cb.checked ? 1 : 0;
+          });
+          saveUiPrefs();
+          showBoardCfg = true; // 保存后保持面板展开，便于继续微调
+          render();
+          toast('赛季积分榜设置已保存');
+          break;
+        }
         case 'group-view': {
           var gSel = el.getAttribute('data-g');
           viewGroup = (!gSel || gSel === 'all') ? null : parseInt(gSel, 10);
@@ -8004,6 +8178,11 @@ var UI = (function () {
           st.config.gfHandicap = (ghv === 2 || ghv === 3) ? ghv : 1; // 让分大分 1/2/3（默认1）
         }
         if (key === 'gfCancelReset') st.config.gfCancelReset = v ? 1 : 0; // 抵消重赛数（三败）
+        if (key === 'lfRule') st.config.lfRule = (v === 'single' || v === 'advantage') ? v : 'life'; // 败决规则（仅三败）
+        if (key === 'lfHandicap') {
+          var lhv = parseInt(v, 10);
+          st.config.lfHandicap = (lhv === 1 || lhv === 2 || lhv === 3) ? lhv : 1; // 败决让分大分 1/2/3（默认1）
+        }
         if (key === 'groups') st.groups = null;
         if (key === 'winPts') {
           var wp = parseInt(v, 10);
@@ -8020,7 +8199,7 @@ var UI = (function () {
         }
         if (key === 'rankBy') st.manualOrder = null;
         save();
-        if (key === 'gfRule' || key === 'groups' || key === 'startMode' || key === 'lbSplit' || key === 'ladderDouble' || key === 'byeFrom' || key === 'mapPtsMode' ||
+        if (key === 'gfRule' || key === 'lfRule' || key === 'groups' || key === 'startMode' || key === 'lbSplit' || key === 'ladderDouble' || key === 'byeFrom' || key === 'mapPtsMode' ||
           key === 'winPts' || key === 'drawPts' || key === 'mapWinPts' || key === 'mapDrawPts' || key === 'byePts' ||
           key === 'rankBy' || key === 'tiebreak' || key === 'needWins' || key === 'needLosses') {
           render(); // 积分规则/入场方式/排名依据变更 → 备注与预览实时刷新（rankBy/tiebreak 影响积分列与直接对话，V1.0.0.52）
