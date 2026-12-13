@@ -1494,6 +1494,15 @@ var FT = (function () {
     return 'reset';
   }
 
+  /* 败决规则（仅三败 lf：一败组冠军 vs 二败组冠军）：'life' 默认 = 让命系列赛
+   * （一败组冠军赢1场 / 二败组冠军赢2场，逐字节同旧结构）| 'single' 一场定胜负
+   * | 'advantage' 一场 + 一败组冠军（第1侧）大分 lfHandicap 起步（默认1，UI 下拉 1/2/3）
+   * 双败与分级挑战赛没有 lf 段 → 不消费本键；非法/缺省值一律回落 'life'。 */
+  function lfRuleOf(cfg) {
+    if (cfg && (cfg.lfRule === 'single' || cfg.lfRule === 'advantage')) return cfg.lfRule;
+    return 'life';
+  }
+
   /* ---------------- 双败淘汰 ----------------
    * 胜者组 k 轮；败者组 2(k-1) 轮（奇数轮=败者互打，偶数轮=接败者组掉落） */
   function genDouble(tids, cfg) {
@@ -1627,8 +1636,10 @@ var FT = (function () {
    * 结构（参考 UF Tournaments 讲义 & 冰壶三败制 A/B/C Event）：
    *   胜者组（0负）→ 一败组（1负，接胜者组负者，同双败败者组结构）
    *   → 二败组（2负，接一败组负者；标准单败签位，越晚到达种子越高、自动轮空）
-   *   败者组决赛（两场制）：一败组冠军 vs 二败组冠军 —— 按剩余生命算目标胜场
-   *     （1负方赢 1 场即晋级，2负方需赢 2 场，即“必要时打两场”）
+   *   败者组决赛（默认两场制）：一败组冠军 vs 二败组冠军 —— 按剩余生命算目标胜场
+   *     （1负方赢 1 场即晋级，2负方需赢 2 场，即“必要时打两场”）；
+   *     cfg.lfRule 可改：'single' 一场定胜负、'advantage' 一场 + 一败组冠军让分起步
+   *     （lfHandicap，默认1）—— lfRuleOf 三模式，'life' 缺省逐字节同旧。
    *   总决赛：胜者组冠军 vs 败者组决赛冠军 —— 目标胜场 = (3 - 对方当前负场)
    *     gfMode='single' 时改为单场定胜负。
    */
@@ -1815,22 +1826,31 @@ var FT = (function () {
     challenge(finGroup);
     var lb2Champ = pool[0] || side(null, lb1Final.id, 'w'); // 兜底：极端退化时并回 lb1 决赛胜者
 
-    // 败者组决赛（系列赛）：一败组冠军（1负） vs 二败组冠军（2负）—— 让命口径
+    // 败者组决赛（系列赛）：一败组冠军（1负） vs 二败组冠军（2负）—— 默认让命口径；
+    // lfRuleOf：'life'（默认，两场制逐字节同旧）| 'single' 只打一场 | 'advantage' 一场 + 让分
+    var lfRule = lfRuleOf(cfg);
     var lf1 = mkMatch({
       round: 0, stage: 'lf', series: 'lf',
       s1: side(null, lb1Final.id, 'w'), s2: lb2Champ
     });
     out.push(lf1);
-    out.push(mkMatch({
-      round: 1, stage: 'lf', series: 'lf',
-      s1: side(null, lf1.id, 'a'), s2: side(null, lf1.id, 'b'),
-      cond: { series: 'lf', prev: lf1.id }
-    }));
+    if (lfRule === 'life') {
+      out.push(mkMatch({
+        round: 1, stage: 'lf', series: 'lf',
+        s1: side(null, lf1.id, 'a'), s2: side(null, lf1.id, 'b'),
+        cond: { series: 'lf', prev: lf1.id }
+      }));
+    } else if (lfRule === 'advantage') {
+      // 让分可选化（默认 1，旧赛事不变）：cfg.lfHandicap 由 UI 下拉写入 —— 与 gfHandicap 同交互
+      var lh = parseInt(cfg.lfHandicap, 10);
+      lf1.handicap = (lh === 1 || lh === 2 || lh === 3) ? lh : 1;
+    }
 
     // 总决赛
     var gf1 = mkMatch({
       round: 0, stage: 'gf',
-      s1: side(null, wbFinal.id, 'w'), s2: side(null, lf1.id, 'seriesW')
+      // 'life'：等 lf 系列赛分出（needA=1/needB=2）；单场两模式：lf1 胜者直接晋级
+      s1: side(null, wbFinal.id, 'w'), s2: side(null, lf1.id, lfRule === 'life' ? 'seriesW' : 'w')
     });
     out.push(gf1);
     // 是否抵消重赛数（三败 GF 开关，仅打标不改默认行为）：双方重赛机会各减1、下限0
@@ -2678,7 +2698,26 @@ var FT = (function () {
     (st.matches || []).forEach(function (m) { if (m.round > maxR) maxR = m.round; });
     var rem0 = Math.max(0, R - (maxR + 1));
     var done = st.status === 'done';
+    /* 组级 done（问题A）：perGroup 名次在该组打完时即为最终 —— 单组结束、另一组在打时
+       立刻对该组套 done 分支（名次>N 一律已淘汰、名次≤N 已晋级），一组结束就刷新，
+       不再等整阶段 st.status==='done'（否则组内按名次已被淘汰、但阈值满足（如3胜）的队
+       会按进行中阈值口径误标「已晋级」，全部组结束才恢复）。
+       非 perGroup（整体名次/无名额）名次依赖全部组的结果 → 仍需整阶段结束；
+       该组无场次（未开赛）→ 阈值口径（不打徽章）。 */
+    function groupDoneOf(gi) {
+      if (done) return true;
+      if (!perG || gi == null) return false;
+      var any = false, ms = st.matches || [];
+      for (var iG = 0; iG < ms.length; iG++) {
+        var mG = ms[iG];
+        if (mG.group !== gi) continue;
+        if (mG.status === 'pending' || mG.status === 'ready') return false;
+        any = true;
+      }
+      return any;
+    }
     scopes.forEach(function (sc) {
+      var scDone = groupDoneOf(sc.gi);
       var rows = swisskoRows(st, sc.gi);
       function frozen(r) { return r.w >= needW || r.l >= needL; }
       function val(r) { return isWins ? r.w : r.pts; }
@@ -2686,7 +2725,7 @@ var FT = (function () {
       function bestV(r) { return val(r) + rem(r) * maxAdd; }
       rows.forEach(function (r, i) {
         var rank = i + 1, s;
-        if (done) {
+        if (scDone) {
           if (r.l >= needL || (N != null && rank > N)) s = { cls: 'draft', txt: '已淘汰' };
           else if (r.w >= needW || (N != null && rank <= N)) s = { cls: 'ok', txt: '已晋级' };
           else s = { cls: 'draft', txt: '已淘汰' }; // 结束态未晋级即淘汰（无「进行中」）
