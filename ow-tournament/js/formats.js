@@ -1726,6 +1726,86 @@ var FT = (function () {
     };
   }
 
+  /* 混合入口跨半区配对序（仅 buildTripleTail「2 的幂档 R1+R2 混合入口」调用）：
+   * 用户钦定换半区（2026-12-13 真机 Beta V1.0.23.212）—— 一败组第1轮掉下的队伍绝不与
+   * 自己刚赢过的对手重逢：R1败者 × R2败者 上半×下半交叉。择优准绳（只改「第几位 R1 败者
+   * 配哪位 R2 败者」，不改轮次/场数/级联/挑战位；未入伙伴块的余项保持原序相邻 = 口诀④）：
+   *  ① 确定交手链最少 —— 对方场次含本方源场「胜者」侧 = 用户报的 EXO×EXT 同位重逢面；
+   *  ② 仅当①有改善才改序，同分一律保旧序（轮空位移/直入/单组级联档逐字节回归）；
+   *  ③ 改序时取跨半区最多（halfTop 口径：组内签位序前半在前）→ 掉落链最少
+   *     （lbSplit 对调后 WB 掉落败者落位 = 跨半也碰过的罕见面）→ 位移最小；
+   *  伙伴取连续块（前缀/后缀，或前缀为偶数的中段）→ 余项原序相邻；搜不到 → 原序兜底。 */
+  function entryCrossOrder(pa, ga, lb1R, wbR) {
+    var ca = pa.length, cb = ga.length, mm = Math.min(ca, cb);
+    if (mm < 2 || cb < 2 || !lb1R[0] || !lb1R[1]) return ga; // 单对无从交叉（4 队退化档等）→ 同旧
+    var r0 = lb1R[0], r1 = lb1R[1], i;
+    function idxIn(a, id) { for (var t = 0; t < a.length; t++) if (a[t].id === id) return t; return -1; }
+    var pI = [], pJ = [];
+    for (i = 0; i < mm; i++) pI.push(idxIn(r0, pa[i].fm));
+    for (i = 0; i < cb; i++) pJ.push(idxIn(r1, ga[i].fm));
+    var tA = Math.ceil(ca / 2), tB = Math.ceil(cb / 2);
+    function aliveChain(k, g) { // 对方场含本方源场胜者侧（EXO×EXT 重逢面）
+      if (pI[k] < 0) return false;
+      var m = r1[pJ[g]]; if (!m) return false;
+      var id = r0[pI[k]].id;
+      return (m.s1.fm === id && m.s1.ft === 'w') || (m.s2.fm === id && m.s2.ft === 'w');
+    }
+    function dropChain(k, g) { // 对方场含本方 wb 链对应掉落败者侧（lbSplit 对调面）
+      if (pI[k] < 0) return false;
+      var w = wbR && wbR[1] && wbR[1][pI[k]], m = r1[pJ[g]];
+      if (!w || !m) return false;
+      return (m.s1.fm === w.id && m.s1.ft === 'l') || (m.s2.fm === w.id && m.s2.ft === 'l');
+    }
+    function sc(asn) {
+      var al = 0, cr = 0, dr = 0, dp = 0;
+      for (var k = 0; k < mm; k++) {
+        if (aliveChain(k, asn[k])) al++;
+        if ((k < tA) === (asn[k] < tB)) cr++; // 同半 = 跨半区违例
+        if (dropChain(k, asn[k])) dr++;
+        dp += Math.abs(asn[k] - k);
+      }
+      return [al, cr, dr, dp];
+    }
+    function lt(a, b) { for (var k = 0; k < 4; k++) if (a[k] !== b[k]) return a[k] < b[k]; return false; }
+    function greedy(b) { // 块起点 b：逐槽取（交手链,同半,掉落链,位移）字典序最小的未用候选
+      var used = {}, asn = [];
+      for (var k = 0; k < mm; k++) {
+        var bg = -1, bk = null;
+        for (var t = 0; t < mm; t++) {
+          var g = b + t;
+          if (used[g]) continue;
+          var key = [aliveChain(k, g) ? 1 : 0, (k < tA) === (g < tB) ? 1 : 0, dropChain(k, g) ? 1 : 0, Math.abs(g - k)];
+          if (bg < 0 || lt(key, bk)) { bg = g; bk = key; }
+        }
+        if (bg < 0) return null;
+        used[bg] = 1; asn.push(bg);
+      }
+      return asn;
+    }
+    var idn = [];
+    for (i = 0; i < mm; i++) idn.push(i); // 旧序 = 前缀伙伴块
+    var idS = sc(idn), minAl = idS[0], cand = [];
+    for (var b = 0; b + mm <= cb; b++) {
+      if (b % 2 === 1 && b !== cb - mm) continue; // 余项原序相邻：中段块要求前缀偶数
+      var gr = greedy(b); if (!gr) continue;
+      var s = sc(gr);
+      if (s[0] < minAl) minAl = s[0];
+      cand.push({ asn: gr, s: s });
+    }
+    if (minAl >= idS[0]) return ga; // 交手链面无改善 → 逐字节同旧
+    var pick = null;
+    for (i = 0; i < cand.length; i++) {
+      var c = cand[i];
+      if (c.s[0] !== minAl) continue;
+      if (!pick || lt([c.s[1], c.s[2], c.s[3]], [pick.s[1], pick.s[2], pick.s[3]])) pick = c;
+    }
+    if (!pick) return ga;
+    var usedB = {}, outG = pick.asn.slice();
+    for (i = 0; i < mm; i++) usedB[pick.asn[i]] = 1;
+    for (i = 0; i < cb; i++) if (!usedB[i]) outG.push(i); // 余项按原序补尾（连续块外 = 相邻）
+    return outG.map(function (g) { return ga[g]; });
+  }
+
   /* 三败尾段：二败组 + 败者组决赛 + 总决赛
    * 抽出供 genTriple 与「局内重建二败组」（rebuildTripleTail）复用
    *
@@ -1852,7 +1932,11 @@ var FT = (function () {
     /* 入口（分档） */
     var pi = 0;
     if (tier === 'pow2' && preGroups.length >= 2 && preGroups[0].idx === 0 && preGroups[1].idx === 1) {
-      pool = pairRound(preGroups[0].sides, preGroups[1].sides); // 2 的幂档：第1、2轮败者同进
+      // 2 的幂档：第1、2轮败者同进 —— 用户钦定换半区（2026-12-13 真机）：R1败者 × R2败者
+      // 跨半区交叉，绝不同半重逢；仅改配对顺序（entryCrossOrder 择优，同分保旧序），
+      // 轮次/场数/级联/挑战位/余项相邻不变
+      pool = pairRound(preGroups[0].sides,
+        entryCrossOrder(preGroups[0].sides, preGroups[1].sides, lb1Rounds, wbRounds));
       pi = 2;
     } else if (preGroups.length) {
       pool = pairRound([], preGroups[0].sides);                 // 其余档：最早一组败者先进
