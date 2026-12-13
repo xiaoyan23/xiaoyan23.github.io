@@ -845,7 +845,9 @@ var UI = (function () {
       '精确排名结构视觉升级（无条件生效）：名次战按 fm 链连通分量分结构、分层排版（内联层级偏移使胜者支居中）+ SVG 连线逐条对应来源——双败16的 9/11/13/15 名次战、16队单败 9~16 名完整映射均成有线段有排比的小型单败结构，不再是孤框平铺；PNG 导出分支不受影响',
       '三败 lb1→lb2 入口防重逢：2的幂档（8/16/32/64）lb2 第1轮改为「一败组第1轮败者 × 第2轮败者 跨半区交叉」（entryCrossOrder 择优：确定交手链最少→跨半最多→位移最小），修复同对两轮再战（8队确定性重逢2场→0、16/32/64→0；原 EXT×EXO 重逢拆为 EXT×SPG/EXO×NND）；轮次/场数/级联/挑战位不变，1/3档与双败逐字节未动；4队单对为数学强制必重逢、8队随机47%残余为 lbSplit 掉落链结构下限',
       '链式附加赛端到端验证通过（新增 chain.test 86条）：附加赛→附加赛多级链可配——附加赛2 并列两条条目（附加赛1前N + 第二阶段末段）、第五阶段收两路出线；来源未全部结束时应用按钮弹中文提示并指名阻塞阶段、预览走链式估算；块形态（附加赛大阶段）补上创建弹窗的「配额来源」填充选项（原引擎支持但 UI 没入口），fill-next 指向块分配子阶段时改为指引「在赛事页对大阶段点开赛」',
-      '特殊瑞士轮跨池取人改联合验证：原实现在候选派出后若本池余量互交过手（faced 锁死）即整支跳过、顺位取到次优候选——现改为按候选序（强池大分升序、弱池大分降序）逐对做联合互配求解（零重逢+每队恰好一场），确保最弱×最强可解时必被选中；确无解时按序顺延并输出锁死证据日志；择优准绳、档距判定、预算机制与回退口径不变'
+      '特殊瑞士轮跨池取人改联合验证：原实现在候选派出后若本池余量互交过手（faced 锁死）即整支跳过、顺位取到次优候选——现改为按候选序（强池大分升序、弱池大分降序）逐对做联合互配求解（零重逢+每队恰好一场），确保最弱×最强可解时必被选中；确无解时按序顺延并输出锁死证据日志；择优准绳、档距判定、预算机制与回退口径不变',
+      '跨池/跨带取人并列判定升级：强弱比较键链改为 大分和→大分净胜→盘分净胜→种子——大分并列时按盘分分出强弱（替代原种子序），特殊瑞士轮两条吸收路径共用同一键；标准瑞士轮喂入最优匹配前按 战绩带→带内表现 重排，等差值时自然产生「强带最弱过界×弱带最强」，最小总差值/轮空选择/确定性/无重赛口径不变；修复 C组现场中游×最差的错配（改为最弱2-1×最强1-2）',
+      '生涯卡与赛事积分榜名次口径统一为最终名次：新增 tourFinalRanks（与总排名面板同源）——生涯卡逐赛事排名显示「最终排名」（赛事结束=总榜名次，未结束=最后阶段名次并标注进行中），不再取某阶段最佳；积分榜「最佳名次」列值=各赛事最终名次的最小（未结束赛事仍不计入）'
     ] },
     { v: 'Beta V1.0.20.185', date: '2026-12-12', items: [
       '附加赛改为「上一个或几个阶段的共同附加赛」：任何下游阶段的配额条目可指名链上任意前面阶段（取数/校验本就支持），本次补齐渲染——跨代区带收集遍历所有下游消费者的条目，被指名的每个上游榜上画出对应黄线/黄区（与晋级绿线叠加共存），例：第一阶段7~10名 + 第二阶段7~12名共同追逐',
@@ -1451,6 +1453,18 @@ var UI = (function () {
     return s;
   }
 
+  /* 赛事最终排名（生涯卡与赛季积分榜共用口径）：取「赛事结束时总榜名次」= FT.overallStandings 的 rank
+     （最终阶段名次 1..F 在前，未进最终阶段的按走得远续排——与总排名面板同源）；
+     赛事未结束 → 引擎按当前最深阶段名次排序，即回退「当前最后阶段名次」；
+     引擎异常 → 返回 null（调用方退回旧口径）。一次算全 {tid: rank}，避免逐队重算。 */
+  function tourFinalRanks(t) {
+    var out = {};
+    try {
+      FT.overallStandings(t).forEach(function (r) { out[r.tid] = r.rank; });
+    } catch (e) { return null; }
+    return out;
+  }
+
   function careerStats(name) {
     var res = { name: name, matches: 0, w: 0, l: 0, d: 0, byes: 0, champs: 0, best: null, prize: 0, rows: [], h2h: {} };
     var tours = [];
@@ -1500,11 +1514,17 @@ var UI = (function () {
         }
       });
       if (mc || best != null || tourPrize) {
+        /* 逐赛事排名 = 最终排名（总榜名次，tourFinalRanks 共用口径）；
+           未结束赛事 = 当前最后阶段名次并标注「进行中」；引擎异常回退旧口径（各阶段名次最小） */
+        var frMap = tourFinalRanks(t);
+        var rank = frMap && frMap[tm.id] != null ? frMap[tm.id] : best;
+        var lastSt = t.stages[t.stages.length - 1];
+        var ongoing = !lastSt || lastSt.status !== 'done';
         res.matches += mc; res.w += w; res.l += l; res.d += d; res.byes += byes;
-        if (best != null && (res.best == null || best < res.best)) res.best = best;
+        if (rank != null && (res.best == null || rank < res.best)) res.best = rank;
         if (champ) res.champs++;
         res.prize += tourPrize;
-        res.rows.push({ tour: t.name, matches: mc, w: w, l: l, d: d, best: best, champ: champ, prize: tourPrize });
+        res.rows.push({ tour: t.name, matches: mc, w: w, l: l, d: d, best: rank, ongoing: ongoing, champ: champ, prize: tourPrize });
       }
     });
     return res;
@@ -1566,15 +1586,15 @@ var UI = (function () {
       return '<tr><td class="l">' + esc(r.tour) + '</td>' +
         '<td>' + r.matches + '</td>' +
         '<td>' + (r.d ? r.w + '-' + r.l + '-' + r.d : r.w + '-' + r.l) + '</td>' +
-        '<td>' + (r.best != null ? '#' + r.best : '—') + '</td>' +
+        '<td>' + (r.best != null ? '#' + r.best + (r.ongoing ? '（进行中）' : '') : '—') + '</td>' +
         '<td>' + (r.champ ? '🏆' : '—') + '</td>' +
         (showPrize ? '<td>' + (r.prize > 0 ? fmtMoney(r.prize) : '—') + '</td>' : '') + '</tr>';
     }).join('');
     return head + (extra || '') + '<table class="stand career"><thead><tr>' +
-      '<th>赛事</th><th>场次</th><th>战绩（胜-负-平）</th><th>最佳名次</th><th>冠军</th>' +
+      '<th>赛事</th><th>场次</th><th>战绩（胜-负-平）</th><th>最终排名</th><th>冠军</th>' +
       (showPrize ? '<th>奖金</th>' : '') +
       '</tr></thead><tbody>' + rows + '</tbody></table>' + h2hBlock(c) +
-      '<p class="hint">按队名跨赛事汇总：不同赛事里同名队伍视为同一支战队。</p>';
+      '<p class="hint">按队名跨赛事汇总：不同赛事里同名队伍视为同一支战队。「最终排名」=该赛事结束时的总榜名次（未结束=当前最后阶段名次，标进行中）。</p>';
   }
 
   /* 生涯卡：跨赛事历史交锋（V1.0.1.64） */
@@ -1676,7 +1696,9 @@ var UI = (function () {
       '<span class="hint">分段互斥：冠军只计「冠军」列 · Top3=仅第2/3名 · Top10=仅第4~10名 · Top5=仅第4~5名（与 Top10 各自独立计数）</span></div></div>';
   }
 
-  /* 🏆 赛季积分榜（V1.0.1.64）：跨赛事聚合已完赛赛事的最终阶段名次积分。
+  /* 🏆 赛季积分榜（V1.0.1.64）：跨赛事聚合已完赛赛事的名次积分。
+     best 列 = 各赛事「最终名次」（总榜口径，与生涯卡共用 tourFinalRanks）的最小；
+     未结束赛事维持现有逻辑整场不计入（末阶段非 done 即跳过）。
      V1.0.20.x：①积分按第1~16名自定义（默认=旧映射）；②互斥分段计数 冠军/Top3(2,3名)/Top10(4~10名) + 独立 Top5(4~5名)；
      ③展示列开关持久化；④limit 缺省=首页前12队+「展开全部」，limit=true=二级页全量 */
   function seasonBoard(limit) {
@@ -1687,6 +1709,7 @@ var UI = (function () {
         var last = t.stages[t.stages.length - 1];
         if (!last || last.status !== 'done' || !last.matches.length) return;
         var pl = FT.placements(last);
+        var frMap = tourFinalRanks(t); // 该赛事各队最终名次（总榜口径；引擎异常 → null 回退本阶段名次）
         pl.forEach(function (tid, i) {
           var tm = findTeam(t, tid);
           if (!tm) return;
@@ -1700,7 +1723,8 @@ var UI = (function () {
           else if (place <= 3) a.top3++;           // 第2、3名 → Top3
           else if (place <= 10) a.top10++;         // 第4~10名 → Top10（冠军与2/3名都不计）
           if (place >= 4 && place <= 5) a.top5++;  // Top5=第4~5名独立计数（与 Top10 并存时两列各自计数）
-          if (place < a.best) a.best = place;
+          var fr = frMap && frMap[tid] != null ? frMap[tid] : place; // 最终名次（单场赛事结束后的总榜名次）
+          if (fr < a.best) a.best = fr;
         });
         // 获得总奖金：各赛事/阶段奖金池按发放表结算到队名（gp 档 + 名次档，仅 done 阶段）
         try {
