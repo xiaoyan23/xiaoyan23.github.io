@@ -2685,31 +2685,111 @@ var FT = (function () {
         return lo ? (a.mw - b.mw) : (b.mw - a.mw);
       });
     }
+    /* 联合互配（跨对候选可行性整体求解，防「先选人后验配」短视）：
+     * 两池余量（各偶数）在「零重逢」下求完美匹配 —— 同池对优先（保持池内就近精神），
+     * 同池被 faced 锁死才跨池互配；确定性回溯 + 步数上限（耗尽按无解 → 顺延次优候选，
+     * 与旧路径同兜底），无解 → null。 */
+    function jointPairs(restA, restB, faced) {
+      var nodes = [], i;
+      for (i = 0; i < restA.length; i++) nodes.push({ r: restA[i], g: 0 });
+      for (i = 0; i < restB.length; i++) nodes.push({ r: restB[i], g: 1 });
+      var n = nodes.length;
+      if (n < 2 || n % 2 === 1) return null;
+      var used = [], out = [], budget = 20000;
+      for (i = 0; i < n; i++) used.push(false);
+      function rec() {
+        if (budget-- <= 0) return false;
+        var a = -1;
+        for (var x = 0; x < n; x++) if (!used[x]) { a = x; break; }
+        if (a < 0) return true;
+        for (var pass = 0; pass < 2; pass++) { // 同池对优先 → 跨池互配（全程确定性）
+          for (var b = 0; b < n; b++) {
+            if (b === a || used[b]) continue;
+            if ((nodes[b].g === nodes[a].g) !== (pass === 0)) continue;
+            if (faced.has(kk(nodes[a].r.tid, nodes[b].r.tid))) continue;
+            used[a] = used[b] = true; out.push([nodes[a].r.tid, nodes[b].r.tid]);
+            if (rec()) return true;
+            out.pop(); used[a] = used[b] = false;
+          }
+        }
+        return false;
+      }
+      return rec() ? out : null;
+    }
     /* 实力就近取人（阶段A邻池吸收与阶段B直接交叉共用的同一取人函数，不再有两套）：
      * 强池（池序靠前）派 mw 最低者（最弱）、弱池派 mw 最高者（最强）→ 两边实力差最小化；
      * mw 并列走既有「没轮空过优先 → 种子靠后」序；已交手按同序换人；
      * 派出后本池必须仍严格可配；bOdd=true（对方为奇数池）→ 对方池也须严格可配，
-     * bOdd=false（对方为偶数池）→ 派出后变奇、下轮顺延处理，不要求立即全配。 */
+     * bOdd=false（对方为偶数池）→ 派出后变奇、下轮顺延处理，不要求立即全配。
+     * 可行性 = 联合求解：本池（强池=listA 口径）余量被 faced 锁死时，两池余量整体互配救回
+     *   最优先候选 → 最弱×最强不短视；对方余量锁死仍按既有换人序顺延（预算/档距回归保持）。
+     *   最弱整支不可行（全部重逢锁死）→ 按同序顺延次弱，
+     *   并 console.warn 汇报具体 faced 证据（哪两队交过手导致锁死）。 */
     function crossPick(listA, listB, strong, bOdd) {
       var xs = dirOrder(listA, strong);
       var ys = dirOrder(listB, !strong);
+      var ev0 = null; // 最优候选（强池最弱×弱池最强）的 faced 锁死证据（强池=listA 口径才汇报）
+      function evAdd(t1, t2) {
+        var k = kk(t1, t2);
+        if (!ev0) ev0 = [];
+        for (var e = 0; e < ev0.length; e++) if (ev0[e] === k) return;
+        ev0.push(k);
+      }
+      function evLock(list) { // 池内被 faced 锁死 → 收集该池内全部已交手对
+        for (var a = 0; a < list.length; a++) {
+          for (var b = a + 1; b < list.length; b++) {
+            if (faced.has(kk(list[a].tid, list[b].tid))) evAdd(list[a].tid, list[b].tid);
+          }
+        }
+      }
+      function evCross(restA, restB) { // 联合互配仍无解 → 补记跨池锁死对
+        for (var ca = 0; ca < restA.length; ca++) {
+          for (var cb = 0; cb < restB.length; cb++) {
+            if (faced.has(kk(restA[ca].tid, restB[cb].tid))) evAdd(restA[ca].tid, restB[cb].tid);
+          }
+        }
+      }
+      function report() { // 最弱整支不可行、已按序顺延次弱 → 汇报具体 faced 证据
+        if (ev0 && ev0.length && typeof console !== 'undefined' && console.warn) {
+          console.warn('[swissko] 跨池取人：强池最弱不可行（faced 锁死：' + ev0.join('、') + '）→ 按序顺延次弱');
+        }
+      }
       for (var i = 0; i < xs.length; i++) {
         var x = xs[i];
         var restA = listA.filter(function (r) { return r.tid !== x.tid; });
         if (restA.length % 2 !== 0) continue; // 派出后本池必须为偶数才可能全配
         var ppA = restA.length ? perfectPairs(restA, faced, seedM) : [];
-        if (!ppA) continue;
+        var lockA = !ppA && restA.length > 0; // 本池余量被 faced 锁死（旧路径在此短视跳过整支）
+        if (lockA && i === 0 && strong) evLock(restA); // 强池最弱的余量被锁 → 先记证据
+        if (lockA && !bOdd) continue; // 对方偶数池：本池余量必须自配（维持旧口径）
         for (var j = 0; j < ys.length; j++) {
           var y = ys[j];
-          if (y.tid === x.tid || faced.has(kk(x.tid, y.tid))) continue;
+          if (y.tid === x.tid) continue;
+          if (faced.has(kk(x.tid, y.tid))) {
+            if (strong && i === 0) evAdd(x.tid, y.tid);
+            continue;
+          }
           var ppB = [];
           if (bOdd) {
             var restB = listB.filter(function (r) { return r.tid !== y.tid; });
             if (restB.length % 2 !== 0) continue;
             ppB = restB.length ? perfectPairs(restB, faced, seedM) : [];
-            if (!ppB) continue;
+            if (strong && i === 0 && !ppB && restB.length) evLock(restB);
+            if (lockA) { // 本池余量锁死 → 两池余量整体联合互配（救回最优先候选，不再短视跳过）
+              var jp = jointPairs(restA, restB, faced);
+              if (!jp) {
+                if (strong && i === 0) evCross(restA, restB);
+                continue;
+              }
+              if (strong && i > 0) report();
+              return { a: { tid: x.tid, pairs: [] }, b: { tid: y.tid, pairs: [] }, rest: jp };
+            }
+            if (!ppB) continue; // 对方余量锁死 → 换人（既有换人序，预算/档距回归保持）
+            if (strong && i > 0) report();
+            return { a: { tid: x.tid, pairs: ppA }, b: { tid: y.tid, pairs: ppB } };
           }
-          return { a: { tid: x.tid, pairs: ppA }, b: { tid: y.tid, pairs: ppB } };
+          if (strong && i > 0) report();
+          return { a: { tid: x.tid, pairs: ppA }, b: { tid: y.tid, pairs: [] } };
         }
       }
       return null;
@@ -2741,6 +2821,10 @@ var FT = (function () {
           if (c) {
             occupied[c.a.tid] = 1; occupied[c.b.tid] = 1;
             (crossPre[pi] = crossPre[pi] || []).push([c.a.tid, c.b.tid]);
+            if (c.rest) c.rest.forEach(function (p) { // 联合互配：余量对一并占用+输出（防 plan 兜底重复交手）
+              occupied[p[0]] = 1; occupied[p[1]] = 1;
+              crossPre[pi].push(p);
+            });
             budget--; did = true;
           }
           if (did) break;
@@ -2759,7 +2843,7 @@ var FT = (function () {
       var wa = pools[piA][0], wb = pools[pjB][0];
       if (Math.abs(wa.w - wb.w) + Math.abs(wa.l - wb.l) <= 2) {
         var cp = crossPick(plans[piA].list, plans[pjB].list, piA < pjB, true);
-        return cp ? [cp.a, cp.b] : null;
+        return cp ? [cp.a, cp.b, cp.rest || null] : null;
       }
       var A = plans[piA], B = plans[pjB];
       for (var i = 0; i < 10; i++) {
@@ -2809,6 +2893,7 @@ var FT = (function () {
       if (cw) { // 交叉对在靠前池位置输出（替代原轮空位）；靠后池只输出池内对
         pushPair(cw.pair[0].tid, cw.pair[1].tid);
         emitPairs(cw.pair[0].pairs); emitPairs(cw.pair[1].pairs);
+        if (cw.pair[2]) emitPairs(cw.pair[2]); // 联合互配的余量对（两池混配）
         return;
       }
       var o = byeOpt[pi];
