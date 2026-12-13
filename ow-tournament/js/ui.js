@@ -833,7 +833,10 @@ var UI = (function () {
       '锁定渲染稳定性：蓝不再回退——修复"截至第N轮"视图下锁定推演回退旧区间（worst 在4~8跳动致蓝变绿变黄）与锁存指纹缺同分键（同胜负改盘分不失效缓存）两条确定性通道；逐场录入12步断言蓝0回退、冻结队 worst 单调不增',
       '录分弹窗显示序修复：混源方框翻转后，确认胜者药丸默认高亮与大分提示改按显示序推导（此前用数据侧下标排显示侧药丸，输入瞬间跳反侧、提示0:3）——未翻转场逐字节不变，提交链路（data-raw/data-w）零改动',
       '三败败决规则三选项（败决规则行，仅三败）：按生命数（默认，逐字节不变）/ 一场定胜负 / 一败组冠军1:0起步（让分1/2/3默认1，落第1侧，复用GF让分通路）；分组按组各自生效、交叉淘汰三败同源生效；分级挑战/双败无此行（无败决结构）',
-      '首页赛事积分榜增强：①名次积分自定义1~16名（展开页右上⚙设置，落localStorage与页面宽度同通道，默认映射不变）；②新增互斥分段计数列——冠军仅记冠军、Top3仅记第2/3名、Top10仅记第4~10名（另可选Top5=第4~5名）；③列开关：积分/冠军固定，最佳名次/参赛/Top3/Top10/Top5/总奖金可增减；④列表下方「展开全部」进二级页显示全队（同一套列设置）'
+      '首页赛事积分榜增强：①名次积分自定义1~16名（展开页右上⚙设置，落localStorage与页面宽度同通道，默认映射不变）；②新增互斥分段计数列——冠军仅记冠军、Top3仅记第2/3名、Top10仅记第4~10名（另可选Top5=第4~5名）；③列开关：积分/冠军固定，最佳名次/参赛/Top3/Top10/Top5/总奖金可增减；④列表下方「展开全部」进二级页显示全队（同一套列设置）',
+      '跨代轮空/败者组直入收录边界修复：下游消费方的配额条目必须指名本阶段才收集（此前"跳过附加赛取淘汰型"会把第4阶段的败者组直入色错画到第1阶段榜上）——四阶段链回归断言：第1阶段只显示前8晋级+9~12附加赛、ql-lb=0',
+      '参赛来源两个附加赛复合选项修复：①「上一阶段附加赛来源」无名单时按其来源链估算预览（不再识别不了，应用仍等结束）；②「小组前K+附加赛每组前X」块形态下直通半边误取块内兄弟子阶段导致前K丢失——改节点感知跳块取块前阶段；配额来源(items)主通道零触碰',
+      '特殊瑞士轮双奇数池直接交叉公平修复：取人统一为 crossPick（强池派大分最低、弱池派大分最高、并列走既有候选序）——修复"最强3-2打最强2-3"（种子靠后≠大分最弱），阶段A/B共用一套取人，档距>2无中间池的字典序回退保留'
     ] },
     { v: 'Beta V1.0.19.176', date: '2026-12-10', items: [
       '特殊瑞士轮与分级挑战赛支持分组：小组数可配、组内独立闭环（配对/几胜几败/轮空计胜/阶梯链与双败级联全部组内），晋级线=每组前N，整体名次按名次位与组序交错；单组行为与旧版逐字节一致',
@@ -2512,7 +2515,7 @@ var UI = (function () {
     if (mode === 'topKPlusPlayin') {
       // 组合来源（V1.0.0.52）：直通席位标上上阶段、附加赛席位标附加赛——不再全部标成附加赛
       var sp = Stage.srcSplit(t, st, prev);
-      var baseL = idx > 1 ? t.stages[idx - 2] : null;
+      var baseL = sp.base; // 直通半边来源阶段与 srcSplit 同源（块内 prev → 跳过整块取块前阶段）
       if (baseL) sp.direct.forEach(function (e) { map[e.tid] = lblOf(baseL.name, e); });
       sp.piW.forEach(function (e) { if (!map[e.tid]) map[e.tid] = lblOf(prev.name, e); });
       return map;
@@ -5172,11 +5175,29 @@ var UI = (function () {
     return { cut: cut, playin: playin, bye: bye, consumer: consumer };
   }
 
-  /* 跨代轮空候选：淘汰型（single/double/triple/crossover）且非附加赛 → calcBye，否则 null */
+  /* 跨代轮空候选（收录闸门，问题：四阶段链里第4阶段的败者组直入被算到第1阶段榜）：
+     淘汰型（single/double/triple/crossover）+ 非附加赛 + **其配额条目必须指名本阶段**
+     （存在 sid === st.id 的条目）—— 条目只指名别的阶段（如只指名第2/3阶段的 lbStart 消费方）
+     说明该消费者的轮空/败者组直入与本阶段无关 → 不收集（ql-lb/ql-bye = 0 行）；
+     条目指名本阶段的真实场景（淘汰赛条目={swissko,topN6}）照常工作。
+     注意：只收紧跨代 walk；紧邻主消费方的 calcBye 口径不变（旧单阶段链 src 多为
+     topN/all 无条目语义，收紧会破坏既有轮空口径）。 */
   function byeFromCand(t, st, sB) {
     if (!sB || sB.kind === 'playin') return null;
     if (sB.type !== 'single' && sB.type !== 'double' && sB.type !== 'triple' && sB.type !== 'crossover') return null;
+    if (!srcNamesStage(sB, st)) return null;
     try { return calcBye(t, st, sB) || null; } catch (eC) { return null; }
+  }
+  /* 下游消费者的配额条目是否指名本阶段（跨代轮空/败者组直入的收录闸门，
+     与 downstreamQualZones 的 sid===st.id 口径一致） */
+  function srcNamesStage(sB, st) {
+    var src = sB && sB.src;
+    if (!src || src.mode !== 'quota' || !Array.isArray(src.items)) return false;
+    for (var iS = 0; iS < src.items.length; iS++) {
+      var itS = src.items[iS];
+      if (itS && itS.sid === st.id) return true;
+    }
+    return false;
   }
 
   /* 轮空/败者组开局（qualInfo 共用口径）：consumer = 下游消费阶段。
