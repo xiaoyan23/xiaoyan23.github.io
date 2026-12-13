@@ -447,8 +447,38 @@ var FT = (function () {
     return ordered;
   }
 
-  function sideTeam(m, which, byId) {
+  /* 跨组席位 {gr,r} → 第 gr 组组内名次第 r 支队伍（跨组精确排名）。
+   * 该组全部场次进入终局（done/bye/skipped）才可取；否则返回 undefined = 来源未定。
+   * memo 由单次 resolve 调用持有：组内结果在一次 resolve 内不会变，可安全缓存。 */
+  function crossSeat(gr, r, ctx, memo) {
+    if (!ctx || !ctx.groups || !ctx.groups[gr]) return undefined;
+    var key = gr + ':' + r;
+    if (memo && memo[key]) return memo[key].v;
+    var all = ctx.matches || [], gms = null, val = undefined;
+    for (var i = 0; i < all.length; i++) if (all[i].group === gr) (gms = gms || []).push(all[i]);
+    if (gms && gms.length) {
+      var ready = true;
+      for (var j = 0; j < gms.length; j++) {
+        var st0 = gms[j].status;
+        if (st0 !== 'done' && st0 !== 'bye' && st0 !== 'skipped') { ready = false; break; }
+      }
+      if (ready) {
+        var pl = elimPlacements({
+          type: ctx.type, kind: ctx.kind, config: ctx.config,
+          teamIds: ctx.groups[gr], matches: gms, groups: null
+        });
+        val = pl[r - 1] || null;
+      }
+    }
+    if (memo) memo[key] = { v: val };
+    return val;
+  }
+
+  function sideTeam(m, which, byId, ctx, memo) {
     var s = which === 1 ? m.s1 : m.s2;
+    /* 跨组席位 {gr,r}（跨组精确排名）：取「第 gr 组组内名次第 r」的队伍；
+     * 组未完赛 → undefined（来源未定，本场保持 pending） */
+    if (s.gr != null && s.r != null) return crossSeat(s.gr, s.r, ctx, memo);
     if (s.fm) {
       var src = byId[s.fm];
       if (!src) return undefined;
@@ -504,9 +534,33 @@ var FT = (function () {
     return { done: done, winner: done ? (wa >= needA ? A : B) : null, A: A, B: B, wa: wa, wb: wb, needA: needA, needB: needB };
   }
 
-  /* 反复推进：填槽位 → 轮空/跳过判定 → 直到稳定 */
-  function resolve(matches) {
+  /* 跨组场重同步：跨组席位按「组内名次」取人，没有 fm 链，级联复位管不到它 ——
+   * 组内比分被改动（含改分/清分）后，已完赛的跨组场若解析出的队伍变了就复位，
+   * 再由本次 resolve 重新推进（跨组场之间仍走 fm 级联）。无跨组场 = 直接返回，零影响。 */
+  function resyncCross(stage) {
+    var all = stage.matches || [], cx = null, i;
+    for (i = 0; i < all.length; i++) if (all[i].cross) { (cx = cx || []).push(all[i]); }
+    if (!cx) return false;
+    var byId = indexById(all), changed = false;
+    for (i = 0; i < cx.length; i++) {
+      var m = cx[i];
+      if (m.status !== 'done') continue;
+      var a1 = sideTeam(m, 1, byId, stage, {}), a2 = sideTeam(m, 2, byId, stage, {});
+      if (a1 === m.t1 && a2 === m.t2) continue;
+      m.status = 'pending'; m.sa = null; m.sb = null; m.t1 = null; m.t2 = null;
+      changed = true;
+      cascadeReset(all, m.id); // 下游跨组场（决赛 / 两负者加赛）一并复位
+    }
+    return changed;
+  }
+
+  /* 反复推进：填槽位 → 轮空/跳过判定 → 直到稳定
+   * ctx = 所属阶段（可空）：仅跨组精确排名的符号席位 {gr,r} 需要它来查组内名次；
+   * 纯数组（生成期/模拟克隆）一律传 null，非跨组数据行为逐字节不变。 */
+  function resolve(matches, ctx) {
     var byId = {};
+    var seatMemo = {}; // 跨组席位解析缓存（单次 resolve 内组内结果不变）
+    if (ctx && ctx.matches === matches) resyncCross(ctx); // 组内比分改动 → 跨组场先重同步
     for (var i = 0; i < matches.length; i++) byId[matches[i].id] = matches[i];
     var changed = true, guard = 0, limit = matches.length * 6 + 50;
     while (changed && guard++ < limit) {
@@ -534,14 +588,14 @@ var FT = (function () {
         if (m.cond && m.cond.mustWinSide) {
           var g = byId[m.cond.from || m.s1.fm];
           if (g && g.status === 'done') {
-            var w = winnerOf(g), sideT = sideTeam(g, m.cond.mustWinSide, byId);
+            var w = winnerOf(g), sideT = sideTeam(g, m.cond.mustWinSide, byId, ctx, seatMemo);
             if (w != null && sideT != null && w !== sideT) {
               m.status = 'skipped'; m.t1 = m.t2 = null; changed = true; continue;
             }
           }
         }
 
-        var a1 = sideTeam(m, 1, byId), a2 = sideTeam(m, 2, byId);
+        var a1 = sideTeam(m, 1, byId, ctx, seatMemo), a2 = sideTeam(m, 2, byId, ctx, seatMemo);
         if (a1 === undefined || a2 === undefined) {
           if (m.status !== 'pending') { m.status = 'pending'; changed = true; }
           continue;
@@ -1458,7 +1512,7 @@ var FT = (function () {
     var exMs = buildExactMatches({ type: type, teamIds: tids, matches: matches }, ex);
     if (exMs.length) {
       for (var i = 0; i < exMs.length; i++) matches.push(exMs[i]);
-      resolve(matches);
+      resolve(matches, null);
     }
   }
 
@@ -1478,7 +1532,7 @@ var FT = (function () {
       });
       matches.push(t3);
     }
-    resolve(matches);
+    resolve(matches, null);
     appendExact('single', tids, cfg, matches);
     return { matches: matches, size: size };
   }
@@ -1543,7 +1597,7 @@ var FT = (function () {
         cond: { mustWinSide: 2 } // 败者组冠军赢下首场才加赛
       }));
     }
-    resolve(matches);
+    resolve(matches, null);
     appendExact('double', tids, cfg, matches);
     return { matches: matches, size: size, wbRounds: wbRounds.length, lbRounds: lbRounds.length };
   }
@@ -1575,7 +1629,7 @@ var FT = (function () {
       matches.push(m); top = m;
     }
     if (!dbl) {
-      resolve(matches);
+      resolve(matches, null);
       appendExact('ladder', tids, cfg, matches);
       return { matches: matches, size: n, wbRounds: n - 1, lbRounds: 0 };
     }
@@ -1606,7 +1660,7 @@ var FT = (function () {
         cond: { mustWinSide: 2 } // 败者组冠军（gf1 第2侧）赢下首场才加赛
       }));
     }
-    resolve(matches);
+    resolve(matches, null);
     appendExact('ladder', tids, cfg, matches);
     return { matches: matches, size: n, wbRounds: n - 1, lbRounds: lbCount };
   }
@@ -1664,7 +1718,7 @@ var FT = (function () {
     }
 
     buildTripleTail(wbRounds, lb1Rounds, cfg, matches, tids.length);
-    resolve(matches);
+    resolve(matches, null);
     appendExact('triple', tids, cfg, matches);
     return {
       matches: matches, size: size, size2: pow2(lb1Rounds.reduce(function (s, r) { return s + r.length; }, 0)),
@@ -1888,7 +1942,7 @@ var FT = (function () {
     stage.matches = keep;
     buildTripleTail(roundGroups(keep, 'wb'), roundGroups(keep, 'lb1'), cfg || stage.config || {}, keep,
       (stage.teamIds && stage.teamIds.length) || 0);
-    resolve(stage.matches);
+    resolve(stage.matches, stage);
     return stage.matches;
   }
 
@@ -1930,7 +1984,7 @@ var FT = (function () {
       }
     });
     stage.matches = ms;
-    resolve(ms);
+    resolve(ms, stage);
     return ms;
   }
 
@@ -2356,7 +2410,7 @@ var FT = (function () {
     }
     if (!ms.length) return null;
     for (var i = 0; i < ms.length; i++) stage.matches.push(ms[i]);
-    resolve(stage.matches);
+    resolve(stage.matches, stage);
     if (usedPlan.length && Array.isArray(stage.swissPlan)) { // 消费后清除
       stage.swissPlan = stage.swissPlan.filter(function (p) { return usedPlan.indexOf(p) < 0; });
       if (!stage.swissPlan.length) stage.swissPlan = null;
@@ -2498,7 +2552,7 @@ var FT = (function () {
     });
     if (!out.length) return null;
     for (var j = 0; j < out.length; j++) stage.matches.push(out[j]);
-    resolve(stage.matches);
+    resolve(stage.matches, stage);
     return out;
   }
 
@@ -2785,6 +2839,18 @@ var FT = (function () {
   var EXACT_RANKS = [5, 7, 9, 11, 13, 15];
   var EXACT_FLAG = { fifth: 5, seventh: 7, ninth: 9, eleventh: 11, thirteenth: 13, fifteenth: 15 };
 
+  /* ---- 跨组精确排名（总名次 1~4，config.exactCross 开关）----
+   * CROSS_RANKS 刻意不进 EXACT_RANKS：组内 buildExactMatches / exactAvail 的 5~15 档
+   * 永不消费 1~4（组内名次战结构不变）；flag 复用 config.exact 的 first~fourth 四键
+   *（由跨组开关统一置位，无独立勾选框）。 */
+  var CROSS_RANKS = [4, 3, 2, 1];
+  var CROSS_FLAG = { first: 1, second: 2, third: 3, fourth: 4 };
+  function crossFlagName(r) {
+    var ks = Object.keys(CROSS_FLAG);
+    for (var i = 0; i < ks.length; i++) if (CROSS_FLAG[ks[i]] === r) return ks[i];
+    return null;
+  }
+
   function isPow2(n) { return n > 0 && (n & (n - 1)) === 0; }
 
   /* 结构性空位（生成期判定）：一侧永远拿不出队伍 —— 空槽直连 / 来源场是轮空（负方不存在）/
@@ -2843,7 +2909,9 @@ var FT = (function () {
 
   function memberKey(members) {
     return members.map(function (s) {
-      return (s.tid || '') + ':' + (s.fm || '') + ':' + (s.ft || '');
+      // 跨组席位（gr/r 符号来源）：无 tid/fm，必须带上组号+名次才不会互相撞缓存
+      return (s.tid || '') + ':' + (s.fm || '') + ':' + (s.ft || '') +
+        ':' + (s.gr == null ? '' : s.gr) + ':' + (s.r == null ? '' : s.r);
     }).join('|');
   }
 
@@ -2924,10 +2992,12 @@ var FT = (function () {
   /* 各名次是否可精确化（UI 自动禁勾）：
    * 分组阶段逐组判定后取并集——任一组能排出即视为可开（setExact 逐组重建，
    * 排不出的组该名次已由结构直接决定，开与不开都不影响它）；
-   * 无分组时按整阶段批次计算；有队伍数据时用 dry-run 结构计算（草稿阶段 matches 为空） */
-  function exactAvail(st) {
+   * 无分组时按整阶段批次计算；有队伍数据时用 dry-run 结构计算（草稿阶段 matches 为空）。
+   * 1~4 名由跨组精确排名决定（crossGate，见 exactAvail 外壳），与组内批次无关。 */
+  function exactAvailBase(st) {
     var res = {};
     EXACT_RANKS.forEach(function (r) { res[r] = false; });
+    CROSS_RANKS.forEach(function (r) { res[r] = false; });
     if (st && st.type === 'crossover') {
       /* 交叉淘汰赛：名次战只作用于阶段二（淘汰段），阶段一循环段不适用。
          已生成阶段二 → 按其真实签位与场次计算；尚未生成 → 按当前出线估算（crossField）
@@ -2941,7 +3011,7 @@ var FT = (function () {
         config: Object.assign({}, st.config || {}, { groups: 1, slots: undefined, lb2Order: undefined }),
         matches: crossHasP2(st) ? st.matches.filter(function (m) { return !isP1Match(m); }) : []
       };
-      return exactAvail(subA);
+      return exactAvailBase(subA);
     }
     if (!st || (st.type !== 'single' && st.type !== 'double' && st.type !== 'triple')) return res;
     var tids = st.teamIds || [];
@@ -2956,7 +3026,7 @@ var FT = (function () {
           config: Object.assign({}, st.config || {}, { groups: 1, slots: undefined, lb2Order: undefined }),
           matches: (st.matches || []).filter(function (m) { return m.group === gi; })
         };
-        var a = exactAvail(sub);
+        var a = exactAvailBase(sub);
         if (!acc) acc = a;
         else EXACT_RANKS.forEach(function (r) { if (a[r]) acc[r] = true; });
       });
@@ -2982,7 +3052,155 @@ var FT = (function () {
     return res;
   }
 
-  var EXACT_STAGES = { p5: 1, p5r0: 1, p5f: 1, p7: 1, p9: 1, p11: 1, p13: 1, p15: 1, pex: 1 };
+  /* ---- 跨组精确排名（总名次 1~4）：闸门 / 命中 flag / 场次表 / 定序 ---- */
+  /* 显示与生成闸门：淘汰类（single/double/triple/ladder）且分组 >1、非交叉淘汰、非最终阶段 */
+  function crossGate(st) {
+    if (!st) return false;
+    if (st.type !== 'single' && st.type !== 'double' && st.type !== 'triple' && st.type !== 'ladder') return false;
+    if (st.kind === 'final') return false;
+    var gl = exactGroupsOf(st);
+    return !!(gl && gl.length > 1);
+  }
+
+  /* 命中要出的名次（flag 复用 config.exact.first~fourth，由跨组开关统一置位）：
+   * exactCross 关 / 闸门不过 → 空数组 = 一场都不生成（默认关 = 零影响） */
+  function crossWant(st) {
+    if (!st || !st.config || !st.config.exactCross) return [];
+    if (!crossGate(st)) return [];
+    var ex = st.config.exact || {};
+    return CROSS_RANKS.filter(function (r) { return ex[crossFlagName(r)]; });
+  }
+
+  /* 各名次是否可精确化（外壳）：1~4 只看跨组闸门，5~15 走组内批次 */
+  function exactAvail(st) {
+    var res = exactAvailBase(st);
+    if (crossGate(st)) CROSS_RANKS.forEach(function (r) { res[r] = true; });
+    return res;
+  }
+
+  /* 3 队单循环 3 场（跨组）：A×B / A×C / B×C，round 恒 0（结构由 fm 链与层深表达） */
+  function crossRR(out, seats, stageName, band) {
+    [[0, 1], [0, 2], [1, 2]].forEach(function (p) {
+      out.push(mkMatch({
+        round: 0, stage: stageName,
+        s1: seats[p[0]], s2: seats[p[1]],
+        exBand: band.slice()
+      }));
+    });
+  }
+
+  /* 跨组精确排名场次表（一次性生成；Stage.start 分组建好后 / setExact 重建时调用）：
+   * 2组 = A1×B1（胜1负2）+ A2×B2（胜3负4）
+   * 3组 = 冠军单循环 3 场（A1×B1 / A1×C1 / B1×C1，胜场排序，1胜1负按 md→mw→种子）
+   *       + 三组第2名单循环 3 场（胜者 = 第4）
+   * 4组 = 半决赛 A×C、B×D（交叉）+ 决赛(1/2) + 两负者加赛(3/4)
+   * >4组 = 组冠军蛇形播种单败（空位 side(null) → 轮空）+ 决赛(1/2) + 半决赛负者加赛(3/4)
+   * 席位 = 符号来源 {gr:组号, r:名次}，组完赛前保持 pending。 */
+  function buildCrossMatches(stage) {
+    if (!crossWant(stage).length) return [];
+    var gl = exactGroupsOf(stage);
+    if (!gl || gl.length < 2) return [];
+    var n = gl.length;
+    var out = [];
+    function seat(gr, r) { return { tid: null, fm: null, ft: null, gr: gr, r: r }; }
+    if (n === 2) {
+      var c2 = {};
+      chainRanks(c2, out, [seat(0, 1), seat(1, 1)], 1, 2, 1); // A1×B1 → 1/2
+      chainRanks(c2, out, [seat(0, 2), seat(1, 2)], 3, 2, 3); // A2×B2 → 3/4
+    } else if (n === 3) {
+      crossRR(out, [seat(0, 1), seat(1, 1), seat(2, 1)], 'cx1', [1, 3]);
+      crossRR(out, [seat(0, 2), seat(1, 2), seat(2, 2)], 'cx4', [4, 4]);
+    } else {
+      var size = pow2(n), ord = seedOrder(size);
+      var members;
+      if (n === 4) {
+        // 4 组：半决赛按「交叉」配对 A×C、B×D（不走 seedOrder 的 A×D、B×C）
+        members = [seat(0, 1), seat(2, 1), seat(1, 1), seat(3, 1)];
+      } else {
+        members = ord.map(function (p) { return p <= n ? seat(p - 1, 1) : side(null); }); // 蛇形播种 + 空位轮空
+      }
+      var cN = {};
+      chainRanks(cN, out, members, 1, size, 1); // 决赛 → 1/2
+      chainRanks(cN, out, members, 1, size, 3); // 半决赛负者 → 3/4
+    }
+    out.forEach(function (m) { m.cross = 1; });
+    return out;
+  }
+
+  /* 跨组循环赛排序：胜场 → 净胜(md) → 盘胜(mw) → 种子（stage.teamIds 序） */
+  function rrCrossRank(ms, stage) {
+    var stat = {}, order = [];
+    ms.forEach(function (m) {
+      if (m.status !== 'done') return;
+      [m.t1, m.t2].forEach(function (tid) {
+        if (!tid || stat[tid]) return;
+        stat[tid] = { tid: tid, w: 0, mw: 0, ml: 0, seed: (stage.teamIds || []).indexOf(tid) };
+        order.push(tid);
+      });
+      var w = winnerOf(m);
+      if (w && stat[w]) stat[w].w++;
+      [m.t1, m.t2].forEach(function (tid) { // 按自身槽位记大分（胜/负方都可能在第1槽）
+        if (!tid || !stat[tid]) return;
+        stat[tid].mw += (tid === m.t1) ? m.sa : m.sb;
+        stat[tid].ml += (tid === m.t1) ? m.sb : m.sa;
+      });
+    });
+    var list = order.map(function (tid) { return stat[tid]; });
+    list.sort(function (a, b) {
+      if (b.w !== a.w) return b.w - a.w;
+      if ((b.mw - b.ml) !== (a.mw - a.ml)) return (b.mw - b.ml) - (a.mw - a.ml);
+      if (b.mw !== a.mw) return b.mw - a.mw;
+      return a.seed - b.seed;
+    });
+    return list.map(function (x) { return x.tid; });
+  }
+
+  /* 跨组 1~4 名定序：跨组场全部终局才给结果（否则 null = 名次表不动） */
+  function crossOrder(stage) {
+    var cm = [];
+    (stage.matches || []).forEach(function (m) { if (m.cross === 1) cm.push(m); });
+    if (!cm.length) return null;
+    for (var i = 0; i < cm.length; i++) {
+      var s0 = cm[i].status;
+      if (s0 !== 'done' && s0 !== 'bye' && s0 !== 'skipped') return null;
+    }
+    var rr1 = cm.filter(function (m) { return m.stage === 'cx1'; });
+    if (rr1.length) { // 3 组：冠军循环定 1~3，第2名循环胜者 = 第4
+      var rank = rrCrossRank(rr1, stage);
+      var rr4 = cm.filter(function (m) { return m.stage === 'cx4'; });
+      var fourth = rr4.length ? rrCrossRank(rr4, stage) : [];
+      if (rank.length < 3 || !fourth.length) return null;
+      return [rank[0], rank[1], rank[2], fourth[0]];
+    }
+    var fin = null, cons = null;
+    for (var j = 0; j < cm.length; j++) {
+      var b = cm[j].exBand;
+      if (b && b[0] === 1 && b[1] === 2) fin = cm[j];
+      if (b && b[0] === 3 && b[1] === 4) cons = cm[j];
+    }
+    if (!fin || !cons) return null;
+    var w1 = winnerOf(fin), l1 = loserOf(fin), w3 = winnerOf(cons), l3 = loserOf(cons);
+    if (!w1 || !l1 || !w3 || !l3) return null;
+    return [w1, l1, w3, l3];
+  }
+
+  /* 跨组序 1~4 置顶：仅当跨组场全部定出才生效（exactCross 默认关 → 无跨组场 → 原样返回） */
+  function crossTopList(stage, list) {
+    var ord = null;
+    try { ord = crossOrder(stage); } catch (e) { ord = null; }
+    if (!ord) return list;
+    var out = ord.slice();
+    for (var i = 0; i < list.length; i++) if (out.indexOf(list[i]) < 0) out.push(list[i]);
+    return out;
+  }
+
+  var EXACT_STAGES = { p5: 1, p5r0: 1, p5f: 1, p7: 1, p9: 1, p11: 1, p13: 1, p15: 1, pex: 1,
+    p1: 1, p3: 1, cx1: 1, cx4: 1 }; // 尾部四项 = 跨组精确排名场（仅 exactCross 开时生成）
+  /* 跨组精确排名场（m.cross === 1）的特有 stage 名：p1/p3（淘汰式 1~2、3~4 决胜场）、
+   * cx1/cx4（3 组冠军循环 / 第2名循环）；4 组与 >4 组的半决赛复用 pex（与组内子轮次
+   * 共用 stage 名，靠 m.cross 标记区分）——判「是不是跨组场」一律看 m.cross，不看 stage。 */
+  var CROSS_STAGES = { p1: 1, p3: 1, cx1: 1, cx4: 1 };
+
 
   /* 名次战细化同批名次：
    * 批次成员共享基准时刻 T；最终名次 r 的时刻 = T + (批次末 - bandLo + 1) / (批次大小 + 1)，
@@ -2991,7 +3209,8 @@ var FT = (function () {
   function applyExactResults(stage, stat, base) {
     var ranges = exactBatches(stage);
     var done = stage.matches.filter(function (m) {
-      return m.status === 'done' && EXACT_STAGES[m.stage];
+      // 跨组场（1~4名）不参与 5~15 的批次带宽插值：由 crossOrder 另行定序
+      return m.status === 'done' && EXACT_STAGES[m.stage] && !m.cross;
     });
     if (!done.length) return;
     function bandOf(m) {
@@ -3119,7 +3338,7 @@ var FT = (function () {
       // 之后 tid 见场就输；其余场次按 policy 推进
       var guard = 0, limit = ms.length * 8 + 60;
       while (guard++ < limit) {
-        resolve(ms);
+        resolve(ms, null);
         var ready = null;
         for (var j = 0; j < ms.length; j++) if (ms[j].status === 'ready') { ready = ms[j]; break; }
         if (!ready) break;
@@ -3162,7 +3381,7 @@ var FT = (function () {
       };
       var guard = 0, limit = ms.length * 8 + 60;
       while (guard++ < limit) {
-        resolve(ms);
+        resolve(ms, null);
         var ready = null;
         for (var j = 0; j < ms.length; j++) if (ms[j].status === 'ready') { ready = ms[j]; break; }
         if (!ready) break;
@@ -3627,6 +3846,7 @@ var FT = (function () {
       stat[tid] = { tid: tid, seed: i + 1, wins: 0, mw: 0, ml: 0, time: -1 };
     });
     stage.matches.forEach(function (m) {
+      if (m.cross) return; // 跨组场不计入组内胜负统计（跨组序由 crossOrder 置顶）
       if (m.status === 'done') {
         var w = winnerOf(m), l = loserOf(m);
         if (w && stat[w]) { stat[w].wins++; stat[w].mw += m.sa; stat[w].ml += m.sb; }
@@ -3708,7 +3928,8 @@ var FT = (function () {
     // 进行中阶段：尚未淘汰的队伍暂列在已淘汰者之前（已完赛阶段无人为 -1）
     list.forEach(function (x) { if (x.time < 0) x.time = 5000; });
     list.sort(cmpStat);
-    return list.map(function (x) { return x.tid; });
+    // 跨组精确排名：跨组场全部定出 → 跨组序 1~4 置顶（exactCross 默认关 = 无跨组场 = 原样）
+    return crossTopList(stage, list.map(function (x) { return x.tid; }));
   }
 
   /* 总名次（用于晋级 / 展示） */
@@ -3755,7 +3976,7 @@ var FT = (function () {
       for (var riL = 0; riL < maxLenL; riL++) {
         for (var gkL = 0; gkL < glL.length; gkL++) if (glL[gkL][riL]) flatL.push(glL[gkL][riL]);
       }
-      return flatL;
+      return crossTopList(stage, flatL); // 跨组序 1~4 置顶（无跨组场时原样）
     }
     return elimPlacements(stage);
   }
@@ -3887,7 +4108,7 @@ var FT = (function () {
       });
       var guard = 0, limit = ms.length * 8 + 60;
       while (guard++ < limit) {
-        resolve(ms);
+        resolve(ms, null);
         var ready = null;
         for (var j = 0; j < ms.length; j++) if (ms[j].status === 'ready') { ready = ms[j]; break; }
         if (!ready) break;
@@ -3983,14 +4204,14 @@ var FT = (function () {
     if (ty !== 'single' && ty !== 'double' && ty !== 'triple') return false;
     if (!cut || !(cut.n >= 1 || cut.k >= 1)) return false;
     var changed = eeHeal(stage);
-    if (changed) resolve(stage.matches);
+    if (changed) resolve(stage.matches, stage);
     var guard = 0;
     while (guard++ < 40) {
       var hit = eeFindSkippable(stage, cut);
       if (!hit) break;
       eeSkipOne(stage, hit);
       changed = true;
-      resolve(stage.matches);
+      resolve(stage.matches, stage);
     }
     return changed;
   }
@@ -4093,7 +4314,7 @@ var FT = (function () {
     });
     tm.bo = parseInt(cfg.bo, 10) || 3;
     stage.matches.push(tm);
-    resolve(stage.matches);
+    resolve(stage.matches, stage);
     return true;
   }
 
@@ -4251,6 +4472,9 @@ var FT = (function () {
     seriesInfo: seriesInfo,
     genSingle: genSingle, genDouble: genDouble, genTriple: genTriple, genLadder: genLadder,
     buildExactMatches: buildExactMatches, EXACT_STAGES: EXACT_STAGES,
+    CROSS_STAGES: CROSS_STAGES, CROSS_RANKS: CROSS_RANKS, CROSS_FLAG: CROSS_FLAG,
+    crossGate: crossGate, crossWant: crossWant, buildCrossMatches: buildCrossMatches,
+    crossOrder: crossOrder, crossTopList: crossTopList,
     EXACT_RANKS: EXACT_RANKS, exactAvail: exactAvail, exactGroupsOf: exactGroupsOf,
     genRR: genRR, rrRows: rrRows, rrRounds: rrRounds,
     swissRows: swissRows, swissPair: swissPair, genSwissRound: genSwissRound, groupRows: groupRows,
