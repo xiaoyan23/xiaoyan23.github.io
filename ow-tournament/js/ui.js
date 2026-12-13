@@ -806,6 +806,7 @@ var UI = (function () {
     if (r.view === 'stage' && (r.st.type === 'single' || r.st.type === 'double' || r.st.type === 'triple' || r.st.type === 'ladder' || r.st.type === 'crossover')) {
       // crossover：第二阶段对阵图与淘汰赛同管线（crossBody→bracketPanel），漏掉则 brwrap 绝对定位不生效→整块 0 高空白
       drawBrackets(r.t, previewPV || r.st); // 预览开启时按克隆阶段布局
+      drawExConnects(previewPV || r.st);    // 精确赛区（.exrounds）结构连线，随渲染同批绘制
     }
     if (r.view === 'stage' && showSim && simData) {
       // 模拟面板只读：屏蔽克隆场次上的录分入口，防止误改真实数据
@@ -824,7 +825,12 @@ var UI = (function () {
   /* ================= 赛事列表 ================= */
   /* ================= 关于 / 更新日志 ================= */
   var CHANGELOG = [
-    { v: 'Beta V1.0.20.185', date: '2026-12-12', cur: true, items: [
+    { v: 'Beta V1.0.23.212', date: '2026-12-13', cur: true, items: [
+      '小组赛「最终结果」列表三级排序（仅分组的循环/瑞士轮/特殊瑞士轮）：第一级=完整六档（局空>轮空>晋级>败者组晋级>附加赛>淘汰，与榜上颜色同源判定）、第二级=排名依据（胜场/积分）、第三级=同分规则链（复用 rankRows 引擎，修复 placements 硬编码忽略 rankBy/同分链）——同胜场按大分净胜逐位分出，附加赛区高分队绝不越晋级区',
+      '分组式淘汰赛新增「跨组精确排名」（单败/双败/三败/分级挑战，仅开赛前可改）：可选名次扩至 4/3/2/1（与原 5~15 并存）——2组=A1×B1 定1/2、A2×B2 定3/4；4组=A×C、B×D 交叉半决赛+决赛+负者加赛；3组=冠军与第2名各单循环（胜场排序、大小分决胜）；>4组=组冠军交叉蛇形播种单败；跨组席位按「组号+名次」符号解析、组完赛取组内名次、改分自动重同步',
+      '精确排名结构视觉升级（无条件生效）：名次战按 fm 链连通分量分结构、分层排版（内联层级偏移使胜者支居中）+ SVG 连线逐条对应来源——双败16的 9/11/13/15 名次战、16队单败 9~16 名完整映射均成有线段有排比的小型单败结构，不再是孤框平铺；PNG 导出分支不受影响'
+    ] },
+    { v: 'Beta V1.0.20.185', date: '2026-12-12', items: [
       '附加赛改为「上一个或几个阶段的共同附加赛」：任何下游阶段的配额条目可指名链上任意前面阶段（取数/校验本就支持），本次补齐渲染——跨代区带收集遍历所有下游消费者的条目，被指名的每个上游榜上画出对应黄线/黄区（与晋级绿线叠加共存），例：第一阶段7~10名 + 第二阶段7~12名共同追逐',
       '交叉淘汰赛第一阶段完整分组名次可被下游识别：crossover 作为来源时按条目分流——指名组内名次的条目走第一阶段虚拟子阶段的真实分组榜（crossP1GroupRows），「交叉淘汰赛·A组 第4名」逐位标注与名次追溯恢复、附加赛取「小组4~6名」等非出线队正常取到；出线条目仍走出线池（现状不变），未结束阶段如实标估算',
       '淘汰赛方框侧序优化（纯显示层）：混源方框中掉得更晚/组别更高的一侧排上行（报告框、对阵图、预览、录入弹窗同序）——组序 胜者组<一败组<二败组、同组轮次越深越在上；总决赛与三败败决例外天然符合；结构数据零变化（s1/s2、晋级路线、审计签名逐字节），录入提交改按 data-raw 属性读值杜绝翻转错位',
@@ -1607,7 +1613,7 @@ var UI = (function () {
       '<a class="about-link" href="https://b23.tv/B35VmGK" target="_blank" rel="noopener">【小严23的个人空间-哔哩哔哩】 https://b23.tv/B35VmGK</a>' +
       '</section>' +
       '<section class="panel">' +
-      '<h2>更新日志 <span class="dim">当前版本 Beta V1.0.20.185（Beta 公测阶段）</span></h2>' +
+      '<h2>更新日志 <span class="dim">当前版本 Beta V1.0.23.212（Beta 公测阶段）</span></h2>' +
       '<div class="log">' + log + '</div>' +
       '</section>' +
       '</main>';
@@ -2960,8 +2966,22 @@ var UI = (function () {
         (ex[key] ? ' checked' : '') + (ok ? '' : ' disabled') + '> ' + label +
         (ok ? '' : '<span class="dim">' + why + '</span>') + '</label>');
     });
-    return row('精确排名', '<div class="exactopts">' + parts.join(' ') + '</div>' +
+    var html = row('精确排名', '<div class="exactopts">' + parts.join(' ') + '</div>' +
       '<span class="hint-inline">按需开启；名次战自动生成在对阵图下方，主赛程与比分不受影响</span>');
+    /* 跨组精确排名行（紧随「精确排名」之后）：仅淘汰类且分组 >1（非交叉淘汰、非最终阶段）显示；
+       开赛后锁死「仅开赛前可改」——跨组场在 Stage.start 分组建好后一次性生成 */
+    if (FT.crossGate(st)) {
+      var cxOn = !!st.config.exactCross;
+      var cxLock = st.status !== 'draft';
+      html += row('是否启用跨组精确排名',
+        '<select class="sel" data-live="crossExact"' + (cxLock ? ' disabled' : '') + '>' +
+        '<option value="1"' + (cxOn ? ' selected' : '') + '>开</option>' +
+        '<option value="0"' + (cxOn ? '' : ' selected') + '>关</option></select>' +
+        (cxLock
+          ? '<span class="hint-inline">仅开赛前可改</span>'
+          : '<span class="hint-inline">按组内名次交叉决出总名次1~4（2组直对阵、4组交叉半决赛、3组单循环）</span>'));
+    }
+    return html;
   }
 
   /* 交叉淘汰赛手动轮空的镜像写入：选择存 st.byeTeams，同时镜像到 st._byeTargets——
@@ -2991,7 +3011,7 @@ var UI = (function () {
     if (anyOn) {
       var ms = FT.buildExactMatches(FT.crossP2(st), ex);
       for (var i = 0; i < ms.length; i++) st.matches.push(ms[i]);
-      FT.resolve(st.matches);
+      FT.resolve(st.matches, st);
     }
     Stage.recomputeStatus(st);
     return true;
@@ -3746,13 +3766,50 @@ var UI = (function () {
         function pzTxt(tid) {
           return pzA && pzA[tid] ? ' <span class="dim">' + fmtMoney(pzA[tid]) + '</span>' : '';
         }
-        // 晋级关系优先排序（V1.0.0.52）：轮空 > 晋级 > 败者组晋级 > 附加赛 > 淘汰；
-        // 只有同状态才保持原（胜负/积分）名次顺序；名次号按新顺序重排。
+        // 晋级关系优先排序（V1.0.0.52；V1.0.20.186 用户定稿三级，仅分组 rr/swiss/swissko 走新序）：
+        // ① 展示区带六档（与榜上颜色同源）：紫（局空/复活牌 purpleSets）> 轮空 > 晋级 > 败者组晋级 > 附加赛 > 淘汰；
+        // ② 排名依据 rankByOf（按胜场/按积分）；③ chainOf 同分链逐条 → 种子兜底（FT.rankRows 同源引擎全局位）。
+        // 单池与淘汰类阶段逐字节保持旧序（tintPri + placements 名次序）。
         var tintPri = { 'ql-bye': 0, 'ql-qual': 1, 'ql-lb': 2, 'ql-playin': 3, 'ql-out': 4 };
+        var gFinal = isGroupedStage(st) &&
+          (st.type === 'rr' || st.type === 'swiss' || st.type === 'swissko');
+        var gPos = null, gPur = null;
+        if (gFinal) {
+          try {
+            var gRF = FT.groupRows(st) || [];
+            if (gRF.length > 1) {
+              // ②③：展平组内榜行 → FT.rankRows（rankBy → chain → 种子）同源合并序；
+              // 同组两队相对序与组内榜一致（h2h 同组分差不变、其余键与列表无关），不翻转榜序。
+              var flatF = [];
+              gRF.forEach(function (rowsF) { rowsF.forEach(function (rF) { flatF.push(rF); }); });
+              if (flatF.length) {
+                var ordF = FT.rankRows(flatF, finalRankOpts(st));
+                gPos = {};
+                ordF.forEach(function (rF, ixF) { gPos[rF.tid] = ixF; });
+              }
+              // ①紫（局空 idleRanks / 复活牌）：与榜同一 purpleSets 判定，不另造区带口径
+              gPur = {};
+              for (var giF = 0; giF < gRF.length; giF++) {
+                var pplF = purpleSets(t, st, giF) || {};
+                Object.keys(pplF).forEach(function (kF) { gPur[kF] = 1; });
+              }
+            }
+          } catch (eF) { gPos = null; gPur = null; }
+        }
+        var tierPri = { 'ql-bye': 1, 'ql-qual': 2, 'ql-lb': 3, 'ql-playin': 4, 'ql-out': 5 };
         var plRows = pl.map(function (tid, i) {
           return { tid: tid, i: i, tint: teamTint(qiDone, st, tid) };
         });
         plRows.sort(function (a, b) {
+          if (gPos) {
+            var ta = gPur && gPur[a.tid] ? 0 : (tierPri.hasOwnProperty(a.tint) ? tierPri[a.tint] : 6);
+            var tb = gPur && gPur[b.tid] ? 0 : (tierPri.hasOwnProperty(b.tint) ? tierPri[b.tint] : 6);
+            if (ta !== tb) return ta - tb;
+            var pqa = gPos.hasOwnProperty(a.tid) ? gPos[a.tid] : 1e9;
+            var pqb = gPos.hasOwnProperty(b.tid) ? gPos[b.tid] : 1e9;
+            if (pqa !== pqb) return pqa - pqb;
+            return a.i - b.i;
+          }
           var pa = tintPri.hasOwnProperty(a.tint) ? tintPri[a.tint] : 5;
           var pb = tintPri.hasOwnProperty(b.tint) ? tintPri[b.tint] : 5;
           return pa !== pb ? pa - pb : a.i - b.i;
@@ -3776,6 +3833,9 @@ var UI = (function () {
             var tm = findTeam(t, tid);
             var name = esc(tm ? tm.name : '—');
             var tintCls = row.tint ? ' ' + row.tint : '';
+            // 紫（局空/复活牌）：与榜同源显示——类 + 内联底色（css 无 ql-revive 规则，榜同款内联）
+            var purCls = gPur && gPur[tid] ? ' ql-revive' : '';
+            var purBg = purCls ? ' style="background:rgba(168,120,255,.16)"' : '';
             if (gELIM) {
               return '<li class="rowed' + tintCls + '"><span class="prank wide">' +
                 esc(gLabelOf(tid) || (i + 1) + '') + '</span>' +
@@ -3783,13 +3843,13 @@ var UI = (function () {
                 '<span class="prec">' + recTxt(tid) + '</span></li>';
             }
             if (i < 3) {
-              return '<li class="top' + (i + 1) + ' podium' + tintCls + '">' +
+              return '<li class="top' + (i + 1) + ' podium' + tintCls + purCls + '"' + purBg + '>' +
                 '<span class="medal">' + medals[i] + '</span>' +
                 '<span class="prank">' + (i + 1) + '</span>' +
                 teamLink(tid, '<span class="pname">' + name + '</span>') + pzTxt(tid) +
                 '<span class="prec">' + recTxt(tid) + '</span></li>';
             }
-            return '<li class="rowed' + tintCls + '"><span class="prank">' + (i + 1) + '</span>' +
+            return '<li class="rowed' + tintCls + purCls + '"' + purBg + '><span class="prank">' + (i + 1) + '</span>' +
               teamLink(tid, '<span class="pname">' + name + '</span>') + pzTxt(tid) +
               '<span class="prec">' + recTxt(tid) + '</span></li>';
           }).join('') + '</ol></div>';
@@ -4701,6 +4761,10 @@ var UI = (function () {
       return nameOf(which === 1 ? m.t1 : m.t2);
     }
     if (s.tid) return nameOf(s.tid);
+    /* 跨组精确排名符号席位 {gr,r}：显示「A组第1名」（组完赛解析出队后走上面的实名分支） */
+    if (s.gr != null && s.r != null) {
+      return String.fromCharCode(65 + (s.gr % 26)) + '组第' + s.r + '名';
+    }
     if (s.fm) {
       var src = FT.findMatch(st, s.fm);
       // 穿透隐藏的轮空/空轮直通场：沿其真实一侧继续解析（V0.30.1）
@@ -5459,6 +5523,25 @@ var UI = (function () {
     }
     return '';
   }
+  /* 分组「最终结果」②③级排序参数：与 rrRows/swissRows/swisskoRows 的 rankRows 调用逐项同源
+   * （rankByOf/chainOf/manualOrder、h2hScorer 同参构造、swissko 负场升序 base2）——不另写比较器。 */
+  function finalRankOpts(st) {
+    var cfg = st.config || {};
+    var winPts = (cfg.winPts != null && cfg.winPts !== '' && !isNaN(Number(cfg.winPts))) ? Number(cfg.winPts) : 1;
+    var drawPts = (cfg.drawPts != null && cfg.drawPts !== '') ? Number(cfg.drawPts) : winPts / 2;
+    var mp = FT.mapPtsOf(st);
+    var mode = cfg.mapPtsMode === 'cumulative' ? 'cumulative' : 'result';
+    var winAdd = winPts + (mode === 'result' ? mp.win : 0);
+    var drawAdd = drawPts + (mode === 'result' ? mp.draw : 0);
+    var o = {
+      rankBy: FT.rankByOf(st),
+      chain: FT.chainOf(st),
+      manual: st.manualOrder || null,
+      h2h: FT.h2hScorer(st, winAdd, drawAdd, mp.win, mp.draw, mode)
+    };
+    if (st.type === 'swissko') o.base2 = function (r) { return -r.l; };
+    return o;
+  }
   /* 单队整体着色（最终结果列表用） */
   function teamTint(qi, st, tid) {
     if (!qi || st.status !== 'done') return '';
@@ -5874,55 +5957,139 @@ var UI = (function () {
           renderBracketBase(t, st, gi, '-g' + gi) + exactSection(t, st, gi) + '</div>';
       }).join('');
       return '<div class="groupedsched multicols" style="grid-template-columns:repeat(' +
-        uiPrefs.elimCols + ',minmax(0,1fr))">' + (blocks || '<div class="empty sm">暂无对阵</div>') + '</div>';
+        uiPrefs.elimCols + ',minmax(0,1fr))">' + (blocks || '<div class="empty sm">暂无对阵</div>') + '</div>' +
+        crossSection(t, st); // 跨组精确排名赛区（整块挂在分组网格之后，不进 .brwrap）
     }
     return renderBracketBase(t, st, null, '') + exactSection(t, st, null);
   }
 
-  /* 精确排名赛区（第5~15名战 + 子轮次）：按名次战分组、组内按轮次分列 → 晋级方向清晰（V1.0.6.94 重构，替代平铺堆叠） */
+  /* ===== 精确赛区结构化渲染（结构视觉升级，无条件生效）=====
+   * 按 fm 链连通分量 = 一个「结构」（一个 .exstage）；层深 = 从非精确来源出发的最长 fm 链
+   * （渲染期现算，round 不改 → 生成面逐字节自动成立）；每层一个 .excol（列头「第k层」），
+   * 层内按「来源场序、胜者支在前」排（败者支/名次战在主位下方顺排），
+   * 每层内联 margin-top=(2^d−1)×43px 使胜者支居中；结构内挂 <svg class="brsvg"> 供连线。
+   * 不加 .brwrap 类（PNG 导出分支照旧）；css 零改动，间距全走内联。 */
+  function exStructs(ms) {
+    var byId = {};
+    ms.forEach(function (m) { byId[m.id] = m; });
+    var seen = {}, comps = [];
+    ms.forEach(function (root) {
+      if (seen[root.id]) return;
+      var list = [], stack = [root];
+      seen[root.id] = 1;
+      while (stack.length) {
+        var x = stack.pop();
+        list.push(x);
+        [x.s1, x.s2].forEach(function (s) { // 向来源走
+          if (!s || !s.fm || seen[s.fm] || !byId[s.fm]) return;
+          seen[s.fm] = 1; stack.push(byId[s.fm]);
+        });
+        ms.forEach(function (y) {           // 向下游走（无向连通）
+          if (seen[y.id]) return;
+          if ((y.s1 && y.s1.fm === x.id) || (y.s2 && y.s2.fm === x.id)) { seen[y.id] = 1; stack.push(y); }
+        });
+      }
+      comps.push(list);
+    });
+    comps.sort(function (a, b) {
+      function lo(list) {
+        var v = Infinity;
+        list.forEach(function (m) { if (m.exBand) v = Math.min(v, m.exBand[0]); });
+        return v;
+      }
+      return lo(a) - lo(b);
+    });
+    return comps;
+  }
+  /* 层深：从非精确来源（本结构外 / 无来源）出发的最长 fm 链 */
+  function exDepth(m, byId, memo) {
+    if (memo[m.id] != null) return memo[m.id];
+    var d = 0;
+    [m.s1, m.s2].forEach(function (s) {
+      if (s && s.fm && byId[s.fm]) d = Math.max(d, exDepth(byId[s.fm], byId, memo) + 1);
+    });
+    memo[m.id] = d;
+    return d;
+  }
+  /* 一个结构 → 一个 .exstage（层深分列 + 内联连线层） */
+  function exStageHTML(t, st, list, title, tag) {
+    var byId = {}, memo = {}, orig = {};
+    list.forEach(function (m, i) { byId[m.id] = m; orig[m.id] = i; });
+    var layers = [];
+    list.forEach(function (m) {
+      var d = exDepth(m, byId, memo);
+      (layers[d] = layers[d] || []).push(m);
+    });
+    var posOf = {}, cols = [];
+    for (var d = 0; d < layers.length; d++) {
+      var L = layers[d] || [];
+      if (!L.length) continue;
+      var keyed = L.map(function (m) {
+        var p = Infinity, ft = 0;
+        [m.s1, m.s2].forEach(function (s) {
+          if (!s || !s.fm || !byId[s.fm]) return;
+          if (posOf[s.fm] != null) p = Math.min(p, posOf[s.fm]);
+          if (s.ft === 'l') ft = 1; // 败者支排在主位（胜者支）下方
+        });
+        return { m: m, p: p, ft: ft, i: orig[m.id] };
+      });
+      keyed.sort(function (a, b) { return (a.p - b.p) || (a.ft - b.ft) || (a.i - b.i); });
+      L = keyed.map(function (k) { return k.m; });
+      L.forEach(function (m, i) { posOf[m.id] = i; });
+      var boxes = L.map(function (m) { return mbox(t, st, m); }).join('');
+      cols.push('<div class="excol" style="margin-top:' + ((Math.pow(2, d) - 1) * 43) + 'px">' +
+        '<div class="excol-h">第' + (d + 1) + '层</div>' +
+        '<div class="matchlist col">' + boxes + '</div></div>');
+    }
+    return '<div class="exstage" data-ex="' + tag + '"><div class="exstage-h">' + title + '</div>' +
+      '<div class="exrounds" style="position:relative"><svg class="brsvg"></svg>' +
+      cols.join('<div class="exarrow" title="晋级方向">➜</div>') + '</div></div>';
+  }
+  /* 结构标题：按该结构覆盖的名次区间命名（第9~16名结构 / 第5~8名结构…），
+   * 副标保留旧赛区的可读锚点（子轮次 =「名次子签位」、单一名次战 =「第5名战」） */
+  function exStructTitle(st, list) {
+    var lo = Infinity, hi = -Infinity, ranks = [], pexM = null;
+    list.forEach(function (m) {
+      if (m.exBand) { lo = Math.min(lo, m.exBand[0]); hi = Math.max(hi, m.exBand[1]); }
+      var pr = /^p(\d+)$/.exec(m.stage);
+      if (pr) {
+        var nm = '第' + pr[1] + '名战';
+        if (ranks.indexOf(nm) < 0) ranks.push(nm);
+      } else if (m.stage === 'pex' && !pexM) pexM = m;
+    });
+    var base = lo <= hi ? '第' + lo + '~' + hi + '名结构' : shortLabel(st, list[0]);
+    var subs = [];
+    if (pexM) subs.push(shortLabel(st, pexM));   // 名次子签位（子轮次）
+    if (ranks.length === 1) subs.push(ranks[0]); // 只标单一名次战，避免标题过长
+    return subs.length ? base + ' · ' + subs.join(' · ') : base;
+  }
+
+  /* 精确排名赛区（第5~15名战 + 子轮次）：按 fm 链结构分块、块内按层深分列 */
   function exactSection(t, st, gi) {
-    var rankOf = function (s) {
-      var m = /^p(\d+)$/.exec(s);
-      return m ? parseInt(m[1], 10) : 0;
-    };
     var ms = st.matches.filter(function (m) {
-      return FT.EXACT_STAGES[m.stage] && m.status !== 'skipped' &&
+      return FT.EXACT_STAGES[m.stage] && !m.cross && m.status !== 'skipped' &&
         (gi == null ? m.group == null : m.group === gi);
     });
     if (!ms.length) return '';
-    // 按名次战分组（pex 在前，其余按名次升序）
-    var order = [], byStage = {};
-    ms.forEach(function (m) {
-      if (!byStage[m.stage]) { byStage[m.stage] = []; order.push(m.stage); }
-      byStage[m.stage].push(m);
-    });
-    order.sort(function (a, b) {
-      if (a === 'pex') return -1;
-      if (b === 'pex') return 1;
-      return rankOf(a) - rankOf(b);
-    });
-    var blocks = order.map(function (sk) {
-      var list = byStage[sk];
-      // 组内按轮次分列：左 → 右即晋级方向
-      var rounds = [];
-      list.forEach(function (m) { if (rounds.indexOf(m.round) < 0) rounds.push(m.round); });
-      rounds.sort(function (a, b) { return a - b; });
-      var cols = rounds.map(function (r) {
-        var boxes = list.filter(function (m) { return m.round === r; })
-          .map(function (m) { return mbox(t, st, m); }).join('');
-        var rlab = rounds.length > 1 ? '第 ' + (r + 1) + ' 轮' : '决胜';
-        return '<div class="excol"><div class="excol-h">' + rlab + '</div>' +
-          '<div class="matchlist col">' + boxes + '</div></div>';
-      });
-      var pr2 = /^p(\d+)$/.exec(sk);
-      var head = pr2
-        ? '第' + pr2[1] + '名战（' + pr2[1] + '~' + (parseInt(pr2[1], 10) + 1) + '名）'
-        : shortLabel(st, list[0]);
-      return '<div class="exstage"><div class="exstage-h">' + head + '</div>' +
-        '<div class="exrounds">' + cols.join('<div class="exarrow" title="晋级方向">➜</div>') + '</div></div>';
+    var blocks = exStructs(ms).map(function (list) {
+      return exStageHTML(t, st, list, exStructTitle(st, list), 'exact');
     }).join('');
     return '<div class="exactbox"><div class="exact-title">精确排名赛区' +
       '<span class="dim">第5~15名战按需生成；季军战见对阵图</span></div>' + blocks + '</div>';
+  }
+
+  /* 跨组精确排名赛区（总名次1~4）：与组内名次战同一套结构渲染，
+   * 单独挂在分组对阵图网格之后（不进 .groupedsched，也不加 .brwrap） */
+  function crossSection(t, st) {
+    var ms = st.matches.filter(function (m) {
+      return m.cross === 1 && m.status !== 'skipped' && m.group == null;
+    });
+    if (!ms.length) return '';
+    /* 跨组场整体是一个「跨组第1~4名」结构（2/3 组的场次之间没有 fm 链，
+       按连通分量会碎成孤盒，这里按整套跨组系统渲染；层深仍按 fm 链现算） */
+    var block = exStageHTML(t, st, ms, '跨组第1~4名', 'cross');
+    return '<div class="exactbox"><div class="exact-title">跨组精确排名赛区' +
+      '<span class="dim">按组内名次（A组第1名…）交叉决出总名次1~4</span></div>' + block + '</div>';
   }
 
   /* 分组淘汰：每组排名表（名次 + 胜负） */
@@ -6374,7 +6541,7 @@ var UI = (function () {
 
       drawConnects(wrap, st);
     }
-    lastBracketDraw = function () { drawBrackets(t, st); };
+    lastBracketDraw = function () { drawBrackets(t, st); drawExConnects(st); };
   }
 
   function drawConnects(wrap, st) {
@@ -6418,6 +6585,45 @@ var UI = (function () {
       });
     });
     svg.innerHTML = paths.join('');
+  }
+
+  /* 精确赛区连线（几何同 drawConnects，只扫本结构 .exrounds 内的精确场）：
+   * 每个 .exrounds 内的 <svg class="brsvg"> 独立绘制；路径带 data-from / data-to
+   * （源场 id → 本场 id），与两侧 fm 来源一一对应，供结构断言直接比对。 */
+  function drawExConnects(st) {
+    if (!st) return;
+    var rounds = document.querySelectorAll('.exrounds');
+    for (var ri = 0; ri < rounds.length; ri++) {
+      var rn = rounds[ri];
+      var svg = rn.querySelector('.brsvg');
+      if (!svg) continue;
+      var wr = rn.getBoundingClientRect();
+      var W = Math.max(rn.scrollWidth || 0, rn.clientWidth || 0, 10);
+      var H = Math.max(rn.scrollHeight || 0, rn.clientHeight || 0, 10);
+      svg.setAttribute('width', W);
+      svg.setAttribute('height', H);
+      svg.setAttribute('viewBox', '0 0 ' + W + ' ' + H);
+      var paths = [];
+      var els = rn.querySelectorAll('.mtch[data-mid]');
+      for (var i = 0; i < els.length; i++) {
+        var bEl = els[i], mid = bEl.getAttribute('data-mid');
+        var m = FT.findMatch(st, mid);
+        if (!m) continue;
+        [m.s1, m.s2].forEach(function (s) {
+          if (!s || !s.fm) return;
+          var a = rn.querySelector('.mtch[data-mid="' + s.fm + '"]');
+          if (!a || a === bEl) return;
+          var r1 = a.getBoundingClientRect(), r2 = bEl.getBoundingClientRect();
+          var x1 = r1.right - wr.left, y1 = r1.top - wr.top + r1.height / 2;
+          var x2 = r2.left - wr.left, y2 = r2.top - wr.top + r2.height / 2;
+          var mx = x1 + Math.max(18, (x2 - x1) / 2);
+          paths.push('<path d="M' + x1 + ' ' + y1 + ' H' + mx + ' V' + y2 + ' H' + x2 +
+            '" class="conn ' + (s.ft === 'l' ? 'from-l' : 'from-w') +
+            '" data-from="' + s.fm + '" data-to="' + m.id + '"/>');
+        });
+      }
+      svg.innerHTML = paths.join('');
+    }
   }
 
   /* ================= 事件 ================= */
@@ -7912,6 +8118,31 @@ var UI = (function () {
             return;
           }
           applyExact(next);
+          return;
+        }
+        /* 跨组精确排名开关（data-live=crossExact，草稿期专用：开赛后控件 disabled）：
+           只记配置、不动 matches；关闭时删键 = 配置逐字节回到「从未开启」状态 */
+        if (key === 'crossExact') {
+          var cxValN = next === '1' || next === 'on';
+          var cxCurN = !!st.config.exactCross;
+          if (cxValN === cxCurN) return;
+          try {
+            if (cxValN) {
+              st.config.exactCross = 1;
+              st.config.exact = st.config.exact || {};
+              st.config.exact.first = st.config.exact.second = true;
+              st.config.exact.third = st.config.exact.fourth = true;
+            } else {
+              delete st.config.exactCross;
+              if (st.config.exact) {
+                ['first', 'second', 'third', 'fourth'].forEach(function (kx) { delete st.config.exact[kx]; });
+                // 四键是我们新建的空壳 → 一并删掉，保证 config 快照逐字节等于未开启
+                if (Object.keys(st.config.exact).length === 0) delete st.config.exact;
+              }
+            }
+            save();
+          } catch (e) { toast(e.message, false); }
+          render();
           return;
         }
         var cur = key === 'thirdPlace' ? !!st.config.thirdPlace
