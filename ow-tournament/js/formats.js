@@ -2547,6 +2547,35 @@ var FT = (function () {
         return lo ? (a.mw - b.mw) : (b.mw - a.mw);
       });
     }
+    /* 实力就近取人（阶段A邻池吸收与阶段B直接交叉共用的同一取人函数，不再有两套）：
+     * 强池（池序靠前）派 mw 最低者（最弱）、弱池派 mw 最高者（最强）→ 两边实力差最小化；
+     * mw 并列走既有「没轮空过优先 → 种子靠后」序；已交手按同序换人；
+     * 派出后本池必须仍严格可配；bOdd=true（对方为奇数池）→ 对方池也须严格可配，
+     * bOdd=false（对方为偶数池）→ 派出后变奇、下轮顺延处理，不要求立即全配。 */
+    function crossPick(listA, listB, strong, bOdd) {
+      var xs = dirOrder(listA, strong);
+      var ys = dirOrder(listB, !strong);
+      for (var i = 0; i < xs.length; i++) {
+        var x = xs[i];
+        var restA = listA.filter(function (r) { return r.tid !== x.tid; });
+        if (restA.length % 2 !== 0) continue; // 派出后本池必须为偶数才可能全配
+        var ppA = restA.length ? perfectPairs(restA, faced, seedM) : [];
+        if (!ppA) continue;
+        for (var j = 0; j < ys.length; j++) {
+          var y = ys[j];
+          if (y.tid === x.tid || faced.has(kk(x.tid, y.tid))) continue;
+          var ppB = [];
+          if (bOdd) {
+            var restB = listB.filter(function (r) { return r.tid !== y.tid; });
+            if (restB.length % 2 !== 0) continue;
+            ppB = restB.length ? perfectPairs(restB, faced, seedM) : [];
+            if (!ppB) continue;
+          }
+          return { a: { tid: x.tid, pairs: ppA }, b: { tid: y.tid, pairs: ppB } };
+        }
+      }
+      return null;
+    }
     // ===== 阶段A：邻池吸收（消轮空预算内、按池序；每轮只处理轮初为奇数的池，顺延池下轮处理） =====
     var kOdd = 0;
     pools.forEach(function (p) { if (p.length % 2 === 1) kOdd++; });
@@ -2569,22 +2598,12 @@ var FT = (function () {
           var availJ = pools[pj].filter(function (r) { return !occupied[r.tid]; });
           if (!availJ.length) continue;
           var strong = pi < pj; // 强池派最弱 × 弱侧最强（两边实力差最小化）
-          var xs = dirOrder(pl.list, strong);   // 派出者序
-          var ys = dirOrder(availJ, !strong);   // 对方序
-          for (var a = 0; a < xs.length; a++) {
-            var x = xs[a];
-            var rest = pl.list.filter(function (r) { return r.tid !== x.tid; });
-            if (rest.length % 2 !== 0) continue; // 派走后本池必须仍可全配
-            var strict = rest.length ? perfectPairs(rest, faced, seedM) : [];
-            if (!strict) continue;
-            for (var b = 0; b < ys.length; b++) {
-              var y = ys[b];
-              if (y.tid === x.tid || faced.has(kk(x.tid, y.tid))) continue;
-              occupied[x.tid] = 1; occupied[y.tid] = 1;
-              (crossPre[pi] = crossPre[pi] || []).push([x.tid, y.tid]);
-              budget--; did = true; break;
-            }
-            if (did) break;
+          // 与阶段B共用同一取人函数；对方偶数池（派出后变奇 → 下轮顺延）不要求立即全配
+          var c = crossPick(pl.list, availJ, strong, availJ.length % 2 === 1);
+          if (c) {
+            occupied[c.a.tid] = 1; occupied[c.b.tid] = 1;
+            (crossPre[pi] = crossPre[pi] || []).push([c.a.tid, c.b.tid]);
+            budget--; did = true;
           }
           if (did) break;
         }
@@ -2595,8 +2614,16 @@ var FT = (function () {
     // ===== 阶段B：仍为奇数的池 → 既有字典序回退（奇数池列表相邻交叉 + 换人 + 轮空兜底） =====
     var plans = pools.map(function (_, pi) { return plan(pi); });
 
-    // 相邻优先的交叉组合：A 候选序外层、B 内层，取首个未交手且两池池内都严格可配者
-    function cross(A, B) {
+    // 交叉组合：档距 ≤1 档（|Δw|+|Δl| ≤ 2）→ 与阶段A共用实力就近取人（强池最弱 × 弱池最强）；
+    // 档距 >1 档且无中间池可吸收（如只有 2-0 与 0-2 两奇数池、无 1-1）→ 既有字典序回退
+    //（授权例外：跨档对撞；候选序 = 没轮空过优先 → 种子靠后，两池池内严格可配 + 未交手）
+    function cross(piA, pjB) {
+      var wa = pools[piA][0], wb = pools[pjB][0];
+      if (Math.abs(wa.w - wb.w) + Math.abs(wa.l - wb.l) <= 2) {
+        var cp = crossPick(plans[piA].list, plans[pjB].list, piA < pjB, true);
+        return cp ? [cp.a, cp.b] : null;
+      }
+      var A = plans[piA], B = plans[pjB];
       for (var i = 0; i < 10; i++) {
         var oa = A.at(i);
         if (!oa) continue;
@@ -2617,7 +2644,7 @@ var FT = (function () {
     var pending = null, singles = [];
     oddIdx.forEach(function (pi) {
       if (pending == null) { pending = pi; return; }
-      var c = cross(plans[pending], plans[pi]);
+      var c = cross(pending, pi);
       if (c) { crossWith[pending] = { pj: pi, pair: c }; pending = null; }
       else { singles.push(pending); pending = pi; }
     });
@@ -2625,7 +2652,7 @@ var FT = (function () {
     while (singles.length) { // 落单池按池序与后续落单池再试（相邻已试者会再失败，代价可忽略）
       var x = singles.shift(), hit = -1, cc = null;
       for (var si = 0; si < singles.length; si++) {
-        cc = cross(plans[x], plans[singles[si]]);
+        cc = cross(x, singles[si]);
         if (cc) { hit = si; break; }
       }
       if (hit >= 0) { crossWith[x] = { pj: singles[hit], pair: cc }; singles.splice(hit, 1); }
