@@ -2243,9 +2243,11 @@ var Stage = (function () {
        · 直接对话（h2h）按对处理：swissko 不重复交手 → 无交手 = 该键失效跳过（rankRows 同口径）、
          有交手 = 结果已定精确比较、还排着未来场次 = 不可证（保守计入可能压过）。
      方向保证同 swissLocks：worstRank ≥ 真实最坏名次、bestRank ≤ 真实最好名次（宁可晚锁、绝不假锁）。
-     启用条件：type=swissko、rows 恰为某组（或单池全员）、through 视角不适用 → null 回退区间近似。 */
+     启用条件：type=swissko、rows 恰为某组（或单池全员）；through（截至第N轮）视角同样支持 ——
+     剩余轮按 remainingOf through 口径（未来轮 + 本轮未完赛）、h2h 只认该视角内已赛场次，
+     不再回退区间近似（回退正是部分录入/轮次视图下蓝回退的通道）。 */
   function swisskoLocks(st, rows, through) {
-    if (!st || st.type !== 'swissko' || through != null || !rows || rows.length < 2 || rows[0].tid == null) return null;
+    if (!st || st.type !== 'swissko' || !rows || rows.length < 2 || rows[0].tid == null) return null;
     var ids = {}, i;
     for (i = 0; i < rows.length; i++) ids[rows[i].tid] = 1;
     var gTids = null;
@@ -2274,10 +2276,21 @@ var Stage = (function () {
     var n = rows.length;
     var rowOf = {};
     rows.forEach(function (r) { rowOf[r.tid] = r; });
-    /* 冻结 + 剩余轮（每队独立）：rem = R −(该队已打完轮次+1)，未生成轮次计入；冻结 → 0 */
+    /* 冻结 + 剩余轮（每队独立）：rem = R −(该队已打完轮次+1)，未生成轮次计入；冻结 → 0。
+       through 视角：未来轮（round>through）+ 本轮未完赛（与 FT.remainingOf through 同口径）。 */
     var remOf = {};
     rows.forEach(function (r) {
       if ((r.w || 0) >= needW || (r.l || 0) >= needL) { remOf[r.tid] = 0; return; } // 阈值即冻结
+      if (through != null) {
+        var pend = 0;
+        (st.matches || []).forEach(function (m) {
+          if (m.stage !== 'swiss') return;
+          if (m.t1 !== r.tid && m.t2 !== r.tid) return;
+          if (m.round <= through && (m.status === 'pending' || m.status === 'ready')) pend++;
+        });
+        remOf[r.tid] = Math.max(0, R - (through + 1)) + pend;
+        return;
+      }
       var maxDone = -1;
       (st.matches || []).forEach(function (m) {
         if (m.stage !== 'swiss') return;
@@ -2290,8 +2303,12 @@ var Stage = (function () {
     var gainMax = cumulative
       ? Math.max(winPts, drawPts, byePts) + bo * Math.max(mp.win, mp.draw)
       : Math.max(winAdd, drawAdd, byePts);
-    var key = 'swissko:' + gTids.join(',') + '|' + rows.map(function (r) {
-      return r.tid + ':' + (isWins ? r.w : r.pts) + ':' + r.l + ':' + r.played + ':' + r.seed + ':' + remOf[r.tid];
+    /* 指纹必须含 through 与同分键字段（pts/mw/ml/rfor/ragainst）：轮次视图切换、
+       同胜负改盘分（md/rd 变、w/l 不变）都要失效缓存，否则部分录入/改分期
+       serving 旧锁定（问题B③：蓝回退/区带错判的通道之一）。 */
+    var key = 'swissko:' + through + ':' + gTids.join(',') + '|' + rows.map(function (r) {
+      return r.tid + ':' + (isWins ? r.w : r.pts) + ':' + r.l + ':' + r.played + ':' + r.seed + ':' + remOf[r.tid] +
+        ':' + (r.pts || 0) + ':' + (r.mw || 0) + ':' + (r.ml || 0) + ':' + (r.rfor || 0) + ':' + (r.ragainst || 0);
     }).join(',');
     if (lkEnumCache) { var hit = lkEnumCache.get(st); if (hit && hit.key === key) return hit.val; }
     var UNCERT = 0, NULLV = 1, SKIP = 2;
@@ -2340,6 +2357,7 @@ var Stage = (function () {
         var m = ms[i2];
         if (m.stage !== 'swiss') continue;
         if (!((m.t1 === p && m.t2 === q) || (m.t1 === q && m.t2 === p))) continue;
+        if (through != null && m.round > through) return UNCERT; // 视角之后的未来场次（可能交手，保守不可证）
         if (m.status === 'pending' || m.status === 'ready') return UNCERT;
         if (m.status !== 'done') continue;
         any = true;
