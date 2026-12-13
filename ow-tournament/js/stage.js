@@ -942,9 +942,18 @@ var Stage = (function () {
   function srcSplit(t, st, prev) {
     var K = UT.clamp(parseInt(st.src.perGroup, 10) || 2, 1, 64);
     var X = UT.clamp(parseInt(st.src.pi, 10) || 1, 0, 64);
-    var base = null;
     var pIdx = t.stages.indexOf(prev);
-    if (pIdx > 0) base = t.stages[pIdx - 1];
+    var adj = pIdx > 0 ? t.stages[pIdx - 1] : null; // 紧邻前一阶段（附加赛自身来源估算的上一节点）
+    /* 直通半边的「上上阶段」按节点感知取：prev 是大阶段（如附加赛块 kind='playin'）的子阶段时
+       跳过整块、取块前那个阶段——否则块内兄弟（附加赛自己的子阶段）被错当「上上阶段」，
+       直通半边只剩附加赛自己的队伍、前 K 名半边整体丢失（修「小组前 K + 附加赛每组前 X」）。
+       块前没有阶段 → base=null → 直通半边为空（与旧 pIdx<=0 口径一致）。 */
+    var base = adj;
+    if (prev && prev.blockId) {
+      var subsP = stagesOfBlock(t, prev.blockId);
+      var fiP = subsP.length ? t.stages.indexOf(subsP[0]) : -1;
+      base = fiP > 0 ? t.stages[fiP - 1] : null;
+    }
     var direct = [];
     if (base) {
       var bG = estGroupRows(base);
@@ -964,9 +973,9 @@ var Stage = (function () {
     var piW = [];
     if (X > 0) {
       var piStage = prev;
-      // 附加赛还没拿到队伍（上一阶段未结束）→ 按其来源从上上阶段当前名次估算参赛名单
-      if ((!piStage.teamIds || !piStage.teamIds.length) && base) {
-        var estPi = computeSrc(t, piStage, base);
+      // 附加赛还没拿到队伍（上一阶段未结束）→ 按其来源从紧邻前一阶段当前名次估算参赛名单
+      if ((!piStage.teamIds || !piStage.teamIds.length) && adj) {
+        var estPi = piStage.src ? computeSrc(t, piStage, adj) : (blockSubShare(t, piStage) || []);
         if (estPi && estPi.length) {
           piStage = Object.assign({}, piStage, { teamIds: estPi, matches: [] });
         }
@@ -986,7 +995,7 @@ var Stage = (function () {
         });
       }
     }
-    return { direct: direct, piW: piW };
+    return { direct: direct, piW: piW, base: base };
   }
 
   /* 来源计算（prev 已存在）；manual 返回 null = 保留现有选择。
@@ -995,6 +1004,14 @@ var Stage = (function () {
     var F = computeSrcBase(t, st, prev);
     if (F == null) return null;
     return applyRights(t, st, F, false);
+  }
+
+  /* 该阶段是否附加赛节点：独立附加赛（kind='playin'），或所属大阶段是附加赛块（如块的末子） */
+  function isPlayinNode(t, st) {
+    if (!st) return false;
+    if (st.kind === 'playin') return true;
+    var b = blockOf(t, st);
+    return !!(b && b.kind === 'playin');
   }
 
   /* 常规来源计算（不含复活权利）；manual 返回 null = 保留现有选择 */
@@ -1023,7 +1040,18 @@ var Stage = (function () {
       // 名次范围（附加赛常用来源）：分组 → 每组第 a~b 名按名次位交错；单池 → 总名次第 a~b 名
       var rf = UT.clamp(parseInt(st.src.from, 10) || 3, 1, 64);
       var rt = UT.clamp(parseInt(st.src.to, 10) || 4, rf, 64);
-      var gRows = prevGroups(prev);
+      var prevR = prev;
+      /* 「上一阶段第 a ~ b 名（附加赛来源）」消费附加赛时：附加赛还没有队伍名单
+         （其来源未就绪 / 附加赛块末子尚未分队开赛）→ 名次表为空、预览取不到队伍「识别不了」。
+         此时按附加赛自身的来源链估算出阵容当伪名次（与 srcSplit 估算口径同源），
+         只在 prev 是附加赛节点时启用，其余 rankRange 消费方（含 items 配额条目、块 fill）
+         逐字节不变；应用仍由 applySrc 把关「上一阶段结束后才可应用」。 */
+      if (isPlayinNode(t, prev) && !(prev.teamIds && prev.teamIds.length)) {
+        var estR = null;
+        try { estR = previewSrc(t, prev, true); } catch (eR) { estR = null; }
+        if (estR && estR.length) prevR = Object.assign({}, prev, { teamIds: estR, matches: [] });
+      }
+      var gRows = prevGroups(prevR);
       if (gRows && gRows.length > 1) {
         for (var pp = rf; pp <= rt; pp++) {
           for (var gg = 0; gg < gRows.length; gg++) {
@@ -1032,7 +1060,7 @@ var Stage = (function () {
           }
         }
       } else {
-        out = FT.placements(prev).slice(rf - 1, rt);
+        out = FT.placements(prevR).slice(rf - 1, rt);
       }
     } else if (mode === 'topKPlusPlayin') {
       // 附加赛之后的阶段：上上阶段前 K 名（分组按每组前K交错）+ 附加赛前 X 名
