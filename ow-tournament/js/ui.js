@@ -438,6 +438,7 @@ var UI = (function () {
     if (hasPrev) {
       srcOpts.push(['topN', '上一节点「' + esc(prevStage.name) + '」前 N 名']);
       srcOpts.push(['rankRange', '上一节点第 a ~ b 名']);
+      srcOpts.push(['quota', '配额来源（逐条指定来源阶段与名次段）']);
     }
     srcOpts.push(['all', '全部队伍']);
     return '<div id="nsFormBlock" style="display:none">' +
@@ -450,7 +451,12 @@ var UI = (function () {
       '<span class="blk-wrap" data-for="rankRange" style="display:none">第 ' +
       '<input class="inp num" id="blkFrom" type="number" min="1" max="64" value="3"> ~ ' +
       '<input class="inp num" id="blkTo" type="number" min="1" max="64" value="4"> 名</span> ' +
-      '<span class="hint-inline">开赛时按此来源取队伍（topN/名次范围要求来源阶段先结束）</span></span></div>' +
+      (hasPrev ? '<span class="blk-wrap" data-for="quota" style="display:none">' +
+        '<div id="blkQItems" style="display:block">' +
+        qItemRowHTML(t, { sid: prevStage.id, mode: 'topN', n: 2 }, 0, false) + '</div> ' +
+        '<button class="btn" data-act="nsq-add" data-pre="blkQ">＋ 加一条</button> ' +
+        '<span class="hint-inline">按条目顺序拼接去重 = 填充名单与签位序；来源阶段须全部结束</span></span> ' : '') +
+      '<span class="hint-inline">开赛时按此来源取队伍（topN/名次范围/配额均要求来源阶段先结束）</span></span></div>' +
       '<div class="frow"><span class="flabel">分入方式</span><select class="sel" id="blkSplit">' +
       '<option value="seed-order">种子序均分（按全局种子连续分段，前几段多 1 队）</option>' +
       '<option value="snake">蛇形（交错分入，各段人数差 ≤1）</option></select></div>' +
@@ -535,6 +541,10 @@ var UI = (function () {
       src.from = parseInt((root.querySelector('#blkFrom') || {}).value, 10) || 3;
       src.to = Math.max(src.from, parseInt((root.querySelector('#blkTo') || {}).value, 10) || src.from);
     }
+    if (mode === 'quota') {
+      src.items = readQItems(root.querySelector('#blkQItems'), t);
+      if (!src.items.length) throw new Error('配额来源至少需要 1 条条目');
+    }
     var subs = readSubs(root.querySelector('#blkSubs'));
     if (!subs.length) throw new Error('大阶段至少需要 1 个子阶段');
     var split = (root.querySelector('#blkSplit') || {}).value || 'seed-order';
@@ -555,6 +565,10 @@ var UI = (function () {
     if (mode === 'rankRange') {
       src.from = parseInt((root.querySelector('#blkFrom') || {}).value, 10) || 3;
       src.to = Math.max(src.from, parseInt((root.querySelector('#blkTo') || {}).value, 10) || src.from);
+    }
+    if (mode === 'quota') {
+      src.items = readQItems(root.querySelector('#blkQItems'), t);
+      if (!src.items.length) throw new Error('配额来源至少需要 1 条条目');
     }
     var split = (root.querySelector('#blkSplit') || {}).value || 'seed-order';
     var subs = readSubs(root.querySelector('#blkPiSubs'));
@@ -829,7 +843,8 @@ var UI = (function () {
       '小组赛「最终结果」列表三级排序（仅分组的循环/瑞士轮/特殊瑞士轮）：第一级=完整六档（局空>轮空>晋级>败者组晋级>附加赛>淘汰，与榜上颜色同源判定）、第二级=排名依据（胜场/积分）、第三级=同分规则链（复用 rankRows 引擎，修复 placements 硬编码忽略 rankBy/同分链）——同胜场按大分净胜逐位分出，附加赛区高分队绝不越晋级区',
       '分组式淘汰赛新增「跨组精确排名」（单败/双败/三败/分级挑战，仅开赛前可改）：可选名次扩至 4/3/2/1（与原 5~15 并存）——2组=A1×B1 定1/2、A2×B2 定3/4；4组=A×C、B×D 交叉半决赛+决赛+负者加赛；3组=冠军与第2名各单循环（胜场排序、大小分决胜）；>4组=组冠军交叉蛇形播种单败；跨组席位按「组号+名次」符号解析、组完赛取组内名次、改分自动重同步',
       '精确排名结构视觉升级（无条件生效）：名次战按 fm 链连通分量分结构、分层排版（内联层级偏移使胜者支居中）+ SVG 连线逐条对应来源——双败16的 9/11/13/15 名次战、16队单败 9~16 名完整映射均成有线段有排比的小型单败结构，不再是孤框平铺；PNG 导出分支不受影响',
-      '三败 lb1→lb2 入口防重逢：2的幂档（8/16/32/64）lb2 第1轮改为「一败组第1轮败者 × 第2轮败者 跨半区交叉」（entryCrossOrder 择优：确定交手链最少→跨半最多→位移最小），修复同对两轮再战（8队确定性重逢2场→0、16/32/64→0，你真机 EXT×EXO 场景=EXT×SPG/EXO×NND）；轮次/场数/级联/挑战位不变，1/3档与双败逐字节未动；4队单对为数学强制必重逢、8队随机47%残余为 lbSplit 掉落链结构下限（均如实披露）'
+      '三败 lb1→lb2 入口防重逢：2的幂档（8/16/32/64）lb2 第1轮改为「一败组第1轮败者 × 第2轮败者 跨半区交叉」（entryCrossOrder 择优：确定交手链最少→跨半最多→位移最小），修复同对两轮再战（8队确定性重逢2场→0、16/32/64→0，你真机 EXT×EXO 场景=EXT×SPG/EXO×NND）；轮次/场数/级联/挑战位不变，1/3档与双败逐字节未动；4队单对为数学强制必重逢、8队随机47%残余为 lbSplit 掉落链结构下限（均如实披露）',
+      '链式附加赛端到端验证通过（新增 chain.test 86条）：附加赛→附加赛多级链可配——附加赛2 并列两条条目（附加赛1前N + 第二阶段末段）、第五阶段收两路出线；来源未全部结束时应用按钮弹中文提示并指名阻塞阶段、预览走链式估算；块形态（附加赛大阶段）补上创建弹窗的「配额来源」填充选项（原引擎支持但 UI 没入口），fill-next 指向块分配子阶段时改为指引「在赛事页对大阶段点开赛」'
     ] },
     { v: 'Beta V1.0.20.185', date: '2026-12-12', items: [
       '附加赛改为「上一个或几个阶段的共同附加赛」：任何下游阶段的配额条目可指名链上任意前面阶段（取数/校验本就支持），本次补齐渲染——跨代区带收集遍历所有下游消费者的条目，被指名的每个上游榜上画出对应黄线/黄区（与晋级绿线叠加共存），例：第一阶段7~10名 + 第二阶段7~12名共同追逐',
@@ -7821,6 +7836,11 @@ var UI = (function () {
           var ns2 = null;
           t.stages.forEach(function (s) { if (s.id === nsid) ns2 = s; });
           if (!ns2) break;
+          // 块分配子阶段（src=null）：队伍由大阶段开赛统一分配，这里填不进去 → 指路而不是误导「已填入 0 支」
+          if (ns2.blockId && !ns2.src) {
+            toast('本子阶段由大阶段统一分配队伍：请在赛事页对大阶段点「开赛」', false);
+            break;
+          }
           Stage.applySrc(t, ns2);
           save(); render();
           toast('已填入 ' + ns2.teamIds.length + ' 支晋级队伍');
