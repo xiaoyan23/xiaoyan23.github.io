@@ -2730,13 +2730,45 @@ var FT = (function () {
       if (n < 2 || n % 2 === 1) return null;
       var used = [], out = [], budget = 20000;
       for (i = 0; i < n; i++) used.push(false);
+      // 强度对齐（用户定稿：避不开时按「第k弱×第k强」顺位）：跨池搭档候选按
+      // |rank对方 − (len对方−1 − rank本方)| 升序（rank = 组内 mw→md→rd 升序，最弱=0）
+      function strKey(r) { return [r.mw, r.mw - r.ml, r.rfor - r.ragainst]; }
+      function ascRank(list) {
+        var pos = list.map(function (_, k) { return k; }).sort(function (ia, ib) {
+          var ka = strKey(list[ia]), kb = strKey(list[ib]);
+          for (var d = 0; d < 3; d++) if (ka[d] !== kb[d]) return ka[d] - kb[d];
+          return ia - ib;
+        });
+        var rank = {};
+        pos.forEach(function (k, p) { rank[list[k].tid] = p; });
+        return rank;
+      }
+      var rA = ascRank(restA), rB = ascRank(restB);
+      var order = [];
+      for (i = 0; i < n; i++) {
+        var mine = nodes[i].g === 0 ? rA : rB;
+        var other = nodes[i].g === 0 ? rB : rA;
+        var lenO = nodes[i].g === 0 ? restB.length : restA.length;
+        var target = lenO - 1 - (mine[nodes[i].r.tid] || 0);
+        var cand = [];
+        for (var q = 0; q < n; q++) if (q !== i && nodes[q].g !== nodes[i].g) cand.push(q);
+        cand.sort(function (p, q2) {
+          var dp = Math.abs((other[nodes[p].r.tid] || 0) - target);
+          var dq = Math.abs((other[nodes[q2].r.tid] || 0) - target);
+          if (dp !== dq) return dp - dq;
+          return p - q2;
+        });
+        order.push(cand);
+      }
       function rec() {
         if (budget-- <= 0) return false;
         var a = -1;
         for (var x = 0; x < n; x++) if (!used[x]) { a = x; break; }
         if (a < 0) return true;
-        for (var pass = 0; pass < 2; pass++) { // 同池对优先 → 跨池互配（全程确定性）
-          for (var b = 0; b < n; b++) {
+        for (var pass = 0; pass < 2; pass++) { // 同池对优先 → 跨池按强度对齐（全程确定性）
+          var bn = pass === 0 ? n : order[a].length;
+          for (var bi = 0; bi < bn; bi++) {
+            var b = pass === 0 ? bi : order[a][bi];
             if (b === a || used[b]) continue;
             if ((nodes[b].g === nodes[a].g) !== (pass === 0)) continue;
             if (faced.has(kk(nodes[a].r.tid, nodes[b].r.tid))) continue;
@@ -2783,14 +2815,10 @@ var FT = (function () {
         }
       }
       function report() { // 最弱整支不可行、已按序顺延次弱 → 汇报具体 faced 证据
-        if (firstAll && firstAll.i === 0) return; // 最弱候选实为「可行但仅全跨解」、被结构优先（池内先配）
-                                                  // 让位给 1跨+2内部 —— 属正常优选，不是不可行，不误报
         if (ev0 && ev0.length && typeof console !== 'undefined' && console.warn) {
           console.warn('[swissko] 跨池取人：强池最弱不可行（faced 锁死：' + ev0.join('、') + '）→ 按序顺延次弱');
         }
       }
-      var firstAll = null; // 兜底：首个「全跨池」联合解（lockA ⇒ 本池余量内部配对已死 ⇒ 必全跨；
-                           // 不立即返回，先按强度序继续找后续候选的「1跨+2内部」解；全找不到才接受它并带证据 warn）
       for (var i = 0; i < xs.length; i++) {
         var x = xs[i];
         var restA = listA.filter(function (r) { return r.tid !== x.tid; });
@@ -2812,32 +2840,25 @@ var FT = (function () {
             if (restB.length % 2 !== 0) continue;
             ppB = restB.length ? perfectPairs(restB, faced, seedM) : [];
             if (strong && i === 0 && !ppB && restB.length) evLock(restB);
-            if (lockA) { // 本池余量锁死 → 两池余量整体联合互配（救回最优先候选，不再短视跳过）
+            // 本池余量锁死 → 联合互配（锚对保留）；对方余量锁死 → 换人顺延（预算/档距/右吸收回归保持；
+            // 锚位对方余量锁死的联合互配会破坏 O 预算与右吸收定稿 → 该边界（I2 残留）记录待专项）
+            if (lockA) {
               var jp = jointPairs(restA, restB, faced);
               if (!jp) {
                 if (strong && i === 0) evCross(restA, restB);
                 continue;
               }
-              // 该候选结构必为全跨池（本池余量内部已死）→ 暂存兜底，继续找后续候选的 1跨+2内部
-              if (!firstAll) {
-                firstAll = { res: { a: { tid: x.tid, pairs: [] }, b: { tid: y.tid, pairs: [] }, rest: jp }, i: i, ev: ev0 };
-              }
-              continue;
+              // 强度序首个可行即取：锚对（最弱×最强）优先，避不开按次序回退——结构（1跨/全跨）不干预选择
+              if (strong && i > 0) report();
+              return { a: { tid: x.tid, pairs: [] }, b: { tid: y.tid, pairs: [] }, rest: jp };
             }
-            if (!ppB) continue; // 对方余量锁死 → 换人（既有换人序，预算/档距回归保持）
+            if (!ppB) continue; // 阶段B（jpOnPPB=false）：对方余量锁死 → 换人（预算/档距回归保持）
             if (strong && i > 0) report();
             return { a: { tid: x.tid, pairs: ppA }, b: { tid: y.tid, pairs: ppB } }; // 内部×2 + x×y = 恰 1 跨池
           }
           if (strong && i > 0) report();
           return { a: { tid: x.tid, pairs: ppA }, b: { tid: y.tid, pairs: [] } };
         }
-      }
-      if (firstAll) { // 扫完强度序仍无 1 跨池解 → 接受全跨池联合解（带证据，不静默）
-        if (typeof console !== 'undefined' && console.warn) {
-          console.warn('[swissko] 跨池取人：1 跨池解不可行（faced 锁死，无法「1跨+2内部」）→ 接受全跨池联合解' +
-            (firstAll.ev && firstAll.ev.length ? '（锁死对：' + firstAll.ev.join('、') + '）' : ''));
-        }
-        return firstAll.res;
       }
       return null;
     }
