@@ -1942,14 +1942,24 @@ var FT = (function () {
       pool = pairRound([], preGroups[0].sides);                 // 其余档：最早一组败者先进
       pi = 1;
     }
-    /* 级联：接下一组一败组败者；人多先内部收敛（4进2、2进1） */
+    /* 级联：接下一组一败组败者；人多先内部收敛（4进2、2进1）
+     * 1/3 档换半区（用户真机 2026-12-14 · Beta V1.0.23.212 后续）：级联入场（lb2 第 2 轮起
+     * 每轮接 lb1 下一轮败者）时，入场败者按半区对调 —— lb1 上半的掉者落 lb2 现有半区的
+     * 下半侧、下半的掉者落上半侧，绝不同半区先行者相遇（用户例：lb1R1#1 负者在 lb2 R2
+     * 打另一半区的 lb1R2 掉者，而非本半区）；lb2 R1 同轮互配（口诀②）、余项组内相邻
+     * （口诀④）、尾部挑战位与 2 的幂档 entryCrossOrder 分支均不变。 */
+    function cascadeDrop(gr) {
+      if (tier !== 'third' || gr.sides.length < 2) return gr.sides;
+      var h = Math.ceil(gr.sides.length / 2); // 半区口径与 halfTop 一致（签位序前半 = 上半）
+      return gr.sides.slice(h).concat(gr.sides.slice(0, h));
+    }
     var guard = 0;
     while (pi < preGroups.length && guard++ < 80) {
       var gr = preGroups[pi], e = gr.sides.length, w = pool.length;
       if (w === 0) { pool = pairRound([], gr.sides); pi++; }
-      else if (w === e) { pool = pairRound(pool, gr.sides); pi++; }
+      else if (w === e) { pool = pairRound(pool, cascadeDrop(gr)); pi++; }
       else if (w > 1 && (w % 2 === 1 || w > e)) { pool = pairRound(pool, []); }
-      else { pool = pairRound(pool, gr.sides); pi++; }
+      else { pool = pairRound(pool, cascadeDrop(gr)); pi++; }
     }
     /* 收敛 + 尾部挑战：半决赛（倒数第2轮）败者 → 决赛（末轮）败者，均为相对定位 */
     guard = 0;
