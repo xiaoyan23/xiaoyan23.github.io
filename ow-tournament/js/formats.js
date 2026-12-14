@@ -2773,10 +2773,14 @@ var FT = (function () {
         }
       }
       function report() { // 最弱整支不可行、已按序顺延次弱 → 汇报具体 faced 证据
+        if (firstAll && firstAll.i === 0) return; // 最弱候选实为「可行但仅全跨解」、被结构优先（池内先配）
+                                                  // 让位给 1跨+2内部 —— 属正常优选，不是不可行，不误报
         if (ev0 && ev0.length && typeof console !== 'undefined' && console.warn) {
           console.warn('[swissko] 跨池取人：强池最弱不可行（faced 锁死：' + ev0.join('、') + '）→ 按序顺延次弱');
         }
       }
+      var firstAll = null; // 兜底：首个「全跨池」联合解（lockA ⇒ 本池余量内部配对已死 ⇒ 必全跨；
+                           // 不立即返回，先按强度序继续找后续候选的「1跨+2内部」解；全找不到才接受它并带证据 warn）
       for (var i = 0; i < xs.length; i++) {
         var x = xs[i];
         var restA = listA.filter(function (r) { return r.tid !== x.tid; });
@@ -2804,16 +2808,26 @@ var FT = (function () {
                 if (strong && i === 0) evCross(restA, restB);
                 continue;
               }
-              if (strong && i > 0) report();
-              return { a: { tid: x.tid, pairs: [] }, b: { tid: y.tid, pairs: [] }, rest: jp };
+              // 该候选结构必为全跨池（本池余量内部已死）→ 暂存兜底，继续找后续候选的 1跨+2内部
+              if (!firstAll) {
+                firstAll = { res: { a: { tid: x.tid, pairs: [] }, b: { tid: y.tid, pairs: [] }, rest: jp }, i: i, ev: ev0 };
+              }
+              continue;
             }
             if (!ppB) continue; // 对方余量锁死 → 换人（既有换人序，预算/档距回归保持）
             if (strong && i > 0) report();
-            return { a: { tid: x.tid, pairs: ppA }, b: { tid: y.tid, pairs: ppB } };
+            return { a: { tid: x.tid, pairs: ppA }, b: { tid: y.tid, pairs: ppB } }; // 内部×2 + x×y = 恰 1 跨池
           }
           if (strong && i > 0) report();
           return { a: { tid: x.tid, pairs: ppA }, b: { tid: y.tid, pairs: [] } };
         }
+      }
+      if (firstAll) { // 扫完强度序仍无 1 跨池解 → 接受全跨池联合解（带证据，不静默）
+        if (typeof console !== 'undefined' && console.warn) {
+          console.warn('[swissko] 跨池取人：1 跨池解不可行（faced 锁死，无法「1跨+2内部」）→ 接受全跨池联合解' +
+            (firstAll.ev && firstAll.ev.length ? '（锁死对：' + firstAll.ev.join('、') + '）' : ''));
+        }
+        return firstAll.res;
       }
       return null;
     }
