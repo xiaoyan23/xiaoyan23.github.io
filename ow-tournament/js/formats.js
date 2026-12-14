@@ -2852,7 +2852,7 @@ var FT = (function () {
               if (strong && i > 0) report();
               return { a: { tid: x.tid, pairs: [] }, b: { tid: y.tid, pairs: [] }, rest: jp };
             }
-            if (!ppB) continue; // 阶段B（jpOnPPB=false）：对方余量锁死 → 换人（预算/档距回归保持）
+            if (!ppB) continue; // 对方余量锁死 → 换人顺延（预算/档距/右吸收回归保持）
             if (strong && i > 0) report();
             return { a: { tid: x.tid, pairs: ppA }, b: { tid: y.tid, pairs: ppB } }; // 内部×2 + x×y = 恰 1 跨池
           }
