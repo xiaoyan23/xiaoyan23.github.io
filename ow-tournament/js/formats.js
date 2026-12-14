@@ -2815,10 +2815,14 @@ var FT = (function () {
         }
       }
       function report() { // 最弱整支不可行、已按序顺延次弱 → 汇报具体 faced 证据
+        if (firstAll && firstAll.i === 0) return; // 最弱候选实为「可行但仅全跨解」、被顺位机制让位给
+                                                  // 1跨顺位解（次弱×最强等）——不是不可行，不误报
         if (ev0 && ev0.length && typeof console !== 'undefined' && console.warn) {
           console.warn('[swissko] 跨池取人：强池最弱不可行（faced 锁死：' + ev0.join('、') + '）→ 按序顺延次弱');
         }
       }
+      var firstAll = null; // 兜底：lockA（本池余量内部配对已死）时的全跨联合解——按用户定稿「顺位拆开」
+                           // 不立即返回，先按强度序继续找后续候选的 1跨顺位解（次弱×最强等）；全找不到才接受。
       for (var i = 0; i < xs.length; i++) {
         var x = xs[i];
         var restA = listA.filter(function (r) { return r.tid !== x.tid; });
@@ -2840,17 +2844,18 @@ var FT = (function () {
             if (restB.length % 2 !== 0) continue;
             ppB = restB.length ? perfectPairs(restB, faced, seedM) : [];
             if (strong && i === 0 && !ppB && restB.length) evLock(restB);
-            // 本池余量锁死 → 联合互配（锚对保留）；对方余量锁死 → 换人顺延（预算/档距/右吸收回归保持；
-            // 锚位对方余量锁死的联合互配会破坏 O 预算与右吸收定稿 → 该边界（I2 残留）记录待专项）
+            // 本池余量锁死 → 联合互配解暂存（全跨）不立即返回：按强度序继续找 1跨顺位解（定稿：顺位拆开、
+            // 尽量不全跨）；对方余量锁死 → 换人顺延（预算/档距/右吸收回归保持）
             if (lockA) {
               var jp = jointPairs(restA, restB, faced);
               if (!jp) {
                 if (strong && i === 0) evCross(restA, restB);
                 continue;
               }
-              // 强度序首个可行即取：锚对（最弱×最强）优先，避不开按次序回退——结构（1跨/全跨）不干预选择
-              if (strong && i > 0) report();
-              return { a: { tid: x.tid, pairs: [] }, b: { tid: y.tid, pairs: [] }, rest: jp };
+              if (!firstAll) {
+                firstAll = { res: { a: { tid: x.tid, pairs: [] }, b: { tid: y.tid, pairs: [] }, rest: jp }, i: i, ev: ev0 };
+              }
+              continue;
             }
             if (!ppB) continue; // 对方余量锁死 → 换人顺延（预算/档距/右吸收回归保持）
             if (strong && i > 0) report();
@@ -2859,6 +2864,13 @@ var FT = (function () {
           if (strong && i > 0) report();
           return { a: { tid: x.tid, pairs: ppA }, b: { tid: y.tid, pairs: [] } };
         }
+      }
+      if (firstAll) { // 扫完强度序仍无 1跨顺位解 → 接受全跨兜底（带证据，不静默）
+        if (typeof console !== 'undefined' && console.warn) {
+          console.warn('[swissko] 跨池取人：无 1跨顺位解（faced 锁死）→ 接受全跨兜底' +
+            (firstAll.ev && firstAll.ev.length ? '（锁死对：' + firstAll.ev.join('、') + '）' : ''));
+        }
+        return firstAll.res;
       }
       return null;
     }
