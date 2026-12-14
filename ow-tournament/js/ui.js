@@ -10,7 +10,7 @@ var UI = (function () {
   var scoreDraft = null; // 比分录入弹窗：{mid, tab:'raw'|'maps', a, b, rawA, rawB, maps:[[str,str]...]}
   /* 全局界面偏好（独立 localStorage 键；每个页面右上角「⚙ 设置」统一入口） */
   var UIKEY = 'ow-tournament-ui-v1';
-  var uiPrefs = { cols: 3, standCols: 2, wide: 0, winColor: 1, loseColor: 1, loseAlpha: 38, scoreSize: 100, fastScore: 0 };
+  var uiPrefs = { cols: 3, standCols: 2, wide: 0, winColor: 1, loseColor: 1, loseAlpha: 38, scoreSize: 100, fastScore: 0, srcOrd: 'group' };
   function loadUiPrefs() {
     var o = null;
     try {
@@ -43,6 +43,8 @@ var UI = (function () {
     uiPrefs.scoreSize = Number(uiPrefs.scoreSize);
     if (isNaN(uiPrefs.scoreSize) || uiPrefs.scoreSize < 100 || uiPrefs.scoreSize > 220) uiPrefs.scoreSize = 100; // 比分弹窗大小 %（V1.0.0.52）
     uiPrefs.fastScore = uiPrefs.fastScore === 1 || uiPrefs.fastScore === true ? 1 : 0; // 快速录分开关（V1.0.3.72）
+    // 「应用来源」写入次序开关（V1.0.23.212 需求A）：group=小组顺序（默认/现状）· rank=排行榜顺序
+    uiPrefs.srcOrd = uiPrefs.srcOrd === 'rank' ? 'rank' : 'group';
     // 赛季积分榜（V1.0.20.x 后续批次）：1~16名自定义积分 + 展示列开关（同一全局偏好键落库）
     if (!Array.isArray(uiPrefs.sbPts) || uiPrefs.sbPts.length !== 16 ||
       uiPrefs.sbPts.some(function (x) { return typeof x !== 'number' || !isFinite(x); })) delete uiPrefs.sbPts; // 缺省/坏数据 → 默认映射
@@ -850,6 +852,8 @@ var UI = (function () {
       '特殊瑞士轮跨池结构优先：最弱候选仅能产生全跨池解时不再立即成交——按强度序继续扫描，优先返回「1跨池+2池内」解（池内先配为第一优先级）；仅当所有候选结构均死才接受全跨池并输出锁死证据告警；最弱候选被结构优先让位不误报「不可行」；修复三场2-1×1-2全跨池错配（先红后绿夹具锁定）',
       '特殊瑞士轮跨池取人按强度序定稿重做：锚对（强带最弱×弱带最强，键=大分和→大分净胜→盘分净胜→没轮空过→种子靠后）首个可行即取，避不开按次序回退（次弱×最强/次强×最弱）；撤销结构优先让位（曾把锚对让给次对）；余量联合互配按「第k弱×第k强」强度对齐；新增 FT3 真实比分随机筛查常驻断言（100局：双奇数带+档距≤1档+锚对双侧内部可配 → 锚对必在场）与锚对在场夹具；消轮空预算与右吸收换人序回归保持（锚对可行但对方余量内部锁死时走换人顺延=已记录边界）',
       '特殊瑞士轮跨池顺位机制补全（强池侧）：强池余量内部锁死时不再直接全跨成交——按强度序继续扫描，优先取 1跨顺位解（次弱×最强等），全部候选无1跨解才接受全跨兜底并输出锁死证据告警；弱池余量锁死的顺位拆开（0×2+1×3式）与弱池侧 y 序顺位此前已生效；三类顺位路径均有常驻断言与 FT3 筛查覆盖',
+      '「应用来源」新增次序开关：按小组顺序（默认，A→D组既有行为）/ 按排行榜顺序（按六档三级最终结果次序写入下一阶段草稿与预览，名单集合不变）；选择持久化于页面偏好，跨阶段与刷新保持',
+      '最终排行榜新增「小组排位权」选项（仅分组循环/瑞士轮/特殊瑞士轮、开赛前可调，开赛后需重置赛程回草稿方可改）：同权（默认）=六档晋级形式→积分→同分链，允许跨组比较（A组第3小分高可排到B组第2前）；不同权=六档→组内名次严格跨组对齐（任何组第2永不低于任何组第3）→同组位内再比积分与同分链；两模式共守死规矩：晋级形式六档永远第一级（轮空永不低于晋级、淘汰永不高过晋级）；展示与写入草稿同源',
       '三败淘汰1/3档（6/12/24/48）败者组级联换半区：lb2 第2轮起，lb1 各轮掉落入场时半区对调（cascadeDrop）——修复 lb1 第1轮场次负者在 lb2 第2轮再遇本半区对手（应打另一半区的掉落者）；lb2 第1轮同轮互配、2的幂档入口与尾部挑战位逐字节不变，1×1 结构强制场次豁免并注明',
       '首页赛事积分榜名次积分漏计修复：加分来源由「末阶段名次」改为全赛事总榜名次（tourFinalRanks 同源）——末阶段外但总榜前16名的队伍（如末阶段12队时的13~16名、8队时的9~16名）逐位获得对应积分，同队只计一次；分段计数与最佳名次同步总榜口径，未结束赛事仍不计入',
       '生涯卡与赛事积分榜名次口径统一为最终名次：新增 tourFinalRanks（与总排名面板同源）——生涯卡逐赛事排名显示「最终排名」（赛事结束=总榜名次，未结束=最后阶段名次并标注进行中），不再取某阶段最佳；积分榜「最佳名次」列值=各赛事最终名次的最小（未结束赛事仍不计入）'
@@ -2206,6 +2210,10 @@ var UI = (function () {
           '<span class="hint-inline">按条目顺序拼接去重 = 晋级名单与签位序；来源阶段须全部结束</span>';
       }
       var applyReady = st.src.mode === 'quota' ? true : prevReady;
+      // 需求A：「应用来源」旁的写入次序开关（小组顺序=现状默认 / 排行榜顺序=最终结果六档三级序）
+      srcHTML += '<select class="sel" data-srcord title="「应用来源」写入本阶段队伍名单的次序">' +
+        '<option value="group"' + (uiPrefs.srcOrd === 'rank' ? '' : ' selected') + '>按小组顺序</option>' +
+        '<option value="rank"' + (uiPrefs.srcOrd === 'rank' ? ' selected' : '') + '>按排行榜顺序</option></select> ';
       srcHTML += '<button class="btn" data-act="src-apply"' + (applyReady ? '' : ' disabled title="上一阶段尚未结束"') + '>应用来源</button>';
       if (!applyReady) srcHTML += '<span class="dim">（上一阶段结束后可应用）</span>';
       if (st.kind === 'playin' && st.src.mode !== 'rankRange' && st.src.mode !== 'manual') {
@@ -2475,7 +2483,7 @@ var UI = (function () {
     if (showPreview && prev && isC) {
       previewHTML = crossPreviewHTML(t, st); // 交叉淘汰赛：阶段一估算 + 阶段二交叉落位（纯预览）
     } else if (showPreview && prev && !isC && (isElim || st.type === 'ladder')) {
-      var pvTeams = Stage.previewSrc(t, st);
+      var pvTeams = applySrcOrder(t, st, Stage.previewSrc(t, st)); // 预览与写入草稿同源（需求A）
       if (pvTeams.length >= 2) {
         var pv = Object.assign({}, st, {
           status: 'draft', matches: [], groups: null, teamIds: pvTeams.slice(),
@@ -2897,6 +2905,20 @@ var UI = (function () {
       ? row('轮空分', ptsSel('byePts', cfg.byePts != null ? cfg.byePts : (cfg.winPts || 1)) +
         '<span class="hint-inline">轮空（含因避免二次交手而判的轮空）每场记此分，0 = 不计分</span>')
       : '';
+    /* 需求B：分组合并最终榜「小组排位权」——仅草稿期（开赛前）可选，开赛后 disabled + 提示；
+       缺省（无 config.groupPosMode）= 'same' 同权 = 现状；只影响合并最终结果，组内榜不动。 */
+    var gpmOK = (st.type === 'rr' || st.type === 'swiss' || st.type === 'swissko') &&
+      (cfg.groups || 1) > 1 && t.stages.indexOf(st) >= 0;
+    var gpmCur = cfg.groupPosMode === 'diff' ? 'diff' : 'same';
+    var gpmLock = st.status !== 'draft';
+    var gpmRow = gpmOK ? row('小组排位权',
+      '<select class="sel" data-cfg="groupPosMode"' + (gpmLock ? ' disabled' : '') + '>' +
+      '<option value="same"' + (gpmCur === 'same' ? ' selected' : '') + '>同权（默认）</option>' +
+      '<option value="diff"' + (gpmCur === 'diff' ? ' selected' : '') + '>不同权</option></select>' +
+      '<span class="hint-inline">' + (gpmLock
+        ? '开赛后不可改（需先「重置赛程」回到草稿）'
+        : '同权 = 六档→排名依据→同分链（跨组可比）；不同权 = 六档→组内名次严格对齐→组内排名依据→同分链') +
+      '</span>') : '';
     return row('排名依据', '<select class="sel" data-cfg="rankBy">' +
       '<option value="pts"' + (rankBy === 'pts' ? ' selected' : '') + '>按积分排名</option>' +
       '<option value="wins"' + (rankBy === 'wins' ? ' selected' : '') + '>按胜场排名</option>' +
@@ -2912,6 +2934,7 @@ var UI = (function () {
         ptsSel('mapDrawPts', cfg.mapDrawPts != null ? cfg.mapDrawPts : 0, cfg.mapPtsMode) + '</span>' +
         '<div class="pts-hint">' + ptsHint(st) + '</div>') +
       byeRow +
+      gpmRow +
       row('同分规则', '<div class="tblist">' + (chainRows || '<span class="hint-inline">无（直接看种子顺位）</span>') + '</div>' + addBtn +
         '<div class="hint">依次比较，全部并列 → 种子顺位（队伍加入顺序）兜底。当前链：' + esc(summary) +
         '<br>盘分/盘分净胜 基于每盘明细（比分栏「盘」按钮录入，如 2:1、3:1、2:1 → 大分3:0）；无明细时退回大分。</div>');
@@ -3817,54 +3840,12 @@ var UI = (function () {
         function pzTxt(tid) {
           return pzA && pzA[tid] ? ' <span class="dim">' + fmtMoney(pzA[tid]) + '</span>' : '';
         }
-        // 晋级关系优先排序（V1.0.0.52；V1.0.20.186 用户定稿三级，仅分组 rr/swiss/swissko 走新序）：
-        // ① 展示区带六档（与榜上颜色同源）：紫（局空/复活牌 purpleSets）> 轮空 > 晋级 > 败者组晋级 > 附加赛 > 淘汰；
-        // ② 排名依据 rankByOf（按胜场/按积分）；③ chainOf 同分链逐条 → 种子兜底（FT.rankRows 同源引擎全局位）。
-        // 单池与淘汰类阶段逐字节保持旧序（tintPri + placements 名次序）。
-        var tintPri = { 'ql-bye': 0, 'ql-qual': 1, 'ql-lb': 2, 'ql-playin': 3, 'ql-out': 4 };
-        var gFinal = isGroupedStage(st) &&
-          (st.type === 'rr' || st.type === 'swiss' || st.type === 'swissko');
-        var gPos = null, gPur = null;
-        if (gFinal) {
-          try {
-            var gRF = FT.groupRows(st) || [];
-            if (gRF.length > 1) {
-              // ②③：展平组内榜行 → FT.rankRows（rankBy → chain → 种子）同源合并序；
-              // 同组两队相对序与组内榜一致（h2h 同组分差不变、其余键与列表无关），不翻转榜序。
-              var flatF = [];
-              gRF.forEach(function (rowsF) { rowsF.forEach(function (rF) { flatF.push(rF); }); });
-              if (flatF.length) {
-                var ordF = FT.rankRows(flatF, finalRankOpts(st));
-                gPos = {};
-                ordF.forEach(function (rF, ixF) { gPos[rF.tid] = ixF; });
-              }
-              // ①紫（局空 idleRanks / 复活牌）：与榜同一 purpleSets 判定，不另造区带口径
-              gPur = {};
-              for (var giF = 0; giF < gRF.length; giF++) {
-                var pplF = purpleSets(t, st, giF) || {};
-                Object.keys(pplF).forEach(function (kF) { gPur[kF] = 1; });
-              }
-            }
-          } catch (eF) { gPos = null; gPur = null; }
-        }
-        var tierPri = { 'ql-bye': 1, 'ql-qual': 2, 'ql-lb': 3, 'ql-playin': 4, 'ql-out': 5 };
-        var plRows = pl.map(function (tid, i) {
-          return { tid: tid, i: i, tint: teamTint(qiDone, st, tid) };
-        });
-        plRows.sort(function (a, b) {
-          if (gPos) {
-            var ta = gPur && gPur[a.tid] ? 0 : (tierPri.hasOwnProperty(a.tint) ? tierPri[a.tint] : 6);
-            var tb = gPur && gPur[b.tid] ? 0 : (tierPri.hasOwnProperty(b.tint) ? tierPri[b.tint] : 6);
-            if (ta !== tb) return ta - tb;
-            var pqa = gPos.hasOwnProperty(a.tid) ? gPos[a.tid] : 1e9;
-            var pqb = gPos.hasOwnProperty(b.tid) ? gPos[b.tid] : 1e9;
-            if (pqa !== pqb) return pqa - pqb;
-            return a.i - b.i;
-          }
-          var pa = tintPri.hasOwnProperty(a.tint) ? tintPri[a.tint] : 5;
-          var pb = tintPri.hasOwnProperty(b.tint) ? tintPri[b.tint] : 5;
-          return pa !== pb ? pa - pb : a.i - b.i;
-        });
+        // 晋级关系优先排序（V1.0.0.52；V1.0.20.186 用户定稿三级；V1.0.23.212 需求B 同权/不同权）：
+        // 行序统一走 finalResultRows（① 六档死规矩 → ② rankBy/组内名次 → ③ 同分链 → 种子/组序兜底），
+        // 与「应用来源 · 按排行榜顺序」写入草稿同源；单池与淘汰类阶段仍走 tintPri + placements 旧序。
+        var frDone = finalResultRows(t, st, pl, qiDone);
+        var plRows = frDone.rows;
+        var gPur = frDone.gPur;
         // 分组淘汰（单/双/三败+分组）：名次列显示组内名次（A组第1…）并隐藏奖牌——
         // 跨组没有可比名次（V1.0.2.67，用户选定）；循环/瑞士与非分组阶段保持纯数字+奖牌
         var gELIM = isElim && isGroupedStage(st);
@@ -5592,6 +5573,124 @@ var UI = (function () {
     };
     if (st.type === 'swissko') o.base2 = function (r) { return -r.l; };
     return o;
+  }
+  /* 最终结果（doneBanner「最终结果 · 晋级关系优先」）行序——展示与「应用来源 · 按排行榜顺序」同源：
+   *  ① 六档晋级形式（紫局空 > 蓝轮空 > 绿晋级 > 败者组晋级 > 黄附加赛 > 红淘汰）——死规矩，
+   *     两种模式都不变：轮空永不低于晋级、淘汰永不低于晋级之上；
+   *  ② 同权 groupPosMode !== 'diff'（默认 = 现状，允许跨组比较）：rankBy（胜场/积分）；
+   *     不同权 groupPosMode === 'diff'：组内名次（第1永不低于第2…严格跨组对齐）→ 同组位内再
+   *     rankBy → 同分链 → 组序兜底（同组位跨组比较保持确定性）；
+   *  ③ chainOf 同分链逐条 → 种子兜底（FT.rankRows 同源引擎全局位）。组内榜不受影响。 */
+  function finalResultRows(t, st, pl, qiDone) {
+    var gFinal = isGroupedStage(st) &&
+      (st.type === 'rr' || st.type === 'swiss' || st.type === 'swissko');
+    var gPos = null, gPur = null, gOrd = null, gGix = null;
+    if (gFinal) {
+      try {
+        var gRF = FT.groupRows(st) || [];
+        if (gRF.length > 1) {
+          // ②③：展平组内榜行 → FT.rankRows（rankBy → chain → 种子）同源合并序；
+          // 同组两队相对序与组内榜一致（h2h 同组分差不变、其余键与列表无关），不翻转榜序。
+          var flatF = [];
+          gOrd = {}; gGix = {};
+          gRF.forEach(function (rowsF, giF) {
+            rowsF.forEach(function (rF, ixF) {
+              flatF.push(rF);
+              if (gOrd[rF.tid] == null) gOrd[rF.tid] = ixF; // 组内名次（不同权第②级）
+              if (gGix[rF.tid] == null) gGix[rF.tid] = giF; // 组序（同组位兜底）
+            });
+          });
+          if (flatF.length) {
+            var ordF = FT.rankRows(flatF, finalRankOpts(st));
+            gPos = {};
+            ordF.forEach(function (rF, ixF) { gPos[rF.tid] = ixF; });
+          }
+          // ①紫（局空 idleRanks / 复活牌）：与榜同一 purpleSets 判定，不另造区带口径
+          gPur = {};
+          for (var giF = 0; giF < gRF.length; giF++) {
+            var pplF = purpleSets(t, st, giF) || {};
+            Object.keys(pplF).forEach(function (kF) { gPur[kF] = 1; });
+          }
+        }
+      } catch (eF) { gPos = null; gPur = null; gOrd = null; gGix = null; }
+    }
+    var tintPri = { 'ql-bye': 0, 'ql-qual': 1, 'ql-lb': 2, 'ql-playin': 3, 'ql-out': 4 };
+    var tierPri = { 'ql-bye': 1, 'ql-qual': 2, 'ql-lb': 3, 'ql-playin': 4, 'ql-out': 5 };
+    var gDiff = !!(gPos && gOrd && st.config && st.config.groupPosMode === 'diff');
+    var plRows = pl.map(function (tid, i) {
+      return { tid: tid, i: i, tint: teamTint(qiDone, st, tid) };
+    });
+    plRows.sort(function (a, b) {
+      if (gPos) {
+        var ta = gPur && gPur[a.tid] ? 0 : (tierPri.hasOwnProperty(a.tint) ? tierPri[a.tint] : 6);
+        var tb = gPur && gPur[b.tid] ? 0 : (tierPri.hasOwnProperty(b.tint) ? tierPri[b.tint] : 6);
+        if (ta !== tb) return ta - tb; // ① 六档死规矩（两模式共守）
+        if (gDiff) {
+          // 不同权：组内名次严格跨组对齐——任何组的第2永不低于任何组的第3
+          var oa = gOrd.hasOwnProperty(a.tid) ? gOrd[a.tid] : 1e9;
+          var ob = gOrd.hasOwnProperty(b.tid) ? gOrd[b.tid] : 1e9;
+          if (oa !== ob) return oa - ob;
+        }
+        var pqa = gPos.hasOwnProperty(a.tid) ? gPos[a.tid] : 1e9;
+        var pqb = gPos.hasOwnProperty(b.tid) ? gPos[b.tid] : 1e9;
+        if (pqa !== pqb) return pqa - pqb; // ② rankBy → ③ 同分链（同源全局位）
+        if (gDiff) {
+          var gva = gGix.hasOwnProperty(a.tid) ? gGix[a.tid] : 1e9;
+          var gvb = gGix.hasOwnProperty(b.tid) ? gGix[b.tid] : 1e9;
+          if (gva !== gvb) return gva - gvb; // 同组位兜底：组序
+        }
+        return a.i - b.i;
+      }
+      var pa = tintPri.hasOwnProperty(a.tint) ? tintPri[a.tint] : 5;
+      var pb = tintPri.hasOwnProperty(b.tint) ? tintPri[b.tint] : 5;
+      return pa !== pb ? pa - pb : a.i - b.i;
+    });
+    return { rows: plRows, gPur: gPur };
+  }
+
+  /* 需求A：来源阶段的最终结果顺序表（tid → [来源序, 最终结果位]），按 st.src 指名的来源阶段取；
+     配额多条目 → 按条目顺序分段；取不到（来源未结束/非本赛事）→ null（调用方保持原序）。 */
+  function srcRankPosMap(t, st) {
+    if (!st || !st.src) return null;
+    var sids = [];
+    if (st.src.mode === 'quota' && Array.isArray(st.src.items)) {
+      st.src.items.forEach(function (itR) {
+        if (itR && itR.sid && sids.indexOf(itR.sid) < 0) sids.push(itR.sid);
+      });
+    }
+    if (!sids.length) {
+      var ixR = t.stages.indexOf(st);
+      var pvR = ixR > 0 ? t.stages[ixR - 1] : null;
+      if (pvR) sids.push(pvR.id);
+    }
+    if (!sids.length) return null;
+    var pos = Object.create(null);
+    var any = false;
+    sids.forEach(function (sid, si) {
+      var sR = null;
+      for (var iR = 0; iR < t.stages.length; iR++) if (t.stages[iR].id === sid) { sR = t.stages[iR]; break; }
+      if (!sR || sR.status !== 'done') return; // 来源未结束 → 该段保持原序
+      try {
+        var frR = finalResultRows(t, sR, FT.placements(sR), qualInfo(t, sR));
+        frR.rows.forEach(function (rR, pR) {
+          if (pos[rR.tid] == null) { pos[rR.tid] = [si, pR]; any = true; }
+        });
+      } catch (eR) { /* 该来源算不出最终序 → 跳过 */ }
+    });
+    return any ? pos : null;
+  }
+  /* 需求A：按开关重排「应用来源」写入草稿的次序——rank=来源阶段最终结果六档三级序；
+     group（默认）/ manual / all / 无来源 → 原样返回（既有行为与断言零破坏），名单集合不变。 */
+  function applySrcOrder(t, st, ids) {
+    if (!ids || !ids.length || uiPrefs.srcOrd !== 'rank') return ids;
+    if (!st || !st.src) return ids;
+    if (st.src.mode === 'manual' || st.src.mode === 'all') return ids;
+    var pos = srcRankPosMap(t, st);
+    if (!pos) return ids;
+    ids.forEach(function (id, i) { if (pos[id] == null) pos[id] = [1e9, i]; }); // 表外队伍垫底、保持相对原序
+    return ids.slice().sort(function (a, b) {
+      return pos[a][0] !== pos[b][0] ? pos[a][0] - pos[b][0] : pos[a][1] - pos[b][1];
+    });
   }
   /* 单队整体着色（最终结果列表用） */
   function teamTint(qi, st, tid) {
@@ -7709,6 +7808,7 @@ var UI = (function () {
           try {
             Stage.applySrc(t, st);
           } catch (errSa) { toast(errSa.message, false); break; }
+          st.teamIds = applySrcOrder(t, st, st.teamIds); // 需求A：按开关重排写入次序（默认=原序）
           save(); render();
           toast('已应用来源：' + st.teamIds.length + ' 支队伍');
           break;
@@ -7877,6 +7977,7 @@ var UI = (function () {
             break;
           }
           Stage.applySrc(t, ns2);
+          ns2.teamIds = applySrcOrder(t, ns2, ns2.teamIds); // 与「应用来源」同一写入次序口径
           save(); render();
           toast('已填入 ' + ns2.teamIds.length + ' 支晋级队伍');
           break;
@@ -8114,6 +8215,13 @@ var UI = (function () {
         var uvp = el.parentNode && el.parentNode.querySelector ? el.parentNode.querySelector('.uival') : null;
         if (uvp) uvp.textContent = String(uiPrefs[uk]);
         render(); // 弹窗在 #app 之外，重渲染不影响设置面板
+        return;
+      }
+      // 「应用来源」写入次序开关（需求A）：与页面宽度同通道持久化（ow-tournament-ui-v1），跨阶段/刷新保持
+      if (el.hasAttribute('data-srcord')) {
+        uiPrefs.srcOrd = el.value === 'rank' ? 'rank' : 'group';
+        saveUiPrefs();
+        render();
         return;
       }
       if (!st) return;
@@ -8453,6 +8561,19 @@ var UI = (function () {
             if (spPot) spNew.pot = spPot;
           }
           st.config.seedPool = spNew;
+          save(); render();
+          return;
+        }
+        // 需求B：小组排位权仅草稿期（开赛前）可改；'diff' 落 config.groupPosMode，
+        // 'same' = 默认口径 → 删键（配置与旧版逐字节一致）
+        if (key === 'groupPosMode') {
+          if (st.status !== 'draft') {
+            toast('小组排位权请在开赛前（草稿阶段）修改，可先「重置赛程」', false);
+            render();
+            return;
+          }
+          if (v === 'diff') st.config.groupPosMode = 'diff';
+          else delete st.config.groupPosMode;
           save(); render();
           return;
         }
