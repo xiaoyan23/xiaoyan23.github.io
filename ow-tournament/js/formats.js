@@ -487,7 +487,11 @@ var FT = (function () {
         if (s.ft === 'l') return loserOf(src);
         if (s.ft === 'a') return src.t1 || null; // 源比赛的第 1 槽队伍（不论胜负）
         if (s.ft === 'b') return src.t2 || null; // 源比赛的第 2 槽队伍
-        if (s.ft === 'seriesW') {                 // 所属系列赛的胜者（三败制败者组决赛）
+        if (s.ft === 'seriesW') {                 // 所属系列赛的胜者（三败制败者组决赛 / 四败链让命场）
+          if (src.status === 'bye') {             // 源场轮空（四败链极端退化空席）→ 系列即判定，不挂起下游
+            var infoB = seriesInfo(src.series, byId);
+            return infoB && infoB.done ? infoB.winner : undefined;
+          }
           if (src.status !== 'done') return undefined;
           var info = seriesInfo(src.series, byId);
           if (info && info.done) return info.winner;
@@ -508,7 +512,15 @@ var FT = (function () {
       var x = byId[k];
       if (x.series === sid) { games.push(x); if (!x.cond) g1 = x; }
     });
-    if (!g1 || g1.status !== 'done') return { done: false };
+    if (!g1) return { done: false };
+    /* 四败链「多一条生命」（g1.quadLife，buildQuadTail 打标）：定长两场制 —— 擂主（第1侧）
+     * 1 胜、挑战者 2 胜，不按既有负场口径折算（链上前级负场与四负口径不适用）；
+     * 源场轮空/作废（极端退化空席，链上按轮空推进）→ 系列赛直接判定，绝不挂起下游 */
+    if (g1.quadLife && (g1.status === 'bye' || g1.status === 'skipped')) {
+      return { done: true, winner: g1.status === 'bye' ? winnerOf(g1) : null,
+        A: g1.t1, B: g1.t2, wa: 0, wb: 0, needA: 1, needB: 2 };
+    }
+    if (g1.status !== 'done') return { done: false };
     var A = g1.t1, B = g1.t2;
     // 负场拆分：系列赛之前的（决定目标胜场） vs 系列赛之内的
     var priorA = 0, priorB = 0;
@@ -527,6 +539,7 @@ var FT = (function () {
     // A 需要赢 (3 - B的既有负场) 场把 B 打到 3 负；反之亦然
     var needA = 3 - priorB, needB = 3 - priorA;
     if (needA < 1) needA = 1; if (needB < 1) needB = 1;
+    if (g1.quadLife) { needA = 1; needB = 2; } // 定长两场制：擂主 1 胜 / 挑战者 2 胜（多一条生命）
     // 是否抵消重赛数（仅三败 GF，cfg.gfCancelReset=1 由 buildTripleTail 打标）：
     // 双方「重赛机会」= 对方所需胜场 − 1，各减 1、下限 0 → need 各减 1（need 下限 1）；默认关 = 原样
     if (g1 && g1.gfCancel) { if (needA > 1) needA--; if (needB > 1) needB--; }
@@ -573,7 +586,8 @@ var FT = (function () {
         if (m.cond && m.cond.series) {
           if (m.cond.prev) {
             var p = byId[m.cond.prev];
-            if (p && p.status !== 'done' && p.status !== 'skipped') {
+            // 源场轮空（bye）视同分出：由下方 seriesInfo 判系列是否已定（四败链让命场兜底）
+            if (p && p.status !== 'done' && p.status !== 'skipped' && p.status !== 'bye') {
               if (m.status !== 'pending') { m.status = 'pending'; changed = true; }
               continue;
             }
@@ -832,9 +846,12 @@ var FT = (function () {
     }
     return lbRounds;
   }
-  /* WB 场次是否带轮空槽（其败者侧 = 空） */
+  /* WB 场次是否带轮空槽（其败者侧 = 结构性空位）：tid 与来源都为空才算轮空 ——
+   * 入围胜者侧（tid 空但有 fm 来源）不是轮空，否则双败/三败+入围赛会误跳过该配对、
+   * 漏收一支真实败者进败者组。非入围路径 R1 侧无 fm 来源 → 与旧版逐字节一致。 */
   function byeSlot(m) {
-    return !m || m.s1.tid == null || m.s2.tid == null;
+    function emp(s) { return !s || (s.tid == null && !s.fm && s.gr == null); }
+    return !m || emp(m.s1) || emp(m.s2);
   }
 
   /* 手动轮空槽位：把被选中的 k 支队伍换进「对 null」的轮空位（标准签位下是种子靠前者） */
@@ -1516,9 +1533,112 @@ var FT = (function () {
     }
   }
 
+  /* ---------------- 赛前入围赛（playin：单败/双败/三败共用；用户定稿 2026-12-15） ----------------
+   * cfg.playin=1 开启；cfg.playinK = k（受挑战尾签位数，1..need，缺省/非法 = need = 对折）。
+   * T = 候选档 {4,8,16,32,64}∪{3,6,12,24,48} 中 ≤N 的最大者（绝不向上）；need = N-T；
+   *   T==N（或 N<3 无档可取）→ null = 开关无效果。
+   * 结构（总淘汰场次恒 = need；负者一律 0 场直接淘汰、不进败者组；入围赛在 WB 第1轮之前）：
+   *   k=need（默认，对折）：第 i 对 = (T-k+i, N-i+1)，胜者按序填 T 签表签位 T-k+i
+   *     （其对手 = 该签位标准首轮对手，13队→签位12 对5号、20队→签位13..16 对4/3/2/1号）；
+   *   k<need：主链 = 底部 need-k+1 支 {T+k..N} + seedT 组成阶梯（底两先打→逐级向上→
+   *     挑战 seedT），赢家占签位 T；副决 j=1..k-1 = seed(T-j) × 队(T+j)，赢家占签位 T-j。
+   * 入围胜者以 side(null, 入围场, 'w') 顶替 T 签表尾部签位进入主赛。
+   * 开启时走标准签位：忽略手动轮空 cfg.slots / 种子分池 / 波次 byeTids / 直入败者组。 */
+  var PLAYIN_T = [3, 4, 6, 8, 12, 16, 24, 32, 48, 64];
+  function playinOn(cfg) {
+    return !!(cfg && (cfg.playin === 1 || cfg.playin === '1' || cfg.playin === true));
+  }
+  function playinPlan(tids, cfg) {
+    if (!playinOn(cfg)) return null;
+    var n = tids.length, T = 0;
+    for (var i = 0; i < PLAYIN_T.length; i++) if (PLAYIN_T[i] <= n) T = PLAYIN_T[i];
+    if (!T || T >= n) return null;
+    var need = n - T;
+    var k = parseInt(cfg.playinK, 10);
+    if (!(k >= 1)) k = need;   // 缺省/非法 → need（对折）
+    if (k > need) k = need;    // 钳到 1..need
+    return { T: T, need: need, k: k, n: n };
+  }
+  /* 建入围场（stage 'wb'，round 0..P-1）+ 返回签位号 → side 的映射（覆盖签位 T-k+1..T） */
+  function buildPlayin(tids, plan) {
+    var n = plan.n, T = plan.T, need = plan.need, k = plan.k;
+    var ms = [], bySeed = {};
+    if (k === need) {
+      // 对折：第 i 对 = (T-k+i, N-i+1)，i=1..need；胜者 → 签位 T-k+i（全部并行 = round0）
+      for (var i = 1; i <= need; i++) {
+        var lo = T - k + i, hi = n - i + 1;
+        var m = mkMatch({ round: 0, stage: 'wb', s1: side(tids[lo - 1]), s2: side(tids[hi - 1]) });
+        ms.push(m); bySeed[lo] = side(null, m.id, 'w');
+      }
+      return { ms: ms, bySeed: bySeed, rounds: 1 };
+    }
+    // 主链：降序 [T, T+k..N]（底两先打 → 逐级向上 → 挑战 seedT），round 0..need-k
+    var desc = [T];
+    for (var s = T + k; s <= n; s++) desc.push(s);
+    var top = null;
+    for (var j = 0; j < desc.length - 1; j++) {
+      var mm = mkMatch({
+        round: j, stage: 'wb',
+        s1: side(tids[desc[desc.length - 2 - j] - 1]), // 擂主（被挑战的种子）
+        s2: j === 0 ? side(tids[desc[desc.length - 1] - 1]) : side(null, top.id, 'w')
+      });
+      ms.push(mm); top = mm;
+    }
+    bySeed[T] = side(null, top.id, 'w');
+    // 副决 j=1..k-1：seed(T-j) × 队(T+j) → 签位 T-j（独立 → round0）
+    for (var q = 1; q <= k - 1; q++) {
+      var sm = mkMatch({ round: 0, stage: 'wb', s1: side(tids[T - q - 1]), s2: side(tids[T + q - 1]) });
+      ms.push(sm); bySeed[T - q] = side(null, sm.id, 'w');
+    }
+    return { ms: ms, bySeed: bySeed, rounds: desc.length - 1 };
+  }
+  /* T 签表槽位 side 数组（2 的幂满签位；签位 > T-k = 入围胜者来源） */
+  function playinSlots(tids, plan, bySeed) {
+    var orderT = seedOrder(pow2(plan.T));
+    return orderT.map(function (s) {
+      if (s <= plan.T - plan.k) return side(tids[s - 1]);
+      return bySeed[s];
+    });
+  }
+  /* 入围开启时按 T 签表口径刷新布局缓存（elimStartInfo→lbPlanCounts/lb1Layout 消费）：
+   * 清掉波次/直入/手动轮空，n = T（WB 满 T 队），返回该 si（size = pow2(T)、lb = []） */
+  function playinCache(tids, plan, cfg) {
+    var c = Object.assign({}, cfg);
+    c.byeTids = null; c.startMode = undefined; c.slots = undefined; c.lbEntryTids = null;
+    return elimStartInfo(tids.slice(0, plan.T), c);
+  }
+
   function genSingle(tids, cfg) {
     var n = tids.length, size = pow2(n), order = seedOrder(size);
     var matches = [];
+    var pin = playinPlan(tids, cfg);
+    if (pin) {
+      /* 赛前入围赛：T 签表（负者0场直接淘汰）+ 标准签位；WB 整体后移 P 轮 */
+      playinCache(tids, pin, cfg || {});
+      var piS = buildPlayin(tids, pin);
+      var wbS = [];
+      var roundsS = buildElimRounds(playinSlots(tids, pin, piS.bySeed), 'wb', wbS);
+      for (var ws = 0; ws < wbS.length; ws++) wbS[ws].round += piS.rounds;
+      matches = piS.ms.concat(wbS);
+      if (cfg && cfg.thirdPlace && roundsS.length >= 2) {
+        var semisS = roundsS[roundsS.length - 2];
+        matches.push(mkMatch({
+          round: roundsS.length - 1 + piS.rounds, stage: '3rd',
+          s1: side(null, semisS[0].id, 'l'), s2: side(null, semisS[1].id, 'l')
+        }));
+      }
+      resolve(matches, null);
+      appendExact('single', tids, cfg, matches);
+      return { matches: matches, size: pow2(pin.T) };
+    }
+    if (reseedOn(cfg)) {
+      /* 每轮重排种子（仅单败）：第1轮 = 原种子 1位×N位、2位×N−1位…（奇数中位轮空）；
+       * 后续轮由 reseedRebuild 按当前存活逐轮补建（stage.js postSubmitScan 钩子，甲方案）。
+       * 开启时忽略手动轮空/种子分池/季军战/精确名次（逐轮动态结构不兼容）。 */
+      reseedRound(reseedPair(tids.map(function (t, i) { return { t: t, si: i, src: null }; })), 0, matches, null);
+      resolve(matches, null);
+      return { matches: matches, size: size };
+    }
     var slots = (cfg && cfg.slots)
       ? cfg.slots.slice()
       : seedPoolSlots(order.map(function (s) { return s <= n ? tids[s - 1] : null; }), tids, cfg);
@@ -1535,6 +1655,103 @@ var FT = (function () {
     resolve(matches, null);
     appendExact('single', tids, cfg, matches);
     return { matches: matches, size: size };
+  }
+
+  /* ---------------- 单败「每轮重排种子」（cfg.reseed=1，仅 single；甲方案 2026-12-15） ----------------
+   * genSingle 只建第1轮（原种子 1位×N位、2位×N−1位…，奇数中位轮空）；此后每轮由
+   * reseedRebuild 按「当前存活的原种子序」重排补建 —— 静态签位图无法表达结果依赖的重排
+   * （8队存活 {1,7,6,5} → 二轮 1×7/5×6，固定配对无法对所有结果成立），故逐轮动态补建。
+   * 确定性、两跑一致、全程无随机。
+   * 调用点（集成阶段 lead 补，stage.js postSubmitScan 内、resolve 之后）：
+   *   if (st.type === 'single' && st.config && st.config.reseed) FT.reseedRebuild(st);
+   * 规则：从第0轮重放 —— 首个未完赛轮停（其后轮等完赛再补）；已完赛轮逐轮算存活，
+   *   下一轮实际配对与重排期望不符 → 删除该轮起按期望重建；全部完赛 → 补建下一轮
+   *   （存活 = 1 → 冠军产生，阶段自然完结）。撤销/改分由此自动纠正配对。
+   * 开启时忽略：手动轮空/种子分池（reseed 自带配对）、季军战与精确名次。 */
+  function reseedOn(cfg) {
+    return !!(cfg && (cfg.reseed === 1 || cfg.reseed === '1' || cfg.reseed === true));
+  }
+  /* 存活成员（按原种子升序）：{t, si, src} —— src=null 表示尚未出战（直接参战） */
+  function reseedPair(alive) {
+    var m = alive.length, out = [];
+    for (var i = 0; i < Math.floor(m / 2); i++) out.push({ a: alive[i], b: alive[m - 1 - i] });
+    if (m % 2 === 1) out.push({ bye: alive[(m - 1) >> 1] }); // 奇数 → 中位轮空
+    return out;
+  }
+  function memSide(mem) { return mem.src ? side(null, mem.src, 'w') : side(mem.t); }
+  function reseedRound(pairs, roundNo, out, grp) {
+    var ms = [];
+    for (var i = 0; i < pairs.length; i++) {
+      var p = pairs[i];
+      if (p.bye) continue;
+      var m = mkMatch({
+        round: roundNo, stage: 'wb', s1: memSide(p.a), s2: memSide(p.b),
+        group: grp == null ? null : grp
+      });
+      out.push(m); ms.push(m);
+    }
+    return ms;
+  }
+  function reseedSideEq(s, mem) {
+    if (mem.src) return s.fm === mem.src && s.ft === 'w' && s.tid == null;
+    return s.tid === mem.t && !s.fm;
+  }
+  function reseedPairEq(pairs, actual) {
+    if (pairs.length !== actual.length) return false;
+    for (var i = 0; i < pairs.length; i++) {
+      if (!reseedSideEq(actual[i].s1, pairs[i].a) || !reseedSideEq(actual[i].s2, pairs[i].b)) return false;
+    }
+    return true;
+  }
+  function reseedRebuild(st) {
+    if (!st || st.type !== 'single' || !reseedOn(st.config) || !st.matches) return false;
+    var gis = (st.groups && st.groups.length > 1) ? st.groups.map(function (_, i) { return i; }) : [null];
+    var changed = false;
+    for (var g = 0; g < gis.length; g++) changed = reseedGroup(st, teamIdsOf(st, gis[g]), gis[g]) || changed;
+    if (changed) resolve(st.matches, st);
+    return changed;
+  }
+  function teamIdsOf(st, gi) {
+    return gi == null ? st.teamIds : (st.groups && st.groups[gi]) || null;
+  }
+  function reseedGroup(st, teamIds, gi) {
+    if (!teamIds || teamIds.length < 2) return false;
+    var gk = gi == null ? null : gi;
+    var changed = false, curR = 0, guard = 0;
+    var alive = teamIds.map(function (t, i) { return { t: t, si: i, src: null }; });
+    while (guard++ < 40 && alive.length >= 2) {
+      var exp = reseedPair(alive), expP = [], byes = [];
+      for (var e = 0; e < exp.length; e++) (exp[e].bye ? byes : expP).push(exp[e].bye || exp[e]);
+      var actual = st.matches.filter(function (m) {
+        return m.stage === 'wb' && (m.group == null ? null : m.group) === gk && m.round === curR;
+      });
+      if (!reseedPairEq(expP, actual)) {
+        // 配对被重排推翻（或下一轮尚未建）→ 删 curR 起本组 wb 场，按期望重建
+        st.matches = st.matches.filter(function (m) {
+          return !(m.stage === 'wb' && (m.group == null ? null : m.group) === gk && m.round >= curR);
+        });
+        actual = reseedRound(expP, curR, st.matches, gk);
+        changed = true;
+      }
+      var dec = actual.length > 0;
+      for (var d = 0; d < actual.length && dec; d++) {
+        var s = actual[d].status;
+        if (s !== 'done' && s !== 'bye' && s !== 'skipped') dec = false;
+      }
+      if (!dec) break; // 本轮未完赛 → 下一轮等下次调用（或本轮配对已被纠正）
+      var next = [];
+      for (var w = 0; w < expP.length; w++) {
+        var win = winnerOf(actual[w]);
+        if (win == null) { next = null; break; }
+        next.push({ t: win, si: teamIds.indexOf(win), src: actual[w].id });
+      }
+      if (!next) break;
+      for (var b2 = 0; b2 < byes.length; b2++) next.push(byes[b2]);
+      next.sort(function (x, y) { return x.si - y.si; });
+      alive = next; curR++;
+      if (alive.length < 2) break; // 冠军产生 → 阶段自然完结（stageDone 收口）
+    }
+    return changed;
   }
 
   /* 总决赛规则（双败/三败统一）：'reset' 标准（双败重赛 / 三败按剩余生命系列赛）
@@ -1557,11 +1774,27 @@ var FT = (function () {
     return 'life';
   }
 
+  /* 四败终局挑战链三主体特权（仅 quad 消费；缺省/非法 = 'none' → 旧赛事逐字节不变）：
+   * qf1Rule = F1 二败组决赛胜者（第1侧擂主）、qf2Rule = F2 一败组决赛胜者、
+   * qf3Rule = F3 胜者组决赛胜者。'none' 无特权（默认单场）| 'life' 多一条生命
+   * （两场制加赛：擂主 1 胜 / 挑战者 2 胜，负后复活）| 'advantage' 单场让分
+   * （qfNHandicap 1/2/3 落第 1 侧，走既有 m.handicap 录分通路，与 gfHandicap 同口径）。
+   * 三组键互不影响、各自独立生效（用户定稿 2026-12-15）。 */
+  function qfRuleOf(cfg, n) {
+    var v = cfg && cfg['qf' + n + 'Rule'];
+    return (v === 'life' || v === 'advantage') ? v : 'none';
+  }
+  function qfHandicapOf(cfg, n) {
+    var h = parseInt(cfg && cfg['qf' + n + 'Handicap'], 10);
+    return (h === 1 || h === 2 || h === 3) ? h : 1;
+  }
+
   /* ---------------- 双败淘汰 ----------------
    * 胜者组 k 轮；败者组 2(k-1) 轮（奇数轮=败者互打，偶数轮=接败者组掉落） */
   function genDouble(tids, cfg) {
     cfg = cfg || {};
-    var si = elimStartInfo(tids, cfg);
+    var pin = playinPlan(tids, cfg);
+    var si = pin ? playinCache(tids, pin, cfg) : elimStartInfo(tids, cfg);
     var n = si.wb.length, size = si.size, order = seedOrder(size);
     var matches = [];
     var wi = _wavePlan ? _wavePlan.wi : null;
@@ -1571,10 +1804,19 @@ var FT = (function () {
       wbRounds = buildWaveWB(tids, wi, matches);
       lbRounds = buildWaveLB(wi, wbRounds, 'lb', matches, lbSplitOn(cfg));
     } else {
-      var slots = (cfg.slots && !si.lbStart)
-        ? cfg.slots.slice()
-        : seedPoolSlots(order.map(function (s) { return s <= n ? si.wb[s - 1] : null; }), si.wb, cfg);
-      wbRounds = buildElimRounds(slots.map(function (t) { return side(t); }), 'wb', matches);
+      if (pin) {
+        /* 赛前入围赛（双败）：T 签表 WB + 标准 LB；负者0场直接淘汰（不进败者组）；
+         * WB 整体后移 P 轮（入围占 0..P-1）；忽略手动轮空/种子分池/波次/直入败者组 */
+        var piD = buildPlayin(tids, pin);
+        wbRounds = buildElimRounds(playinSlots(tids, pin, piD.bySeed), 'wb', matches);
+        for (var wd = 0; wd < matches.length; wd++) matches[wd].round += piD.rounds;
+        matches = piD.ms.concat(matches);
+      } else {
+        var slots = (cfg.slots && !si.lbStart)
+          ? cfg.slots.slice()
+          : seedPoolSlots(order.map(function (s) { return s <= n ? si.wb[s - 1] : null; }), si.wb, cfg);
+        wbRounds = buildElimRounds(slots.map(function (t) { return side(t); }), 'wb', matches);
+      }
       lbRounds = buildLB(size, wbRounds, 'lb', matches, si.lb, lbSplitOn(cfg));
     }
     var wbFinal = wbRounds[wbRounds.length - 1][0];
@@ -1618,6 +1860,8 @@ var FT = (function () {
     var n = tids.length;
     if (n < 2) throw new Error('分级挑战赛至少需要 2 支队伍');
     var dbl = cfg.ladderDouble === 1 || cfg.ladderDouble === '1' || cfg.ladderDouble === true;
+    var split = cfg.splitHalves === 1 || cfg.splitHalves === '1' || cfg.splitHalves === true;
+    if (split) return genLadderSplit(tids, cfg, dbl); // 分半区开关（默认关 → 原路径逐字节不变）
     var matches = [];
     var top = null; // 胜者链顶（上一场）
     for (var k = 0; k < n - 1; k++) {
@@ -1665,6 +1909,125 @@ var FT = (function () {
     return { matches: matches, size: n, wbRounds: n - 1, lbRounds: lbCount };
   }
 
+  /* ---------------- 分级挑战赛 · 分半区（cfg.splitHalves=1，用户定稿 2026-12-15） ----------------
+   * 半区分法：种子 1..N 逐个交替 —— 奇数号 → 半区1（顶=1号）、偶数号 → 半区2（顶=2号）；
+   *   偶数 N：末两号对调（N → 半区1、N-1 → 半区2）；奇数 N：末号 N 归半区2（多出一场在 2 号半区）。
+   *   三原例验证：6队 = {1,3,6}/{2,4,5}、7队 = {1,3,5}/{2,4,6,7}、8队 = {1,3,5,8}/{2,4,6,7}。
+   * 半区内 = 现有阶梯口径（种子降序：底两先打 → 逐级向上 → 挑战半区顶）；
+   *   两半区同级同轮并行（level k 同 round），半区顶胜者决战 = WB 末轮（stage 'wb'）。
+   * 双败同开（ladderDouble）：WB = 两链 + 半区决战；LB 也分两半区，WB 掉落逐轮交替换半区
+   *   （level 偶数 = 第1/3/…轮掉的换半区、level 奇数原地），每半区每级至多 1 场级联
+   *   （首两支互打、其后链顶×新支）；WB 决赛败者不入半区 —— 无掉落后合并：
+   *   LB 半决赛 = 两半区头（合并半区）、LB 决赛 = 半决赛胜者 × WB 决赛败者
+   *   （与原结构「WB 决赛败者进最后一场 LB」同语义）。场次恒：WB n-1、LB n-2。
+   * 轮次：WB level0..lvlF；LB 自 lvlF+1 起同级同轮、合并段顺延；GF 其后（全局递增）。
+   * n=2/3 时退化结构与非分半区路径同构（逐场同轮同侧）。 */
+  function ladderSplitHalves(n) {
+    var h1 = [], h2 = [];
+    for (var i = 0; i < n; i++) {
+      var toH1 = (i % 2 === 0);                          // 种子 i+1 奇数 → 半区1
+      if (n % 2 === 0 && n >= 4 && i >= n - 2) toH1 = !toH1; // 偶数 N：末两号对调
+      if (n % 2 === 1 && i === n - 1) toH1 = false;      // 奇数 N：末号归半区2（多一场在2号半区）
+      (toH1 ? h1 : h2).push(i);
+    }
+    return { h1: h1, h2: h2 };
+  }
+
+  /* 半区阶梯链：segs = 该半区种子下标（升序 = 强度降序，末位 = 链底）。
+   * match k（自底向上）落 round = k（两半区同级同轮并行）。
+   * 返回 { side: 半区顶 side（链顶胜者 / 半区唯一队直参）, ms: 本链全部场次（按级序） } */
+  function ladderChainSegs(tids, segs, matches) {
+    if (segs.length <= 1) {
+      return { side: segs.length ? side(tids[segs[0]]) : side(null), ms: [] };
+    }
+    var top = null, ms = [];
+    for (var k = 0; k < segs.length - 1; k++) {
+      var m = mkMatch({
+        round: k, stage: 'wb',
+        s1: side(tids[segs[segs.length - 2 - k]]),                    // 擂主（被挑战的种子）
+        s2: k === 0 ? side(tids[segs[segs.length - 1]]) : side(null, top.id, 'w')
+      });
+      matches.push(m); ms.push(m); top = m;
+    }
+    return { side: side(null, top.id, 'w'), ms: ms };
+  }
+
+  function genLadderSplit(tids, cfg, dbl) {
+    var n = tids.length;
+    var halves = ladderSplitHalves(n);
+    var matches = [];
+    var c1 = ladderChainSegs(tids, halves.h1, matches);
+    var c2 = ladderChainSegs(tids, halves.h2, matches);
+    var lvlF = Math.max(halves.h1.length, halves.h2.length) - 1; // 半区决战级别（两链均完）
+    var wbFinal = mkMatch({ round: lvlF, stage: 'wb', s1: c1.side, s2: c2.side });
+    matches.push(wbFinal);
+
+    if (!dbl) {
+      resolve(matches, null);
+      appendExact('ladder', tids, cfg, matches);
+      return { matches: matches, size: n, wbRounds: lvlF + 1, lbRounds: 0 };
+    }
+
+    /* ---- 双败：LB 两半区逐级收掉落（交替换半区）→ 合并（半决赛 + 决赛） ---- */
+    var lbH = [{ pend: null, top: null }, { pend: null, top: null }];
+    var lbRound = lvlF + 1, lbCount = 0;
+    function lbDrop(hi, sd, round) {
+      var h = lbH[hi];
+      if (!h.top && !h.pend) { h.pend = sd; return false; } // 首支：入池等伴
+      var m = mkMatch({ round: round, stage: 'lb', s1: h.top || h.pend, s2: sd });
+      h.top = side(null, m.id, 'w'); h.pend = null;
+      matches.push(m); lbCount++; return true;
+    }
+    var A = c1.ms, B = c2.ms;
+    for (var L = 0; L < lvlF; L++) {
+      var made = false;
+      var swap = (L % 2 === 0); // level 偶数 = 第1/3/…轮掉的换半区；level 奇数原地
+      if (A[L] && lbDrop(swap ? 1 : 0, side(null, A[L].id, 'l'), lbRound)) made = true;
+      if (B[L] && lbDrop(swap ? 0 : 1, side(null, B[L].id, 'l'), lbRound)) made = true;
+      if (made) lbRound++;
+    }
+    // 合并半区：两半区头 + WB 决赛败者（最后一次掉落 → 直入合并阶段）
+    var pool = [];
+    if (lbH[0].top || lbH[0].pend) pool.push(lbH[0].top || lbH[0].pend);
+    if (lbH[1].top || lbH[1].pend) pool.push(lbH[1].top || lbH[1].pend);
+    pool.push(side(null, wbFinal.id, 'l'));
+    var lbChamp;
+    if (pool.length >= 3) {
+      var semi = mkMatch({ round: lbRound, stage: 'lb', s1: pool[0], s2: pool[1] });
+      matches.push(semi); lbCount++;
+      var fin = mkMatch({ round: lbRound + 1, stage: 'lb', s1: side(null, semi.id, 'w'), s2: pool[2] });
+      matches.push(fin); lbCount++;
+      lbChamp = side(null, fin.id, 'w'); lbRound += 2;
+    } else if (pool.length === 2) {
+      var fin2 = mkMatch({ round: lbRound, stage: 'lb', s1: pool[0], s2: pool[1] });
+      matches.push(fin2); lbCount++;
+      lbChamp = side(null, fin2.id, 'w'); lbRound += 1;
+    } else {
+      lbChamp = pool[0]; // n=2：WB 决赛败者即 LB 冠军（无 LB 场，与原路径同）
+    }
+
+    var gf1 = mkMatch({ round: lbRound, stage: 'gf', s1: side(null, wbFinal.id, 'w'), s2: lbChamp });
+    matches.push(gf1);
+    var gfRule = gfRuleOf(cfg);
+    if (gfRule === 'advantage') {
+      gf1.handicap = (parseInt(cfg.gfHandicap, 10) >= 1) ? parseInt(cfg.gfHandicap, 10) : 1;
+    } else if (gfRule === 'reset') {
+      matches.push(mkMatch({
+        round: lbRound + 1, stage: 'gf2',
+        s1: side(null, gf1.id, 'l'), s2: side(null, gf1.id, 'w'),
+        cond: { mustWinSide: 2 }
+      }));
+    }
+    var lbRoundsSeen = {};
+    for (var li = 0; li < matches.length; li++) if (matches[li].stage === 'lb') lbRoundsSeen[matches[li].round] = 1;
+    resolve(matches, null);
+    appendExact('ladder', tids, cfg, matches);
+    return {
+      matches: matches, size: n, wbRounds: lvlF + 1,
+      lbRounds: Object.keys(lbRoundsSeen).length, lbMatches: lbCount
+    };
+  }
+
   /* 一败组结构说明（场次数与每场标签，供二败组自定义入组顺序的 UI 使用） */
   function lb1Layout(size, initCount) {
     var counts = lbPlanCounts(size, initCount || 0);
@@ -1700,7 +2063,8 @@ var FT = (function () {
   function genTriple(tids, cfg) {
     cfg = cfg || {};
     if (tids.length < 4) throw new Error('三败淘汰至少需要 4 支队伍');
-    var si = elimStartInfo(tids, cfg);
+    var pin = playinPlan(tids, cfg);
+    var si = pin ? playinCache(tids, pin, cfg) : elimStartInfo(tids, cfg);
     var n = si.wb.length, size = si.size, order = seedOrder(size);
     var matches = [];
     var wi = _wavePlan ? _wavePlan.wi : null;
@@ -1710,14 +2074,25 @@ var FT = (function () {
       wbRounds = buildWaveWB(tids, wi, matches);
       lb1Rounds = buildWaveLB(wi, wbRounds, 'lb1', matches, lbSplitOn(cfg));
     } else {
-      var slots = (cfg.slots && !si.lbStart)
-        ? cfg.slots.slice()
-        : seedPoolSlots(order.map(function (s) { return s <= n ? si.wb[s - 1] : null; }), si.wb, cfg);
-      wbRounds = buildElimRounds(slots.map(function (t) { return side(t); }), 'wb', matches);
+      if (pin) {
+        /* 赛前入围赛（三败）：T 签表 WB + 标准一败组；负者0场直接淘汰（不进败者组）；
+         * WB 整体后移 P 轮（入围占 0..P-1）；忽略手动轮空/种子分池/波次/直入败者组 */
+        var piT = buildPlayin(tids, pin);
+        wbRounds = buildElimRounds(playinSlots(tids, pin, piT.bySeed), 'wb', matches);
+        for (var wt = 0; wt < matches.length; wt++) matches[wt].round += piT.rounds;
+        matches = piT.ms.concat(matches);
+      } else {
+        var slots = (cfg.slots && !si.lbStart)
+          ? cfg.slots.slice()
+          : seedPoolSlots(order.map(function (s) { return s <= n ? si.wb[s - 1] : null; }), si.wb, cfg);
+        wbRounds = buildElimRounds(slots.map(function (t) { return side(t); }), 'wb', matches);
+      }
       lb1Rounds = buildLB(size, wbRounds, 'lb1', matches, si.lb, lbSplitOn(cfg));
     }
 
-    buildTripleTail(wbRounds, lb1Rounds, cfg, matches, tids.length);
+    // 入围开启：结构档位按 T（签表口径），seedOrd = 签位1..T 的种子序（尾部签位由入围胜者按序占据）
+    buildTripleTail(wbRounds, lb1Rounds, cfg, matches, pin ? pin.T : tids.length,
+      pin ? tids.slice(0, pin.T) : tids);
     resolve(matches, null);
     appendExact('triple', tids, cfg, matches);
     return {
@@ -1726,19 +2101,21 @@ var FT = (function () {
     };
   }
 
-  /* 混合入口跨半区配对序（仅 buildTripleTail「2 的幂档 R1+R2 混合入口」调用）：
+  /* 混合入口跨半区配对序（buildTripleTail 二败组入口 / buildQuadTail 三败组入口共用）：
    * 用户钦定换半区（2026-12-13 真机 Beta V1.0.23.212）—— 一败组第1轮掉下的队伍绝不与
    * 自己刚赢过的对手重逢：R1败者 × R2败者 上半×下半交叉。择优准绳（只改「第几位 R1 败者
    * 配哪位 R2 败者」，不改轮次/场数/级联/挑战位；未入伙伴块的余项保持原序相邻 = 口诀④）：
+   *  ⓪ 零交手优先（用户死规矩 2026-12-15：实际重逢 > 交手链）——见 entryCrossOrder 包装层；
    *  ① 确定交手链最少 —— 对方场次含本方源场「胜者」侧 = 用户报的 EXO×EXT 同位重逢面；
    *  ② 仅当①有改善才改序，同分一律保旧序（轮空位移/直入/单组级联档逐字节回归）；
    *  ③ 改序时取跨半区最多（halfTop 口径：组内签位序前半在前）→ 掉落链最少
    *     （lbSplit 对调后 WB 掉落败者落位 = 跨半也碰过的罕见面）→ 位移最小；
    *  伙伴取连续块（前缀/后缀，或前缀为偶数的中段）→ 余项原序相邻；搜不到 → 原序兜底。 */
-  function entryCrossOrder(pa, ga, lb1R, wbR) {
-    var ca = pa.length, cb = ga.length, mm = Math.min(ca, cb);
-    if (mm < 2 || cb < 2 || !lb1R[0] || !lb1R[1]) return ga; // 单对无从交叉（4 队退化档等）→ 同旧
-    var r0 = lb1R[0], r1 = lb1R[1], i;
+  function exoCtxOf(pa, ga, lb1R, wbR) {
+    var ca = pa.length, cb = ga.length, mm = Math.min(ca, cb), i;
+    if (mm < 1 || cb < 1 || !lb1R[0] || !lb1R[1]) return null;
+    // 注：mm<2（单对）旧序无从交叉仍由 entryOrderCore 零改动兜底；零交手层对单对仍可择（cb>1 时有选择空间）
+    var r0 = lb1R[0], r1 = lb1R[1];
     function idxIn(a, id) { for (var t = 0; t < a.length; t++) if (a[t].id === id) return t; return -1; }
     var pI = [], pJ = [];
     for (i = 0; i < mm; i++) pI.push(idxIn(r0, pa[i].fm));
@@ -1767,6 +2144,15 @@ var FT = (function () {
       return [al, cr, dr, dp];
     }
     function lt(a, b) { for (var k = 0; k < 4; k++) if (a[k] !== b[k]) return a[k] < b[k]; return false; }
+    return { ca: ca, cb: cb, mm: mm, tA: tA, tB: tB, r0: r0, r1: r1,
+      aliveChain: aliveChain, dropChain: dropChain, sc: sc, lt: lt };
+  }
+
+  /* 旧序择优主体（原 entryCrossOrder 逐字节搬入，行为零变化）：伙伴连续块 + 贪心字典序 +
+   * 交手链改善闸门（无改善 → 原序返回）。ctx = exoCtxOf 结果（已判非空）。 */
+  function entryOrderCore(ctx, ga) {
+    var mm = ctx.mm, cb = ctx.cb, i;
+    if (mm < 2) return ga; // 单对无从交叉（4 队退化档等）→ 逐字节同旧
     function greedy(b) { // 块起点 b：逐槽取（交手链,同半,掉落链,位移）字典序最小的未用候选
       var used = {}, asn = [];
       for (var k = 0; k < mm; k++) {
@@ -1774,8 +2160,9 @@ var FT = (function () {
         for (var t = 0; t < mm; t++) {
           var g = b + t;
           if (used[g]) continue;
-          var key = [aliveChain(k, g) ? 1 : 0, (k < tA) === (g < tB) ? 1 : 0, dropChain(k, g) ? 1 : 0, Math.abs(g - k)];
-          if (bg < 0 || lt(key, bk)) { bg = g; bk = key; }
+          var key = [ctx.aliveChain(k, g) ? 1 : 0, (k < ctx.tA) === (g < ctx.tB) ? 1 : 0,
+            ctx.dropChain(k, g) ? 1 : 0, Math.abs(g - k)];
+          if (bg < 0 || ctx.lt(key, bk)) { bg = g; bk = key; }
         }
         if (bg < 0) return null;
         used[bg] = 1; asn.push(bg);
@@ -1784,11 +2171,11 @@ var FT = (function () {
     }
     var idn = [];
     for (i = 0; i < mm; i++) idn.push(i); // 旧序 = 前缀伙伴块
-    var idS = sc(idn), minAl = idS[0], cand = [];
+    var idS = ctx.sc(idn), minAl = idS[0], cand = [];
     for (var b = 0; b + mm <= cb; b++) {
       if (b % 2 === 1 && b !== cb - mm) continue; // 余项原序相邻：中段块要求前缀偶数
       var gr = greedy(b); if (!gr) continue;
-      var s = sc(gr);
+      var s = ctx.sc(gr);
       if (s[0] < minAl) minAl = s[0];
       cand.push({ asn: gr, s: s });
     }
@@ -1797,12 +2184,161 @@ var FT = (function () {
     for (i = 0; i < cand.length; i++) {
       var c = cand[i];
       if (c.s[0] !== minAl) continue;
-      if (!pick || lt([c.s[1], c.s[2], c.s[3]], [pick.s[1], pick.s[2], pick.s[3]])) pick = c;
+      if (!pick || ctx.lt([c.s[1], c.s[2], c.s[3]], [pick.s[1], pick.s[2], pick.s[3]])) pick = c;
     }
     if (!pick) return ga;
     var usedB = {}, outG = pick.asn.slice();
     for (i = 0; i < mm; i++) usedB[pick.asn[i]] = 1;
     for (i = 0; i < cb; i++) if (!usedB[i]) outG.push(i); // 余项按原序补尾（连续块外 = 相邻）
+    return outG.map(function (g) { return ga[g]; });
+  }
+
+  /* 零交手判定矩阵（确定性推演，低种子恒胜 = 公平性审计同口径）：
+   * 依序解析 [deep…, wbR, lb1R] 全部真实场 → 候选双方真实队伍 + 全阶段交手集合；
+   * 任一侧不可解析（缺种子表 / 悬空来源 / 轮空带入位）→ 返回 null = 放弃介入、维持旧序。 */
+  function exoMetOf(pa, ga, lb1R, wbR, seedOrd, deepR) {
+    var arrays = [], d;
+    if (deepR) for (d = 0; d < deepR.length; d++) if (deepR[d]) arrays.push(deepR[d]);
+    if (wbR) arrays.push(wbR);
+    if (lb1R) arrays.push(lb1R);
+    var rank = {};
+    for (d = 0; d < seedOrd.length; d++) rank[seedOrd[d]] = d;
+    var res = {}, played = {}, okAll = true;
+    function key(a, b) { return a < b ? a + '|' + b : b + '|' + a; }
+    function sideTeam(s) {
+      if (s.tid) return s.tid;
+      if (!s.fm) return null;
+      var rr = res[s.fm];
+      if (!rr) return undefined;
+      if (s.ft === 'w') return rr.w;
+      if (s.ft === 'l') return rr.l;
+      return undefined;
+    }
+    arrays.forEach(function (arr) {
+      if (!arr || !okAll) return;
+      arr.forEach(function (rm) {
+        if (!okAll) return;
+        rm.forEach(function (m) {
+          if (!okAll) return;
+          var t1 = sideTeam(m.s1), t2 = sideTeam(m.s2);
+          if (t1 === undefined || t2 === undefined) { okAll = false; return; }
+          if ((t1 && rank[t1] === undefined) || (t2 && rank[t2] === undefined)) { okAll = false; return; }
+          var w = null, l = null;
+          if (t1 && t2) {
+            if (rank[t1] <= rank[t2]) { w = t1; l = t2; } else { w = t2; l = t1; }
+            played[key(t1, t2)] = 1;
+          } else w = t1 || t2 || null; // 轮空场：胜者 = 实队，无负方
+          res[m.id] = { w: w, l: l };
+        });
+      });
+    });
+    if (!okAll) return null;
+    var mm = Math.min(pa.length, ga.length), cb = ga.length, k, g;
+    var tA = [], tG = [];
+    for (k = 0; k < mm; k++) {
+      var sa = pa[k];
+      var ta = sa.tid ? sa.tid : (sa.fm && res[sa.fm] ? res[sa.fm].l : null);
+      if (!ta) return null;
+      tA.push(ta);
+    }
+    for (g = 0; g < cb; g++) {
+      var sg = ga[g];
+      var tg = sg.tid ? sg.tid : (sg.fm && res[sg.fm] ? res[sg.fm].l : null);
+      if (!tg) return null;
+      tG.push(tg);
+    }
+    var met = [];
+    for (k = 0; k < mm; k++) {
+      var row = [];
+      for (g = 0; g < cb; g++) row.push(tA[k] !== tG[g] && !!played[key(tA[k], tG[g])]);
+      met.push(row);
+    }
+    return met;
+  }
+
+  /* 零交手完美匹配（Kuhn 增广路）：邻接按原准绳 [交手链,同半,掉落链,位移] 字典序 → 确定性；
+   * lo..hi = 候选伙伴窗（与旧序同窗约束）。返回槽位→ga 下标 的配对，不可行 → null。 */
+  function exoZeroAsn(ctx, met, lo, hi) {
+    var mm = ctx.mm, m = hi - lo, k, j;
+    var adj = [];
+    for (k = 0; k < mm; k++) {
+      var list = [];
+      for (var g = lo; g < hi; g++) {
+        if (met[k][g]) continue;
+        list.push({ g: g, key: [ctx.aliveChain(k, g) ? 1 : 0, (k < ctx.tA) === (g < ctx.tB) ? 1 : 0,
+          ctx.dropChain(k, g) ? 1 : 0, Math.abs(g - k)] });
+      }
+      list.sort(function (a, b) {
+        for (var t = 0; t < 4; t++) if (a.key[t] !== b.key[t]) return a.key[t] - b.key[t];
+        return a.g - b.g;
+      });
+      adj.push(list);
+    }
+    var mg = [];
+    for (j = 0; j < m; j++) mg.push(-1);
+    function tryK(kk, vis) {
+      for (var x = 0; x < adj[kk].length; x++) {
+        var g2 = adj[kk][x].g, jj = g2 - lo;
+        if (vis[jj]) continue;
+        vis[jj] = 1;
+        if (mg[jj] < 0 || tryK(mg[jj], vis)) { mg[jj] = kk; return true; }
+      }
+      return false;
+    }
+    for (k = 0; k < mm; k++) {
+      var vis = [];
+      for (j = 0; j < m; j++) vis.push(0);
+      if (!tryK(k, vis)) return null;
+    }
+    var asn = [];
+    for (k = 0; k < mm; k++) {
+      for (j = 0; j < m; j++) if (mg[j] === k) { asn.push(lo + j); break; }
+    }
+    return asn;
+  }
+
+  /* 入口配对包装层（2026-12-15 用户定稿：实际重逢优先级 > 交手链）：
+   *  ① 先跑旧序择优（entryOrderCore，行为零变化）；
+   *  ② 确定性推演判定旧序配对是否含「实际重逢」——不含 → 逐字节返回旧序（绝大多数尺寸零变化）；
+   *  ③ 含重逢 → Kuhn 判定零交手完美配对是否存在：不存在 → 回退旧序（现状口径）；
+   *     存在 → 在零交手约束内按原准绳 [交手链,同半,掉落链,位移] 择优
+   *     （伙伴连续块窗逐窗 + 全量兜底），输出 = 选中配对（槽位序）+ 余项原序补尾。
+   * seedOrd = 签位序队伍表（推演胜者规则）；deepR = 更深层轮次表（四败入口需 wb 层）。 */
+  function entryCrossOrder(pa, ga, lb1R, wbR, seedOrd, deepR) {
+    var ctx = exoCtxOf(pa, ga, lb1R, wbR);
+    if (!ctx) return ga;
+    var outOld = entryOrderCore(ctx, ga);
+    if (!seedOrd || seedOrd.length < 2) return outOld;
+    var met = exoMetOf(pa, ga, lb1R, wbR, seedOrd, deepR);
+    if (!met) return outOld;
+    var mm = ctx.mm, cb = ctx.cb, i, k;
+    var oldIdx = [];
+    for (k = 0; k < mm; k++) {
+      var oi = ga.indexOf(outOld[k]);
+      if (oi < 0) return outOld;
+      oldIdx.push(oi);
+    }
+    var oldMet = false;
+    for (k = 0; k < mm; k++) if (met[k][oldIdx[k]]) { oldMet = true; break; }
+    if (!oldMet) return outOld; // 旧序已零交手 → 不介入
+    var best = null;
+    for (var b = 0; b + mm <= cb; b++) {
+      if (mm >= 2 && b % 2 === 1 && b !== cb - mm) continue; // 与旧序同窗约束（余项原序相邻；单对无块可言 → 全窗）
+      var asn = exoZeroAsn(ctx, met, b, b + mm);
+      if (!asn) continue;
+      var s = ctx.sc(asn);
+      if (!best || ctx.lt(s, best.s)) best = { asn: asn, s: s };
+    }
+    // 全量窗一并参与择优（伙伴块之外的零交手解，跨半/位移更优时取之）
+    var asn2 = exoZeroAsn(ctx, met, 0, cb);
+    if (asn2) {
+      var s2 = ctx.sc(asn2);
+      if (!best || ctx.lt(s2, best.s)) best = { asn: asn2, s: s2 };
+    }
+    if (!best) return outOld; // 零交手不存在 → 维持现状
+    var usedB = {}, outG = best.asn.slice();
+    for (i = 0; i < mm; i++) usedB[best.asn[i]] = 1;
+    for (i = 0; i < cb; i++) if (!usedB[i]) outG.push(i); // 余项按原序补尾
     return outG.map(function (g) { return ga[g]; });
   }
 
@@ -1820,7 +2356,7 @@ var FT = (function () {
    *     余项组内相邻成对，奇数末位轮空带入下一轮；
    *  ⑤ cfg.lb2Order 仍按旧口径校验接受，但不再改变结构 —— 入组深度 = 掉落深度，
    *     顺序由用户钦定规则固定（越晚掉落进入越深轮次，不可被顺序配置打乱）。 */
-  function buildTripleTail(wbRounds, lb1Rounds, cfg, out, nTeams) {
+  function buildTripleTail(wbRounds, lb1Rounds, cfg, out, nTeams, seedOrd) {
     cfg = cfg || {};
     var wbFinal = wbRounds[wbRounds.length - 1][0];
     var lb1Final = lb1Rounds[lb1Rounds.length - 1][0];
@@ -1936,7 +2472,7 @@ var FT = (function () {
       // 跨半区交叉，绝不同半重逢；仅改配对顺序（entryCrossOrder 择优，同分保旧序），
       // 轮次/场数/级联/挑战位/余项相邻不变
       pool = pairRound(preGroups[0].sides,
-        entryCrossOrder(preGroups[0].sides, preGroups[1].sides, lb1Rounds, wbRounds));
+        entryCrossOrder(preGroups[0].sides, preGroups[1].sides, lb1Rounds, wbRounds, seedOrd));
       pi = 2;
     } else if (preGroups.length) {
       pool = pairRound([], preGroups[0].sides);                 // 其余档：最早一组败者先进
@@ -2035,9 +2571,217 @@ var FT = (function () {
     var keep = stage.matches.filter(function (m) { return m.stage === 'wb' || m.stage === 'lb1'; });
     stage.matches = keep;
     buildTripleTail(roundGroups(keep, 'wb'), roundGroups(keep, 'lb1'), cfg || stage.config || {}, keep,
-      (stage.teamIds && stage.teamIds.length) || 0);
+      (stage.teamIds && stage.teamIds.length) || 0, stage.teamIds);
     resolve(stage.matches, stage);
     return stage.matches;
+  }
+
+  /* ---------------- 四败淘汰 · 三败组（lb3）+ 终局挑战链 ----------------
+   * 用户定稿设计（2026-12-15 四败工程第 1 步：引擎核心；渲染与特权配置留下一步）：
+   *   胜者组（0 负）→ 一败组（1 负）→ 二败组（2 负）→ 三败组（3 负，新增，接二败组掉落）
+   *   → 总决赛挑战链；四负出局。
+   * 三败组（stage='lb3'，每场两侧均有明确来源、只许 lb2/lb3）：
+   *  ① 1/3 档（N≠2^m，如 12 队）第 1 轮 = 二败组第 1、2 轮败者交叉对阵：
+   *     第 1 轮败者 × 另一半区的第 2 轮败者（半区对调 = buildTripleTail cascadeDrop 同款，
+   *     换半区防提前重逢），再经 entryCrossOrder 择优（交手链最少 → 跨半最多 → 位移最小，
+   *     同分保对调序 —— 与三败 2 的幂 lb2 入口同机制；实测对调序交手链已为 0 时逐字节保序）；
+   *  ② 2 的幂档（4/8/16/32）第 1 轮 = 二败组第 1 轮败者直接两两配对（同轮互配、组内相邻），
+   *     其胜者第 2 轮打二败组第 2 轮败者，此后逐轮级联（R1-only 入口 + 后续轮败者级联）；
+   *  ③ 级联（两档同款）：每轮 = 上轮胜者 × 二败组下一轮败者；入场败者一律半区对调 ——
+   *     2 的幂档同样对调（16 队结构下不对调必出「lb2 第 1 轮负者 × 击败他的胜者」确定性重逢）；
+   *     人多先内部收敛（4 进 2 / 2 进 1）、奇数末位轮空带入下一轮（档位口诀④）；
+   *     二败组决赛（末轮）败者掉进三败组决赛（最后一轮）。
+   *  ④ 场数：Σlb3 = 二败组真实败者数 E − 1（E=0 → 0 场；E≥1 时收敛恒剩 1 队）；
+   *     轮数 = 入口轮 + 组级联轮 + 内部收敛轮 C：1/3 档 = G−1+C、2 的幂档 = G+C
+   *     （G = 二败组有真实败者的轮数；例：12 队 G=6/C=1 → 6 轮，16 队 G=7/C=1 → 8 轮）。
+   * 终局挑战链（stage='gf'，round 0/1/2，各一场定胜负 —— 像分级挑战赛的挑战链）：
+   *     F1 三败组冠军 × 二败组冠军 → F2 胜者 × 一败组冠军 → F3 胜者 × 胜者组冠军（F3 = 总决赛）。
+ *   ★特权结构位（三主体独立特权已接，2026-12-15 用户定稿）：F1.s1 = 二败组决赛胜者
+ *     （擂主位 / 带特权方），F1.s2 = 三败组冠军（挑战者）；链上 s1 恒为高一级组的冠军。
+ *     qf1Rule/qf2Rule/qf3Rule 分别只挂 F1/F2/F3 的 s1 侧（qfApply），三组键互不影响。
+ * 复用与边界：二败组由 buildTripleTail 原样生成（逐字节同三败），只剥掉其 lf/gf 尾段、
+ *   另建 lb3 与挑战链 —— 不改双败/三败任何既有路径；EXACT（名次战）由 genQuad 尾部
+ *   appendExact 落地（exactBatches 的 lb3 批次，config.exact 全关 = 零生成）；
+ *   让命系列赛的 3 负口径不适用四负 → 链上默认各场单场；主体特权 qfNRule='life' 时按
+ *   定长两场制加赛（擂主 1 胜 / 挑战者 2 胜，series='qfN' + quadLife，qfApply 生成）。 */
+  function buildQuadTail(wbRounds, lb1Rounds, cfg, out, nTeams, seedOrd) {
+    cfg = cfg || {};
+    /* —— 1. 二败组：buildTripleTail 原样复用，只保留其 lb2 段（lf/gf 属三败尾段，四败不适用）—— */
+    var mark = out.length;
+    buildTripleTail(wbRounds, lb1Rounds, cfg, out, nTeams, seedOrd);
+    var tail = out.slice(mark), kept = [], ti;
+    for (ti = 0; ti < tail.length; ti++) if (tail[ti].stage === 'lb2') kept.push(tail[ti]);
+    out.length = mark;
+    for (ti = 0; ti < kept.length; ti++) out.push(kept[ti]);
+    var lb2Rounds = roundGroups(out, 'lb2');
+
+    /* —— 2. 构造期真实败者（传递计算：wb → lb1 → lb2，来源恒先于依赖方；buildTripleTail 同款）—— */
+    var rl = {};
+    function sideReal(s) {
+      if (s.tid != null) return true;
+      if (!s.fm) return false;
+      var r = rl[s.fm];
+      if (!r) return false;
+      if (s.ft === 'w') return r.w;
+      if (s.ft === 'l') return r.l;
+      return true;
+    }
+    for (var oi = 0; oi < out.length; oi++) {
+      var om = out[oi];
+      rl[om.id] = { w: sideReal(om.s1) || sideReal(om.s2), l: sideReal(om.s1) && sideReal(om.s2) };
+    }
+    /* 每个 lb2 轮次的真实败者序列（组内顺序 = 签位序，前半区在前；walkover 场不产生入组位） */
+    var groups = [];
+    for (var gi = 0; gi < lb2Rounds.length; gi++) {
+      var gs = [], rm = lb2Rounds[gi];
+      for (var gj = 0; gj < rm.length; gj++) {
+        if (rl[rm[gj].id] && rl[rm[gj].id].l) gs.push(side(null, rm[gj].id, 'l'));
+      }
+      if (gs.length) groups.push({ idx: gi, sides: gs });
+    }
+
+    /* —— 3. 档位判定（只吃 N，buildTripleTail 同款）—— */
+    var N = nTeams || 0;
+    function isP2(x) { return x > 0 && (x & (x - 1)) === 0; }
+    var tier;
+    if (isP2(N)) tier = 'pow2';
+    else {
+      var p2 = Math.pow(2, Math.round(Math.log(N) / Math.LN2));            // 最近 2 的幂
+      var t3 = 3 * Math.pow(2, Math.round(Math.log(Math.max(N, 6) / 3) / Math.LN2)); // 最近 3·2^m
+      tier = (Math.abs(N - p2) <= Math.abs(N - t3)) ? 'pow2' : 'third';
+    }
+
+    /* —— 4. 三败组逐轮构造（stage='lb3'；口诀④组内相邻、奇数末位带入）—— */
+    var lb3Rounds = [], pool = [];
+    var srcM = {};
+    out.forEach(function (m) { srcM[m.id] = m; });
+    function halfSwap(gr) { // 换半区（cascadeDrop 同款）：入场败者半区对调，绝不同半先行者相遇
+      if (gr.sides.length < 2) return gr.sides;
+      var h = Math.ceil(gr.sides.length / 2); // 签位序前半 = 上半（halfTop 口径）
+      return gr.sides.slice(h).concat(gr.sides.slice(0, h));
+    }
+    function pairRound3(pa, ga) {
+      var ms = [], mm = Math.min(pa.length, ga.length), j;
+      for (j = 0; j < mm; j++) ms.push([pa[j], ga[j]]);
+      var rest = pa.length > mm ? pa.slice(mm) : ga.slice(mm);
+      for (j = 0; j + 1 < rest.length; j += 2) ms.push([rest[j], rest[j + 1]]);
+      var sit = (rest.length % 2 === 1) ? rest[rest.length - 1] : null;
+      var nx = [];
+      for (var mi = 0; mi < ms.length; mi++) {
+        var m = mkMatch({ round: lb3Rounds.length, stage: 'lb3', s1: ms[mi][0], s2: ms[mi][1] });
+        srcM[m.id] = m; ms[mi] = m; nx.push(side(null, m.id, 'w'));
+      }
+      if (sit) nx.push(sit); // 奇数末位轮空带入下一轮（档位口诀④）
+      if (ms.length) {
+        lb3Rounds.push(ms);
+        for (var k3 = 0; k3 < ms.length; k3++) out.push(ms[k3]);
+      }
+      return nx;
+    }
+    /* 入口（分档） */
+    var pi = 0;
+    if (tier === 'third' && groups.length >= 2) {
+      // 1/3 档：第 1 轮 = lb2 第 1、2 轮败者交叉（第 1 轮败者 × 另一半区的第 2 轮败者）
+      var ga1 = halfSwap({ sides: groups[1].sides });
+      pool = pairRound3(groups[0].sides,
+        entryCrossOrder(groups[0].sides, ga1, lb2Rounds, lb1Rounds, seedOrd, [wbRounds]));
+      pi = 2;
+    } else if (groups.length) {
+      // 2 的幂档（及其余退化档）：第 1 轮 = lb2 第 1 轮败者直接两两配对（同轮互配、组内相邻）
+      pool = pairRound3([], groups[0].sides);
+      pi = 1;
+    }
+    /* 级联：接 lb2 下一轮败者（入场半区对调两档同款）；人多先内部收敛（4 进 2、2 进 1） */
+    var guard = 0;
+    while (pi < groups.length && guard++ < 80) {
+      var gr = groups[pi], e = gr.sides.length, w = pool.length;
+      if (w === 0) { pool = pairRound3([], gr.sides); pi++; }
+      else if (w === e) { pool = pairRound3(pool, halfSwap(gr)); pi++; }
+      else if (w > 1 && (w % 2 === 1 || w > e)) { pool = pairRound3(pool, []); }
+      else { pool = pairRound3(pool, halfSwap(gr)); pi++; }
+    }
+    guard = 0;
+    while (pool.length > 1 && guard++ < 80) pool = pairRound3(pool, []); // 兜底收敛 → 恒剩 1 队
+    var lb3Champ = pool[0] || side(null); // 极端退化（无真实入场者）：空席 → 挑战场按轮空推进
+
+    /* —— 5. 终局挑战链（stage='gf' round 0/1/2）+ 三主体独立特权（缺省全关 = 逐字节同旧）——
+     * 每场 s1 = 高一级组冠军（擂主 / 带特权方），特权只挂本场 s1 侧：
+     *   qf1 → F1 二败组决赛胜者、qf2 → F2 一败组决赛胜者、qf3 → F3 胜者组决赛胜者。
+     * 'life' 多一条生命 = 本场两场制加赛（擂主负后复活再打一场，须被连胜两场才淘汰）；
+     * 'advantage' 让分 = 本场 m.handicap 落第 1 侧（既有录分通路，同 gfHandicap 口径）。 */
+    var lb2Ms = out.filter(function (m) { return m.stage === 'lb2'; });
+    var lb2Fin = lb2Ms.length ? lb2Ms[lb2Ms.length - 1] : null; // 二败组决赛 = 末场（入列序 = 末轮）
+    var lb1Final = lb1Rounds[lb1Rounds.length - 1][0];
+    var wbFinal = wbRounds[wbRounds.length - 1][0];
+    function qfApply(m, n) {
+      var rule = qfRuleOf(cfg, n);
+      if (rule === 'advantage') m.handicap = qfHandicapOf(cfg, n);
+      else if (rule === 'life') {
+        m.series = 'qf' + n;
+        m.quadLife = 1; // seriesInfo 定长口径：擂主 1 胜 / 挑战者 2 胜
+        out.push(mkMatch({
+          round: m.round, stage: 'gf', series: 'qf' + n,
+          s1: side(null, m.id, 'a'), s2: side(null, m.id, 'b'),
+          cond: { series: 'qf' + n, prev: m.id }
+        }));
+      }
+    }
+    function qfNext(prev, n) { // 本场带「多一条生命」→ 下游等系列赛分出（seriesW），否则胜者直通
+      return qfRuleOf(cfg, n) === 'life' ? side(null, prev.id, 'seriesW') : side(null, prev.id, 'w');
+    }
+    var f1 = mkMatch({
+      round: 0, stage: 'gf',
+      // ★特权结构位：s1 = 二败组决赛胜者（擂主 / 带特权方），s2 = 三败组冠军
+      s1: lb2Fin ? side(null, lb2Fin.id, 'w') : side(null),
+      s2: lb3Champ
+    });
+    out.push(f1);
+    qfApply(f1, 1);
+    var f2 = mkMatch({
+      round: 1, stage: 'gf',
+      s1: side(null, lb1Final.id, 'w'), s2: qfNext(f1, 1) // 一败组冠军（擂主）× F1 胜者
+    });
+    out.push(f2);
+    qfApply(f2, 2);
+    var f3 = mkMatch({
+      round: 2, stage: 'gf',
+      s1: side(null, wbFinal.id, 'w'), s2: qfNext(f2, 2) // 胜者组冠军（擂主）× F2 胜者 = 总决赛
+    });
+    out.push(f3);
+    qfApply(f3, 3);
+    return out;
+  }
+
+  /* 四败淘汰（quad）：wb + lb1 与三败同构生成；尾段 = buildQuadTail（三败组 + 挑战链） */
+  function genQuad(tids, cfg) {
+    cfg = cfg || {};
+    if (tids.length < 4) throw new Error('四败淘汰至少需要 4 支队伍');
+    var si = elimStartInfo(tids, cfg);
+    var n = si.wb.length, size = si.size, order = seedOrder(size);
+    var matches = [];
+    var wi = _wavePlan ? _wavePlan.wi : null;
+    var wbRounds, lb1Rounds;
+    if (wi) {
+      // 波次式签位（配置了「轮空来源」）：一败组与双败/三败共用文字规则版结构
+      wbRounds = buildWaveWB(tids, wi, matches);
+      lb1Rounds = buildWaveLB(wi, wbRounds, 'lb1', matches, lbSplitOn(cfg));
+    } else {
+      var slots = (cfg.slots && !si.lbStart)
+        ? cfg.slots.slice()
+        : seedPoolSlots(order.map(function (s) { return s <= n ? si.wb[s - 1] : null; }), si.wb, cfg);
+      wbRounds = buildElimRounds(slots.map(function (t) { return side(t); }), 'wb', matches);
+      lb1Rounds = buildLB(size, wbRounds, 'lb1', matches, si.lb, lbSplitOn(cfg));
+    }
+
+    buildQuadTail(wbRounds, lb1Rounds, cfg, matches, tids.length, tids);
+    resolve(matches, null);
+    /* EXACT（名次战）：三败组批次（exactBatches quad 分支 → lb3 轮次）按需落地名次战 */
+    appendExact('quad', tids, cfg, matches);
+    return {
+      matches: matches, size: size, size2: pow2(lb1Rounds.reduce(function (s, r) { return s + r.length; }, 0)),
+      wbRounds: wbRounds.length, lb1Rounds: lb1Rounds.length,
+      lb2Rounds: roundGroups(matches, 'lb2').length, lb3Rounds: roundGroups(matches, 'lb3').length
+    };
   }
 
   /* ---------------- 循环赛（轮转法） ---------------- */
@@ -2225,7 +2969,7 @@ var FT = (function () {
       return stage.groups.map(function (g, gi) { return swissRows(stage, gi); });
     }
     if (stage.type === 'single' || stage.type === 'double' || stage.type === 'triple' ||
-      stage.type === 'ladder') { // 分级挑战赛：组内独立阶梯 → 组内淘汰进度榜（同 elim 口径）
+      stage.type === 'quad' || stage.type === 'ladder') { // 分级挑战赛：组内独立阶梯 → 组内淘汰进度榜（同 elim 口径）
       var multiE = stage.groups && stage.groups.length > 1;
       if (!multiE) return null;
       return stage.groups.map(function (g, gi) {
@@ -3133,6 +3877,9 @@ var FT = (function () {
       levels = roundGroups(stage.matches, 'lb');
     } else if (stage.type === 'triple') {
       levels = roundGroups(stage.matches, 'lb2');
+    } else if (stage.type === 'quad') {
+      /* 四败：三败组各轮负方 = 4 负出局，自底向上即最差名次区间（F1/F2/F3 负方在批次之上） */
+      levels = roundGroups(stage.matches, 'lb3');
     } else {
       return [];
     }
@@ -3262,7 +4009,7 @@ var FT = (function () {
       };
       return exactAvailBase(subA);
     }
-    if (!st || (st.type !== 'single' && st.type !== 'double' && st.type !== 'triple')) return res;
+    if (!st || (st.type !== 'single' && st.type !== 'double' && st.type !== 'triple' && st.type !== 'quad')) return res;
     var tids = st.teamIds || [];
     if (tids.length < 4) return res;
     var gl = exactGroupsOf(st);
@@ -3286,7 +4033,8 @@ var FT = (function () {
     if (st.matches && st.matches.length) {
       ranges = exactBatches(st);
     } else {
-      var gen = st.type === 'single' ? genSingle : st.type === 'double' ? genDouble : genTriple;
+      var gen = st.type === 'single' ? genSingle : st.type === 'double' ? genDouble
+        : st.type === 'quad' ? genQuad : genTriple;
       var cfg2 = Object.assign({}, st.config || {}, { exact: null, thirdPlace: false });
       try {
         var dry = gen(tids, cfg2);
@@ -4145,6 +4893,26 @@ var FT = (function () {
         if (chT && stat[chT]) stat[chT].time = 10000;
         if (ruT && stat[ruT]) stat[ruT].time = 200;
       }
+    } else if (stage.type === 'quad') {
+      // 四败：三败组各轮负方（4 负出局）按轮次 → 挑战链 F1/F2 负方 → F3 负方（亚军）→ 冠军
+      stage.matches.forEach(function (m) {
+        if (m.stage !== 'lb3' || m.status !== 'done') return;
+        var l = loserOf(m);
+        if (l && stat[l]) stat[l].time = m.round + 1;
+      });
+      var qChain = [100, 200, 300]; // F1 负方 → F2 负方 → F3 负方（= 亚军）
+      var qLast = null;
+      stage.matches.forEach(function (m) {
+        if (m.stage !== 'gf' || m.status !== 'done') return;
+        var l = loserOf(m);
+        if (l && stat[l]) stat[l].time = qChain[m.round] != null ? qChain[m.round] : 400;
+        if (!qLast || m.round > qLast.round) qLast = m;
+      });
+      if (qLast) {
+        var chQ = winnerOf(qLast), ruQ = loserOf(qLast);
+        if (chQ && stat[chQ]) stat[chQ].time = 10000;
+        if (ruQ && stat[ruQ]) stat[ruQ].time = 300;
+      }
     } else { // double
       var gf1 = null, gf2 = null;
       stage.matches.forEach(function (m) {
@@ -4231,7 +4999,7 @@ var FT = (function () {
   }
 
   /* ============ earlyExit（已出线不继续进行）+ 同分加赛（Playoff） ============
-   * A earlyExit（st.config.earlyExit，0/1 默认关）：淘汰类阶段（single/double/triple）中，
+   * A earlyExit（st.config.earlyExit，0/1 默认关）：淘汰类阶段（single/double/triple/quad）中，
    *    某场双方都被数学锁定在同一层级（都出线 / 都出局）→ 自动跳过（status='skipped' + ee 标记）。
    *    锁定口径与「晋级线」徽标同源（结构模拟，确定性、非启发式）：
    *      锁定出线 = 输掉本场且之后全输的最差名次 ≤ 名额 N（worstRankAfterWin(win=false)，landed 同款）；
@@ -4450,7 +5218,7 @@ var FT = (function () {
   function elimSkipScan(stage, cut) {
     if (!stage || !stage.config || !stage.config.earlyExit) return false;
     var ty = stage.type;
-    if (ty !== 'single' && ty !== 'double' && ty !== 'triple') return false;
+    if (ty !== 'single' && ty !== 'double' && ty !== 'triple' && ty !== 'quad') return false;
     if (!cut || !(cut.n >= 1 || cut.k >= 1)) return false;
     var changed = eeHeal(stage);
     if (changed) resolve(stage.matches, stage);
@@ -4712,6 +5480,33 @@ var FT = (function () {
     return null;
   }
 
+  /* ---- 赛前抽签：种子分层蛇形分组（点子A，纯计算） ----
+     种子序每行 gCount 支交替方向蛇形落入 A、B、… 组：
+     16 队 4 组 → A=1,8,9,16 / B=2,7,10,15 / C=3,6,11,14 / D=4,5,12,13。
+     组数钳 1~16（与 Stage.autoGroups 同口径）；不修改入参，返回新数组。 */
+  function snakeGroups(teamIds, gCount) {
+    gCount = Math.min(16, Math.max(1, parseInt(gCount, 10) || 1));
+    var groups = [];
+    for (var i = 0; i < gCount; i++) groups.push([]);
+    (teamIds || []).forEach(function (tid, i) {
+      var pos = i % gCount;
+      var gi = Math.floor(i / gCount) % 2 ? gCount - 1 - pos : pos; // 偶数行正序、奇数行倒序
+      groups[gi].push(tid);
+    });
+    return groups;
+  }
+
+  /* ---- 爆冷指数（点子B，纯计算）：实际名次 − 种子位（同空间逐位比较） ----
+     负 = 高于预期（黑马）、正 = 低于预期（坠落）、0 = 符合预期。
+     rankTids = 榜上名次序（该榜口径：组内榜=组内名次、单池榜=总名次），
+     seedTids = 同空间种子序；任一侧没有该队 → null（调用方隐藏）。 */
+  function upsetOf(rankTids, seedTids, tid) {
+    var ri = (rankTids || []).indexOf(tid);
+    var si = (seedTids || []).indexOf(tid);
+    if (ri < 0 || si < 0) return null;
+    return { rank: ri + 1, seed: si + 1, diff: (ri + 1) - (si + 1) };
+  }
+
   return {
     side: side, mkMatch: mkMatch, seedOrder: seedOrder, pow2: pow2,
     seedPoolSlots: seedPoolSlots, seedPoolSpec: seedPoolSpec,
@@ -4719,7 +5514,8 @@ var FT = (function () {
     winnerOf: winnerOf, loserOf: loserOf, drawPtsOf: drawPtsOf, resolve: resolve,
     indexById: indexById, dependents: dependents, cascadeReset: cascadeReset,
     seriesInfo: seriesInfo,
-    genSingle: genSingle, genDouble: genDouble, genTriple: genTriple, genLadder: genLadder,
+    genSingle: genSingle, genDouble: genDouble, genTriple: genTriple, genQuad: genQuad, genLadder: genLadder,
+    reseedRebuild: reseedRebuild, playinPlan: playinPlan, // 三赛制开关（agent-71）：reseed 钩子 + 入围计划（测试/集成用）
     buildExactMatches: buildExactMatches, EXACT_STAGES: EXACT_STAGES,
     CROSS_STAGES: CROSS_STAGES, CROSS_RANKS: CROSS_RANKS, CROSS_FLAG: CROSS_FLAG,
     crossGate: crossGate, crossWant: crossWant, buildCrossMatches: buildCrossMatches,
@@ -4750,5 +5546,6 @@ var FT = (function () {
     worstRankAfterWin: worstRankAfterWin, worstFromNow: worstFromNow,
     subtreeTeams: subtreeTeams,
     computeLocks: computeLocks, remainingOf: remainingOf, swisskoStates: swisskoStates,
+    snakeGroups: snakeGroups, upsetOf: upsetOf,
   };
 })();
