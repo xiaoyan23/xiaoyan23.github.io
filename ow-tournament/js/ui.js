@@ -155,7 +155,7 @@ var UI = (function () {
     /* 四败（quad）终局挑战链三场专属名（F1=挑战者决赛 / F2=败决 / F3=总决赛，用户定稿 2026-12-15）；
      * triple/double 的 gf 不带 round 语义（单场或重赛），保持「总决赛」零变化 */
     if (m.stage === 'gf') return (st && st.type === 'quad')
-      ? (m.round === 0 ? '挑战者决赛' : (m.round === 1 ? '败决' : '总决赛'))
+      ? (m.round === 0 ? '挑战者决赛' : (m.round === 1 ? '败者组决赛' : '总决赛'))
       : '总决赛';
     if (m.stage === 'gf2') return '总决赛·重赛';
     if (m.stage === '3rd') return '季军赛';
@@ -875,7 +875,9 @@ var UI = (function () {
       '二级菜单新增「战报」（阶段级与全赛事级：焦点战、种子差≥4爆冷、晋级/淘汰确认、全胜全负与最长连胜，一键复制=显示文本）与「冠军之路」（按队出对手链路线图、晋级淘汰节点与最终名次，PNG 导出复用既有通路）；队伍分配区新增「自动分组（种子分层蛇形）」按钮（不点=原轮转、开赛不覆写）；队伍详情新增爆冷指数节（实际名次−种子位，同空间口径，进行中标注）',
       '「撤销上一笔」扩展为撤销栈：可连撤最近10笔（按钮显示剩余数、栈空隐藏），每笔走原恢复通路，连撤后与未录入逐字节一致；在其他阶段录分时清栈，不入配置与导出',
       '修复：下一阶段来源为配额时「已锁定出线后跳过剩余比赛」不生效（名额线解析补配额条目分支，指名本阶段条目优先、名次段条目不当名额线）；添加阶段选「每组前K名」后重开设置回退前二（确认回调补写每组名额、数字框默认值与标签随模式）',
-      '测试与门槛加固：精确排名套件的套数断言改动态计数（新增测试文件不再误报）；jsdom 测试异常中断改为非零退出（吞异常假绿堵死）；新增四败/三开关/回看/撤销栈/抽签爆冷/战报冠军之路等常驻断言'
+      '测试与门槛加固：精确排名套件的套数断言改动态计数（新增测试文件不再误报）；jsdom 测试异常中断改为非零退出（吞异常假绿堵死）；新增四败/三开关/回看/撤销栈/抽签爆冷/战报冠军之路等常驻断言',
+      '三败与四败的「败者组决赛」（胜者挑战胜者组冠军的倒数第二场）全部改用全称，不再简称为败决（列头/设置行/挑战链标签同步，代码标识符与历史条目不变）',
+      '三败淘汰赛对阵图视觉调整：败者组决赛与总决赛改为同一水平线左右横排，胜者经一条向右直线直接进总决赛挑战（与四败挑战链同款观感），条件末场在场时连线从末场出发避免穿框；胜者挑战语义与数据结构零变化，其它赛型逐字节不变'
     ] },
     { v: 'Beta V1.0.23.212', date: '2026-12-13', items: [
       '小组赛「最终结果」列表三级排序（仅分组的循环/瑞士轮/特殊瑞士轮）：第一级=完整六档（局空>轮空>晋级>败者组晋级>附加赛>淘汰，与榜上颜色同源判定）、第二级=排名依据（胜场/积分）、第三级=同分规则链（复用 rankRows 引擎，修复 placements 硬编码忽略 rankBy/同分链）——同胜场按大分净胜逐位分出，附加赛区高分队绝不越晋级区',
@@ -3000,7 +3002,7 @@ var UI = (function () {
           return '<option value="' + n + '"' + (lh === n ? ' selected' : '') + '>' + n + ' 大分</option>';
         }).join('') + '</select>';
     }
-    return row('败决规则', html + ' <span class="hint-inline">一败组冠军 vs 二败组冠军，仅影响败决，开赛前可改</span>');
+    return row('败者组决赛规则', html + ' <span class="hint-inline">一败组冠军 vs 二败组冠军，仅影响败者组决赛，开赛前可改</span>');
   }
 
   /* 四败终局挑战链三主体特权行（仅 quad 草稿；data-cfg 写 st.config.qfNRule / qfNHandicap）
@@ -7057,7 +7059,7 @@ var UI = (function () {
       return r === total - 1 ? '三败组决赛' : '三败组 第 ' + (r + 1) + ' 轮';
     }
     if (st.type === 'quad' && grp === 'gf') {
-      return r === 0 ? '挑战者决赛' : (r === 1 ? '败决' : '总决赛');
+      return r === 0 ? '挑战者决赛' : (r === 1 ? '败者组决赛' : '总决赛');
     }
     return '';
   }
@@ -7199,7 +7201,7 @@ var UI = (function () {
       // 四败挑战链列头（F1 挑战者决赛 / F2 败决 / F3 总决赛）；triple/double 零变化
       var lbl = m.stage === 'gf' ? '总决赛' : '总决赛·重赛';
       if (st.type === 'quad' && m.stage === 'gf')
-        lbl = m.round === 0 ? '挑战者决赛' : (m.round === 1 ? '败决' : '总决赛');
+        lbl = m.round === 0 ? '挑战者决赛' : (m.round === 1 ? '败者组决赛' : '总决赛');
       return '<div class="brhead" data-r="' + i + '">' + lbl + '</div>';
     }).join('');
     return '<div class="brwrap dbl" id="brWrap' + suffix + '"' + (gi != null ? ' data-g="' + gi + '"' : '') + '>' +
@@ -7370,7 +7372,7 @@ var UI = (function () {
       });
       var mainH = lastBottom - 26;
 
-      // 右列（败者组决赛 / 总决赛）：单列纵向堆叠，整体相对主列垂直居中
+      // 右列（败者组决赛 / 总决赛）：单列纵向堆叠、整体相对主列垂直居中（三败同行横排见下）
       var rSizes = {}, rH = 0, rW = 0;
       rightStages.forEach(function (sname) {
         var box = boxOf(sname);
@@ -7391,13 +7393,26 @@ var UI = (function () {
       if (rightStages.length) rH -= 40;
 
       var rx = maxW + 60;
-      var ry = 26 + Math.max(0, (mainH - rH) / 2);
-      rightStages.forEach(function (sname) {
-        var box = boxOf(sname);
-        box.style.left = rx + 'px';
-        box.style.top = ry + 'px';
-        ry += rSizes[sname].h + 40;
-      });
+      /* 三败（triple）右列同行横排（用户定稿 2026-12-16）：败者组决赛盒与总决赛盒
+       * 同 top 左右相邻 —— 两盒可见轮次每轮各 1 场（H=84、行0居中同 y）→ 败者组决赛
+       * 胜者一条水平直线直接进总决（drawConnects 系列末场改道保证不穿盒）。
+       * 双败/四败单盒、crossover 三败段（st.type !== 'triple'）仍走原纵向堆叠，零变化。 */
+      if (st.type === 'triple' && rightStages.length === 2) {
+        rH = Math.max(rSizes.lf.h, rSizes.gf.h);
+        rW = rSizes.lf.w + GAP_X + rSizes.gf.w;
+        var ryH = 26 + Math.max(0, (mainH - rH) / 2);
+        rightStages.forEach(function (sname) { boxOf(sname).style.top = ryH + 'px'; });
+        boxOf('lf').style.left = rx + 'px';
+        boxOf('gf').style.left = (rx + rSizes.lf.w + GAP_X) + 'px';
+      } else {
+        var ry = 26 + Math.max(0, (mainH - rH) / 2);
+        rightStages.forEach(function (sname) {
+          var box = boxOf(sname);
+          box.style.left = rx + 'px';
+          box.style.top = ry + 'px';
+          ry += rSizes[sname].h + 40;
+        });
+      }
 
       var totalH = 26 + Math.max(mainH, rH) + 50;
       var totalW = rightStages.length ? rx + rW + 40 : maxW + 40;
@@ -7441,6 +7456,23 @@ var UI = (function () {
           break;
         }
         if (!srcId) return;
+        /* 三败败者组决赛系列赛：gf 来源标 seriesW（= lf1 系列赛胜者），条件末场 lf2
+         * （cond.prev=lf1）在场时连线改从末场出发 —— 同行横排后直线进总决、不穿 lf2 盒；
+         * 末场被隐藏（回看快照/系列赛提前分出）则回退原来源，逐字节同旧 */
+        var src0 = FT.findMatch(st, srcId);
+        if (st.type === 'triple' && m.stage === 'gf' && src0 && src0.stage === 'lf') {
+          for (var ci = 0; ci < 4; ci++) {
+            var cont = null;
+            for (var cj = 0; cj < st.matches.length; cj++) {
+              var xm = st.matches[cj];
+              if (xm.stage === 'lf' && xm.cond && xm.cond.prev === srcId &&
+                (xm.status !== 'skipped' || xm.ee)) { cont = xm; break; }
+            }
+            if (!cont || cont.id === m.id ||
+              !wrap.querySelector('.mtch[data-mid="' + cont.id + '"]')) break;
+            srcId = cont.id;
+          }
+        }
         var a = wrap.querySelector('.mtch[data-mid="' + srcId + '"]');
         var b = wrap.querySelector('.mtch[data-mid="' + m.id + '"]');
         if (!a || !b) return;
