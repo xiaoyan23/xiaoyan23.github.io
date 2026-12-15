@@ -13,6 +13,7 @@ var Stage = (function () {
     single: { name: '单败淘汰', icon: '⌁' },
     double: { name: '双败淘汰', icon: '∞' },
     triple: { name: '三败淘汰', icon: 'Ⅲ' },
+    quad:   { name: '四败淘汰', icon: 'Ⅳ' },
     crossover: { name: '交叉淘汰赛', icon: '⇄' },
     ladder: { name: '分级挑战赛', icon: '⇶' }
   };
@@ -37,6 +38,9 @@ var Stage = (function () {
     if (type === 'single') return { groups: 1, thirdPlace: true, exact: { fifth: false, seventh: false } };
     if (type === 'double') return { groups: 1, grandReset: true, exact: { fifth: false, seventh: false } };
     if (type === 'triple') return { groups: 1, gfMode: 'series', exact: { fifth: false, seventh: false } };
+    // 四败：wb/lb1/lb2/lb3 结构全由 N 推出（无需 needWins 类配置）；EXACT 走 appendExact
+    // （exactBatches 的 lb3 批次，缺省 exact 全关 = 零生成）；让命系列赛仍不接入
+    if (type === 'quad') return { groups: 1 };
     if (type === 'ladder') return { groups: 1, ladderDouble: 0, exact: { fifth: false, seventh: false } };
     /* 交叉淘汰赛（两阶段合一）：cross = 阶段结构设置；其余键沿用既有赛制的顶层键，
        旧赛事零变化、导出 JSON 自然携带（阶段一 rr/swiss/swissko 参数 + 阶段二淘汰参数） */
@@ -1196,7 +1200,7 @@ var Stage = (function () {
         st.groups = null;
         st.matches = FT.genLadder(st.teamIds, st.config).matches;
       }
-    } else if (st.type === 'single' || st.type === 'double' || st.type === 'triple') {
+    } else if (st.type === 'single' || st.type === 'double' || st.type === 'triple' || st.type === 'quad') {
       // 小组阶段可分组（5 种赛制都支持）：每组独立对阵图；最终阶段强制单组
       var gcntE = st.kind === 'final' ? 1
         : UT.clamp(parseInt(st.config.groups, 10) || 1, 1, 16);
@@ -1205,7 +1209,7 @@ var Stage = (function () {
       var gcfg = Object.assign({}, st.config);
       if (st.type === 'triple' && st.lb2Order) gcfg.lb2Order = st.lb2Order.slice();
       var genFn = st.type === 'single' ? FT.genSingle
-        : st.type === 'double' ? FT.genDouble : FT.genTriple;
+        : st.type === 'double' ? FT.genDouble : st.type === 'quad' ? FT.genQuad : FT.genTriple;
       if (gcntE > 1) {
         autoGroups(st, gcntE);
         var byeFromG = parseInt(st.config.byeFrom, 10) || 1;
@@ -1324,7 +1328,8 @@ var Stage = (function () {
     // 交叉淘汰赛按场次分段：阶段二（单/双败）同淘汰口径，阶段一（循环/瑞士）可平
     var noDrawC = st.type === 'crossover' && !FT.isP1Match(m) &&
       (st.config.cross && (st.config.cross.elimType === 'single' || st.config.cross.elimType === 'double'));
-    if (sa === sb && (st.type === 'single' || st.type === 'double' || st.type === 'ladder' || noDrawC)) {
+    // quad（四败）2026-12-15 补入：让分后平局（如让 1 原始 2:3 → 3:3）须在引擎层拒绝（与 UI 同口径）
+    if (sa === sb && (st.type === 'single' || st.type === 'double' || st.type === 'ladder' || st.type === 'quad' || noDrawC)) {
       throw new Error('淘汰赛必须分出胜负，不能填平局');
     }
     // 同分加赛（stage='tiebreak'）：按配置 BO 打满——大分制照现有 submit 规则，须以 ceil(BO/2) 胜结束
@@ -1358,8 +1363,8 @@ var Stage = (function () {
     var newWinner = FT.winnerOf(m);
 
     // 先处理下游影响，再统一解析（交叉淘汰赛按场次分段：阶段二走淘汰级联、阶段一走循环/瑞士重排）
-    if (st.type === 'single' || st.type === 'double' || st.type === 'triple' || st.type === 'ladder' ||
-      (st.type === 'crossover' && !p1S)) {
+    if (st.type === 'single' || st.type === 'double' || st.type === 'triple' || st.type === 'quad' ||
+      st.type === 'ladder' || (st.type === 'crossover' && !p1S)) {
       if (!oldWinner || oldWinner !== newWinner) FT.cascadeReset(st.matches, m.id);
     } else if (st.type === 'swiss' || (p1S && p1S.type === 'swiss')) {
       reworkSwiss(st.type === 'crossover' ? p1S : st, m.round, m.group);
@@ -1440,7 +1445,11 @@ var Stage = (function () {
   }
 
   /* earlyExit / 同分加赛共用：本阶段晋级名额线（下一阶段来源 → topN/perGroup）。
-   * 末节点、附加赛链路、quota 名次段、all/manual 等 → null（不扫描、不加赛，保守）。 */
+   * 末节点、附加赛链路、all/manual/rankRange/topKPlusPlayin 等 → null（不扫描、不加赛，保守）。
+   * quota（配额来源）：紧邻消费的条目就是本阶段的晋级名额 → 条目→cut 映射与
+   * ui.downstreamQualZones（条目 topN/perGroupTopN → cut）同口径：
+   *   先取 sid 指名本阶段的第一条 topN/perGroupTopN，没有再兜底第一条 topN/perGroupTopN；
+   *   rankRange / perGroupRange（附加赛名次段）不当 cut。 */
   function advCut(t, st) {
     try {
       var nd = nextNodeOf(t, st);
@@ -1460,6 +1469,19 @@ var Stage = (function () {
         var k = parseInt(src.perGroup, 10);
         return k >= 1 ? { mode: 'perGroup', k: k } : null;
       }
+      if (src.mode === 'quota' && Array.isArray(src.items)) {
+        var cutQ = null;
+        for (var qi = 0; qi < src.items.length; qi++) {
+          var itQ = src.items[qi] || {};
+          if (itQ.mode !== 'topN' && itQ.mode !== 'perGroupTopN') continue; // 名次段条目不当 cut
+          var qn = parseInt(itQ.n, 10);
+          if (!(qn >= 1)) continue;
+          var cutOne = itQ.mode === 'perGroupTopN' ? { mode: 'perGroup', k: qn } : { mode: 'topN', n: qn };
+          if (itQ.sid === st.id) return cutOne; // 指名本阶段的条目最准，优先
+          if (!cutQ) cutQ = cutOne;            // 兜底第一条 topN/perGroupTopN
+        }
+        return cutQ;
+      }
       return null;
     } catch (e) { return null; }
   }
@@ -1470,13 +1492,17 @@ var Stage = (function () {
     if (!t || !st) return;
     if (st.type === 'crossover') { crossScan(t, st); return; } // 交叉淘汰赛：两阶段专属扫描
     if (st.config && st.config.earlyExit &&
-      (st.type === 'single' || st.type === 'double' || st.type === 'triple')) {
+      (st.type === 'single' || st.type === 'double' || st.type === 'triple' || st.type === 'quad')) {
       FT.elimSkipScan(st, advCut(t, st));
     } else if (st.type === 'rr' && st.config && st.config.tiebreak &&
       typeof st.config.tiebreak === 'object' && !Array.isArray(st.config.tiebreak) &&
       st.config.tiebreak.on) {
       if (FT.rrTiebreakScan(st, advCut(t, st))) FT.resolve(st.matches, st);
     }
+    // 单败每轮重排种子（reseed，agent-71 甲方案钩子）：第1轮全完会 stageDone 提前标 done，
+    // 必须在 recomputeStatus 之前按当前结果补建下一轮；独立于 earlyExit 生效。
+    if (st.type === 'single' && st.config &&
+      (st.config.reseed === 1 || st.config.reseed === '1' || st.config.reseed === true)) FT.reseedRebuild(st);
   }
 
   /* ---------- 交叉淘汰赛：阶段一增强扫描 + 阶段二自动生成（postSubmitScan 挂钩） ----------
@@ -1609,8 +1635,8 @@ var Stage = (function () {
     }
     var sa = 0, sb = 0;
     clean.forEach(function (p) { if (p[0] > p[1]) sa++; else if (p[1] > p[0]) sb++; });
-    if (sa === sb && (st.type === 'single' || st.type === 'double' || st.type === 'triple' || st.type === 'ladder' ||
-      (st.type === 'crossover' && !FT.isP1Match(m)))) {
+    if (sa === sb && (st.type === 'single' || st.type === 'double' || st.type === 'triple' || st.type === 'quad' ||
+      st.type === 'ladder' || (st.type === 'crossover' && !FT.isP1Match(m)))) {
       throw new Error('淘汰赛按盘分算出的大分需分出胜负');
     }
     var m = submit(t, st, mid, sa, sb); // 内部会清空 maps
@@ -1697,7 +1723,8 @@ var Stage = (function () {
 
   /* 精确排名开关（第5~15名战）：只重建名次战，主赛程与比分不动（分组时逐组重建） */
   function setExact(t, st, key, on) {
-    if (st.type !== 'single' && st.type !== 'double' && st.type !== 'triple' && st.type !== 'ladder') return false;
+    if (st.type !== 'single' && st.type !== 'double' && st.type !== 'triple' &&
+      st.type !== 'quad' && st.type !== 'ladder') return false;
     st.config.exact = Object.assign({ fifth: false, seventh: false, ninth: false, eleventh: false, thirteenth: false, fifteenth: false }, st.config.exact || {});
     st.config.exact[key] = !!on;
     st.matches = st.matches.filter(function (m) { return !FT.EXACT_STAGES[m.stage]; });
@@ -1733,7 +1760,8 @@ var Stage = (function () {
 
   /* 结构性设置（轮空等）变更 → 整个阶段重建，比分清空 */
   function regenerate(t, st) {
-    if (st.type !== 'single' && st.type !== 'double' && st.type !== 'triple' && st.type !== 'ladder') return false;
+    if (st.type !== 'single' && st.type !== 'double' && st.type !== 'triple' && st.type !== 'quad' &&
+      st.type !== 'ladder') return false;
     st.status = 'draft';
     st.matches = [];
     start(t, st);
@@ -1882,7 +1910,7 @@ var Stage = (function () {
      循环/瑞士允许平局（约 20% 同分，1:1 类）；三败系列赛小场按 1:0/0:1 */
   function simRandScore(st, m) {
     var tgt = m.series ? 1 : simTargetWins(st);
-    var elim = st.type === 'single' || st.type === 'double' || st.type === 'triple';
+    var elim = st.type === 'single' || st.type === 'double' || st.type === 'triple' || st.type === 'quad';
     if (!elim && tgt > 1 && Math.random() < 0.2) {
       var d = 1 + Math.floor(Math.random() * (tgt - 1));
       return [d, d];
