@@ -125,6 +125,7 @@ var UI = (function () {
   var standCards = [];     // 各排行榜上下文 → 同分裁决卡（V1.0.1.64）
   var showStageCfg = false; // 阶段页：展开「局内赛程设置」面板
   var viewRound = null;     // 轮次快捷切换：null=全部，数字=仅看该轮（含截至该轮排名）
+  var viewRoundP2 = null;   // 交叉淘汰·第二阶段回看：独立状态键（与阶段一 viewRound 分桶隔离，互不串台）
 
   /* 让分主体文案（让分框「（让1）/+1」title、盘分明细「让 1 起步」共用）：
    * 四败（quad）挑战链按场次主体写 —— F1 二败组决赛胜者（擂主）/ F2 一败组决赛胜者（擂主）/
@@ -829,7 +830,7 @@ var UI = (function () {
     if (lastRouteKey !== location.hash) {
       lastRouteKey = location.hash;
       showRankCfg = false; _blocks = []; scoreDraft = null; showStageCfg = false;
-      viewRound = null; viewGroup = null; showPreview = false; showStats = false; showTrend = false; showOverview = false;
+      viewRound = null; viewRoundP2 = null; viewGroup = null; showPreview = false; showStats = false; showTrend = false; showOverview = false;
       showBoardCfg = false;
       showSim = false; simData = null; showProb = false; probData = null; // 换路由复位模拟/概率榜
       showArchived = false;
@@ -877,7 +878,9 @@ var UI = (function () {
       '修复：下一阶段来源为配额时「已锁定出线后跳过剩余比赛」不生效（名额线解析补配额条目分支，指名本阶段条目优先、名次段条目不当名额线）；添加阶段选「每组前K名」后重开设置回退前二（确认回调补写每组名额、数字框默认值与标签随模式）',
       '测试与门槛加固：精确排名套件的套数断言改动态计数（新增测试文件不再误报）；jsdom 测试异常中断改为非零退出（吞异常假绿堵死）；新增四败/三开关/回看/撤销栈/抽签爆冷/战报冠军之路等常驻断言',
       '三败与四败的「败者组决赛」（胜者挑战胜者组冠军的倒数第二场）全部改用全称，不再简称为败决（列头/设置行/挑战链标签同步，代码标识符与历史条目不变）',
-      '三败淘汰赛对阵图视觉调整：败者组决赛与总决赛改为同一水平线左右横排，胜者经一条向右直线直接进总决赛挑战（与四败挑战链同款观感），条件末场在场时连线从末场出发避免穿框；胜者挑战语义与数据结构零变化，其它赛型逐字节不变'
+      '三败淘汰赛对阵图视觉调整：败者组决赛与总决赛改为同一水平线左右横排，胜者经一条向右直线直接进总决赛挑战（与四败挑战链同款观感），条件末场在场时连线从末场出发避免穿框；胜者挑战语义与数据结构零变化，其它赛型逐字节不变',
+      '交叉淘汰赛两阶段全特性对拍同步：阶段二类型下拉新增四败淘汰（修正生成分发错落三败的关键缺陷）、配置行按单阶段逐项对齐（入围赛/每轮重排/lbSplit/三主体特权/分半区/决赛规则行五类型向量全等）、三败横线与全称在交叉侧生效、lb2 面板与重建按阶段二签位、阶段二接入时间轴回看（独立状态分桶与阶段一互不干扰）、局内设置按类型分档并加护栏、阶段二入围赛与每轮重排引擎钩子；阶段一确认与单阶段共用同一瑞士轮/特殊瑞士轮引擎（同剧本逐字节对拍证实）',
+      '交叉淘汰数据侧修复：分组交叉的六档着色恒空（按第一阶段组内名次与阶段二淘汰序落位）、爆冷指数整块隐藏（出线队/未出线队双口径接入）、战报晋级淘汰分桶补阶段一未出线队（恒红淘汰）、冠军之路两段轮次混排串段（按阶段分段排序）'
     ] },
     { v: 'Beta V1.0.23.212', date: '2026-12-13', items: [
       '小组赛「最终结果」列表三级排序（仅分组的循环/瑞士轮/特殊瑞士轮）：第一级=完整六档（局空>轮空>晋级>败者组晋级>附加赛>淘汰，与榜上颜色同源判定）、第二级=排名依据（胜场/积分）、第三级=同分规则链（复用 rankRows 引擎，修复 placements 硬编码忽略 rankBy/同分链）——同胜场按大分净胜逐位分出，附加赛区高分队绝不越晋级区',
@@ -1685,13 +1688,25 @@ var UI = (function () {
         if (gi < 0) return '';
       }
       // ② 榜名次序（与渲染该榜同源：循环/瑞士走 rrRows/swissRows，淘汰走 placements/组内 elimPlacements）
-      var rankTids = null;
+      var rankTids = null, seedU = null;
       if (ty === 'rr') {
         rankTids = (FT.rrRows(st)[gi < 0 ? 0 : gi] || []).map(function (r) { return r.tid; });
       } else if (ty === 'swiss') {
         rankTids = (FT.swissRows(st, gi < 0 ? null : gi) || []).map(function (r) { return r.tid; });
       } else if (ty === 'swissko') {
         rankTids = ((gi < 0 ? FT.swisskoRows(st) : FT.swisskoRows(st, gi)) || []).map(function (r) { return r.tid; });
+      } else if (ty === 'crossover') {
+        // 交叉淘汰：出线队 = 阶段二淘汰序 vs 出线池交叉序（同空间）；未出线队 = 第一阶段组内/单池名次（同空间种子序）
+        var fieldU = FT.crossHasP2(st) ? FT.crossP2(st).teamIds : FT.crossField(st);
+        if (fieldU.indexOf(tid) >= 0) {
+          rankTids = FT.placements(st);
+          seedU = fieldU.slice(); // 口径切换：阶段二总榜（交叉序 = 淘汰签位种子序）
+          gi = -1;
+        } else {
+          var rowsU = crossoverP1Rows(st);
+          if (!rowsU) return '';
+          rankTids = (rowsU[gi < 0 ? 0 : gi] || []).map(function (r) { return r.tid; });
+        }
       } else if (isElimType(st)) {
         if (gi >= 0) {
           // 分组淘汰组内榜（与 elimGroupTables 同源：按组过滤赛程后取组内名次）
@@ -1706,7 +1721,8 @@ var UI = (function () {
       if (!rankTids || rankTids.indexOf(tid) < 0) return '';
       // ③ 同空间种子序：组内榜 = 组内种子序，总榜 = 阶段种子序
       var seedTids;
-      if (gi >= 0) {
+      if (seedU) seedTids = seedU;
+      else if (gi >= 0) {
         var inG = {};
         st.groups[gi].forEach(function (x) { inG[x] = 1; });
         seedTids = st.teamIds.filter(function (x) { return inG[x]; });
@@ -2372,9 +2388,10 @@ var UI = (function () {
     /* ---- 三赛制开关行（agent-71；仅草稿可设）：赛前入围赛（single/double/triple）、
      * 每轮重排种子（single）、分半区（ladder）—— 默认全关 = 旧赛事逐字节不变 ---- */
     var piOnUI = cfg.playin === 1 || cfg.playin === '1' || cfg.playin === true;
+    var piNT = st.type === 'crossover' ? FT.crossField(st).length : st.teamIds.length; // 交叉淘汰：入围赛作用于阶段二出线池（与引擎 playinPlan 的 field 同口径）
     var piTUI = 0, PI_TIERS = [3, 4, 6, 8, 12, 16, 24, 32, 48, 64];
-    for (var piI = 0; piI < PI_TIERS.length; piI++) if (PI_TIERS[piI] <= st.teamIds.length) piTUI = PI_TIERS[piI];
-    var piNeedUI = st.teamIds.length - piTUI;
+    for (var piI = 0; piI < PI_TIERS.length; piI++) if (PI_TIERS[piI] <= piNT) piTUI = PI_TIERS[piI];
+    var piNeedUI = piNT - piTUI;
     var piKUI = parseInt(cfg.playinK, 10);
     if (!(piKUI >= 1)) piKUI = piNeedUI;
     if (piKUI > piNeedUI) piKUI = piNeedUI;
@@ -2439,8 +2456,8 @@ var UI = (function () {
          + 所选类型各自的参数行（复用 rr/swiss/swissko 配置行）+ 阶段一/二既有开关 */
       var crX = cfg.cross || (cfg.cross = { rrType: 'rr', groups: 1, elimType: 'single', cutK: 2 });
       var rrTyX = crX.rrType === 'swiss' || crX.rrType === 'swissko' ? crX.rrType : 'rr';
-      var elTyX = crX.elimType === 'double' || crX.elimType === 'triple' || crX.elimType === 'ladder'
-        ? crX.elimType : 'single';
+      var elTyX = crX.elimType === 'double' || crX.elimType === 'triple' ||
+        crX.elimType === 'quad' || crX.elimType === 'ladder' ? crX.elimType : 'single';
       var gX = parseInt(crX.groups, 10) || 1;
       var kX = parseInt(crX.cutK, 10) || 2;
       var structRows =
@@ -2453,7 +2470,7 @@ var UI = (function () {
         row('出线名额', '每组前 <input class="inp num" data-cfg="cross.cutK" type="number" min="1" max="16" value="' + kX + '"> 名' +
           '<span class="hint-inline">阶段二签位按交叉规则：胜者组序 [A1,B1,…] 对次名组序逆序（2 组即 A1vB2、B1vA2）</span>') +
         row('淘汰类型', '<select class="sel" data-cfg="cross.elimType">' +
-          [['single', '单败淘汰'], ['double', '双败淘汰'], ['triple', '三败淘汰'], ['ladder', '分级挑战赛']].map(function (o) {
+          [['single', '单败淘汰'], ['double', '双败淘汰'], ['triple', '三败淘汰'], ['quad', '四败淘汰'], ['ladder', '分级挑战赛']].map(function (o) {
             return '<option value="' + o[0] + '"' + (elTyX === o[0] ? ' selected' : '') + '>' + o[1] + '</option>';
           }).join('') + '</select>');
       var p1Rows = '';
@@ -2477,20 +2494,30 @@ var UI = (function () {
             '<span class="hint-inline">自动 = 几胜 + 几败 − 1（只读）</span>') +
           row('平局', '<span class="hint-inline">允许平局（比分相同）：平局不计胜也不计负</span>');
       }
-      // 阶段二开关：已出线跳过（单/双/三败）+ 败者组分半/总决赛规则（双败/三败）；
-      // 分级挑战赛 = 是否启用双败 +（开时）总决赛规则（与单设 ladder 阶段同款显隐；链上无空位 → 无入场/轮空行）
+      /* 阶段二配置行：与对应单阶段赛制逐项同源（行序同单阶段 cfgHTML）；
+         入围赛/每轮重排按阶段二出线池口径（playinRow 的 piNT 已按 crossover 分流） */
       var p2Rows;
-      if (elTyX === 'single') p2Rows = earlyExitRow;
+      if (elTyX === 'single') p2Rows = playinRow + reseedRow + earlyExitRow + exactCfgHTML(st);
       else if (elTyX === 'ladder') {
         var ldX = cfg.ladderDouble === 1 || cfg.ladderDouble === '1';
-        p2Rows = row('是否启用双败', '<select class="sel" data-cfg="ladderDouble">' +
+        p2Rows = splitRow +
+          row('是否启用双败', '<select class="sel" data-cfg="ladderDouble">' +
           '<option value="0"' + (ldX ? '' : ' selected') + '>关（单败：逐级挑战，输一场即淘汰）</option>' +
           '<option value="1"' + (ldX ? ' selected' : '') + '>开（双败：败者组级联 + 总决赛两条命）</option>' +
           '</select> <span class="hint-inline">开 = 胜者组挑战链 + 败者组级联 + 总决赛规则见下行；仅开赛前可改</span>') +
-          (ldX ? gfRuleRow(cfg, 'ladder') : '');
-      } else p2Rows = earlyExitRow + lbSplitRow + gfRuleRow(cfg, elTyX) +
-        (elTyX === 'triple' ? lfRuleRow(cfg) : ''); // 交叉淘汰的三败尾段同样出「败决规则」
-      cfgHTML = structRows + p1Rows + '<div class="setsep"></div>' + p2Rows + exactCfgHTML(st);
+          (ldX ? gfRuleRow(cfg, 'ladder') : '') + exactCfgHTML(st);
+      } else if (elTyX === 'quad') p2Rows = lbSplitRow + earlyExitRow + exactCfgHTML(st) + qfPrivRows(cfg);
+      else {
+        var lfLifeX = !(cfg.lfRule === 'single' || cfg.lfRule === 'advantage');
+        p2Rows = playinRow + lbSplitRow + earlyExitRow + gfRuleRow(cfg, elTyX) +
+          (elTyX === 'triple'
+            ? lfRuleRow(cfg) + exactCfgHTML(st) +
+              row('结构', '<span class="hint-inline">胜者组 → 一败组 → 二败组；' +
+                (lfLifeX ? '败者组决赛两场制（1负方赢1场 / 2负方赢2场）'
+                  : '败者组决赛单场定胜负（一败组冠军让分起步）') + '</span>')
+            : exactCfgHTML(st));
+      }
+      cfgHTML = structRows + p1Rows + '<div class="setsep"></div>' + p2Rows;
     } else if (st.type === 'single') {
       cfgHTML = playinRow + reseedRow + earlyExitRow + exactCfgHTML(st);
     } else if (st.type === 'double') {
@@ -2598,7 +2625,7 @@ var UI = (function () {
     var noWaveC = isC && elTyC === 'ladder';
     var byeHTML = isElim && !noWaveC ? byePanel(t, st) : ''; // 淘汰赛开放手动轮空；交叉淘汰赛按阶段二出线签位（见 byePanel）
     var seedPoolHTML = isElim && !noWaveC ? seedPoolPanel(t, st) : '';
-    var lb2HTML = st.type === 'triple' ? lb2Panel(t, st) : '';
+    var lb2HTML = elTyC === 'triple' ? lb2Panel(t, st) : ''; // 交叉淘汰阶段二=三败同样出二败组入组位面板（与单设三败同款）
 
     /* ---- 入场方式（V0.29.6）：非满签时可选「含轮空（第N名起）」或「从败者组开始」 ---- */
     var entryHTML = '';
@@ -2899,8 +2926,8 @@ var UI = (function () {
      复用预览面板与「预览 · 不代表正式开赛」提示。 */
   function crossPreviewHTML(t, st) {
     var crP = st.config.cross || {};
-    var elP = crP.elimType === 'double' || crP.elimType === 'triple' || crP.elimType === 'ladder'
-      ? crP.elimType : 'single';
+    var elP = crP.elimType === 'double' || crP.elimType === 'triple' ||
+      crP.elimType === 'quad' || crP.elimType === 'ladder' ? crP.elimType : 'single';
     var pv1 = Object.assign({}, st, {
       status: 'draft', matches: [], groups: null, teamIds: st.teamIds.slice(),
       config: Object.assign({}, st.config), byeMode: 'auto', byeTeams: [], _byeTargets: null,
@@ -3127,8 +3154,12 @@ var UI = (function () {
 
   /* 二败组入组顺序（三败制草稿页可自定义对阵） */
   function lb2Panel(t, st) {
-    if (st.type !== 'triple' || st.teamIds.length < 4) return '';
-    var si = FT.elimStartInfo(st.teamIds, st.config);
+    /* 交叉淘汰赛：面板作用于阶段二（三败）——签位按出线池（crossP2/crossField），与单设三败同款 */
+    var lbTy = st.type === 'crossover' ? (((st.config.cross || {}).elimType) || 'single') : st.type;
+    var lbTids = st.type === 'crossover'
+      ? (FT.crossHasP2(st) ? FT.crossP2(st).teamIds : FT.crossField(st)) : st.teamIds;
+    if (lbTy !== 'triple' || lbTids.length < 4) return '';
+    var si = FT.elimStartInfo(lbTids, st.config);
     var lay = FT.lb1Layout(si.size, si.lb.length);
     if (!st.lb2Order || st.lb2Order.length !== lay.total) {
       var def = [];
@@ -3963,7 +3994,10 @@ var UI = (function () {
         : '';
       html += '<div class="banner ok"><b>第二阶段 · ' + esc(Stage.typeName(cr.elimType || 'single')) + '</b>' +
         '<span class="banner-acts">' + regen + '</span></div>';
-      html += bracketPanel(t, FT.crossP2(st));
+      var p2vC = FT.crossP2(st);
+      var rv2C = elimReviewOf(p2vC, viewRoundP2); // 阶段二回看接入：独立状态键 viewRoundP2（与阶段一分桶隔离）
+      html += bracketPanel(t, p2vC, rv2C, 'p2');
+      if (rv2C && rv2C.K != null) html += elimStandingsThrough(t, p2vC, rv2C); // 回看榜（与单阶段淘汰回看同款）
     } else if (FT.crossPhase1Done(st)) {
       html += '<div class="banner">第一阶段已结束，第二阶段生成中…</div>';
     } else {
@@ -4127,11 +4161,12 @@ var UI = (function () {
       } else if (elS === 'double') {
         body += row('总决赛重赛', '<label class="ck"><input type="checkbox" data-live="grandReset"' +
           (st.config.grandReset !== false ? ' checked' : '') + '> 败者组冠军赢下首场时加赛一场</label>');
-      } else {
+      } else if (elS === 'triple') {
         body += row('总决赛', '<select class="sel" data-live="gfMode">' +
           '<option value="series"' + (st.config.gfMode !== 'single' ? ' selected' : '') + '>按剩余生命（系列赛，最多4场）</option>' +
           '<option value="single"' + (st.config.gfMode === 'single' ? ' selected' : '') + '>单场定胜负</option></select>');
       }
+      // quad / ladder：与单设同口径——局内仅精确排名，无结构开关（四败挑战链特权与分半区均为开赛前设置）
       body += exactCfgHTML(st); // 精确排名（名次战）：按阶段二淘汰段可用性开放
       body += '<p class="hint">第一阶段（' + Stage.typeName(crS.rrType || 'rr') +
         '）的同分规则链在上方调整；已出线跳过 / 总决赛规则 / 种子分池 / 同分加赛在开赛前（阶段设置）配置。</p>';
@@ -4145,7 +4180,7 @@ var UI = (function () {
       if (byeC) body += '<div class="setsep"></div>' + byeC +
         '<p class="hint">手动轮空在第二阶段生成时按出线签位应用；已生成时用「↻ 重新生成第二阶段」按新选择重建。</p>';
     }
-    if (st.type === 'triple') {
+    if (st.type === 'triple' || elS === 'triple') {
       body += '<div class="setsep"></div>' + lb2Panel(t, st) +
         '<div class="addbar"><button class="btn" data-act="regen-lb2">▶ 应用入组顺序（重建二败组及之后）</button></div>';
     }
@@ -4664,6 +4699,20 @@ var UI = (function () {
       u.sf + ':' + u.sl + ' 击败 ' + repName(t, u.l) + '（' + repSeed(t, u.l) + ' 号种子）' +
       '——⚠爆冷（种子差 ' + u.gap + ' ≥' + UPSET_GAP + '）';
   }
+  /* 交叉淘汰 · 第一阶段分组榜（组内行序；单池 = [单行]）：六档着色 / 战报分桶 / 爆冷指数
+     的阶段一名称空间与第一阶段榜同源（crossP1 虚拟子阶段：rr/swiss/swisskoRows） */
+  function crossoverP1Rows(st) {
+    try {
+      var p1 = FT.crossP1(st);
+      var multi = p1.groups && p1.groups.length > 1;
+      if (p1.type === 'swissko') return multi
+        ? p1.groups.map(function (g, gi) { return FT.swisskoRows(p1, gi); }) : [FT.swisskoRows(p1)];
+      if (p1.type === 'swiss') return multi
+        ? p1.groups.map(function (g, gi) { return FT.swissRows(p1, gi); }) : [FT.swissRows(p1, null)];
+      var rrU = FT.rrRows(p1);
+      return rrU && rrU.length ? rrU : null;
+    } catch (e) { return null; }
+  }
   /* 晋级 / 淘汰分桶（与榜单着色同源：qualInfo + teamTint；无切线阶段回落完全排名） */
   function repBuckets(t, st) {
     var qi = null;
@@ -4672,6 +4721,16 @@ var UI = (function () {
     try { pl = FT.placements(st) || []; } catch (e2) { pl = []; }
     var b = { qual: [], out: [], bye: [], playin: [], lb: [], un: [], pl: pl };
     var kOf = { 'ql-qual': 'qual', 'ql-out': 'out', 'ql-bye': 'bye', 'ql-playin': 'playin', 'ql-lb': 'lb' };
+    if (st.type === 'crossover') {
+      // 阶段一未出线队：不在阶段二淘汰序（placements）内，按第一阶段名次序补入（恒红淘汰口径）
+      var fieldB = FT.crossHasP2(st) ? FT.crossP2(st).teamIds : FT.crossField(st);
+      var rowsB = crossoverP1Rows(st) || [];
+      rowsB.forEach(function (rB) {
+        (rB || []).forEach(function (x) {
+          if (fieldB.indexOf(x.tid) < 0 && pl.indexOf(x.tid) < 0) pl.push(x.tid);
+        });
+      });
+    }
     pl.forEach(function (tid) {
       var tn = '';
       try { tn = qi && st.status === 'done' ? teamTint(qi, st, tid) : ''; } catch (e3) { tn = ''; }
@@ -4799,7 +4858,14 @@ var UI = (function () {
         return (m.t1 === tid || m.t2 === tid) && (m.status === 'done' || m.status === 'bye');
       });
       if (!participated && !ms.length) return;
-      ms.slice().sort(function (a, b) { return a.round - b.round; }).forEach(function (m) {
+      ms.slice().sort(function (a, b) {
+        // 交叉淘汰：阶段一场次在前、阶段二在后（两段 round 各自编号，直接比会串段）
+        if (st.type === 'crossover') {
+          var pA = FT.isP1Match(a) ? 0 : 1, pB = FT.isP1Match(b) ? 0 : 1;
+          if (pA !== pB) return pA - pB;
+        }
+        return a.round - b.round;
+      }).forEach(function (m) {
         rows++;
         if (m.status === 'bye') {
           items.push({ type: 'row', sname: st.name, round: m.round, bye: true, win: true, upset: false, oppName: '（轮空）', sf: '', sl: '' });
@@ -6229,6 +6295,26 @@ var UI = (function () {
       overallTopSet = {};
       FT.placements(st).slice(0, qi.cut.n).forEach(function (x) { overallTopSet[x] = 1; });
     }
+    if (st.type === 'crossover') {
+      /* 交叉淘汰六档：未出线队（阶段一未晋级出线池）恒红；出线队——单池走阶段二淘汰序
+         （与单设单池淘汰同口径），分组按第一阶段组内名次落位（perGroup/附加赛区带同源），
+         topN 晋级看 overallTopSet（阶段二淘汰序，上方已算）。此前分组交叉 groupRows 恒 null → 六档全空。 */
+      var fieldT = FT.crossHasP2(st) ? FT.crossP2(st).teamIds : FT.crossField(st);
+      if (fieldT.indexOf(tid) < 0) return 'ql-out';
+      if (grouped) {
+        var rowsT = crossoverP1Rows(st);
+        if (rowsT) {
+          for (var gT = 0; gT < rowsT.length; gT++) {
+            var iT = -1;
+            (rowsT[gT] || []).forEach(function (rT, ixT) { if (rT.tid === tid) iT = ixT; });
+            if (iT >= 0) { gi = gT; i = iT; break; }
+          }
+        }
+        if (i < 0) { i = FT.placements(st).indexOf(tid); if (i < 0) return ''; }
+        return tintFor(qi, st, gi, i, tid, overallTopSet);
+      }
+      // 单池：出线队继续走下方 placements 逻辑（阶段二淘汰序）
+    }
     if (grouped) {
       var gr = FT.groupRows(st) || [];
       for (var g = 0; g < gr.length; g++) {
@@ -6658,13 +6744,13 @@ var UI = (function () {
 
   /* 回看判定：null = 不出控件（无完赛 / 只有一波 / 非淘汰赛型）；
      K = null = 「全部」默认视图（对阵图内容与现状逐字节一致，只多一行页签，观感对齐 rr/swiss）。 */
-  function elimReviewOf(st) {
+  function elimReviewOf(st, kr) {
     if (!st || (st.type !== 'single' && st.type !== 'double' &&
       st.type !== 'triple' && st.type !== 'quad')) return null;
     if (!st.matches.some(function (m) { return m.status === 'done'; })) return null; // 无完赛场次隐藏控件
     var wv = elimWaves(st);
     if (wv.count < 2) return null; // 只有一波 → 没有可切的轮次
-    var K = viewRound;
+    var K = kr === undefined ? viewRound : kr; // 交叉阶段二传独立键；未传（单阶段）沿用 viewRound
     if (!(K >= 0 && K < wv.count)) K = null; // 越界（残留）→ 回退「全部」
     return { map: wv.map, count: wv.count, K: K };
   }
@@ -6682,13 +6768,14 @@ var UI = (function () {
   }
 
   /* 轮次页签（观感与 rr/swiss 的 .roundtabs 一致，走同一个 round-view 通道） */
-  function elimRoundTabs(st, rv) {
+  function elimRoundTabs(st, rv, xtag) {
     var live = elimLiveWave(st, rv);
+    var xA = xtag ? ' data-x="' + xtag + '"' : ''; // data-x 分桶：p2 → viewRoundP2，缺省 → viewRound
     var btns = ['<button class="segbtn' + (rv.K === null ? ' on' : '') +
-      '" data-act="round-view" data-r="all">全部</button>'];
+      '" data-act="round-view"' + xA + ' data-r="all">全部</button>'];
     for (var w = 0; w < rv.count; w++) {
       btns.push('<button class="segbtn' + (rv.K === w ? ' on' : '') +
-        '" data-act="round-view" data-r="' + w + '">第 ' + (w + 1) + ' 轮' +
+        '" data-act="round-view"' + xA + ' data-r="' + w + '">第 ' + (w + 1) + ' 轮' +
         (live === w ? ' ·<span class="live">进行中</span>' : '') + '</button>');
     }
     return '<div class="tabrow"><div class="seg roundtabs">' + btns.join('') + '</div></div>';
@@ -6747,7 +6834,7 @@ var UI = (function () {
     return head + '<div' + standGridAttrs(st) + '>' + tables + '</div>';
   }
 
-  function bracketPanel(t, st, rv) {
+  function bracketPanel(t, st, rv, xtag) {
     rv = rv || null;
     /* 回看快照：只渲染 wave≤K 的场次（依赖闭保证来源场必在内）；布局/连线仍按真实 st
        走 drawBrackets → 可见场次坐标与「全部」视图完全一致，>K 的列留白（隐藏）。 */
@@ -6758,7 +6845,7 @@ var UI = (function () {
       });
     }
     try { curQB = qualBadges(t, st, rst); } catch (eQB) { curQB = qualBadges(t, st); } // 「晋级线」场次：赢下即确保门票
-    var tabs = rv ? elimRoundTabs(st, rv) : '';
+    var tabs = rv ? elimRoundTabs(st, rv, xtag) : '';
     // 分组淘汰：每组一张独立对阵图
     if (isGroupedStage(st)) {
       var letters = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
@@ -7299,6 +7386,9 @@ var UI = (function () {
     var wraps = document.querySelectorAll('.brwrap');
     if (!wraps.length) return;
     var BOX_H = 56, PITCH = 84, COL_W = 196, GAP_X = 66, COL_PITCH = COL_W + GAP_X;
+    /* 有效淘汰类型：交叉淘汰赛在此拿到的是原始阶段（type='crossover'），阶段二布局/连线
+       按 cross.elimType 取语义 —— 与 crossP2 克隆（HTML 侧 tripleBracket 等）同口径 */
+    var tyEff = st.type === 'crossover' ? ((((st.config || {}).cross || {}).elimType) || 'single') : st.type;
 
     function layoutBox(box, rounds) {
       if (!box || !rounds.length) return { w: 0, h: 0 };
@@ -7397,7 +7487,7 @@ var UI = (function () {
        * 同 top 左右相邻 —— 两盒可见轮次每轮各 1 场（H=84、行0居中同 y）→ 败者组决赛
        * 胜者一条水平直线直接进总决（drawConnects 系列末场改道保证不穿盒）。
        * 双败/四败单盒、crossover 三败段（st.type !== 'triple'）仍走原纵向堆叠，零变化。 */
-      if (st.type === 'triple' && rightStages.length === 2) {
+      if (tyEff === 'triple' && rightStages.length === 2) {
         rH = Math.max(rSizes.lf.h, rSizes.gf.h);
         rW = rSizes.lf.w + GAP_X + rSizes.gf.w;
         var ryH = 26 + Math.max(0, (mainH - rH) / 2);
@@ -7430,6 +7520,7 @@ var UI = (function () {
   function drawConnects(wrap, st) {
     var svg = wrap.querySelector('.brsvg');
     if (!svg) return;
+    var tyEff = st.type === 'crossover' ? ((((st.config || {}).cross || {}).elimType) || 'single') : st.type; // 同 drawBrackets：交叉按阶段二类型取语义
     var wr = wrap.getBoundingClientRect();
     // 连线要覆盖滚动内容全宽（scrollWidth = 内容宽，含横向滚动区）
     var W = Math.max(wrap.scrollWidth || 0, wrap.clientWidth || 0, 10);
@@ -7460,7 +7551,7 @@ var UI = (function () {
          * （cond.prev=lf1）在场时连线改从末场出发 —— 同行横排后直线进总决、不穿 lf2 盒；
          * 末场被隐藏（回看快照/系列赛提前分出）则回退原来源，逐字节同旧 */
         var src0 = FT.findMatch(st, srcId);
-        if (st.type === 'triple' && m.stage === 'gf' && src0 && src0.stage === 'lf') {
+        if (tyEff === 'triple' && m.stage === 'gf' && src0 && src0.stage === 'lf') {
           for (var ci = 0; ci < 4; ci++) {
             var cont = null;
             for (var cj = 0; cj < st.matches.length; cj++) {
@@ -7978,7 +8069,10 @@ var UI = (function () {
         }
         case 'round-view': {
           var rv = el.getAttribute('data-r');
-          viewRound = rv === 'all' ? null : parseInt(rv, 10);
+          var rvN = rv === 'all' ? null : parseInt(rv, 10);
+          // 交叉淘汰第二阶段回看（data-x="p2"）走独立状态键，与阶段一/单阶段 viewRound 分桶，互不串台
+          if (el.getAttribute('data-x') === 'p2') viewRoundP2 = rvN;
+          else viewRound = rvN;
           viewGroup = null; // 切轮次视图 → 回到全部组
           render();
           break;
@@ -9340,7 +9434,8 @@ var UI = (function () {
             st.groups = null; // 分组结构随主循环类型重算（swissko 分组放开，不再强制单池）
           } else if (ckX === 'elimType') {
             st.config.cross.elimType =
-              (el.value === 'double' || el.value === 'triple' || el.value === 'ladder') ? el.value : 'single';
+              (el.value === 'double' || el.value === 'triple' || el.value === 'quad' ||
+                el.value === 'ladder') ? el.value : 'single';
           }
           st.manualOrder = null;
           save(); render();
@@ -9531,5 +9626,5 @@ var UI = (function () {
     render();
   }
 
-  return { init: init, render: render, toast: toast, _export: { build: buildExportSVG, png: exportPNG, report: buildReport, stageReport: buildStageReport, tourReport: buildTourReport, road: championRoad, lock: lockTint, tint: tintFor, qi: qualInfo, purple: purpleSets, wave: waveResolveByeTids, waveRanks: waveGroupRanks, waveRow: wavePatternRow, orgLabels: buildOrgLabels, prizeAdvCount: prizeAdvCount, autoSplitPrize: autoSplitPrize, shortLabel: shortLabel, sideDisp: sideDisp, colLabel: colLabel } };
+  return { init: init, render: render, toast: toast, _export: { build: buildExportSVG, png: exportPNG, report: buildReport, stageReport: buildStageReport, tourReport: buildTourReport, road: championRoad, upset: upsetBlock, lock: lockTint, tint: tintFor, qi: qualInfo, purple: purpleSets, wave: waveResolveByeTids, waveRanks: waveGroupRanks, waveRow: wavePatternRow, orgLabels: buildOrgLabels, prizeAdvCount: prizeAdvCount, autoSplitPrize: autoSplitPrize, shortLabel: shortLabel, sideDisp: sideDisp, colLabel: colLabel } };
 })();
