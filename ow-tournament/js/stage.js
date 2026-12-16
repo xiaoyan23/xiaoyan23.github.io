@@ -1327,7 +1327,7 @@ var Stage = (function () {
     // 淘汰赛必须分出胜负；循环赛/瑞士轮允许平局（OW 的 FT2/FT3 常出现）
     // 交叉淘汰赛按场次分段：阶段二（单/双败）同淘汰口径，阶段一（循环/瑞士）可平
     var noDrawC = st.type === 'crossover' && !FT.isP1Match(m) &&
-      (st.config.cross && (st.config.cross.elimType === 'single' || st.config.cross.elimType === 'double'));
+      (st.config.cross && ['single', 'double', 'ladder', 'quad'].indexOf(st.config.cross.elimType) >= 0);
     // quad（四败）2026-12-15 补入：让分后平局（如让 1 原始 2:3 → 3:3）须在引擎层拒绝（与 UI 同口径）
     if (sa === sb && (st.type === 'single' || st.type === 'double' || st.type === 'ladder' || st.type === 'quad' || noDrawC)) {
       throw new Error('淘汰赛必须分出胜负，不能填平局');
@@ -1528,9 +1528,16 @@ var Stage = (function () {
       return;
     }
     // 3) 阶段二 earlyExit（已出线不继续进行）：名额 = 下一阶段 topN/perGroup（advCut 同口径）
+    //    与单设同口径：类型白名单 single/double/triple/quad（单设 postSubmitScan 同款，ladder 不参与）
     if (FT.crossHasP2(st) && st.config.earlyExit) {
-      FT.elimSkipScan(FT.crossP2(st), advCut(t, st));
+      var p2E = FT.crossP2(st);
+      if (p2E.type === 'single' || p2E.type === 'double' || p2E.type === 'triple' || p2E.type === 'quad') {
+        FT.elimSkipScan(p2E, advCut(t, st));
+      }
     }
+    /* 3.5) 阶段二单败「每轮重排种子」（cfg.reseed，agent-71 甲方案钩子同款）：
+       wb 过滤天然隔离阶段一场次（stage=rr/swiss/tiebreak 不进 wb），与单设 reseedRebuild 同口径 */
+    if (FT.crossHasP2(st)) FT.reseedRebuildCross(st);
     // 4) 阶段一全部完成 → 自动生成阶段二
     if (!p1Done || FT.crossHasP2(st)) return;
     genCrossPhase2(t, st);
@@ -1551,8 +1558,9 @@ var Stage = (function () {
     st.cross = { field: field };
     var p2 = FT.crossP2(st);
     var genFn = p2.type === 'single' ? FT.genSingle : p2.type === 'double' ? FT.genDouble
-      : p2.type === 'ladder' ? FT.genLadder : FT.genTriple;
+      : p2.type === 'quad' ? FT.genQuad : p2.type === 'ladder' ? FT.genLadder : FT.genTriple;
     var cfg = Object.assign({}, p2.config);
+    if (p2.type === 'triple' && p2.lb2Order) cfg.lb2Order = p2.lb2Order.slice(); // 二败组入组顺序（与单设三败 start 同口径）
     /* 分级挑战赛：挑战链上无空位、忽略轮空签位（与 ladder 开赛分支同口径）→ 不走 buildSlots */
     var sl = p2.type === 'ladder' ? null : buildSlots(t, p2); // 轮空（第 N 名起）/ 手动轮空按阶段二签位序
     if (sl) cfg.slots = sl;
@@ -1769,16 +1777,20 @@ var Stage = (function () {
     return true;
   }
 
-  /* 三败：按新入组顺序重建二败组及之后（胜者组/一败组比分保留） */
+  /* 三败：按新入组顺序重建二败组及之后（胜者组/一败组比分保留）
+     交叉淘汰赛（阶段二=三败）同款：作用于 crossP2 视角，阶段一场次原样保留（同序写回） */
   function rebuildLb2(t, st) {
-    if (st.type !== 'triple') throw new Error('仅三败淘汰有二败组');
-    var si = FT.elimStartInfo(st.teamIds, st.config);
+    var isC2L = st.type === 'crossover' && ((st.config.cross || {}).elimType) === 'triple';
+    if (st.type !== 'triple' && !isC2L) throw new Error('仅三败淘汰有二败组');
+    var src = isC2L ? FT.crossP2(st) : st;
+    var si = FT.elimStartInfo(src.teamIds, st.config);
     var lay = FT.lb1Layout(si.size, si.lb.length);
     if (st.lb2Order && (st.lb2Order.length !== lay.total ||
       st.lb2Order.some(function (v, i) { return v < 0 || v >= lay.total || st.lb2Order.indexOf(v) !== i; }))) {
       throw new Error('二败组入组顺序不合法');
     }
-    FT.rebuildTripleTail(st, Object.assign({}, st.config, { lb2Order: st.lb2Order || null }));
+    FT.rebuildTripleTail(src, Object.assign({}, st.config, { lb2Order: st.lb2Order || null }));
+    if (isC2L) st.matches = st.matches.filter(FT.isP1Match).concat(src.matches); // 阶段一在前、阶段二在后（crossSyncP1 同序）
     recomputeStatus(st);
     return true;
   }
@@ -1786,6 +1798,7 @@ var Stage = (function () {
   /* 单败：开关三四名决赛 */
   function setThirdPlace(t, st, on) {
     if (st.type !== 'single' && st.type !== 'crossover') return false;
+    if (st.type === 'crossover' && ((st.config.cross || {}).elimType) !== 'single') return false; // 季军战仅单败阶段二（与单设同口径）
     on = !!on;
     st.config.thirdPlace = on;
     var has = st.matches.some(function (m) { return m.stage === '3rd'; });
@@ -1819,6 +1832,7 @@ var Stage = (function () {
   /* 双败：开关总决赛重赛（gf1 与既有比分保留） */
   function setGrandReset(t, st, on) {
     if (st.type !== 'double' && st.type !== 'crossover') return false;
+    if (st.type === 'crossover' && ((st.config.cross || {}).elimType) !== 'double') return false; // 总决赛重赛仅双败阶段二
     on = !!on;
     st.config.grandReset = on;
     var gf1 = null, gf2 = null;
@@ -1841,6 +1855,7 @@ var Stage = (function () {
   /* 三败：总决赛系列赛 ⇄ 单场（gf1 与既有比分保留） */
   function setGfMode(t, st, mode) {
     if (st.type !== 'triple' && st.type !== 'crossover') return false;
+    if (st.type === 'crossover' && ((st.config.cross || {}).elimType) !== 'triple') return false; // 总决赛模式仅三败阶段二
     mode = mode === 'single' ? 'single' : 'series';
     st.config.gfMode = mode;
     var gf1 = null;
