@@ -1912,6 +1912,30 @@ var FT = (function () {
     return { matches: matches, size: size, wbRounds: wbRounds.length, lbRounds: lbRounds.length };
   }
 
+  /* 分级挑战赛的轮空席位口径（纯查询，不改生成结构）：挑战链自底向上，首轮只有最底两名
+   * 交手，其余种子都在后续轮次等待 = 轮空（n>=2 非分半：前 n-2 支）。
+   * 开启分半区：两个半区各自从底部打起 → 每个半区除最底两名外都是轮空；半区参赛不足 2 支的
+   * 退化档按实际首轮作战者取补集（n=2 分半 → 两队直接进决赛，双方都作战、无轮空；n=3 → 单队
+   * 半区的那支队轮空）。双败开关只影响败者组/总决赛，不影响胜者组挑战链首轮 → 同一口径。 */
+  function ladderByeTids(tids, cfg) {
+    cfg = cfg || {};
+    tids = tids || [];
+    var n = tids.length;
+    if (n < 2) return [];
+    var split = cfg.splitHalves === 1 || cfg.splitHalves === '1' || cfg.splitHalves === true;
+    if (!split) return tids.slice(0, Math.max(0, n - 2));
+    var halves = ladderSplitHalves(n);
+    var fight = {}, any = false;
+    [halves.h1, halves.h2].forEach(function (segs) {
+      if (segs.length < 2) return;
+      any = true;
+      fight[tids[segs[segs.length - 2]]] = 1;
+      fight[tids[segs[segs.length - 1]]] = 1;
+    });
+    if (!any) return []; // n=2：两半各 1 队 → 直接进决赛，双方都要作战
+    return tids.filter(function (tid) { return !fight[tid]; });
+  }
+
   /* ---------------- 分级挑战赛（种子自下而上逐级挑战） ----------------
    * 单败：比赛1 = 第n-1名 vs 第n名，其胜者挑战第n-2名……直到挑战第1名；
    *   n-1 场、每轮 1 场（round 0..n-2，stage='wb'），冠军 = 链顶胜者。
@@ -5613,6 +5637,7 @@ var FT = (function () {
     seriesInfo: seriesInfo,
     gfAxes: gfAxes, lfAxes: lfAxes, qfAxes: qfAxes, // 双轴读取（reset+让分，含旧键回退）
     genSingle: genSingle, genDouble: genDouble, genTriple: genTriple, genQuad: genQuad, genLadder: genLadder,
+    ladderByeTids: ladderByeTids, // 分级挑战赛轮空席位（首轮不作战的种子；供上游着色/标注共用）
     reseedRebuild: reseedRebuild, reseedRebuildCross: reseedRebuildCross, playinPlan: playinPlan, // 三赛制开关（agent-71）：reseed 钩子 + 入围计划（测试/集成用）
     buildExactMatches: buildExactMatches, EXACT_STAGES: EXACT_STAGES,
     CROSS_STAGES: CROSS_STAGES, CROSS_RANKS: CROSS_RANKS, CROSS_FLAG: CROSS_FLAG,
