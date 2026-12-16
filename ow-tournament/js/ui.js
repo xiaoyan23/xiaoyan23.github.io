@@ -882,7 +882,8 @@ var UI = (function () {
       '交叉淘汰赛两阶段全特性对拍同步：阶段二类型下拉新增四败淘汰（修正生成分发错落三败的关键缺陷）、配置行按单阶段逐项对齐（入围赛/每轮重排/lbSplit/三主体特权/分半区/决赛规则行五类型向量全等）、三败横线与全称在交叉侧生效、lb2 面板与重建按阶段二签位、阶段二接入时间轴回看（独立状态分桶与阶段一互不干扰）、局内设置按类型分档并加护栏、阶段二入围赛与每轮重排引擎钩子；阶段一确认与单阶段共用同一瑞士轮/特殊瑞士轮引擎（同剧本逐字节对拍证实）',
       '交叉淘汰数据侧修复：分组交叉的六档着色恒空（按第一阶段组内名次与阶段二淘汰序落位）、爆冷指数整块隐藏（出线队/未出线队双口径接入）、战报晋级淘汰分桶补阶段一未出线队（恒红淘汰）、冠军之路两段轮次混排串段（按阶段分段排序）',
       '额外权利改为双轴组合：总决赛、败者组决赛与四败三主体（挑战者决赛/败者组决赛/总决赛）各自可同时启用「reset（多一条生命）」与「起始额外大分」（0/1/2/3），行内新增「加赛场也让分」开关（默认开、可关）；reset 每阶段至多一次、仅负场更少位置更高的一方触发、低位方输即出局；分级挑战赛双败与交叉淘汰阶段二同键同步；三败总决赛 reset 按定稿改为定长两场（零败两条命/一败一条命，取代旧按剩余生命最多四场），其余赛型场数上限不变；旧单选键配置缺省推导、输出逐字节不变',
-      'reset 触发后的对阵图改画：总决赛类加赛场向右延伸新列、败者组决赛与挑战者决赛类同列向下延伸，加赛场名加「（reset）」后缀；连线三规则=向下（总决赛向右）线段表加赛、晋级线从加赛场出发、原比赛不再连晋级线（原场未分出晋级者）；未触发时现状样式逐字节不变，回看快照同规则'
+      'reset 触发后的对阵图改画：总决赛类加赛场向右延伸新列、败者组决赛与挑战者决赛类同列向下延伸，加赛场名加「（reset）」后缀；连线三规则=向下（总决赛向右）线段表加赛、晋级线从加赛场出发、原比赛不再连晋级线（原场未分出晋级者）；未触发时现状样式逐字节不变，回看快照同规则',
+      'reset 加赛场改为「触发后才显示」：首场未打或高位方直接赢下首场（未触发）时，加赛场的列头、对阵盒与（reset）标签都不出现在对阵图上，保持普通向右延长的对阵线；高位方输掉首场触发加赛后，才按三规则出现（回看快照与分组/交叉同一渲染路径）'
     ] },
     { v: 'Beta V1.0.23.212', date: '2026-12-13', items: [
       '小组赛「最终结果」列表三级排序（仅分组的循环/瑞士轮/特殊瑞士轮）：第一级=完整六档（局空>轮空>晋级>败者组晋级>附加赛>淘汰，与榜上颜色同源判定）、第二级=排名依据（胜场/积分）、第三级=同分规则链（复用 rankRows 引擎，修复 placements 硬编码忽略 rankBy/同分链）——同胜场按大分净胜逐位分出，附加赛区高分队绝不越晋级区',
@@ -7108,6 +7109,16 @@ var UI = (function () {
       .map(function (r) { return by[r]; });
   }
 
+  /* 加赛场（reset 续场）可见性（2026-12-16 用户定稿）：只在已触发后出现。
+   * 续场 = 系列赛续场（cond.prev：三败 lf/gf、四败挑战链）或双败/阶梯 gf2。
+   * 引擎在首场未打时把续场保持 pending；首场打完未触发 → skipped，触发 → ready。
+   * 故 pending 的续场不入图（列头/盒/连线都不出现），未触发时保持普通向右延长的对阵线；
+   * 已触发（ready/done）及回看快照仍按三规则渲染。 */
+  function isResetCont(m) {
+    return !!m && ((m.cond && m.cond.prev) || m.stage === 'gf2');
+  }
+  function isResetPending(m) { return isResetCont(m) && m.status === 'pending'; }
+
   /* 系列赛分组（2026-12-16 用户定稿渲染三规则）：按轮次分组后处理「加赛场续场」——
    *  - lf（败决）续场 → 并入源场组（同列 = 向下延伸）；
    *  - gf 类续场：源场是本框非续场末轮（双败/三败总决赛、四败 F3 总决赛）→ 独立新组
@@ -7119,6 +7130,7 @@ var UI = (function () {
     var vis = st.matches.filter(function (m) {
       if (m.stage !== stageName && !(stageName === 'gf' && m.stage === 'gf2')) return false;
       if (m.status === 'skipped' && !m.ee) return false;
+      if (isResetPending(m)) return false;
       if (isPassMatch(st, m)) return false;
       return inG ? inG(m) : true;
     });
@@ -7326,7 +7338,8 @@ var UI = (function () {
     var inG = function (m) { return gi == null ? m.group == null : m.group === gi; };
     var wb = roundsOf(st, 'wb', gi), lb = roundsOf(st, 'lb', gi);
     var gfs = st.matches.filter(function (m) {
-      return (m.stage === 'gf' || m.stage === 'gf2') && (m.status !== 'skipped' || m.ee) && inG(m);
+      return (m.stage === 'gf' || m.stage === 'gf2') && (m.status !== 'skipped' || m.ee) &&
+        !isResetPending(m) && inG(m);
     });
     var wbHeads = wb.map(function (ms, r) {
       return '<div class="brhead" data-r="' + r + '">' + esc(colLabel(st, 'wb', r, ms.length, wb.length)) + '</div>';
@@ -7403,7 +7416,7 @@ var UI = (function () {
     var wb = roundsOf(st, 'wb', gi), lb1 = roundsOf(st, 'lb1', gi),
       lb2 = roundsOf(st, 'lb2', gi), lb3 = roundsOf(st, 'lb3', gi);
     var gfs = st.matches.filter(function (m) {
-      return m.stage === 'gf' && (m.status !== 'skipped' || m.ee) && inG(m);
+      return m.stage === 'gf' && (m.status !== 'skipped' || m.ee) && !isResetPending(m) && inG(m);
     });
     function heads(rs, grp) {
       return rs.map(function (ms, r) {
@@ -7608,7 +7621,7 @@ var UI = (function () {
             if (xm.id === m.id) continue;
             var isCont = (xm.cond && xm.cond.prev === srcId) ||
               (xm.stage === 'gf2' && xm.s1 && xm.s1.fm === srcId);
-            if (isCont && (xm.status !== 'skipped' || xm.ee) &&
+            if (isCont && !isResetPending(xm) && (xm.status !== 'skipped' || xm.ee) &&
               wrap.querySelector('.mtch[data-mid="' + xm.id + '"]')) { cont = xm; break; }
           }
           if (!cont) break;
