@@ -1711,6 +1711,16 @@ var FT = (function () {
     if (changed) resolve(st.matches, st);
     return changed;
   }
+  /* 交叉淘汰·阶段二（单败）每轮重排种子：与 reseedRebuild 同口径 ——
+     只动阶段二 wb 场次（m.stage==='wb' 天然排除阶段一 rr/swiss/tiebreak），
+     签位序 = 出线池 crossP2.teamIds（交叉序，与生成时 seedOrder 同源） */
+  function reseedRebuildCross(st) {
+    if (!st || st.type !== 'crossover' || !reseedOn(st.config) || !st.matches) return false;
+    if (!crossHasP2(st) || crossP2(st).type !== 'single') return false;
+    var changed = reseedGroup(st, crossP2(st).teamIds, null);
+    if (changed) resolve(st.matches, st);
+    return changed;
+  }
   function teamIdsOf(st, gi) {
     return gi == null ? st.teamIds : (st.groups && st.groups[gi]) || null;
   }
@@ -3999,7 +4009,8 @@ var FT = (function () {
          已生成阶段二 → 按其真实签位与场次计算；尚未生成 → 按当前出线估算（crossField）
          做 dry-run，生成时由 genSingle/genDouble/genTriple 的 appendExact 按真实签位落地。 */
       var crA = (st.config && st.config.cross) || {};
-      var tyA = crA.elimType === 'double' || crA.elimType === 'triple' ? crA.elimType : 'single';
+      var tyA = crA.elimType === 'double' || crA.elimType === 'triple' ||
+        crA.elimType === 'quad' || crA.elimType === 'ladder' ? crA.elimType : 'single';
       var fieldA = crossHasP2(st) ? crossP2(st).teamIds : crossField(st);
       if (!fieldA || fieldA.length < 4) return res;
       var subA = {
@@ -5363,8 +5374,8 @@ var FT = (function () {
    * teamIds = 交叉序 field */
   function crossP2(st) {
     var cr = (st && st.config && st.config.cross) || {};
-    var ty = cr.elimType === 'double' || cr.elimType === 'triple' || cr.elimType === 'ladder'
-      ? cr.elimType : 'single';
+    var ty = cr.elimType === 'double' || cr.elimType === 'triple' ||
+      cr.elimType === 'quad' || cr.elimType === 'ladder' ? cr.elimType : 'single';
     var p = Object.assign({}, st);
     p.type = ty;
     p.config = Object.assign({}, st.config, { groups: 1 });
@@ -5515,7 +5526,7 @@ var FT = (function () {
     indexById: indexById, dependents: dependents, cascadeReset: cascadeReset,
     seriesInfo: seriesInfo,
     genSingle: genSingle, genDouble: genDouble, genTriple: genTriple, genQuad: genQuad, genLadder: genLadder,
-    reseedRebuild: reseedRebuild, playinPlan: playinPlan, // 三赛制开关（agent-71）：reseed 钩子 + 入围计划（测试/集成用）
+    reseedRebuild: reseedRebuild, reseedRebuildCross: reseedRebuildCross, playinPlan: playinPlan, // 三赛制开关（agent-71）：reseed 钩子 + 入围计划（测试/集成用）
     buildExactMatches: buildExactMatches, EXACT_STAGES: EXACT_STAGES,
     CROSS_STAGES: CROSS_STAGES, CROSS_RANKS: CROSS_RANKS, CROSS_FLAG: CROSS_FLAG,
     crossGate: crossGate, crossWant: crossWant, buildCrossMatches: buildCrossMatches,
