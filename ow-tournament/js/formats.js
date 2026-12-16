@@ -4908,6 +4908,27 @@ var FT = (function () {
     return a.seed - b.seed;
   }
 
+  /* 系列赛决胜场：从基础场沿 cond.prev 续场链走到实际分出胜负的那一场。
+   * 基础场未完 / 续场待打(ready/pending) → null（系列未决：不得提前给冠军或淘汰名次）；
+   * 续场 skipped → 上一场已决；续场 done → 继续沿链走（兼容旧版三败多场总决赛）。
+   * 四败 F1/F2/F3 的加赛与原场 round 相同，不能按 round 取「最后一场」——必须看续场链。 */
+  function seriesDecider(base, matches) {
+    if (!base || base.status !== 'done') return null;
+    var cur = base;
+    for (var guard = 0; guard < 16; guard++) {
+      var next = null;
+      for (var i = 0; i < matches.length; i++) {
+        var m = matches[i];
+        if (m.cond && m.cond.prev === cur.id) { next = m; break; }
+      }
+      if (!next) return cur.status === 'done' ? cur : null;
+      if (next.status === 'skipped') return cur.status === 'done' ? cur : null;
+      if (next.status === 'done') { cur = next; continue; }
+      return null; // ready / pending → 系列赛尚未分出
+    }
+    return null;
+  }
+
   function elimPlacements(stage) {
     var stat = {};
     stage.teamIds.forEach(function (tid, i) {
@@ -4954,11 +4975,14 @@ var FT = (function () {
         var l = loserOf(m);
         if (l && stat[l]) stat[l].time = m.round + 1;
       });
-      var lfLast = null;
-      stage.matches.forEach(function (m) { if (m.stage === 'lf' && m.status === 'done') lfLast = m; });
+      var lfBaseT = null, gfBaseT = null;
+      stage.matches.forEach(function (m) {
+        if (m.stage === 'lf' && m.round === 0) lfBaseT = m;
+        if (m.stage === 'gf' && m.round === 0) gfBaseT = m;
+      });
+      var lfLast = seriesDecider(lfBaseT, stage.matches);
       if (lfLast) { var l3 = loserOf(lfLast); if (l3 && stat[l3]) stat[l3].time = 100; }
-      var gfLast = null;
-      stage.matches.forEach(function (m) { if (m.stage === 'gf' && m.status === 'done') gfLast = m; });
+      var gfLast = seriesDecider(gfBaseT, stage.matches);
       if (gfLast) {
         var chT = winnerOf(gfLast), ruT = loserOf(gfLast);
         if (chT && stat[chT]) stat[chT].time = 10000;
@@ -4972,18 +4996,20 @@ var FT = (function () {
         if (l && stat[l]) stat[l].time = m.round + 1;
       });
       var qChain = [100, 200, 300]; // F1 负方 → F2 负方 → F3 负方（= 亚军）
-      var qLast = null;
+      /* 每个主体按整组系列赛判定：基础场(reset 开)或决胜加赛的负方才出局；
+       * 加赛待打时系列未决 → 不记任何出局/冠军时刻（防第一场胜者被提前封王）。 */
       stage.matches.forEach(function (m) {
-        if (m.stage !== 'gf' || m.status !== 'done') return;
-        var l = loserOf(m);
+        if (m.stage !== 'gf' || (m.cond && m.cond.prev)) return; // 只从各轮基础场起判
+        var dec = seriesDecider(m, stage.matches);
+        if (!dec) return;
+        var l = loserOf(dec);
         if (l && stat[l]) stat[l].time = qChain[m.round] != null ? qChain[m.round] : 400;
-        if (!qLast || m.round > qLast.round) qLast = m;
+        if (m.round === 2) {
+          var chQ = winnerOf(dec), ruQ = loserOf(dec);
+          if (chQ && stat[chQ]) stat[chQ].time = 10000;
+          if (ruQ && stat[ruQ]) stat[ruQ].time = 300;
+        }
       });
-      if (qLast) {
-        var chQ = winnerOf(qLast), ruQ = loserOf(qLast);
-        if (chQ && stat[chQ]) stat[chQ].time = 10000;
-        if (ruQ && stat[ruQ]) stat[ruQ].time = 300;
-      }
     } else { // double
       var gf1 = null, gf2 = null;
       stage.matches.forEach(function (m) {
