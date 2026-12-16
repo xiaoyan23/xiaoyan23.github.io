@@ -1799,6 +1799,63 @@ var FT = (function () {
     return (h === 1 || h === 2 || h === 3) ? h : 1;
   }
 
+  /* ---- 双轴读取（reset 轴 + 让分轴，用户定稿 2026-12-16）----
+   * 新键存在（gfReset / lfReset / qfNReset，0/1）→ 新口径：reset 轴直读，
+   *   让分轴 = 同名 Handicap 键 0..3（0=不启用、缺省/非法按 0）；
+   * 新键缺省 → 从旧键推导（向后兼容铁律，旧配置输出逐字节不变）：
+   *   旧 rule='life'|'reset' → reset=开 + 让分=0；'advantage' → reset=关 + 让分=旧
+   *   Handicap（缺省/非法=1）；'single'|'none' → 双关。
+   * 加赛场也让分开关 *HandicapSeries（0/1，缺省=1 开，每主体独立）：仅在「reset 开 +
+   *   让分开」的组合场景有作用面 —— 旧 advantage 无加赛场、旧 life/reset 无让分，
+   *   故旧键回退输出逐字节不受该开关影响（lead 追加A 论证）。
+   * fresh = 新键是否显式存在（三败 GF 据此分流：缺省=旧生命系列逐字节、显式新键=
+   *   定长两场恰一次 reset —— 语义分叉已在工单回报中向 lead 标注）。 */
+  function axReset(v) { return (v === 0 || v === 1 || v === true || v === false) ? (v === 1 || v === true ? 1 : 0) : -1; }
+  function axHcap(v) { var h = parseInt(v, 10); return (h >= 0 && h <= 3) ? h : -1; } // -1 = 缺省/非法
+  function axHs(v) { return (v === 0 || v === false) ? 0 : 1; } // 缺省/非法 = 开（默认生效）
+  function gfAxes(cfg) {
+    cfg = cfg || {};
+    var r = axReset(cfg.gfReset);
+    if (r >= 0) {
+      var gh = axHcap(cfg.gfHandicap);
+      return { reset: r, hs: axHs(cfg.gfHandicapSeries), h: gh >= 0 ? gh : 0, fresh: 1 };
+    }
+    var rule = gfRuleOf(cfg);
+    if (rule === 'advantage') {
+      var g = parseInt(cfg.gfHandicap, 10);
+      return { reset: 0, hs: 1, h: (g === 1 || g === 2 || g === 3) ? g : 1, fresh: 0 };
+    }
+    if (rule === 'single') return { reset: 0, hs: 1, h: 0, fresh: 0 };
+    return { reset: 1, hs: 1, h: 0, fresh: 0 }; // 'reset'（含 grandReset/gfMode 旧字段回退）
+  }
+  function lfAxes(cfg) {
+    cfg = cfg || {};
+    var r = axReset(cfg.lfReset);
+    if (r >= 0) {
+      var lh = axHcap(cfg.lfHandicap);
+      return { reset: r, hs: axHs(cfg.lfHandicapSeries), h: lh >= 0 ? lh : 0, fresh: 1 };
+    }
+    var rule = lfRuleOf(cfg);
+    if (rule === 'advantage') {
+      var l = parseInt(cfg.lfHandicap, 10);
+      return { reset: 0, hs: 1, h: (l === 1 || l === 2 || l === 3) ? l : 1, fresh: 0 };
+    }
+    if (rule === 'single') return { reset: 0, hs: 1, h: 0, fresh: 0 };
+    return { reset: 1, hs: 1, h: 0, fresh: 0 }; // 'life'（缺省默认）
+  }
+  function qfAxes(cfg, n) {
+    cfg = cfg || {};
+    var r = axReset(cfg['qf' + n + 'Reset']);
+    if (r >= 0) {
+      var qh = axHcap(cfg['qf' + n + 'Handicap']);
+      return { reset: r, hs: axHs(cfg['qf' + n + 'HandicapSeries']), h: qh >= 0 ? qh : 0, fresh: 1 };
+    }
+    var rule = qfRuleOf(cfg, n);
+    if (rule === 'advantage') return { reset: 0, hs: 1, h: qfHandicapOf(cfg, n), fresh: 0 };
+    if (rule === 'life') return { reset: 1, hs: 1, h: 0, fresh: 0 };
+    return { reset: 0, hs: 1, h: 0, fresh: 0 }; // 'none'（缺省）
+  }
+
   /* ---------------- 双败淘汰 ----------------
    * 胜者组 k 轮；败者组 2(k-1) 轮（奇数轮=败者互打，偶数轮=接败者组掉落） */
   function genDouble(tids, cfg) {
@@ -1838,16 +1895,17 @@ var FT = (function () {
       s2: side(null, (lbFinal || wbFinal).id, lbFinal ? 'w' : 'l')
     });
     matches.push(gf1);
-    var gfRule = gfRuleOf(cfg);
-    if (gfRule === 'advantage') {
-      // 让分可选化（默认1，旧赛事不变）：cfg.gfHandicap 由 UI 下拉写入
-      gf1.handicap = (parseInt(cfg.gfHandicap, 10) >= 1) ? parseInt(cfg.gfHandicap, 10) : 1;
-    } else if (gfRule === 'reset') {
-      matches.push(mkMatch({
+    var gfA = gfAxes(cfg); // 双轴（2026-12-16）：reset 轴 + 让分轴独立叠加，旧键回退逐字节不变
+    if (gfA.h >= 1) gf1.handicap = gfA.h; // 让分落第 1 侧（擂主 = 胜者组冠军），既有 m.handicap 录分通路
+    if (gfA.reset) {
+      var gf2m = mkMatch({
         round: 1, stage: 'gf2',
         s1: side(null, gf1.id, 'l'), s2: side(null, gf1.id, 'w'),
         cond: { mustWinSide: 2 } // 败者组冠军赢下首场才加赛
-      }));
+      });
+      // 加赛场也让分（gfHandicapSeries 缺省=开）：gf2 的 s1 = gf1 负方 = 擂主（胜者组冠军），同让分起步
+      if (gfA.h >= 1 && gfA.hs) gf2m.handicap = gfA.h;
+      matches.push(gf2m);
     }
     resolve(matches, null);
     appendExact('double', tids, cfg, matches);
@@ -1903,16 +1961,16 @@ var FT = (function () {
       s2: side(null, (lbTop || top).id, lbTop ? 'w' : 'l')
     });
     matches.push(gf1);
-    var gfRule = gfRuleOf(cfg); // 与 genDouble 同款消费（reset=默认逐字节不变）
-    if (gfRule === 'advantage') {
-      // 让分可选化（默认1，旧赛事不变）：cfg.gfHandicap 由 UI 下拉写入 —— genDouble 同口径
-      gf1.handicap = (parseInt(cfg.gfHandicap, 10) >= 1) ? parseInt(cfg.gfHandicap, 10) : 1;
-    } else if (gfRule === 'reset') {
-      matches.push(mkMatch({
+    var gfA = gfAxes(cfg); // 双轴同 genDouble（reset=默认逐字节不变、让分独立叠加）
+    if (gfA.h >= 1) gf1.handicap = gfA.h;
+    if (gfA.reset) {
+      var gf2m = mkMatch({
         round: 2 * n - 2, stage: 'gf2',
         s1: side(null, gf1.id, 'l'), s2: side(null, gf1.id, 'w'),
         cond: { mustWinSide: 2 } // 败者组冠军（gf1 第2侧）赢下首场才加赛
-      }));
+      });
+      if (gfA.h >= 1 && gfA.hs) gf2m.handicap = gfA.h; // 加赛场也让分（缺省开）：s1 = 擂主
+      matches.push(gf2m);
     }
     resolve(matches, null);
     appendExact('ladder', tids, cfg, matches);
@@ -2018,15 +2076,16 @@ var FT = (function () {
 
     var gf1 = mkMatch({ round: lbRound, stage: 'gf', s1: side(null, wbFinal.id, 'w'), s2: lbChamp });
     matches.push(gf1);
-    var gfRule = gfRuleOf(cfg);
-    if (gfRule === 'advantage') {
-      gf1.handicap = (parseInt(cfg.gfHandicap, 10) >= 1) ? parseInt(cfg.gfHandicap, 10) : 1;
-    } else if (gfRule === 'reset') {
-      matches.push(mkMatch({
+    var gfA = gfAxes(cfg); // 双轴同 genDouble（分半区阶梯）
+    if (gfA.h >= 1) gf1.handicap = gfA.h;
+    if (gfA.reset) {
+      var gf2m = mkMatch({
         round: lbRound + 1, stage: 'gf2',
         s1: side(null, gf1.id, 'l'), s2: side(null, gf1.id, 'w'),
         cond: { mustWinSide: 2 }
-      }));
+      });
+      if (gfA.h >= 1 && gfA.hs) gf2m.handicap = gfA.h; // 加赛场也让分（缺省开）
+      matches.push(gf2m);
     }
     var lbRoundsSeen = {};
     for (var li = 0; li < matches.length; li++) if (matches[li].stage === 'lb') lbRoundsSeen[matches[li].round] = 1;
@@ -2522,48 +2581,47 @@ var FT = (function () {
 
     // 败者组决赛（系列赛）：一败组冠军（1负） vs 二败组冠军（2负）—— 默认让命口径；
     // lfRuleOf：'life'（默认，两场制逐字节同旧）| 'single' 只打一场 | 'advantage' 一场 + 让分
-    var lfRule = lfRuleOf(cfg);
+    var lfA = lfAxes(cfg); // 双轴（2026-12-16）：reset 轴（让命系列=定长两场）+ 让分轴独立叠加
     var lf1 = mkMatch({
       round: 0, stage: 'lf', series: 'lf',
       s1: side(null, lb1Final.id, 'w'), s2: lb2Champ
     });
     out.push(lf1);
-    if (lfRule === 'life') {
-      out.push(mkMatch({
+    if (lfA.h >= 1) lf1.handicap = lfA.h; // 让分落第 1 侧（一败组冠军 = 擂主/高位方）
+    if (lfA.reset) {
+      var lf2m = mkMatch({
         round: 1, stage: 'lf', series: 'lf',
         s1: side(null, lf1.id, 'a'), s2: side(null, lf1.id, 'b'),
         cond: { series: 'lf', prev: lf1.id }
-      }));
-    } else if (lfRule === 'advantage') {
-      // 让分可选化（默认 1，旧赛事不变）：cfg.lfHandicap 由 UI 下拉写入 —— 与 gfHandicap 同交互
-      var lh = parseInt(cfg.lfHandicap, 10);
-      lf1.handicap = (lh === 1 || lh === 2 || lh === 3) ? lh : 1;
+      });
+      if (lfA.h >= 1 && lfA.hs) lf2m.handicap = lfA.h; // 加赛场也让分（缺省开）：s1 = a = 擂主
+      out.push(lf2m);
     }
 
     // 总决赛
     var gf1 = mkMatch({
       round: 0, stage: 'gf',
       // 'life'：等 lf 系列赛分出（needA=1/needB=2）；单场两模式：lf1 胜者直接晋级
-      s1: side(null, wbFinal.id, 'w'), s2: side(null, lf1.id, lfRule === 'life' ? 'seriesW' : 'w')
+      s1: side(null, wbFinal.id, 'w'), s2: side(null, lf1.id, lfA.reset ? 'seriesW' : 'w')
     });
     out.push(gf1);
     // 是否抵消重赛数（三败 GF 开关，仅打标不改默认行为）：双方重赛机会各减1、下限0
     if (Number(cfg.gfCancelReset) === 1) gf1.gfCancel = 1;
-    var gfRule = gfRuleOf(cfg);
-    if (gfRule === 'advantage') {
-      // 让分可选化（默认 1，旧赛事不变）：cfg.gfHandicap 由 UI 下拉写入 —— 三败同口径
-      gf1.handicap = (parseInt(cfg.gfHandicap, 10) >= 1) ? parseInt(cfg.gfHandicap, 10) : 1;
-    } else if (gfRule === 'reset') {
+    var gfA = gfAxes(cfg);
+    /* 双轴（用户定稿 2026-12-16，lead 裁决 B）：reset=定长两场 needA=1/needB=2，
+     * 取代旧「按剩余生命最多 4 场、可 reset 两次」—— 高位方（胜者组冠军，0 负）唯一
+     * 一次 reset（输第 1 场 → 加赛场，再输出局）；低位方（败决胜者）任何一场输即出局。 */
+    if (gfA.h >= 1) gf1.handicap = gfA.h; // 让分落第 1 侧（擂主 = 胜者组冠军）
+    if (gfA.reset) {
       gf1.series = 'gf';
-      var prev = gf1;
-      for (var g = 2; g <= 4; g++) {
-        var gm = mkMatch({
-          round: g - 1, stage: 'gf', series: 'gf',
-          s1: side(null, gf1.id, 'a'), s2: side(null, gf1.id, 'b'),
-          cond: { series: 'gf', prev: prev.id }
-        });
-        out.push(gm); prev = gm;
-      }
+      gf1.quadLife = 1; // seriesInfo 定长口径：擂主 1 胜 / 挑战者 2 胜（复用四败链同款判定）
+      var gm = mkMatch({
+        round: 1, stage: 'gf', series: 'gf',
+        s1: side(null, gf1.id, 'a'), s2: side(null, gf1.id, 'b'),
+        cond: { series: 'gf', prev: gf1.id }
+      });
+      if (gfA.h >= 1 && gfA.hs) gm.handicap = gfA.h; // 加赛场也让分（缺省开）：s1 = a = 擂主
+      out.push(gm);
     }
     return out;
   }
@@ -2724,20 +2782,22 @@ var FT = (function () {
     var lb1Final = lb1Rounds[lb1Rounds.length - 1][0];
     var wbFinal = wbRounds[wbRounds.length - 1][0];
     function qfApply(m, n) {
-      var rule = qfRuleOf(cfg, n);
-      if (rule === 'advantage') m.handicap = qfHandicapOf(cfg, n);
-      else if (rule === 'life') {
+      var ax = qfAxes(cfg, n); // 双轴（2026-12-16）：reset + 让分独立叠加，旧键回退逐字节不变
+      if (ax.h >= 1) m.handicap = ax.h; // 让分落第 1 侧（擂主/高位方）
+      if (ax.reset) {
         m.series = 'qf' + n;
         m.quadLife = 1; // seriesInfo 定长口径：擂主 1 胜 / 挑战者 2 胜
-        out.push(mkMatch({
+        var ex = mkMatch({
           round: m.round, stage: 'gf', series: 'qf' + n,
           s1: side(null, m.id, 'a'), s2: side(null, m.id, 'b'),
           cond: { series: 'qf' + n, prev: m.id }
-        }));
+        });
+        if (ax.h >= 1 && ax.hs) ex.handicap = ax.h; // 加赛场也让分（缺省开）：s1 = a = 擂主
+        out.push(ex);
       }
     }
     function qfNext(prev, n) { // 本场带「多一条生命」→ 下游等系列赛分出（seriesW），否则胜者直通
-      return qfRuleOf(cfg, n) === 'life' ? side(null, prev.id, 'seriesW') : side(null, prev.id, 'w');
+      return qfAxes(cfg, n).reset ? side(null, prev.id, 'seriesW') : side(null, prev.id, 'w');
     }
     var f1 = mkMatch({
       round: 0, stage: 'gf',
@@ -5525,6 +5585,7 @@ var FT = (function () {
     winnerOf: winnerOf, loserOf: loserOf, drawPtsOf: drawPtsOf, resolve: resolve,
     indexById: indexById, dependents: dependents, cascadeReset: cascadeReset,
     seriesInfo: seriesInfo,
+    gfAxes: gfAxes, lfAxes: lfAxes, qfAxes: qfAxes, // 双轴读取（reset+让分，含旧键回退）
     genSingle: genSingle, genDouble: genDouble, genTriple: genTriple, genQuad: genQuad, genLadder: genLadder,
     reseedRebuild: reseedRebuild, reseedRebuildCross: reseedRebuildCross, playinPlan: playinPlan, // 三赛制开关（agent-71）：reseed 钩子 + 入围计划（测试/集成用）
     buildExactMatches: buildExactMatches, EXACT_STAGES: EXACT_STAGES,
