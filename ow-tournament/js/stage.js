@@ -1864,19 +1864,20 @@ var Stage = (function () {
     if (mode === 'single') {
       st.matches = st.matches.filter(function (m) { return m.stage !== 'gf' || m.round === 0; });
       gf1.series = null;
+      gf1.quadLife = 0;
     } else {
       gf1.series = 'gf';
+      gf1.quadLife = 1; // 定长两场（用户定稿2026-12-16）：擂主 1 胜 / 挑战者 2 胜，取代旧「最多4场」
       var hasExtra = st.matches.some(function (m) { return m.stage === 'gf' && m.round > 0; });
       if (!hasExtra) {
-        var prev = gf1;
-        for (var g = 2; g <= 4; g++) {
-          var gm = FT.mkMatch({
-            round: g - 1, stage: 'gf', series: 'gf',
-            s1: FT.side(null, gf1.id, 'a'), s2: FT.side(null, gf1.id, 'b'),
-            cond: { series: 'gf', prev: prev.id }
-          });
-          st.matches.push(gm); prev = gm;
-        }
+        var axG = FT.gfAxes(st.config);
+        var gm = FT.mkMatch({
+          round: 1, stage: 'gf', series: 'gf',
+          s1: FT.side(null, gf1.id, 'a'), s2: FT.side(null, gf1.id, 'b'),
+          cond: { series: 'gf', prev: gf1.id }
+        });
+        if (axG.h >= 1 && axG.hs) gm.handicap = axG.h; // 加赛场也让分（缺省开）：s1 = a = 擂主
+        st.matches.push(gm);
       }
     }
     FT.resolve(st.matches, st);
