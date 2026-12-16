@@ -884,7 +884,8 @@ var UI = (function () {
       '额外权利改为双轴组合：总决赛、败者组决赛与四败三主体（挑战者决赛/败者组决赛/总决赛）各自可同时启用「reset（多一条生命）」与「起始额外大分」（0/1/2/3），行内新增「加赛场也让分」开关（默认开、可关）；reset 每阶段至多一次、仅负场更少位置更高的一方触发、低位方输即出局；分级挑战赛双败与交叉淘汰阶段二同键同步；三败总决赛 reset 按定稿改为定长两场（零败两条命/一败一条命，取代旧按剩余生命最多四场），其余赛型场数上限不变；旧单选键配置缺省推导、输出逐字节不变',
       'reset 触发后的对阵图改画：总决赛类加赛场向右延伸新列、败者组决赛与挑战者决赛类同列向下延伸，加赛场名加「（reset）」后缀；连线三规则=向下（总决赛向右）线段表加赛、晋级线从加赛场出发、原比赛不再连晋级线（原场未分出晋级者）；未触发时现状样式逐字节不变，回看快照同规则',
       'reset 加赛场改为「触发后才显示」：首场未打或高位方直接赢下首场（未触发）时，加赛场的列头、对阵盒与（reset）标签都不出现在对阵图上，保持普通向右延长的对阵线；高位方输掉首场触发加赛后，才按三规则出现（回看快照与分组/交叉同一渲染路径）',
-      '修复总决赛触发 reset 后冠亚军名次颠倒：四败终局名次误按轮次取「最后一场已完赛」总决赛，加赛与原场同轮被取成首场，导致首场胜者（最终亚军）排第1、加赛夺冠者排第2；现沿续场链定位整组系列赛的真正决胜场，未决出加赛结果前不提前封王/淘汰，三败总决赛与败者组决赛同步改用同一判定（双败 gf2、单败、分级挑战双败回归验证通过），阶段名次/最终结果/总榜/生涯与积分榜同源修正'
+      '修复总决赛触发 reset 后冠亚军名次颠倒：四败终局名次误按轮次取「最后一场已完赛」总决赛，加赛与原场同轮被取成首场，导致首场胜者（最终亚军）排第1、加赛夺冠者排第2；现沿续场链定位整组系列赛的真正决胜场，未决出加赛结果前不提前封王/淘汰，三败总决赛与败者组决赛同步改用同一判定（双败 gf2、单败、分级挑战双败回归验证通过），阶段名次/最终结果/总榜/生涯与积分榜同源修正',
+      '分级挑战赛轮空口径接入渲染：首轮只有最底两名交手，其余种子首轮不作战均算轮空（4队阶梯=第1、2名轮空蓝、第3、4名晋级绿；8队=前6轮空）；开启分半区按每个半区各自除最底两名外轮空（7队分半轮空位=1/2/4不连续）；上游多小组按实际喂入种子序判定（如两组各前4→阶梯8队时每组第1~3轮空、第4打首轮），阶梯自身分组各组独立判定；上游榜单/最终结果轮空蓝与轮空线、进行中锁定（位置集合精确判定）、阶梯对阵图等待席「轮空」标同步生效，引擎新增 FT.ladderByeTids 口径查询，挑战链生成结构零改动'
     ] },
     { v: 'Beta V1.0.23.212', date: '2026-12-13', items: [
       '小组赛「最终结果」列表三级排序（仅分组的循环/瑞士轮/特殊瑞士轮）：第一级=完整六档（局空>轮空>晋级>败者组晋级>附加赛>淘汰，与榜上颜色同源判定）、第二级=排名依据（胜场/积分）、第三级=同分规则链（复用 rankRows 引擎，修复 placements 硬编码忽略 rankBy/同分链）——同胜场按大分净胜逐位分出，附加赛区高分队绝不越晋级区',
@@ -5864,7 +5865,7 @@ var UI = (function () {
      topN/all 无条目语义，收紧会破坏既有轮空口径）。 */
   function byeFromCand(t, st, sB) {
     if (!sB || sB.kind === 'playin') return null;
-    if (sB.type !== 'single' && sB.type !== 'double' && sB.type !== 'triple' && sB.type !== 'quad' && sB.type !== 'crossover') return null;
+    if (sB.type !== 'single' && sB.type !== 'double' && sB.type !== 'triple' && sB.type !== 'quad' && sB.type !== 'crossover' && sB.type !== 'ladder') return null;
     if (!srcNamesStage(sB, st)) return null;
     try { return calcBye(t, st, sB) || null; } catch (eC) { return null; }
   }
@@ -5885,6 +5886,78 @@ var UI = (function () {
      为消费方复用同一套现场解析/估算 —— 纯渲染接线，引擎键与配置零改动。 */
   function calcBye(t, st, consumer) {
     var bye = null;
+    /* 分级挑战赛（含交叉淘汰第二阶段选分级挑战）：轮空不是签位空槽，而是「首轮不作战的种子」——
+     * 非分半：只有最底两名打首轮，其余全部轮空；分半区：每个半区各自除最底两名外都轮空；
+     * 挑战赛自身分组（config.groups>1）时各组独立判定；上游多小组时按实际喂入顺序（每组前K交错）落位。
+     * 这里只产出上游榜单着色的受惠名单/落位，不改挑战链生成结构（引擎本就只让最底两名先打）。 */
+    var cType = consumer && consumer.type;
+    var ladderConsumer = !!consumer && (cType === 'ladder' ||
+      (cType === 'crossover' && ((((consumer.config || {}).cross) || {}).elimType) === 'ladder'));
+    if (ladderConsumer) {
+      var lTeams = [];
+      try {
+        lTeams = cType === 'crossover' ? (crossPhase2Pool(consumer) || [])
+          : (Stage.previewSrc(t, consumer) || (consumer.teamIds || []).slice());
+      } catch (eL) { lTeams = (consumer.teamIds || []).slice(); }
+      if (!lTeams.length) lTeams = (consumer.teamIds || []).slice();
+      var nL = lTeams.length;
+      if (nL < 2) return null;
+      var lCfg = consumer.config || {};
+      var lG = 1;
+      if (cType === 'ladder') {
+        lG = UT.clamp(parseInt(lCfg.groups, 10) || 1, 1, 16);
+        lG = Math.min(lG, Math.max(1, Math.floor(nL / 2)));
+      }
+      var lMap = {}, lRecips = [];
+      for (var giL = 0; giL < lG; giL++) {
+        var subL = [];
+        for (var ixL = giL; ixL < nL; ixL += lG) subL.push(lTeams[ixL]); // 与 Stage.start autoGroups 同款轮转分组
+        var byL = [];
+        try { byL = FT.ladderByeTids(subL, lCfg) || []; } catch (eLB) { byL = []; }
+        for (var biL = 0; biL < byL.length; biL++) {
+          if (!lMap[byL[biL]]) { lMap[byL[biL]] = 1; lRecips.push(byL[biL]); }
+        }
+      }
+      if (!lRecips.length) return null;
+      /* 轮空落位（进行中「最坏仍锁定轮空」判定用）：总名次（单池/分组整体前N）与
+       * 组内名次（分组每组前N）各存一份。分半时轮空位可能不连续（如 7 队分半=1/2/4），
+       * 故用位置集合而非单一阈值。 */
+      var lPos = {}, lPosG = {};
+      var stGrpL = isGroupedStage(st);
+      try {
+        var plL = FT.placements(st) || [];
+        for (var piL = 0; piL < plL.length; piL++) if (lMap[plL[piL]]) lPos[piL + 1] = true;
+        if (stGrpL) {
+          var lRowsG = FT.groupRows(st) || [];
+          for (var riL = 0; riL < lRecips.length; riL++) {
+            var tidRL = lRecips[riL], gSelL = -1;
+            for (var gRL = 0; gRL < (st.groups || []).length; gRL++) {
+              if ((st.groups[gRL] || []).indexOf(tidRL) >= 0) { gSelL = gRL; break; }
+            }
+            if (gSelL < 0) continue;
+            var rowL = lRowsG[gSelL] || [];
+            for (var rkL = 0; rkL < rowL.length; rkL++) {
+              if (rowL[rkL] && rowL[rkL].tid === tidRL) {
+                (lPosG[gSelL] = lPosG[gSelL] || {})[rkL + 1] = true;
+                break;
+              }
+            }
+          }
+        }
+      } catch (eLP) { /* 位置表只用于锁定色优化；失败回退 k */ }
+      var kL = lRecips.length;
+      if (stGrpL) {
+        kL = 0;
+        (st.groups || []).forEach(function (gL) {
+          var cntL = 0;
+          lRecips.forEach(function (tidKL) { if (gL.indexOf(tidKL) >= 0) cntL++; });
+          if (cntL > kL) kL = cntL;
+        });
+      }
+      return { k: kL, lbStart: false, perGroup: false, ladder: true, mode: 'auto', teams: [],
+        recipients: lRecips, positions: lPos, positionsByGroup: lPosG,
+        applied: !!(consumer.teamIds && consumer.teamIds.length) };
+    }
     if (consumer && (consumer.type === 'single' || consumer.type === 'double' ||
       consumer.type === 'triple' || consumer.type === 'quad' || consumer.type === 'crossover')) {
       // 按来源估算名额（V1.0.0.52）：下阶段未应用也能算出轮空/败者组开局 → 提前锁定在进行中即可渲染；
@@ -6041,7 +6114,11 @@ var UI = (function () {
       }
       if (tset && tset[tid] && !(nextTid && tset[nextTid])) f.q = true;
     }
-    if (isGroupedStage(st) && qi.bye && qi.bye.recipients && qi.bye.k > 0 && !qi.bye.lbStart) {
+    if (qi.bye && qi.bye.ladder) {
+      /* 分级挑战赛轮空：受惠名单即「首轮不作战的种子」。轮空线画在该组最后一名受惠者之后；
+         分半时轮空位可不连续（如 7 队分半=1/2/4），受惠→非受惠的每个边界各画一条。 */
+      if (byeRecipientOn(qi, tid) && !byeRecipientOn(qi, nextTid)) f.b = true;
+    } else if (isGroupedStage(st) && qi.bye && qi.bye.recipients && qi.bye.k > 0 && !qi.bye.lbStart) {
       /* 分组来源：轮空虚线按「组内受惠数」画在最后一行受惠之后（该组前 N 名在整体轮空接收名单
          → N = 组内受惠数；估算口径，不依赖消费方是否已应用）。与晋级绿线各自独立，同行可带两旗。
          修：旧版走 byeLineOn 的 gi<b.k 恒画组内第 0 行，且 applied 闸门在消费方草稿时整条不画。 */
@@ -6108,7 +6185,17 @@ var UI = (function () {
     var hasBye = !!(qi.bye && !qi.bye.lbStart);
     var byeRec = hasBye && byeRecipientOn(qi, tid);
     // ① 轮空（蓝）：最坏仍在受惠带（worst ≤ k）且在受惠名单；分组须先钉死组内晋级（worst ≤ K）
-    if (hasBye && byeRec && bLk.worstRank <= qi.bye.k &&
+    //   分级挑战赛：按轮空位置集合精确判定（最坏可能名次区间全部落在轮空位才算锁定；分半可不连续）
+    if (hasBye && byeRec && qi.bye.ladder) {
+      var posLk = useAll ? qi.bye.positions : (isGroupedStage(st) ? (qi.bye.positionsByGroup || {})[gi] : qi.bye.positions);
+      var allIn = !!posLk;
+      if (posLk) {
+        for (var prL = bLk.bestRank; prL <= bLk.worstRank; prL++) if (!posLk[prL]) { allIn = false; break; }
+      }
+      if (allIn && (!(isGroupedStage(st) && bLk === lk) || K == null || lk.worstRank <= K)) return 'ql-bye';
+      if (!allIn && !posLk && bLk.worstRank <= qi.bye.k &&
+        (!(isGroupedStage(st) && bLk === lk) || K == null || lk.worstRank <= K)) return 'ql-bye';
+    } else if (hasBye && byeRec && bLk.worstRank <= qi.bye.k &&
       (!(isGroupedStage(st) && bLk === lk) || K == null || lk.worstRank <= K)) return 'ql-bye';
     // ② 败者组开局受惠者 → 黄绿（层级高于绿）：最坏仍晋级（≤出线数）或最好已跌出胜者组容量
     if (qi.bye && qi.bye.lbStart && byeRecipientOn(qi, tid)) {
@@ -7224,6 +7311,14 @@ var UI = (function () {
     }
     return false;
   }
+  /* 分级挑战赛轮空席位：首轮不作战、直接坐在后续轮次等待的种子（T1/T2…）。
+   * 与上游榜单轮空受惠名单同源（FT.ladderByeTids）；仅预览/未开赛时加「轮空」标。 */
+  function ladderByeSeat(st, m, sd) {
+    if (!st || st.type !== 'ladder' || !m || m.stage !== 'wb' || !sd || !sd.tid) return false;
+    var ids = st.teamIds || [];
+    if (isGroupedStage(st) && m.group != null && st.groups && st.groups[m.group]) ids = st.groups[m.group];
+    try { return (FT.ladderByeTids(ids, st.config || {}) || []).indexOf(sd.tid) >= 0; } catch (e) { return false; }
+  }
   /* 轮空标记只在预览与未开赛时显示；开赛后恢复现状 */
   function seatMarkOn(st) {
     return previewOrg != null ||
@@ -7239,7 +7334,7 @@ var UI = (function () {
       var mk = seatMarkOn(st);
       function pendHalf(which) {
         var sd = which === 1 ? m.s1 : m.s2;
-        var seat = mk && byeSeatOf(st, sd);
+        var seat = mk && (byeSeatOf(st, sd) || ladderByeSeat(st, m, sd));
         /* 波次签位轮空标注（「轮空来源」）：轮空队首场 = WB 第2轮轮空场，两侧已知的 ready 场
          * 由 halfHTML 标注；波次轮空场（轮空×R1胜者）开赛前是 pending，走本分支——同标「轮空」。
          * 仅预览/未开赛显示（mk），lbStart（引擎不走波次，byeTids 可能残留）不标。 */
@@ -7300,7 +7395,7 @@ var UI = (function () {
       ? '<span class="dim" title="' + handiWho(st, m) + '大分 1:0 起步（比分已含让 1）">+1</span>' : '';
     var right = '<span class="sc' + scCls + '">' + (sc === null || sc === undefined ? '' : sc) + '</span>' + handi;
     // 轮空席位（种子直接坐在下一轮）：预览与未开赛时白字 +「轮空」标；开赛后恢复现状（V0.30.1）
-    var seatMark = seatMarkOn(st) && byeSeatOf(st, side);
+    var seatMark = seatMarkOn(st) && (byeSeatOf(st, side) || ladderByeSeat(st, m, side));
     var cls = 'mh' + w + (seatMark ? ' bye-seat' : '');
     var byetag = seatMark ? '<span class="byetag">轮空</span>' : '';
     // 波次签位轮空标注（配置了「轮空来源」）：轮空队首场 = WB 第2轮轮空场，同样标「轮空」
