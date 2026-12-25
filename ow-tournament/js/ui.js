@@ -10,7 +10,7 @@ var UI = (function () {
   var scoreDraft = null; // 比分录入弹窗：{mid, tab:'raw'|'maps', a, b, rawA, rawB, maps:[[str,str]...]}
   /* 全局界面偏好（独立 localStorage 键；每个页面右上角「⚙ 设置」统一入口） */
   var UIKEY = 'ow-tournament-ui-v1';
-  var uiPrefs = { cols: 3, standCols: 2, wide: 0, winColor: 1, loseColor: 1, loseAlpha: 38, scoreSize: 100, fastScore: 0, srcOrd: 'group' };
+  var uiPrefs = { cols: 3, standCols: 2, wide: 0, winColor: 1, loseColor: 1, loseAlpha: 38, scoreSize: 100, scoreLayout: 'horizontal', fastScore: 0, srcOrd: 'group' };
   function loadUiPrefs() {
     var o = null;
     try {
@@ -42,6 +42,7 @@ var UI = (function () {
     if (isNaN(uiPrefs.loseAlpha) || uiPrefs.loseAlpha < 10 || uiPrefs.loseAlpha > 100) uiPrefs.loseAlpha = 38;
     uiPrefs.scoreSize = Number(uiPrefs.scoreSize);
     if (isNaN(uiPrefs.scoreSize) || uiPrefs.scoreSize < 100 || uiPrefs.scoreSize > 220) uiPrefs.scoreSize = 100; // 比分弹窗大小 %（V1.0.0.52）
+    uiPrefs.scoreLayout = uiPrefs.scoreLayout === 'vertical' ? 'vertical' : 'horizontal'; // 报告分数排版：横向（队伍成行，默认）/ 竖向（每组一排行）
     uiPrefs.fastScore = uiPrefs.fastScore === 1 || uiPrefs.fastScore === true ? 1 : 0; // 快速录分开关（V1.0.3.72）
     // 「应用来源」写入次序开关（V1.0.23.212 需求A）：group=小组顺序（默认/现状）· rank=排行榜顺序
     uiPrefs.srcOrd = uiPrefs.srcOrd === 'rank' ? 'rank' : 'group';
@@ -102,6 +103,10 @@ var UI = (function () {
       row('比分弹窗大小', '<input type="range" min="100" max="220" step="10" value="' + (uiPrefs.scoreSize || 100) + '" data-uifld="scoreSize" ' +
       'style="width:220px;vertical-align:middle"> <b class="uival">' + (uiPrefs.scoreSize || 100) + '</b>' +
       '<span class="hint-inline">录入比分弹窗宽度百分比：100 = 默认 460px → 220 = 大屏宽幅（每盘明细更多组一屏看全）</span>') +
+      row('报告分数样式', '<select class="sel" data-uifld="scoreLayout">' +
+      '<option value="horizontal"' + (uiPrefs.scoreLayout !== 'vertical' ? ' selected' : '') + '>横向（队伍成行，传统表格）</option>' +
+      '<option value="vertical"' + (uiPrefs.scoreLayout === 'vertical' ? ' selected' : '') + '>竖向（每组一排行，从上到下）</option></select>' +
+      '<span class="hint-inline">只影响录分弹窗的显示与快速录分顺序（Tab / 方向键），不改队伍方位、数据绑定与提交</span>') +
       row('快速录分', '<label class="ck"><input type="checkbox" data-uifld="fastScore"' +
       (uiPrefs.fastScore ? ' checked' : '') + '> 录完一场自动打开下一场</label>' +
       '<span class="hint-inline">按赛程顺序弹出同阶段下一场可录比赛；关闭则每次手动点「录入」</span>') +
@@ -760,6 +765,165 @@ var UI = (function () {
     } catch (e4) { toast('导出失败：' + ((e4 && e4.message) || e4), false); }
   }
 
+  /* ================= 分享 / 导出图片（合成画布：标题 + 可选模块） =================
+   * 循环/瑞士/特殊瑞士轮：详细战绩（逐场比分）与积分榜各自可选，且各自可选全部组或单个组；
+   * 淘汰/分级挑战：对阵图 +（已结束时）最终结果/名次，统一加赛事/阶段标题、赛制与状态，截图更完整。
+   * 纯克隆现有渲染结果/复用 roundsPanel·standingsPanel，不改数据与赛程。 */
+  function shareIsGroupType(st) { return !!st && (st.type === 'rr' || st.type === 'swiss' || st.type === 'swissko'); }
+  function shareGroupLabel(st, val) {
+    var multi = isGroupedStage(st) && st.groups && st.groups.length > 1;
+    if (val === 'all' || !multi) return multi ? '全部组' : '';
+    var gi = parseInt(val, 10) || 0;
+    return 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'[gi] + ' 组';
+  }
+  function shareGroupSel(st, id) {
+    if (!(isGroupedStage(st) && st.groups && st.groups.length > 1)) return '';
+    return '<select class="sel" id="' + id + '"><option value="all">全部组</option>' +
+      st.groups.map(function (g, gi) {
+        return '<option value="' + gi + '">' + 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'[gi] + ' 组（' + g.length + ' 队）</option>';
+      }).join('') + '</select>';
+  }
+  function shareBody(t, st) {
+    var isG = shareIsGroupType(st);
+    var h = '<p class="hint">勾选要放进同一张分享图的内容；分组阶段可分别选择单个组或全部组，两项独立可选。</p>';
+    if (isG) {
+      h += '<div class="share-opt"><label class="ck"><input type="checkbox" id="shDetail" checked> 详细战绩（逐场比分）</label>' + shareGroupSel(st, 'shDetailGroup') + '</div>' +
+        '<div class="share-opt"><label class="ck"><input type="checkbox" id="shStand" checked> 积分榜</label>' + shareGroupSel(st, 'shStandGroup') + '</div>' +
+        '<p class="hint">详细战绩 = 按轮次列出每场对阵与比分（含每盘明细）；积分榜 = 排名/胜负/同分规则列。可同时选，也可只分享其中一项。</p>';
+    } else {
+      h += '<div class="share-opt"><label class="ck"><input type="checkbox" id="shBracket" checked> 对阵图 / 赛程</label><span class="dim">全部轮次与挑战链（分组淘汰含全部组）</span></div>';
+      if (st.status === 'done') h += '<div class="share-opt"><label class="ck"><input type="checkbox" id="shResult" checked> 最终结果 / 名次</label><span class="dim">冠亚季军与完整名次/战绩</span></div>';
+      h += '<p class="hint">分享图自动带赛事与阶段标题、赛制、状态；对阵图保留连线、比分与轮空/晋级/淘汰标记。</p>';
+    }
+    return h;
+  }
+  function readShareOpts(st) {
+    var body = $('modalBody');
+    if (shareIsGroupType(st)) {
+      var d = body.querySelector('#shDetail'), s = body.querySelector('#shStand');
+      var dg = body.querySelector('#shDetailGroup'), sg = body.querySelector('#shStandGroup');
+      return { detail: !!(d && d.checked), detailGroup: dg ? dg.value : 'all', standings: !!(s && s.checked), standGroup: sg ? sg.value : 'all' };
+    }
+    var b = body.querySelector('#shBracket'), r = body.querySelector('#shResult');
+    return { bracket: !!(b && b.checked), result: !!(r && r.checked) };
+  }
+  function stripShareButtons(node) {
+    if (!node) return node;
+    var bs = node.querySelectorAll('button');
+    for (var i = 0; i < bs.length; i++) { try { bs[i].parentNode.removeChild(bs[i]); } catch (e) {} }
+    return node;
+  }
+  /* 重新生成一块干净的展示节点：不依赖当前轮次/小组筛选状态（分享始终按全量数据） */
+  function shareFreshNode(t, st, kind, gsel) {
+    var svR = viewRound, svG = viewGroup, svB = _blocks, svC = standCards;
+    var html = '';
+    try {
+      viewRound = null; viewGroup = null;
+      html = kind === 'detail' ? roundsPanel(t, st) : standingsPanel(t, st, null);
+    } catch (eS) { html = ''; }
+    finally { viewRound = svR; viewGroup = svG; _blocks = svB; standCards = svC; }
+    var tmp = document.createElement('div');
+    tmp.innerHTML = html || '';
+    if (kind === 'detail') {
+      var root = tmp.querySelector('.groupedsched') || tmp.querySelector('.rounds');
+      if (!root) return null;
+      if (gsel != null && gsel !== 'all') {
+        var blocks = [];
+        for (var i = 0; i < root.children.length; i++) if (root.children[i].classList.contains('gblock')) blocks.push(root.children[i]);
+        if (blocks.length) root = blocks[parseInt(gsel, 10) || 0] || root;
+      }
+      var dnode = stripShareButtons(root.cloneNode(true));
+      dnode.classList.add('share-frag');
+      return dnode;
+    }
+    var sg = tmp.querySelector('.standgrid');
+    if (!sg) return null;
+    var boxes = [];
+    for (var j = 0; j < sg.children.length; j++) if (sg.children[j].classList.contains('standbox')) boxes.push(sg.children[j]);
+    if (!boxes.length) return null;
+    var wrap = document.createElement('div');
+    wrap.className = 'standgrid share-standgrid share-frag';
+    var single = gsel != null && gsel !== 'all';
+    if (single || boxes.length === 1) {
+      wrap.setAttribute('style', 'grid-template-columns:1fr');
+      wrap.appendChild(boxes[parseInt(gsel, 10) || 0] || boxes[0]);
+    } else {
+      var stl = sg.getAttribute('style');
+      if (stl) wrap.setAttribute('style', stl);
+      for (var k = 0; k < boxes.length; k++) wrap.appendChild(boxes[k]);
+    }
+    return wrap;
+  }
+  function buildShareNode(t, st, opts) {
+    if (!t || !st) return null;
+    opts = opts || {};
+    var isG = shareIsGroupType(st);
+    var multi = isGroupedStage(st) && st.groups && st.groups.length > 1;
+    var width = 1480;
+    if (isG) {
+      var hasAll = multi && ((opts.detail && opts.detailGroup === 'all') || (opts.standings && opts.standGroup === 'all'));
+      width = (hasAll || (opts.detail && opts.standings)) ? 1440 : 1000;
+    }
+    var board = document.createElement('div');
+    board.className = 'share-board';
+    board.style.width = width + 'px';
+    var svCT = CT, svCS = CS;
+    CT = t; CS = st;
+    try {
+      var meta = (Stage.TYPES && Stage.TYPES[st.type]) || { icon: '', name: st.type };
+      var statusTxt = st.status === 'done' ? '已结束' : (st.status === 'active' ? '进行中' : '草稿');
+      board.innerHTML = '<div class="share-head"><div class="share-title">' + esc(t.name) + ' · ' + esc(st.name) + '</div>' +
+        '<div class="share-sub"><span>' + esc(meta.icon || '') + ' ' + esc(meta.name || st.type) + '</span>' +
+        '<span>' + esc(fmtLabel(st)) + '</span><span class="share-status">' + statusTxt + '</span>' +
+        (multi ? '<span>' + st.groups.length + ' 个小组</span>' : '') + '</div></div>';
+      var added = 0;
+      function addSec(title, node) {
+        if (!node) return;
+        var sec = document.createElement('div');
+        sec.className = 'share-sec';
+        if (title) sec.innerHTML = '<div class="share-sec-h">' + esc(title) + '</div>';
+        sec.appendChild(node);
+        board.appendChild(sec);
+        added++;
+      }
+      if (isG) {
+        if (opts.detail) {
+          var dn = shareFreshNode(t, st, 'detail', opts.detailGroup);
+          addSec('详细战绩' + (multi ? ' · ' + shareGroupLabel(st, opts.detailGroup) : ''), dn);
+        }
+        if (opts.standings) {
+          var sn = shareFreshNode(t, st, 'stand', opts.standGroup);
+          addSec('积分榜' + (multi ? ' · ' + shareGroupLabel(st, opts.standGroup) : ''), sn);
+        }
+      } else {
+        if (opts.bracket) {
+          var brNodes = document.querySelectorAll('#app .brwrap');
+          var brRoot = null;
+          if (brNodes.length > 1) {
+            var gs = document.querySelector('#app .groupedsched');
+            if (gs && gs.querySelectorAll('.brwrap').length >= brNodes.length) brRoot = gs.cloneNode(true);
+            else {
+              brRoot = document.createElement('div');
+              brRoot.className = 'groupedsched';
+              for (var bi = 0; bi < brNodes.length; bi++) brRoot.appendChild(brNodes[bi].cloneNode(true));
+            }
+          } else if (brNodes.length === 1) brRoot = brNodes[0].cloneNode(true);
+          addSec('对阵图', stripShareButtons(brRoot));
+        }
+        if (opts.result && st.status === 'done') {
+          var pls = document.querySelectorAll('#app .plbox');
+          if (pls.length) {
+            var wrapR = document.createElement('div');
+            for (var pi = 0; pi < pls.length; pi++) wrapR.appendChild(pls[pi].cloneNode(true));
+            addSec('最终结果 / 名次', stripShareButtons(wrapR));
+          }
+        }
+      }
+      if (!added) return null;
+      return board;
+    } finally { CT = svCT; CS = svCS; }
+  }
+
   /* ================= 路由 ================= */
   function parseRoute() {
     var h = (location.hash || '').replace(/^#/, '');
@@ -885,7 +1049,9 @@ var UI = (function () {
       'reset 触发后的对阵图改画：总决赛类加赛场向右延伸新列、败者组决赛与挑战者决赛类同列向下延伸，加赛场名加「（reset）」后缀；连线三规则=向下（总决赛向右）线段表加赛、晋级线从加赛场出发、原比赛不再连晋级线（原场未分出晋级者）；未触发时现状样式逐字节不变，回看快照同规则',
       'reset 加赛场改为「触发后才显示」：首场未打或高位方直接赢下首场（未触发）时，加赛场的列头、对阵盒与（reset）标签都不出现在对阵图上，保持普通向右延长的对阵线；高位方输掉首场触发加赛后，才按三规则出现（回看快照与分组/交叉同一渲染路径）',
       '修复总决赛触发 reset 后冠亚军名次颠倒：四败终局名次误按轮次取「最后一场已完赛」总决赛，加赛与原场同轮被取成首场，导致首场胜者（最终亚军）排第1、加赛夺冠者排第2；现沿续场链定位整组系列赛的真正决胜场，未决出加赛结果前不提前封王/淘汰，三败总决赛与败者组决赛同步改用同一判定（双败 gf2、单败、分级挑战双败回归验证通过），阶段名次/最终结果/总榜/生涯与积分榜同源修正',
-      '分级挑战赛轮空口径接入渲染：首轮只有最底两名交手，其余种子首轮不作战均算轮空（4队阶梯=第1、2名轮空蓝、第3、4名晋级绿；8队=前6轮空）；开启分半区按每个半区各自除最底两名外轮空（7队分半轮空位=1/2/4不连续）；上游多小组按实际喂入种子序判定（如两组各前4→阶梯8队时每组第1~3轮空、第4打首轮），阶梯自身分组各组独立判定；上游榜单/最终结果轮空蓝与轮空线、进行中锁定（位置集合精确判定）、阶梯对阵图等待席「轮空」标同步生效，引擎新增 FT.ladderByeTids 口径查询，挑战链生成结构零改动'
+      '分级挑战赛轮空口径接入渲染：首轮只有最底两名交手，其余种子首轮不作战均算轮空（4队阶梯=第1、2名轮空蓝、第3、4名晋级绿；8队=前6轮空）；开启分半区按每个半区各自除最底两名外轮空（7队分半轮空位=1/2/4不连续）；上游多小组按实际喂入种子序判定（如两组各前4→阶梯8队时每组第1~3轮空、第4打首轮），阶梯自身分组各组独立判定；上游榜单/最终结果轮空蓝与轮空线、进行中锁定（位置集合精确判定）、阶梯对阵图等待席「轮空」标同步生效，引擎新增 FT.ladderByeTids 口径查询，挑战链生成结构零改动',
+      '报告分数新增横向/竖向样式并在「设置 → 报告分数样式」切换（本机持久化，默认横向不变）：竖向时每盘明细每组独占一行、左列=方框上行侧/右列=下行侧，原始比分两张队伍卡上下排列；队伍方位复用 boxSides 显示序、输入仍按数据侧绑定，翻场提交不串侧；竖向快速录分按每组左→右、逐排向下（Tab 顺序=Z 字），方向键按视觉方位移动（横向同样修正翻场上下/左右判定），+/- 加减组、快速录分自动弹下一场沿用所选样式',
+      '分享/导出图片升级为可选模块的合成画布：阶段页「📷 分享 / 导出图片」弹出选项，统一带赛事+阶段标题/赛制/状态；淘汰赛与分级挑战可同时或分别分享对阵图、已结束后的最终结果/名次（导出去除交互按钮、保留连线与标记）；循环/瑞士/特殊瑞士轮可独立勾选「详细战绩（逐场比分）」与「积分榜」，且两项各自可选全部组或单个组（如详细战绩 B 组 + 积分榜 A 组），按全量数据现场重建不受当前轮次/小组筛选影响'
     ] },
     { v: 'Beta V1.0.23.212', date: '2026-12-13', items: [
       '小组赛「最终结果」列表三级排序（仅分组的循环/瑞士轮/特殊瑞士轮）：第一级=完整六档（局空>轮空>晋级>败者组晋级>附加赛>淘汰，与榜上颜色同源判定）、第二级=排名依据（胜场/积分）、第三级=同分规则链（复用 rankRows 引擎，修复 placements 硬编码忽略 rankBy/同分链）——同胜场按大分净胜逐位分出，附加赛区高分队绝不越晋级区',
@@ -4107,9 +4273,8 @@ var UI = (function () {
       (st.kind === 'playin' ? ' <span class="badge pi">附加赛</span>' : '') + '</div>' +
       '<div class="stage-acts">' +
       '<button class="btn-mini" data-act="toggle-stage-cfg">⚙ 赛程设置</button>' +
-      '<button class="btn ghost" data-act="export-png" data-kind="' +
-      (st.type === 'rr' || st.type === 'swiss' || st.type === 'swissko' ? 'stand' : 'bracket') + '">' +
-      (st.type === 'rr' || st.type === 'swiss' || st.type === 'swissko' ? '📷 导出排行榜' : '📷 导出对阵图') + '</button>' +
+      '<button class="btn ghost" data-act="share-open" data-kind="' +
+      (st.type === 'rr' || st.type === 'swiss' || st.type === 'swissko' ? 'stand' : 'bracket') + '" title="选择要分享的内容并导出 PNG">📷 分享 / 导出图片</button>' +
       statusBadge(st.status) + '</div></div>' +
       (showStageCfg ? stageSettingsPanel(t, st) : '') +
       bar + doneBanner + main +
@@ -4302,33 +4467,57 @@ var UI = (function () {
     /* 显示侧序（boxSides）：弹窗行序与方框一致 —— 首行/左侧 = 方框上行侧；
      * 输入仍按数据侧绑定（data-raw / data-mapside → rawA/rawB → sa/sb），提交不随显示序变化 */
     var fl = d.ord && d.ord[0] === 2;
+    var vert = uiPrefs.scoreLayout === 'vertical'; // 报告分数排版：竖向 = 每组一行（左列=方框上行侧、右列=下行侧）
     function dside(i) { var ds = fl ? 1 - i : i; return { ds: ds, nm: ds === 0 ? d.a : d.b }; }
     var main;
     if (d.tab === 'maps') {
-      var head = d.maps.map(function (p, i) { return '<th>第 ' + (i + 1) + ' 组</th>'; }).join('');
-      var rowOf = function (i) {
-        var sd = dside(i);
-        var cells = d.maps.map(function (p, k) {
-          return '<td><input class="scinp" data-mapi="' + k + '" data-mapside="' + sd.ds + '" value="' + esc(p[sd.ds]) + '" aria-label="第' + (k + 1) + '组' + esc(sd.nm) + '比分"></td>';
+      if (vert) {
+        /* 竖向样式：表头两列 = 显示侧序（左=方框上行、右=下行）；每盘一组独占一行。
+         * data-mapside 仍绑数据侧（dside(i).ds），翻场时左列可能是数据侧1 → 提交不随视觉翻转。 */
+        var vT = dside(0), vB = dside(1);
+        var vRows = d.maps.map(function (p, k) {
+          return '<div class="scv-row">' +
+            '<input class="scinp" data-mapi="' + k + '" data-mapside="' + vT.ds + '" value="' + esc(p[vT.ds]) + '" aria-label="第' + (k + 1) + '组' + esc(vT.nm) + '比分">' +
+            '<span class="scv-g">第 ' + (k + 1) + ' 组</span>' +
+            '<input class="scinp" data-mapi="' + k + '" data-mapside="' + vB.ds + '" value="' + esc(p[vB.ds]) + '" aria-label="第' + (k + 1) + '组' + esc(vB.nm) + '比分">' +
+            '</div>';
         }).join('');
-        return '<tr><td class="scg-name">' + esc(sd.nm) + '</td>' + cells + '<td class="scg-act"></td></tr>';
-      };
-      main = '<div class="scgrid-wrap"><table class="scgrid">' +
-        '<thead><tr><th class="scg-name">选手</th>' + head + '<th class="scg-act"></th></tr></thead>' +
-        '<tbody>' + rowOf(0) + rowOf(1) +
-        '</tbody></table></div>' +
-        '<div class="scmap-acts">' +
-        '<button class="btn-mini" data-act="sc-col" data-dir="1">＋ 加一组</button>' +
-        '<button class="btn-mini" data-act="sc-col" data-dir="-1" ' + (d.maps.length <= 1 ? 'disabled' : '') + '>－ 减一组</button>' +
-        '<span class="hint-inline">大分 = 赢组数' + (derP ? ' → ' + derP[0] + ':' + derP[1] : '') +
-        '；盘分合计进入同分规则</span></div>';
+        main = '<div class="scv">' +
+          '<div class="scv-head"><span class="scv-team">' + esc(vT.nm) + '</span><span class="scv-vs">VS</span><span class="scv-team">' + esc(vB.nm) + '</span></div>' +
+          vRows + '</div>' +
+          '<div class="scmap-acts">' +
+          '<button class="btn-mini" data-act="sc-col" data-dir="1">＋ 加一组</button>' +
+          '<button class="btn-mini" data-act="sc-col" data-dir="-1" ' + (d.maps.length <= 1 ? 'disabled' : '') + '>－ 减一组</button>' +
+          '<span class="hint-inline">大分 = 赢组数' + (derP ? ' → ' + derP[0] + ':' + derP[1] : '') +
+          '；盘分合计进入同分规则</span></div>';
+      } else {
+        var head = d.maps.map(function (p, i) { return '<th>第 ' + (i + 1) + ' 组</th>'; }).join('');
+        var rowOf = function (i) {
+          var sd = dside(i);
+          var cells = d.maps.map(function (p, k) {
+            return '<td><input class="scinp" data-mapi="' + k + '" data-mapside="' + sd.ds + '" value="' + esc(p[sd.ds]) + '" aria-label="第' + (k + 1) + '组' + esc(sd.nm) + '比分"></td>';
+          }).join('');
+          return '<tr><td class="scg-name">' + esc(sd.nm) + '</td>' + cells + '<td class="scg-act"></td></tr>';
+        };
+        main = '<div class="scgrid-wrap"><table class="scgrid">' +
+          '<thead><tr><th class="scg-name">选手</th>' + head + '<th class="scg-act"></th></tr></thead>' +
+          '<tbody>' + rowOf(0) + rowOf(1) +
+          '</tbody></table></div>' +
+          '<div class="scmap-acts">' +
+          '<button class="btn-mini" data-act="sc-col" data-dir="1">＋ 加一组</button>' +
+          '<button class="btn-mini" data-act="sc-col" data-dir="-1" ' + (d.maps.length <= 1 ? 'disabled' : '') + '>－ 减一组</button>' +
+          '<span class="hint-inline">大分 = 赢组数' + (derP ? ' → ' + derP[0] + ':' + derP[1] : '') +
+          '；盘分合计进入同分规则</span></div>';
+      }
     } else {
       var sOf = function (i) {
         var sd = dside(i);
         return '<div class="scraw-side"><span class="scname">' + esc(sd.nm) + '</span>' +
           '<input class="inp scnum" data-raw="' + sd.ds + '" type="number" min="0" max="99" value="' + esc(sd.ds === 0 ? d.rawA : d.rawB) + '" aria-label="' + esc(sd.nm) + '比分"></div>';
       };
-      main = '<div class="scraw">' + sOf(0) + '<span class="sc-colon">:</span>' + sOf(1) + '</div>';
+      /* 竖向：两个队伍比分卡上下排列（上=方框上行侧）；横向保持原并排 */
+      main = '<div class="scraw' + (vert ? ' vert' : '') + '">' + sOf(0) +
+        '<span class="sc-colon' + (vert ? ' scv-vs' : '') + '">' + (vert ? 'VS' : ':') + '</span>' + sOf(1) + '</div>';
     }
     // 确认胜者（推导高亮；原始比分模式下可点击快速定胜负）——药丸顺序随显示侧序
     var iT = dside(0), iB = dside(1);
@@ -4450,17 +4639,27 @@ var UI = (function () {
     var target = null;
     if (mapi != null && side != null) {
       var g = Number(mapi), sd = Number(side);
-      var pick = function (g2, sd2) {
+      var flK = dispFlip();
+      var di = flK ? 1 - sd : sd; // 该输入在「显示侧序」里的位置：0=方框上行/左列，1=下行/右列
+      var vertK = uiPrefs.scoreLayout === 'vertical';
+      var ng = g, ni = di;
+      if (vertK) {
+        // 竖向：行=第几组（上下），列=双方（左右）→ 左右换边、上下换组
+        if (dir === 'left') ni--; else if (dir === 'right') ni++;
+        else if (dir === 'up') ng--; else if (dir === 'down') ng++;
+      } else {
+        // 横向：行=双方（上下），列=第几组（左右）→ 左右换组、上下换边
+        if (dir === 'left') ng--; else if (dir === 'right') ng++;
+        else if (dir === 'up') ni--; else if (dir === 'down') ni++;
+      }
+      // 目标输入按显示侧序定位，再换回它绑定的数据侧（翻场时左右/上下列是反的，不能按 data 侧硬加减）
+      var nsd = flK ? 1 - ni : ni;
+      if (ng >= 0 && ng < scoreDraft.maps.length && ni >= 0 && ni <= 1) {
         for (var i = 0; i < ins.length; i++) {
-          if (Number(ins[i].getAttribute('data-mapi')) === g2 &&
-            Number(ins[i].getAttribute('data-mapside')) === sd2) return ins[i];
+          if (Number(ins[i].getAttribute('data-mapi')) === ng &&
+            Number(ins[i].getAttribute('data-mapside')) === nsd) { target = ins[i]; break; }
         }
-        return null;
-      };
-      if (dir === 'left') target = pick(g - 1, sd);
-      else if (dir === 'right') target = pick(g + 1, sd);
-      else if (dir === 'up') target = pick(g, sd - 1);
-      else if (dir === 'down') target = pick(g, sd + 1);
+      }
     } else {
       var idx = -1;
       for (var j = 0; j < ins.length; j++) if (ins[j] === cur) idx = j;
@@ -8362,7 +8561,22 @@ var UI = (function () {
           if (download('ow-tournament-backup.json', Store.exportAll())) toast('已导出全部数据');
           else toast('导出失败', false);
           break;
-        case 'export-png': { // 📷 PNG 分享导出（V1.0.2.67）
+        case 'share-open': { // 📷 分享 / 导出图片：先选模块与小组，再合成一张 PNG
+          if (!t || !st) break;
+          openModal('分享 / 导出图片', shareBody(t, st), function () {
+            var sopts = readShareOpts(st);
+            if (shareIsGroupType(st) ? (!sopts.detail && !sopts.standings) : (!sopts.bracket && !sopts.result)) {
+              toast('至少选择一项分享内容', false); return false;
+            }
+            var sboard = buildShareNode(t, st, sopts);
+            if (!sboard) { toast('找不到可分享的内容', false); return false; }
+            document.body.appendChild(sboard);
+            var sfname = safeName((t.name || '赛事') + '-' + (st.name || '阶段') + '-分享') + '.png';
+            try { exportPNG(sboard, sfname); } finally { setTimeout(function () { try { sboard.remove(); } catch (eS2) {} }, 0); }
+          }, '导出图片');
+          break;
+        }
+        case 'export-png': { // 旧 PNG 直出保留（兼容旧入口）
           var exKind = el.getAttribute('data-kind');
           var exNode = null;
           if (exKind === 'bracket') {
@@ -9267,8 +9481,10 @@ var UI = (function () {
       if (el.hasAttribute('data-uifld')) {
         var uk = el.getAttribute('data-uifld');
         var uv = el.type === 'checkbox' ? (el.checked ? 1 : 0) : parseInt(el.value, 10);
-        if (!isNaN(uv)) uiPrefs[uk] = uv;
+        if (uk === 'scoreLayout') uiPrefs.scoreLayout = el.value === 'vertical' ? 'vertical' : 'horizontal';
+        else if (!isNaN(uv)) uiPrefs[uk] = uv;
         saveUiPrefs();
+        if (uk === 'scoreLayout' && scoreDraft) refreshScore();
         // 回显本行的数值（.uival 可能有多个：页面宽度 / 败方亮度）
         var uvp = el.parentNode && el.parentNode.querySelector ? el.parentNode.querySelector('.uival') : null;
         if (uvp) uvp.textContent = String(uiPrefs[uk]);
@@ -9830,5 +10046,5 @@ var UI = (function () {
     render();
   }
 
-  return { init: init, render: render, toast: toast, _export: { build: buildExportSVG, png: exportPNG, report: buildReport, stageReport: buildStageReport, tourReport: buildTourReport, road: championRoad, upset: upsetBlock, lock: lockTint, tint: tintFor, qi: qualInfo, purple: purpleSets, wave: waveResolveByeTids, waveRanks: waveGroupRanks, waveRow: wavePatternRow, orgLabels: buildOrgLabels, prizeAdvCount: prizeAdvCount, autoSplitPrize: autoSplitPrize, shortLabel: shortLabel, sideDisp: sideDisp, colLabel: colLabel } };
+  return { init: init, render: render, toast: toast, _export: { build: buildExportSVG, png: exportPNG, report: buildReport, stageReport: buildStageReport, tourReport: buildTourReport, share: buildShareNode, shareBody: shareBody, road: championRoad, upset: upsetBlock, lock: lockTint, tint: tintFor, qi: qualInfo, purple: purpleSets, wave: waveResolveByeTids, waveRanks: waveGroupRanks, waveRow: wavePatternRow, orgLabels: buildOrgLabels, prizeAdvCount: prizeAdvCount, autoSplitPrize: autoSplitPrize, shortLabel: shortLabel, sideDisp: sideDisp, colLabel: colLabel } };
 })();
