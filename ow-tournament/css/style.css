@@ -481,6 +481,54 @@ table.stand.career td.l { text-align: left; }
 .scwin-hint { font-size: 12px; color: var(--dim); margin-top: 8px; }
 .sc-vs { color: var(--accent); font-weight: 800; font-size: 13px; }
 
+/* 报告分数 · 竖向样式（每组一排行，从上到下；左列=方框上行侧、右列=下行侧） */
+.scraw.vert { flex-direction: column; gap: 10px; padding: 14px 0 6px; }
+.scraw.vert .scraw-side {
+  flex-direction: row; justify-content: center; align-items: center; gap: 16px;
+  width: 100%; max-width: 360px; margin: 0 auto; padding: 10px 14px;
+  background: #182033; border: 1px solid var(--line); border-radius: 10px;
+}
+.scraw.vert .scname { min-width: 96px; text-align: right; }
+.scraw.vert .scnum { width: 110px; }
+.scraw.vert .sc-colon.scv-vs { font-size: 12px; letter-spacing: 1px; color: var(--accent); }
+.scv { display: flex; flex-direction: column; gap: 8px; padding: 4px 0 6px; }
+.scv-head, .scv-row {
+  display: grid; grid-template-columns: minmax(72px, 1fr) 84px minmax(72px, 1fr);
+  align-items: center; justify-items: center; gap: 10px;
+}
+.scv-head { padding: 2px 0 6px; }
+.scv-team { font-size: 16px; font-weight: 800; text-align: center; min-width: 0; overflow-wrap: anywhere; }
+.scv-vs { color: var(--accent); font-size: 12px; font-weight: 800; text-align: center; }
+.scv-row {
+  background: #182033; border: 1px solid #1d2846; border-radius: 10px;
+  padding: 8px 12px; min-height: 58px;
+}
+.scv-row .scinp { width: 84px; padding: 10px 6px; font-size: 17px; font-weight: 700; }
+.scv-g { font-size: 12px; color: var(--dim); font-weight: 600; white-space: nowrap; text-align: center; }
+
+/* 分享 / 导出图片选择项 + 合成画布 */
+.share-opt { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 9px 0; border-bottom: 1px dashed var(--line); }
+.share-opt .ck { font-weight: 600; }
+.share-board {
+  box-sizing: border-box; position: fixed; left: -99999px; top: 0; z-index: -1;
+  background: #0b1020; color: #e8ecf8; padding: 26px 28px 30px;
+  font-family: 'Segoe UI', 'Microsoft YaHei', sans-serif;
+}
+.share-head { padding-bottom: 16px; margin-bottom: 18px; border-bottom: 1px solid var(--line2); }
+.share-title { font-size: 26px; font-weight: 800; letter-spacing: .3px; color: #fff; }
+.share-sub { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-top: 8px; font-size: 13px; color: var(--dim); }
+.share-sub b { color: var(--accent2); font-size: 16px; }
+.share-status { padding: 2px 9px; border-radius: 999px; background: #1a2740; border: 1px solid var(--line2); color: #9fc5ff; font-weight: 700; }
+.share-sec { margin-top: 20px; }
+.share-sec:first-of-type { margin-top: 0; }
+.share-sec-h { font-size: 14px; font-weight: 800; color: var(--accent2); margin-bottom: 8px; padding-left: 2px; }
+.share-sec > .brwrap { margin-top: 0 !important; overflow: visible !important; }
+.share-sec > .groupedsched { margin-top: 0 !important; }
+.share-sec > .rounds { max-width: none !important; margin-top: 0 !important; }
+.share-sec .gblock .rounds { max-width: none !important; }
+.share-sec .plbox { margin-top: 0 !important; }
+.share-board .scwin, .share-board .mok { display: none !important; }
+
 /* ---------- 轮次 / 比分行 ---------- */
 .rounds { display: flex; flex-direction: column; gap: 12px; margin: 14px auto 0; max-width: 860px; }
 .roundblock { background: var(--panel2); border: 1px solid var(--line); border-radius: 10px; padding: 8px 12px 10px; }
