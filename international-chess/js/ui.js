@@ -569,6 +569,7 @@ var UI = (function () {
       selected: -1, legal: [], hint: null, pendingPromo: null,
       aiTimer: null, hintTimer: null
     };
+    G.startFen = Engine.fen(G.s);
     if (hash() !== 'game') window.location.hash = '#/game';
     render();
   }
@@ -956,6 +957,7 @@ var UI = (function () {
     var rec = {
       id: 'g' + Date.now() + Math.floor(Math.random() * 1000), time: Date.now(), mode: G.mode,
       moves: moves, sans: sans, result: isDraw ? 'draw' : result.result, reason: result.reason || '',
+      startFen: G.startFen || Engine.fen(Engine.newGame()),
       white: '白方', black: '黑方', title: '同屏双人', sub: ''
     };
     if (G.mode === 'multi' && multi) {
@@ -980,7 +982,9 @@ var UI = (function () {
     var rec = null;
     for (var i = 0; i < App.archive.length; i++) if (App.archive[i].id === id) { rec = App.archive[i]; break; }
     if (!rec) { toast('存档不存在'); return; }
-    replay = { rec: rec, ply: 0, s: Engine.newGame() };
+    var s0;
+    try { s0 = rec.startFen ? Engine.loadFEN(rec.startFen) : Engine.newGame(); } catch (e) { s0 = Engine.newGame(); }
+    replay = { rec: rec, ply: 0, s: s0 };
     if (hash() !== 'archive') window.location.hash = '#/archive';
     render();
   }
@@ -988,7 +992,9 @@ var UI = (function () {
     if (!replay) return;
     var total = replay.rec.moves.length;
     ply = Math.max(0, Math.min(total, ply));
-    var s = Engine.newGame();
+    var s;
+    try { s = replay.rec.startFen ? Engine.loadFEN(replay.rec.startFen) : Engine.newGame(); }
+    catch (e) { s = Engine.newGame(); }
     for (var i = 0; i < ply; i++) {
       var m = Engine.findUCI(s, replay.rec.moves[i]);
       if (!m) break;
@@ -1172,6 +1178,7 @@ var UI = (function () {
       selected: -1, legal: [], hint: null, pendingPromo: null,
       aiTimer: null, hintTimer: null
     };
+    G.startFen = Engine.fen(G.s);
     window.location.hash = '#/game';
     render();
     maybeAI();
@@ -1616,7 +1623,7 @@ var UI = (function () {
       '</div></div>' +
       '<div class="game-main"><div class="table-col">' +
       '<div class="board-wrap"><canvas id="board" aria-label="国际象棋棋盘"></canvas></div>' +
-      '<div class="captured-bar">' +
+      '<div class="captured-bar"' + (isPuzzle ? ' style="display:none"' : '') + '>' +
       '<div class="cap-side"><span class="dim">' + (isMulti && mm ? wName + '（白）吃子' : '白方吃子') + '</span><span class="cap-glyphs">' + (cap.byW || '—') + '</span></div>' +
       '<span class="cap-adv">' + (cap.adv > 0 ? '白 +' + Math.round(cap.adv / 100) : cap.adv < 0 ? '黑 +' + Math.round(-cap.adv / 100) : '均势') + '</span>' +
       '<div class="cap-side"><span class="cap-glyphs">' + (cap.byB || '—') + '</span><span class="dim">' + (isMulti && mm ? bName + '（黑）吃子' : '黑方吃子') + '</span></div>' +
