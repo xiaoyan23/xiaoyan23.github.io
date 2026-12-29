@@ -333,6 +333,31 @@ details.rules summary:hover { color: var(--gold-hi); }
   border-radius: 999px; padding: 4px 12px; max-width: 100%; line-height: 1.5;
 }
 
+/* 记牌器：场上还剩的牌（按点数 / 大小王 / 听用逐项计数） */
+.dz-counter {
+  margin-top: 8px; background: var(--panel); border: 1px solid var(--line); border-radius: 12px;
+  padding: 7px 9px 8px;
+}
+.ctr-head { display: flex; align-items: baseline; gap: 8px; margin-bottom: 6px; font-size: 12px; color: var(--dim); }
+.ctr-title { color: var(--gold); font-weight: 700; font-size: 12.5px; letter-spacing: 1px; white-space: nowrap; }
+.ctr-sum { color: var(--text); white-space: nowrap; }
+.ctr-sum b { font-family: var(--mono); color: var(--gold-hi); font-size: 14px; margin: 0 2px; }
+.ctr-tip { margin-left: auto; font-size: 11px; white-space: nowrap; }
+.ctr-grid { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 5px; }
+.ctr-item {
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px;
+  background: var(--panel-2); border: 1px solid var(--line); border-radius: 8px;
+  padding: 3px 0; min-width: 0; line-height: 1.15;
+}
+.ctr-r { font-size: 11.5px; font-weight: 700; color: var(--text); white-space: nowrap; }
+.ctr-n { font-family: var(--mono); font-size: 14px; font-weight: 800; color: var(--gold-hi); }
+.ctr-item.zero { opacity: .38; }
+.ctr-item.zero .ctr-n { color: var(--dim); }
+.ctr-item.joker, .ctr-item.ting { border-color: var(--accent-line); }
+.ctr-item.joker .ctr-r, .ctr-item.ting .ctr-r { color: var(--gold); }
+.ctr-item.ting .ctr-r { font-size: 11px; }
+.ctr-item.jbig .ctr-r { color: var(--red); }
+
 .seat { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
 .seat-head {
   display: flex; align-items: center; gap: 8px; min-width: 0;
@@ -516,6 +541,16 @@ details.rules summary:hover { color: var(--gold-hi); }
   .cnt b { font-size: 15px; }
   .cnt .card.back { width: 16px; height: 22px; }
   .dz-status { font-size: 13px; padding: 5px 14px; line-height: 1.45; }
+  .dz-counter { margin-top: 6px; padding: 6px 6px 7px; border-radius: 12px; }
+  .ctr-head { font-size: 12.5px; margin-bottom: 5px; gap: 6px; }
+  .ctr-title { font-size: 13px; }
+  .ctr-tip { display: none; }
+  .ctr-sum b { font-size: 15px; }
+  .ctr-grid { gap: 4px; }
+  .ctr-item { border-radius: 7px; padding: 4px 0; }
+  .ctr-r { font-size: 12px; }
+  .ctr-n { font-size: 15px; }
+  .ctr-item.ting .ctr-r { font-size: 11.5px; }
 
   .card { width: 48px; height: 68px; border-radius: 7px; padding: 4px 0 0 5px; }
   .card .cr { font-size: 19px; }
@@ -547,4 +582,8 @@ details.rules summary:hover { color: var(--gold-hi); }
   .seat-name { font-size: 14px; }
   .avatar { width: 30px; height: 30px; font-size: 14px; }
   .dz-status { font-size: 12.5px; padding: 4px 11px; }
+  .ctr-grid { gap: 3px; }
+  .ctr-r { font-size: 11.5px; }
+  .ctr-n { font-size: 14px; }
+  .dz-counter { padding: 5px 5px 6px; }
 }
