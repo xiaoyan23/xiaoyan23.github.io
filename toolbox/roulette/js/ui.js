@@ -2,7 +2,7 @@
 var UI = (function () {
   'use strict';
 
-  var VERSION = 'V0.1.6';
+  var VERSION = 'V0.1.8';
   var FONT = 'system-ui, -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif';
   var DEG = Math.PI / 180;
 
@@ -15,6 +15,7 @@ var UI = (function () {
   var focusAdd = false;
   var resizeTimer = null;
   var toastTimer = null;
+  var confettiTimer = null;
 
   var THEMES = [
     ['amber',   '暖木琥珀', '#12161d', '#d7a061', '#e0a458'],
@@ -80,6 +81,46 @@ var UI = (function () {
     beep(523, 0.1, 'triangle', 0.045);
     setTimeout(function () { beep(659, 0.1, 'triangle', 0.045); }, 85);
     setTimeout(function () { beep(784, 0.2, 'triangle', 0.045); }, 170);
+  }
+
+  /* ---------------- 抽中庆祝：彩带 + 手机振动 ---------------- */
+  function prefersReducedMotion() {
+    try { return !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches); } catch (e) { return false; }
+  }
+  function celebrate(hitCount) {
+    /* 彩带（DOM 层叠在轮盘舞台上，不占画布；2 秒后自动清空） */
+    try {
+      var layer = $('confetti');
+      if (layer && !prefersReducedMotion()) {
+        layer.innerHTML = '';
+        var colors = paletteColors();
+        var count = 24 + Math.min(12, hitCount * 4);
+        for (var i = 0; i < count; i++) {
+          var s = document.createElement('i');
+          s.className = 'cf';
+          s.style.left = (6 + Math.random() * 88).toFixed(1) + '%';
+          s.style.background = colors[i % colors.length];
+          s.style.animationDelay = (Math.random() * 0.16).toFixed(2) + 's';
+          s.style.animationDuration = (0.95 + Math.random() * 0.6).toFixed(2) + 's';
+          s.style.setProperty('--dx', (Math.random() * 150 - 75).toFixed(0) + 'px');
+          s.style.setProperty('--fall', (240 + Math.random() * 190).toFixed(0) + 'px');
+          s.style.setProperty('--rot', (Math.random() * 720 - 360).toFixed(0) + 'deg');
+          if (i % 3 === 0) s.style.borderRadius = '50%';
+          layer.appendChild(s);
+        }
+        if (confettiTimer) clearTimeout(confettiTimer);
+        confettiTimer = setTimeout(function () {
+          var l = $('confetti');
+          if (l) l.innerHTML = '';
+        }, 2000);
+      }
+    } catch (e) {}
+    /* 手机振动（仅安卓 WebView / 支持的手机浏览器生效；不支持时静默忽略） */
+    try {
+      if (App.S.vibrate && navigator.vibrate) {
+        navigator.vibrate(hitCount > 1 ? [28, 45, 60] : [35, 35, 70]);
+      }
+    } catch (e2) {}
   }
 
   /* ---------------- 弹窗 ---------------- */
@@ -249,12 +290,21 @@ var UI = (function () {
     /* 选项列表 */
     var listHTML = items.length ? items.map(function (it, i) {
       var col = colors[i % colors.length];
+      var w = it.w || 1;
       return '<div class="item-row' + (it.picked ? ' picked' : '') + '">' +
         '<span class="dot" style="background:' + col + '"></span>' +
         '<span class="it-text" title="' + esc(it.text) + '">' + esc(it.text) + '</span>' +
         (it.picked ? '<span class="tag tg-gray">已抽中</span>' : '') +
+        '<button class="w-btn' + (w > 1 ? ' up' : '') + '" data-act="cycle-weight" data-id="' + esc(it.id) + '" title="权重 ×' + w + '（点一下切到下一档 1–5）：权重越大扇区越宽、越容易被抽中">×' + w + '</button>' +
         '<button class="del" data-act="del-item" data-id="' + esc(it.id) + '" title="删除此选项">×</button></div>';
     }).join('') : '<div class="hint" style="padding:10px 2px">还没有选项，在上方输入框添加；至少 ' + App.ITEM_MIN + ' 个才能开始抽取。</div>';
+
+    /* 选项分组下拉（场景库） */
+    var curP = App.activePreset();
+    var curPid = curP ? curP.id : '';
+    var presetOpts = App.presets.map(function (p) {
+      return '<option value="' + esc(p.id) + '"' + (p.id === curPid ? ' selected' : '') + '>' + esc(p.name) + '（' + p.items.length + ' 项）</option>';
+    }).join('');
 
     /* 抽取记录（最新在上） */
     var roundsHTML = rounds.length ? rounds.map(function (rd, i) {
@@ -278,9 +328,10 @@ var UI = (function () {
       '<span class="chip turn">指针 × ' + S.pointers + '</span>' +
       '<span class="chip">已抽 ' + picked + ' / ' + n + '</span>' +
       '<span class="chip">上限：' + limitLabel + '</span>' +
+      (App.hasWeights() ? '<span class="chip turn">含权重设置</span>' : '') +
       (S.pointers > 1 ? '<span class="chip">每轮同时最多抽 ' + S.pointers + ' 项</span>' : '') +
       '</div>' +
-      '<div class="wheel-stage" id="wheelStage"><canvas id="wheel" aria-label="轮盘" role="img"></canvas></div>' +
+      '<div class="wheel-stage" id="wheelStage"><canvas id="wheel" aria-label="轮盘" role="img"></canvas><div id="confetti" class="confetti-layer" aria-hidden="true"></div></div>' +
       '<div class="actionbar"><div class="act-btns">' + mainBtn + resetBtn + '</div>' +
       '<div class="act-hint">点击轮盘或「开始抽取」转动；抽中的选项会涂灰并记入右侧，继续转直到达到设定数量或全部抽完。</div></div>' +
       resultHTML +
@@ -288,12 +339,18 @@ var UI = (function () {
 
       '<aside class="side-col">' +
       '<section class="panel"><h2>选项 <span class="dim">（' + n + ' 项 · 最多 ' + App.ITEM_MAX + ' 项）</span></h2>' +
+      '<div class="preset-bar">' +
+      '<select id="presetSel" data-change="preset" title="切换选项分组（场景库）" aria-label="选项分组">' + presetOpts + '</select>' +
+      '<button class="btn mini-btn" data-act="preset-new" title="以当前选项新建一个分组并切换过去">＋分组</button>' +
+      '<button class="btn mini-btn" data-act="preset-rename" title="重命名当前分组">改名</button>' +
+      '<button class="btn mini-btn" data-act="preset-del" title="删除当前分组">×</button>' +
+      '</div>' +
       '<div class="add-box"><textarea id="itemInput" rows="2" maxlength="20000" spellcheck="false" placeholder="输入选项，回车添加；可粘贴多行（每行一个），点「全部导入」一次加完"></textarea>' +
       '<div class="add-btns">' +
       '<button class="btn primary" data-act="add-item">添加</button>' +
       '<button class="btn accent" data-act="import-items" title="把输入框里每一行文字各作为一个选项，一次全部加进列表">⇩ 全部导入</button>' +
       '</div>' +
-      '<div class="hint add-tip">多行也能直接粘贴：每行一个选项、空行自动跳过、每项最多 ' + App.TEXT_MAX + ' 字。</div>' +
+      '<div class="hint add-tip">多行也能直接粘贴：每行一个选项、空行自动跳过、每项最多 ' + App.TEXT_MAX + ' 字。选项右侧的「×1」是权重，点一下切到下一档（1–5），越大扇区越宽、越容易被抽中。</div>' +
       '</div>' +
       '<div class="item-list">' + listHTML + '</div>' +
       '<div class="row wrap item-tools">' +
@@ -304,7 +361,8 @@ var UI = (function () {
 
       '<section class="panel"><h2>抽取记录 <span class="dim">（共 ' + rounds.length + ' 轮）</span></h2>' +
       roundsHTML +
-      (rounds.length ? '<div class="row wrap mt"><button class="btn mini-btn" data-act="undo-round">↶ 撤销上一轮</button></div>' : '') +
+      (rounds.length ? '<div class="row wrap mt"><button class="btn mini-btn" data-act="undo-round">↶ 撤销上一轮</button>' +
+        '<button class="btn mini-btn" data-act="copy-results" title="把当前分组的全部抽取结果复制成文字">⧉ 复制结果</button></div>' : '') +
       '</section>' +
 
       '<section class="panel"><h2>轮盘外观 <span class="dim">（即时生效）</span></h2>' +
@@ -323,7 +381,7 @@ var UI = (function () {
 
   /* ---------------- 设置页 ---------------- */
   function viewSettings() {
-    var S = App.S, n = App.items.length;
+    var S = App.S, n = App.items.length, curP = App.activePreset();
     var segNums = '';
     for (var k = 1; k <= WheelEngine.POINTER_MAX; k++) {
       segNums += '<button class="btn' + (S.pointers === k ? ' on' : '') + '" data-seg="pointers" data-val="' + k + '">' + k + '</button>';
@@ -362,13 +420,15 @@ var UI = (function () {
         '轮盘从开始转到停下的时长：约 2.6 / 3.9 / 5.4 秒') +
       '</div>' +
       switchRow('sound', '音效', '指针拨动扇区的哒哒声与抽中提示音', S.sound) +
-      '<div class="hint">连续抽取：抽中的选项会涂灰，可以接着再按轮盘，直到抽满设定数量或全部抽完；每轮同时抽中的数量由指针数决定。</div>' +
+      switchRow('vibrate', '抽中振动', '抽中时手机轻微振动；安卓 App / 支持振动的手机浏览器生效，电脑浏览器自动忽略', S.vibrate) +
+      '<div class="hint">连续抽取：抽中的选项会涂灰，可以接着再按轮盘，直到抽满设定数量或全部抽完；每轮同时抽中的数量由指针数决定。抽中时轮盘上会撒彩带庆祝。</div>' +
       '</section>' +
 
       '<section class="panel"><h2>数据 <span class="dim">（仅存在本机浏览器）</span></h2>' +
       '<div class="stat-grid">' +
       stat(fmt(n), '选项数') + stat(fmt(App.pickedCount()), '已抽中') + stat(fmt(App.rounds.length), '抽取轮数') +
       '</div>' +
+      '<div class="hint mt">选项分组（场景库）：共 <b>' + App.presets.length + '</b> 组，当前「' + esc(curP ? curP.name : '') + '」；在主界面「选项」面板上方的下拉框切换 / 新建 / 改名 / 删除。</div>' +
       '<div class="row wrap mt">' +
       '<button class="btn" data-act="reset-round">清空抽取记录（重置涂灰）</button>' +
       '<button class="btn" data-act="reset-items">恢复默认选项</button>' +
@@ -384,6 +444,16 @@ var UI = (function () {
   var CHANGELOG = [
     {
       v: VERSION, date: '2026-12-30', cur: true, items: [
+        '选项权重：每个选项右侧的「×1」点一下切到下一档（1–5 循环），权重越大扇区越宽、被抽中的机会也按权重放大（5 倍权重 ≈ 普通选项的 5 倍机会）；设了权重后状态条显示「含权重设置」',
+        '多套选项分组（场景库）：选项面板上方新增分组下拉框，点「＋分组」把当前选项复制成新分组（比如「今天吃什么」「周末去哪」「惩罚清单」），可改名、删除，下拉切换即换一整套选项与抽取记录；旧存档自动迁移成「默认分组」',
+        '抽取结果一键复制：抽取记录面板新增「⧉ 复制结果」，把当前分组的选项、每一轮抽中结果和汇总一键复制成文字，方便发群里或记录（剪贴板不可用时会弹出可手动复制的文本框）',
+        '抽中庆祝动效 + 手机振动：抽中瞬间轮盘上撒彩带庆祝（约 2 秒自动消失），安卓 App / 支持振动的手机浏览器轻振一下；「设置 → 抽取规则」里新增「抽中振动」开关，系统开启「减少动态效果」时不放彩带',
+        '柔光玻璃扩展到更多场景：除顶栏外，结果栏、底部提示气泡（toast）、弹窗和弹窗遮罩也改成半透明 + 背景模糊 + 柔光高光的玻璃质感，颜色跟随界面配色主题',
+        '设置页「数据」显示分组数量；版本号同步到 V0.1.8'
+      ]
+    },
+    {
+      v: 'V0.1.6', date: '2026-12-30', items: [
         '默认指针数从 2 个改为 1 个（正上方一个指针，绝大多数场景够用；想要一次抽两项仍可在「轮盘外观 / 设置」里选 2–6 个）',
         '「选项」输入框改为多行输入，新增「⇩ 全部导入」一键导入：粘贴一大段文字，每行一个名字，点一下就把每一行各作为一个选项全部加进列表',
         '多行不再只能点按钮：输入框里是多行文字时直接按回车或点「添加」也会按「每行一个选项」全部导入；Shift+Enter 可手动换行',
@@ -418,7 +488,8 @@ var UI = (function () {
       '<section class="panel"><h2>关于</h2>' +
       '<p class="muted">一个纯本地运行的轮盘小工具：写下你的选项（也可以一次粘贴多行文字、点「全部导入」让每行自动变成一个选项），转动轮盘，交给随机来决定。' +
       '指针数、轮盘大小、轮盘配色、界面配色、标签字号、旋转时长和抽取数量都可以自己调；默认 1 个指针，也可以加到最多 6 个指针同时抽取；' +
-      '抽中的选项涂灰后还能继续抽，直到达到设定数量或全部抽完。' +
+      '每个选项还能单独设权重（1–5，权重越大扇区越宽、越容易被抽中），选项可以存成多套分组随时切换；' +
+      '抽中的选项涂灰后还能继续抽，直到达到设定数量或全部抽完；抽中时会撒彩带庆祝、手机端轻振一下，抽取结果可以一键复制成文字。' +
       '纯本地运行、不联网、数据只存浏览器——不上传任何数据。</p>' +
       '<div class="row wrap mt" style="gap:16px">' +
       '<span class="hint">版本 <b class="gold-t">' + VERSION + '</b></span>' +
@@ -429,11 +500,15 @@ var UI = (function () {
       '<section class="panel"><h2>玩法说明</h2>' +
       '<ul class="rule-list">' +
       '<li><b>一键全部导入：</b>在「选项」输入框里一次粘贴多行文字（每行一个名字），点「⇩ 全部导入」就把每一行各作为一个选项一次加完；空行自动跳过，每项最多 24 字，追加在现有选项后面，最多 40 项。多行文字直接按回车或点「添加」也会按同样规则导入；Shift+Enter 手动换行。</li>' +
+      '<li><b>选项权重：</b>选项列表里每个选项右侧有「×1」，点一下依次切到 ×2、×3、×4、×5、再回到 ×1。权重越大，这个选项在轮盘上的扇区就越宽，抽中它的机会也按权重放大（例如其余 7 项都是 ×1，某一项设成 ×5，它被抽中的机会约是普通选项的 5 倍）。权重只影响抽中概率，不影响指针数与涂灰规则。</li>' +
+      '<li><b>选项分组（场景库）：</b>「选项」面板最上方的下拉框可以切换不同分组（比如「今天吃什么」「周末去哪」）；点「＋分组」把当前选项复制成一个新分组并切过去，之后各自增删改、各自保留抽取记录；「改名」重命名当前分组，「×」删除当前分组（至少保留 1 组，最多 12 组）。</li>' +
       '<li><b>指针：</b>默认 1 个（正上方），可选 1–6 个并均匀分布在圆周上；2 个指针时居于正上与正下，同一时刻各指一个选项，轮盘转一圈同时选中两项。</li>' +
       '<li><b>涂灰与连续抽取：</b>抽中的扇区会涂灰并描上金边，右侧「抽取记录」写明第几轮抽中了谁，选项列表标「已抽中」；接着再按轮盘就能继续抽，直到达到「抽取数量」上限或全部选项抽完。</li>' +
+      '<li><b>抽中庆祝：</b>抽中时轮盘上会撒彩带（约 2 秒后自动消失），手机 / 安卓 App 会轻振一下；电脑浏览器没有振动。可在「设置 → 抽取规则」里关闭音效或「抽中振动」，系统开启「减少动态效果」时不放彩带。</li>' +
+      '<li><b>复制结果：</b>有抽取记录后，「抽取记录」面板底部出现「⧉ 复制结果」，点一下把当前分组的选项、每一轮抽中和汇总复制成文字；剪贴板不可用时会弹出文本框供手动复制。</li>' +
       '<li><b>名额不足时：</b>例如上限 3 项、2 个指针已抽 2 项，下一轮只会记 1 项，另一个指针不会多吞名额。</li>' +
       '<li><b>操作：</b>点轮盘任意位置或中央「开始」按钮都能转；「撤销上一轮」可回退最近一轮，「重置轮盘 / 重新开始」清空所有涂灰与记录。</li>' +
-      '<li><b>自定义：</b>主界面右侧可即时调指针数、轮盘大小、轮盘配色；「设置」里还有界面配色、标签字号、旋转时长、抽取数量和音效，全部自动记在本机。</li>' +
+      '<li><b>自定义：</b>主界面右侧可即时调指针数、轮盘大小、轮盘配色、选项权重与分组；「设置」里还有界面配色、标签字号、旋转时长、抽取数量、音效与抽中振动，全部自动记在本机。</li>' +
       '</ul></section>' +
 
       '<section class="panel"><h2>联系我</h2>' +
@@ -524,17 +599,18 @@ var UI = (function () {
       return;
     }
 
-    var step = 360 / n, hubR = hubRadius(R, n);
+    var gw = WheelEngine.geo(items.map(function (x) { return x.w || 1; }));
+    var hubR = hubRadius(R, n);
     var colors = paletteColors();
     var pickedFill = cssv('--picked', '#363c45'), pickedInk = cssv('--picked-ink', '#8f9aa7');
     var rSector = R * 0.985;
     var i, it, a0, a1;
 
-    /* 1. 扇区底色（已抽中：涂灰） */
+    /* 1. 扇区底色（按权重划分宽窄；已抽中：涂灰） */
     for (i = 0; i < n; i++) {
       it = items[i];
-      a0 = deg(rot + i * step - 90);
-      a1 = deg(rot + (i + 1) * step - 90);
+      a0 = deg(rot + gw.starts[i] - 90);
+      a1 = deg(rot + gw.starts[i] + gw.spans[i] - 90);
       ctx.beginPath(); ctx.moveTo(cx, cy); ctx.arc(cx, cy, rSector, a0, a1); ctx.closePath();
       ctx.fillStyle = it.picked ? pickedFill : colors[i % colors.length];
       ctx.fill();
@@ -557,10 +633,12 @@ var UI = (function () {
       for (i = 0; i < n; i++) {
         it = items[i];
         if (!it.picked || !justPickedMap[it.id]) continue;
-        a0 = deg(rot + i * step - 90);
-        a1 = deg(rot + (i + 1) * step - 90);
-        ctx.beginPath(); ctx.arc(cx, cy, rSector - lw, a0 + 0.008, a1 - 0.008);
-        ctx.strokeStyle = goldHi; ctx.lineWidth = lw; ctx.stroke();
+        a0 = deg(rot + gw.starts[i] - 90);
+        a1 = deg(rot + gw.starts[i] + gw.spans[i] - 90);
+        if (a1 - a0 > 0.05) {
+          ctx.beginPath(); ctx.arc(cx, cy, rSector - lw, a0 + 0.008, a1 - 0.008);
+          ctx.strokeStyle = goldHi; ctx.lineWidth = lw; ctx.stroke();
+        }
       }
     }
 
@@ -568,21 +646,24 @@ var UI = (function () {
     ctx.strokeStyle = 'rgba(14,17,22,.5)';
     ctx.lineWidth = Math.max(1, R * 0.006);
     for (i = 0; i < n; i++) {
-      var sa = deg(rot + i * step - 90);
+      var sa = deg(rot + gw.starts[i] - 90);
       ctx.beginPath();
       ctx.moveTo(cx + Math.cos(sa) * hubR, cy + Math.sin(sa) * hubR);
       ctx.lineTo(cx + Math.cos(sa) * rSector, cy + Math.sin(sa) * rSector);
       ctx.stroke();
     }
 
-    /* 4. 扇区文字（沿半径方向，从外侧向圆心读） */
+    /* 4. 扇区文字（沿半径方向，从外侧向圆心读；窄扇区自动缩小字号，极窄的省略） */
     var labelMult = { small: 0.86, mid: 1, large: 1.16 }[App.S.labelSize] || 1;
-    var fontPx = Math.max(9, 14 * (R / 170)) * labelMult;
-    if (step < 24) fontPx *= Math.max(0.5, step / 24);
-    fontPx = Math.max(7, Math.min(26, fontPx));
+    var baseFont = Math.max(9, 14 * (R / 170)) * labelMult;
     for (i = 0; i < n; i++) {
       it = items[i];
-      var mid = rot + (i + 0.5) * step;
+      var span = gw.spans[i];
+      if (span < 3) continue;                              /* 权重悬殊时极窄扇区放不下文字 */
+      var fontPx = baseFont;
+      if (span < 24) fontPx *= Math.max(0.45, span / 24);
+      fontPx = Math.max(7, Math.min(26, fontPx));
+      var mid = rot + gw.centers[i];
       var rad = deg(mid - 90);
       var tx = rSector - Math.max(10, R * 0.05);
       var maxW = tx - hubR - R * 0.055;
@@ -701,8 +782,9 @@ var UI = (function () {
     if (n < App.ITEM_MIN) { toast('至少需要 ' + App.ITEM_MIN + ' 个选项'); return; }
     if (App.isDone()) { toast('已抽满设定数量，点「重新开始」'); return; }
     var picked = items.map(function (it) { return !!it.picked; });
+    var weights = items.map(function (it) { return it.w || 1; });
     var quota = App.effectiveLimit() - App.pickedCount();
-    var res = WheelEngine.chooseTarget({ picked: picked, pointers: App.S.pointers, maxPicks: quota, rng: Math.random });
+    var res = WheelEngine.chooseTarget({ picked: picked, pointers: App.S.pointers, maxPicks: quota, weights: weights, rng: Math.random });
     if (!res || !res.hits.length) { toast('没有可抽的选项了'); return; }
     var dur = spinDur();
     var to = WheelEngine.spinTarget(rot, res.rot, Math.random, 5);
@@ -738,9 +820,9 @@ var UI = (function () {
 
   function tickSound() {
     if (!App.S.sound || !anim) return;
-    var n = App.items.length;
+    var items = App.items, n = items.length;
     if (!n) return;
-    var sec = WheelEngine.sectorAt(rot, n, 0);
+    var sec = WheelEngine.sectorAt(rot, items.map(function (it) { return it.w || 1; }), 0);
     if (anim.lastSector >= 0 && sec !== anim.lastSector) {
       var t = nowMs();
       if (t - anim.lastTick > 26) {
@@ -766,6 +848,7 @@ var UI = (function () {
     if (got.length) {
       var names = got.map(function (id) { var it = App.findItem(id); return it ? it.text : ''; }).join('、');
       toast('抽中：' + names);
+      celebrate(got.length);
     }
   }
 
@@ -840,6 +923,16 @@ var UI = (function () {
     render();
   }
 
+  /* 点权重按钮：1 → 2 → 3 → 4 → 5 → 1，扇区随即变宽 / 变窄 */
+  function cycleWeight(id) {
+    if (anim) { toast('轮盘正在转动，请稍候'); return; }
+    var w = App.cycleWeight(id);
+    if (w === null) return;
+    render();
+    var it = App.findItem(id);
+    toast((it ? '「' + it.text + '」' : '') + '权重 ×' + w + (w > 1 ? '：扇区加宽，更容易被抽中' : '：恢复普通宽度'));
+  }
+
   function openBulkEdit() {
     if (anim) { toast('轮盘正在转动，请稍候'); return; }
     var text = App.items.map(function (it) { return it.text; }).join('\n');
@@ -861,6 +954,120 @@ var UI = (function () {
     toast('已更新为 ' + count + ' 个选项');
   }
 
+  /* ---------------- 抽取结果：生成文字 / 一键复制 ---------------- */
+  function resultsText() {
+    if (!App.rounds.length) return '';
+    var p = App.activePreset();
+    var lines = [];
+    lines.push('【轮盘抽取结果】分组：' + (p ? p.name : '') + ' · ' + VERSION);
+    lines.push('选项：' + App.items.map(function (it) {
+      var w = it.w || 1;
+      return it.text + (w > 1 ? '×' + w : '');
+    }).join('、'));
+    App.rounds.forEach(function (rd, i) {
+      var names = rd.map(function (id) { var it = App.findItem(id); return it ? it.text : ''; }).filter(Boolean).join('、');
+      lines.push('第' + (i + 1) + '轮：' + names);
+    });
+    lines.push('共 ' + App.rounds.length + ' 轮，抽中 ' + App.pickedCount() + ' 项');
+    return lines.join('\n');
+  }
+  function copyResults() {
+    if (anim) { toast('轮盘正在转动，请稍候'); return; }
+    var text = resultsText();
+    if (!text) { toast('还没有抽取结果'); return; }
+    var roundsN = App.rounds.length;
+    function ok() { toast('已复制抽取结果（共 ' + roundsN + ' 轮）'); }
+    function fallback() {
+      /* 剪贴板 API 不可用（旧浏览器 / 非安全上下文）：先试 execCommand，再不行就弹文本框手动复制 */
+      var done = false;
+      try {
+        var ta = document.createElement('textarea');
+        ta.value = text;
+        ta.setAttribute('readonly', '');
+        ta.style.position = 'fixed'; ta.style.left = '-9999px'; ta.style.top = '0';
+        document.body.appendChild(ta);
+        ta.select();
+        if (document.execCommand) done = !!document.execCommand('copy');
+        document.body.removeChild(ta);
+      } catch (e) { done = false; }
+      if (done) { ok(); return; }
+      showModal('复制抽取结果',
+        '<p class="muted">当前环境不支持自动复制，长按或全选下面的文字手动复制：</p>' +
+        '<textarea id="copyText" readonly spellcheck="false">' + esc(text) + '</textarea>',
+        [{ label: '关闭', cls: 'primary' }]);
+      var el = $('copyText');
+      if (el) { try { el.focus(); el.select(); } catch (e2) {} }
+    }
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(text).then(ok, fallback);
+        return;
+      }
+    } catch (e) {}
+    fallback();
+  }
+
+  /* ---------------- 选项分组（场景库） ---------------- */
+  function openPresetNew() {
+    if (anim) { toast('轮盘正在转动，请稍候'); return; }
+    if (App.presets.length >= App.PRESET_MAX) { toast('最多 ' + App.PRESET_MAX + ' 个分组'); return; }
+    showModal('新建分组',
+      '<p class="muted">把当前这 ' + App.items.length + ' 个选项复制成一个新分组（权重一起复制，抽取记录从零开始），之后可单独增删改，再用上方下拉框一键切换。</p>' +
+      '<input id="presetName" type="text" maxlength="' + App.NAME_MAX + '" placeholder="分组名称，例如：今天吃什么" value="">',
+      [
+        { label: '取消', cls: 'ghost' },
+        { label: '创建并切换', cls: 'primary', fn: function () {
+          var el = $('presetName');
+          var raw = el ? el.value : '';
+          var name = raw && raw.trim() ? raw : ('分组' + (App.presets.length + 1));
+          var r = App.addPreset(name, true);
+          if (r === 'full') { toast('最多 ' + App.PRESET_MAX + ' 个分组'); return; }
+          if (r !== 'ok') return;
+          justPicked = []; rebuildJustMap();
+          render();
+          var p = App.activePreset();
+          toast('已新建分组「' + (p ? p.name : name) + '」');
+        } }
+      ]);
+  }
+  function openPresetRename() {
+    if (anim) { toast('轮盘正在转动，请稍候'); return; }
+    var p = App.activePreset();
+    if (!p) return;
+    showModal('重命名分组',
+      '<p class="muted">给当前分组起个好记的名字（最多 ' + App.NAME_MAX + ' 字）。</p>' +
+      '<input id="presetName" type="text" maxlength="' + App.NAME_MAX + '" value="' + esc(p.name) + '">',
+      [
+        { label: '取消', cls: 'ghost' },
+        { label: '保存', cls: 'primary', fn: function () {
+          var el = $('presetName');
+          var r = App.renamePreset(p.id, el ? el.value : '');
+          if (r === 'empty') { toast('分组名称不能为空'); return; }
+          render();
+          toast('已重命名为「' + App.activePreset().name + '」');
+        } }
+      ]);
+  }
+  function openPresetDelete() {
+    if (anim) { toast('轮盘正在转动，请稍候'); return; }
+    if (App.presets.length <= 1) { toast('至少保留 1 个分组'); return; }
+    var p = App.activePreset();
+    if (!p) return;
+    showModal('删除分组',
+      '<p class="muted">确定删除分组「<b>' + esc(p.name) + '</b>」吗？它的 ' + p.items.length + ' 个选项和抽取记录会一起删除，其他分组不受影响。</p>',
+      [
+        { label: '取消', cls: 'ghost' },
+        { label: '删除', cls: 'danger', fn: function () {
+          var r = App.deletePreset(p.id);
+          if (r === 'min') { toast('至少保留 1 个分组'); return; }
+          justPicked = []; rebuildJustMap();
+          render();
+          var np = App.activePreset();
+          toast('已删除分组「' + p.name + '」，当前：' + (np ? np.name : ''));
+        } }
+      ]);
+  }
+
   function setSetting(key, val) {
     if (anim) { toast('轮盘正在转动，请稍候'); return; }
     var S = App.S;
@@ -880,6 +1087,7 @@ var UI = (function () {
   function toggleSetting(key) {
     if (anim) { toast('轮盘正在转动，请稍候'); return; }
     if (key === 'sound') { App.S.sound = !App.S.sound; }
+    else if (key === 'vibrate') { App.S.vibrate = !App.S.vibrate; }
     else return;
     App.saveSet();
     render();
@@ -909,6 +1117,11 @@ var UI = (function () {
     if (act === 'add-item') { doAdd(); return; }
     if (act === 'import-items') { doImport(false); return; }
     if (act === 'del-item') { delItem(t.getAttribute('data-id')); return; }
+    if (act === 'cycle-weight') { cycleWeight(t.getAttribute('data-id')); return; }
+    if (act === 'preset-new') { openPresetNew(); return; }
+    if (act === 'preset-rename') { openPresetRename(); return; }
+    if (act === 'preset-del') { openPresetDelete(); return; }
+    if (act === 'copy-results') { copyResults(); return; }
     if (act === 'bulk-edit') { openBulkEdit(); return; }
     if (act === 'shuffle') {
       if (anim) { toast('轮盘正在转动，请稍候'); return; }
@@ -963,6 +1176,16 @@ var UI = (function () {
     if (t.getAttribute('data-set') === 'wheelSize') { setSetting('wheelSize', t.value); return; }
     var ch = t.getAttribute('data-change');
     if (ch === 'drawLimit') { setSetting('drawLimit', t.value); return; }
+    if (ch === 'preset') {
+      if (anim) { toast('轮盘正在转动，请稍候'); render(); return; }
+      if (App.switchPreset(t.value)) {
+        justPicked = []; rebuildJustMap();
+        render();
+        var p = App.activePreset();
+        toast('已切换到分组「' + (p ? p.name : '') + '」');
+      }
+      return;
+    }
   }
   function onKeydown(e) {
     if (e.key === 'Escape' && modalOpen()) { closeModal(); return; }
