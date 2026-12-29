@@ -1204,7 +1204,7 @@ var UI = (function () {
   /* ================= 关于 / 更新日志 ================= */
   var CHANGELOG = [
     { v: 'Beta V1.1.5.17', date: '2026-12-30', cur: true, items: [
-      '新增「擂台连胜赛」（♛）：1 号种子坐擂、2..N 按种子排队挑战，胜者坐擂/连任、败者回队尾，禁平局；草稿设置提供 7 个可任意勾选的夺冠条件（先达 N 胜 / 先达 N 连胜 / 击败所有挑战者 / 击败 N 支不同队伍 / 连续守擂 N 场 / 领先第二名 N 胜 / 累计盘分达 N）与 ↑↓ 自定义判定顺序，同时满足时按用户排序取第一条；可选累计 N 败直接淘汰；名次 = 冠军第 1，其余按胜场→大分→小分→种子；赛程预览、对阵图、分享导出、导入校验全接入',
+      '新增「擂台赛」（♛）：1 号种子坐擂、2..N 按种子排队挑战，胜者坐擂/连任、败者回队尾，禁平局；草稿设置提供 7 个可任意勾选的夺冠条件（先达 N 胜 / 先达 N 连胜 / 击败所有挑战者 / 击败 N 支不同队伍 / 连续守擂 N 场 / 领先第二名 N 胜 / 累计盘分达 N）与 ↑↓ 自定义判定顺序，同时满足时按用户排序取第一条；可选累计 N 败直接淘汰；名次 = 冠军第 1，其余按胜场→大分→小分→种子；赛程预览、对阵图、分享导出、导入校验全接入',
       '全局设置新增「自定义主题色 / 自定义背景色」取色器（自动派生按钮/高光与深色面板配色，一键恢复预设），赛事页新增「🎨 配色」支持单赛事独立配色（随赛事 JSON 导出/导入，打开其它赛事自动切回）；PNG 分享导出同步当前自定义变量',
       '首页新增整库备份提醒：从未导出或距上次整库导出超过 7 天时显示可忽略横幅，含「立即导出整库」与「稍后再说」，导出时间存独立本机键不影响赛事数据',
       '阶段页「⋯ 更多」新增「🩺 赛制体检」（只读）：队伍/场次/来源引用/自交手/比分合法性/轮次倒挂/重复交手/阶段状态与名次表核对，擂台赛与分半区、交叉淘汰赛专项检查，支持一键复制；首页不露出',
@@ -2635,7 +2635,7 @@ var UI = (function () {
   }
 
   /* ---------- 草稿（配置） ---------- */
-  /* 擂台连胜赛 · 夺冠条件配置（7 项可任意勾选 + ↑↓ 自定义判定顺序） */
+  /* 擂台赛 · 夺冠条件配置（7 项可任意勾选 + ↑↓ 自定义判定顺序） */
   var KING_COND_DEF = {
     wins:     { n: '先达 N 胜夺冠',          key: 'kingWin',      dflt: 5 },
     streak:   { n: '先达 N 连胜夺冠',        key: 'kingStreak',   dflt: 3 },
@@ -2664,7 +2664,14 @@ var UI = (function () {
       row('累计败场淘汰', '<input class="inp num" type="number" min="0" max="99" data-cfg="kingLossLimit" value="' +
         (parseInt(cfg.kingLossLimit, 10) || 0) + '">' +
       '<span class="hint-inline">0 = 不淘汰，败者一直回队尾；&gt;0 = 累计输满 N 场直接淘汰、退出后续轮次</span>') +
-      '<p class="hint">1 号种子坐擂、2..N 按种子排队挑战，胜者坐擂/连任、败者回队尾；不允许平局。冠军由夺冠条件决定，第 2 名起按 胜场 → 大分 → 小分 → 种子 排序。仅开赛前可改。</p>';
+      row('精确排名', '<label class="ck"><input type="checkbox" data-cfg="kingExact"' +
+        (FT.kingExactOn(cfg) ? ' checked' : '') + '> 开启后继续排完后续名次</label> ' +
+        '<select class="sel" data-cfg="kingExactTo"' + (FT.kingExactOn(cfg) ? '' : ' disabled') + '>' +
+        [[0, '全部名次'], [2, '精确到前 2 名'], [3, '精确到前 3 名'], [4, '精确到前 4 名'], [6, '精确到前 6 名']].map(function (o) {
+          return '<option value="' + o[0] + '"' + ((parseInt(cfg.kingExactTo, 10) || 0) === o[0] ? ' selected' : '') + '>' + o[1] + '</option>';
+        }).join('') + '</select>' +
+      '<span class="hint-inline">分出冠军后不结束：未锁定队伍中战绩最高者接任擂主继续挑战，谁先达成任一夺冠条件即锁定下一名次（如 4 胜夺冠、第 2 名已有 3 胜则再赢 1 场即定第 2）；战绩全程累计</span>') +
+      '<p class="hint">1 号种子坐擂、2..N 按种子排队挑战，胜者坐擂/连任、败者回队尾；不允许平局。关闭精确排名时，第 2 名起按 胜场 → 大分 → 小分 → 种子 排序。仅开赛前可改。</p>';
   }
 
   function draftBody(t, st) {
@@ -4535,7 +4542,7 @@ var UI = (function () {
     } else if (st.type === 'ladder') {
       // 分级挑战赛：双败模式是草稿期设置（开赛后改会作废比分），局内无结构开关
     } else if (st.type === 'king') {
-      // 擂台连胜赛：夺冠条件与败场淘汰均为草稿期设置，局内无结构开关
+      // 擂台赛：夺冠条件与败场淘汰均为草稿期设置，局内无结构开关
     } else {
       // 循环赛 / 瑞士轮：已创建的阶段也可改排名依据、积分规则与同分规则链
       body += '<div class="setsep"></div>' + rankCfgHTML(t, st);
@@ -7282,6 +7289,84 @@ var UI = (function () {
     return v === 1 || v === '1' || v === true;
   }
 
+  /* 擂台赛专属 UI：顶部固定擂主卡 + 对战轨迹 + 挑战队列 + 实时战绩榜 */
+  function kingArena(t, st, gi, suffix) {
+    var tids = st.teamIds || [], cfg = st.config || {}, ms = st.matches || [];
+    var prog = FT.kingProgress(tids, cfg, ms);
+    var nameOf = function (tid) {
+      var tm = tid ? findTeam(t, tid) : null;
+      return tm ? tm.name : '待定';
+    };
+    var rowOf = function (tid) { return prog.rows.find(function (r) { return r.tid === tid; }) || {}; };
+    var throne = prog.defender, tr = rowOf(throne);
+    var rankTxt = prog.ranked.length ? ('已锁定 ' + prog.ranked.length + '/' + prog.target + ' 个名次') : '尚未锁定名次';
+    var needList = (tr.need || []).filter(function (x) { return x.tot > 0; });
+    var bestPct = 0, needParts = [];
+    needList.forEach(function (x) {
+      var p = x.tot ? Math.min(1, x.got / x.tot) : 0;
+      if (p > bestPct) bestPct = p;
+      if (x.left > 0) needParts.push('还差 ' + x.left + ' ' + x.label);
+    });
+    var needTxt = needParts.length ? needParts.slice(0, 3).join(' · ') : '已达夺冠条件';
+    var throneHTML = '<div class="king-throne">' +
+      '<div class="king-throne-top"><span class="king-crown">👑</span>' +
+      '<div class="king-throne-name">' + esc(nameOf(throne)) +
+      '<span class="king-throne-tag">当前擂主</span></div>' +
+      '<div class="king-throne-rank">' + rankTxt + '</div></div>' +
+      '<div class="king-throne-stats">' +
+      '<span><b>' + (tr.wins || 0) + '</b> 胜</span><span><b>' + (tr.losses || 0) + '</b> 负</span>' +
+      '<span><b>' + (tr.streak || 0) + '</b> 连胜</span><span><b>' + (tr.defend || 0) + '</b> 守擂</span>' +
+      '<span><b>' + (tr.mapPts || 0) + '</b> 盘分</span></div>' +
+      '<div class="king-prog"><div class="king-prog-bar" style="width:' + Math.round(bestPct * 100) + '%"></div></div>' +
+      '<div class="king-prog-txt">距离下一名次 / 夺冠：' + esc(needTxt) + '</div>' +
+      '</div>';
+    // 对战轨迹（从上到下 = 时间顺序；擂主更替时插一条登顶标记）
+    var trail = ms.map(function (m, idx) {
+      var prevW = idx > 0 ? FT.winnerOf(ms[idx - 1]) : null;
+      var crown = idx > 0 && m.status !== 'pending' && prevW && m.s1.tid && prevW !== m.s1.tid;
+      var cur = m.status === 'ready';
+      return '<div class="king-step' + (cur ? ' cur' : '') + (m.status === 'done' ? ' done' : '') + '">' +
+        '<div class="king-step-no">' + (idx + 1) + '</div>' +
+        '<div class="king-step-body">' +
+        (crown ? '<div class="king-crown-line">👑 ' + esc(nameOf(m.s1.tid)) + ' 登顶擂主</div>' : '') +
+        '<div class="king-step-hd">' + (cur ? '⚔ 当前挑战' : m.status === 'done' ? '已完成' : '待定') +
+        (idx === ms.length - 1 && prog.done ? ' · 决出名次' : '') + '</div>' +
+        mbox(t, st, m) + '</div></div>';
+    }).join('');
+    var q = (prog.queue || []).filter(function (tid) {
+      return prog.stats[tid].alive && !prog.ranked.some(function (r) { return r.tid === tid; });
+    });
+    var queueHTML = q.length
+      ? q.map(function (tid, i) {
+          return '<span class="king-qchip' + (i === 0 ? ' next' : '') + '">' +
+            '<i>' + (i + 1) + '</i>' + esc(nameOf(tid)) + (i === 0 ? ' <em>下一位</em>' : '') + '</span>';
+        }).join('')
+      : '<span class="dim">队列已空（名次全部锁定或进入收尾）</span>';
+    var board = prog.rows.map(function (r) {
+      var medal = ['🥇', '🥈', '🥉'][r.rank - 1] || '';
+      var tag = r.locked ? '<span class="badge ok">' + esc(r.locked === 'lastAlive' ? '末席' : '已定 ' + r.locked) + '</span>'
+        : !r.alive ? '<span class="badge run">已淘汰</span>' : '';
+      var pTxt = r.locked ? '已锁定' : (r.need || []).filter(function (x) { return x.left > 0; })
+        .slice(0, 2).map(function (x) { return '差 ' + x.left + x.label; }).join(' · ') || '已达标';
+      return '<tr' + (r.tid === throne ? ' class="king-row-throne"' : '') + '>' +
+        '<td>' + medal + (medal ? '' : (r.rank)) + '</td>' +
+        '<td class="l">' + esc(nameOf(r.tid)) + (r.tid === throne ? ' 👑' : '') + ' ' + tag + '</td>' +
+        '<td>' + r.wins + '</td><td>' + r.losses + '</td><td>' + r.streak + '</td>' +
+        '<td>' + r.mapPts + '</td><td class="dim">' + esc(pTxt) + '</td></tr>';
+    }).join('');
+    return '<div class="king-arena" id="kingArena' + (suffix || '') + '">' +
+      throneHTML +
+      '<div class="king-cols">' +
+      '<section class="king-left"><h3>⚔ 对战轨迹 <span class="dim">共 ' + ms.length + ' 场 · 擂主恒在顶部</span></h3>' +
+      '<div class="king-trail">' + (trail || '<p class="hint">尚未开赛</p>') + '</div></section>' +
+      '<section class="king-right"><h3>📋 实时战绩榜 <span class="dim">胜场 → 大分 → 小分</span></h3>' +
+      '<table class="stand king-board"><thead><tr><th>名次</th><th>队伍</th><th>胜</th><th>负</th><th>连胜</th><th>盘分</th><th>进度</th></tr></thead>' +
+      '<tbody>' + board + '</tbody></table>' +
+      '<h3 style="margin-top:14px">🎯 挑战队列 <span class="dim">败者回队尾</span></h3>' +
+      '<div class="king-queue">' + queueHTML + '</div></section>' +
+      '</div></div>';
+  }
+
   function renderBracketBase(t, st, gi, suffix) {
     if (st.type === 'single') return singleBracket(t, st, gi, suffix);
     if (st.type === 'triple') return tripleBracket(t, st, gi, suffix);
@@ -7290,7 +7375,7 @@ var UI = (function () {
       // 分级挑战赛：WB = 阶梯挑战链；双败 → 双败布局（wb+lb+gf），单败 → 单败链布局
       return ladderIsDouble(st) ? doubleBracket(t, st, gi, suffix) : singleBracket(t, st, gi, suffix);
     }
-    if (st.type === 'king') return singleBracket(t, st, gi, suffix); // 擂台连胜赛：逐场挑战链
+    if (st.type === 'king') return kingArena(t, st, gi, suffix); // 擂台赛：擂主卡+轨迹+战绩榜
     return doubleBracket(t, st, gi, suffix);
   }
 
@@ -9451,7 +9536,7 @@ var UI = (function () {
           moveInArray(st.teamIds, el.getAttribute('data-tid'), act === 'st-team-up' ? -1 : 1);
           save(); render();
           break;
-        case 'king-move': { // 擂台连胜赛：自定义夺冠条件判定顺序
+        case 'king-move': { // 擂台赛：自定义夺冠条件判定顺序
           if (!st || st.status !== 'draft') break;
           var kk = el.getAttribute('data-kkey'), kd = parseInt(el.getAttribute('data-kdir'), 10);
           var ko = FT.kingOrder(st.config), ki = ko.indexOf(kk), tj = ki + kd;
