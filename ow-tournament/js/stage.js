@@ -1037,6 +1037,7 @@ var Stage = (function () {
     if (mode === 'manual') return null;
     var out = [];
     if (mode === 'perGroup') {
+      if (prev && prev.type === 'king') throw new Error('擂台赛为单池赛制，不支持「每组前 K 名」来源，请改用「总名次前 N 名」');
       var groups = prevGroups(prev);
       if (!groups) return null;
       var k = UT.clamp(parseInt(st.src.perGroup, 10) || 2, 1, 16);
@@ -1671,6 +1672,10 @@ var Stage = (function () {
     if (st.type === 'swissko') {
       // 特殊瑞士轮：末轮全部结束且还有未达标队伍 → 补下一轮（每次只补一轮）
       if (FT.swisskoCanNext(st)) FT.genSwissKO(st);
+    }
+    if (st.type === 'king') {
+      // 擂台赛：渐进补下一场（What-if 模拟 / 蒙特卡洛克隆推进同路）
+      FT.genKing(st);
     }
     if (st.type === 'crossover') {
       /* 阶段一推进（crossP1 为只读克隆，改完写回；克隆体/模拟调用同样安全，不依赖 t） */
