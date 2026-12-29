@@ -14,6 +14,7 @@ var UI = (function () {
   /* 多人对战 / 对局计时状态 */
   var multi = null;            /* 进行中或刚结束的一届多人赛 {id,time,size,names,matches,cur,stage,finalBo} */
   var lobbyNames = null;       /* 多人报名页名字草稿 */
+  var lobbyByes = [];          /* 6 人赛：报名页选中的 2 支轮空队（玩家序号） */
   var multiRankTab = 'hall';   /* 多人排行页标签：hall 名人堂总榜 | events 历届记录 */
   var clock = null;            /* 对局计时 {G, b, w, last, started} */
   var clockTimer = null;       /* 计时刷新定时器 */
@@ -342,11 +343,12 @@ var UI = (function () {
       (isMulti
         ? '<div class="form-grid">' +
           field('参与人数',
-            '<div class="seg">' + seg('multiSize', [[3, '3 人 · 轮流对战'], [4, '4 人 · 随机淘汰']], mSize) + '</div>',
-            mSize === 3 ? '3 人轮流：1 打 2 → 2 打 3 → 1 打 3，每人各执黑先手一次' : '4 人随机抽签：两两半决赛 → 季军赛 → 决赛') +
-          field('4 人决赛赛制',
-            '<div class="seg">' + seg('multiFinal', [['bo1', '一场定胜负'], ['bo3', '三局两胜']], S.multiFinal, mSize !== 4) + '</div>',
-            mSize === 4 ? '三局两胜先赢两局夺冠，每局交换黑白' : '仅 4 人淘汰赛生效（已置灰）') +
+            '<div class="seg">' + seg('multiSize', [[3, '3 人 · 轮流对战'], [4, '4 人 · 随机淘汰'], [6, '6 人 · 轮空淘汰']], mSize) + '</div>',
+            mSize === 3 ? '3 人轮流：1 打 2 → 2 打 3 → 1 打 3，每人各执黑先手一次'
+              : (mSize === 4 ? '4 人随机抽签：两两半决赛 → 季军赛 → 决赛' : '6 人轮空淘汰：报名时自定义 2 支轮空队，其余 4 队随机打首轮')) +
+          field('淘汰赛决赛赛制',
+            '<div class="seg">' + seg('multiFinal', [['bo1', '一场定胜负'], ['bo3', '三局两胜']], S.multiFinal, !mIsElim) + '</div>',
+            mIsElim ? '三局两胜先赢两局夺冠，每局交换黑白' : '仅 4 / 6 人淘汰赛生效（已置灰）') +
           field('提示次数',
             '<div class="seg">' + seg('hintLimit', [['-1', '无限制'], ['3', '3 次'], ['5', '5 次'], ['10', '10 次']], String(S.hintLimit)) + '</div>',
             '对局中「💡 提示」每局可用次数，默认无限制，开赛前可自选') +
@@ -521,7 +523,8 @@ var UI = (function () {
     var S = App.S, st = App.stats;
     var isPvp = S.mode === 'pvp';
     var isAi = S.mode === 'ai';
-    var mSize = Number(S.multiSize) === 4 ? 4 : 3;
+    var mSize = multiSizeNow();
+    var mIsElim = (mSize === 4 || mSize === 6);
     return topbar('设置', '所有选项即时保存到本机', '', true) +
       '<div class="wrap narrow">' +
 
@@ -543,11 +546,11 @@ var UI = (function () {
       field('默认模式', '<div class="seg">' + seg('mode', [['ai', '人机对战'], ['pvp', '双人对战'], ['multi', '多人对战']], S.mode) + '</div>',
         '打开开始菜单时预选的模式') +
       field('多人人数',
-        '<div class="seg">' + seg('multiSize', [[3, '3 人 · 轮流'], [4, '4 人 · 淘汰']], mSize) + '</div>',
-        '多人对战参与人数：3 人轮流 / 4 人随机淘汰') +
-      field('4 人决赛赛制',
-        '<div class="seg">' + seg('multiFinal', [['bo1', '一场定胜负'], ['bo3', '三局两胜']], S.multiFinal, mSize !== 4) + '</div>',
-        mSize === 4 ? '三局两胜先赢两局夺冠，每局交换黑白' : '仅 4 人淘汰赛生效（已置灰）') +
+        '<div class="seg">' + seg('multiSize', [[3, '3 人 · 轮流'], [4, '4 人 · 淘汰'], [6, '6 人 · 轮空']], mSize) + '</div>',
+        '多人对战参与人数：3 人轮流 / 4 人随机淘汰 / 6 人轮空淘汰') +
+      field('淘汰赛决赛赛制',
+        '<div class="seg">' + seg('multiFinal', [['bo1', '一场定胜负'], ['bo3', '三局两胜']], S.multiFinal, !mIsElim) + '</div>',
+        mIsElim ? '三局两胜先赢两局夺冠，每局交换黑白' : '仅 4 / 6 人淘汰赛生效（已置灰）') +
       field('提示次数',
         '<div class="seg">' + seg('hintLimit', [['-1', '无限制'], ['3', '3 次'], ['5', '5 次'], ['10', '10 次']], String(S.hintLimit)) + '</div>',
         '对局中「💡 提示」每局可用次数，默认无限制') +
@@ -678,7 +681,12 @@ var UI = (function () {
     return false;
   }
 
-  /* ---------------- 多人对战（3 人轮流 / 4 人随机淘汰） ---------------- */
+  function multiSizeNow() {
+    var n = Number(App.S.multiSize);
+    return n === 6 ? 6 : (n === 4 ? 4 : 3);
+  }
+
+  /* ---------------- 多人对战（3 人轮流 / 4 人 / 6 人淘汰） ---------------- */
   /* 进行中的多人赛存本机，刷新 / 重开后能接着打；结束后清掉 */
   function multiSave() {
     try {
@@ -710,13 +718,20 @@ var UI = (function () {
   }
 
   function lobbyArr() {
-    var size = Number(App.S.multiSize) === 4 ? 4 : 3;
-    if (!lobbyNames) lobbyNames = ['', '', '', ''];
+    var size = multiSizeNow();
+    if (!lobbyNames) lobbyNames = ['', '', '', '', '', ''];
     while (lobbyNames.length < size) lobbyNames.push('');
     return lobbyNames;
   }
+  function lobbyByeList(size) {
+    var out = [];
+    (lobbyByes || []).forEach(function (x) {
+      if (x >= 0 && x < size && out.indexOf(x) < 0) out.push(x);
+    });
+    return out.length > 2 ? out.slice(0, 2) : out;
+  }
   function lobbyPreviewHTML() {
-    var size = Number(App.S.multiSize) === 4 ? 4 : 3;
+    var size = multiSizeNow();
     var names = lobbyArr();
     function nm(i) {
       var v = (names[i] || '').trim();
@@ -730,6 +745,29 @@ var UI = (function () {
         '<div class="hint mt">共 3 场，每人各下两场且黑白各先手一次；胜 2 分 / 和 1 分 / 负 0 分，按积分排出 1–3 名。</div></div>';
     }
     var isBo3 = App.S.multiFinal === 'bo3';
+    if (size === 6) {
+      var chosen = lobbyByeList(6);
+      var rest = [];
+      for (var i = 0; i < 6; i++) if (chosen.indexOf(i) < 0) rest.push(i);
+      var byeLine = chosen.length === 2
+        ? chosen.map(nm).join('、') + '（跳过首轮，直接进半决赛）'
+        : '请先点选 2 支轮空队（已选 ' + chosen.length + ' / 2）';
+      var restLine = chosen.length === 2
+        ? rest.map(nm).join(' / ') + ' 随机抽签，两两对阵'
+        : '其余 4 支队伍 随机抽签，两两对阵';
+      return '<div class="multi-sched">' +
+        '<div><span class="ms-no">轮空</span> ' + byeLine + '</div>' +
+        '<div><span class="ms-no">首轮</span> ' + restLine + '（2 场，胜者进半决赛）</div>' +
+        '<div><span class="ms-no">半决赛</span> 首轮 2 位胜者 分别 对阵 2 支轮空队（随机配对），胜者进决赛</div>' +
+        (App.S.multiThird
+          ? '<div><span class="ms-no">季军战</span> 半决赛两位负者对决，决出第 3、4 名</div>'
+          : '<div><span class="ms-no">季军战</span> 不进行（半决赛两位负者并列第 3 名）</div>') +
+        (App.S.multiFifth
+          ? '<div><span class="ms-no">5~6 名战</span> 首轮两位负者对决，决出第 5、6 名</div>'
+          : '<div><span class="ms-no">5~6 名战</span> 不进行（首轮两位负者并列第 5 名）</div>') +
+        '<div><span class="ms-no">决赛</span> 半决赛两位胜者对决（' + (isBo3 ? '三局两胜，先赢两局夺冠' : '一场定胜负') + '）</div>' +
+        '<div class="hint mt">淘汰赛和棋则交换黑白加赛，直到分出胜负。</div></div>';
+    }
     return '<div class="multi-sched">' +
       '<div><span class="ms-no">半决赛</span> 随机抽签，两两对战（' + nm(0) + ' / ' + nm(1) + ' / ' + nm(2) + ' / ' + nm(3) + '）</div>' +
       '<div><span class="ms-no">季军赛</span> 半决赛两位负者对决，决出第 3、4 名</div>' +
@@ -741,7 +779,7 @@ var UI = (function () {
     if (el) el.innerHTML = lobbyPreviewHTML();
   }
   function viewMultiLobby() {
-    var size = Number(App.S.multiSize) === 4 ? 4 : 3;
+    var size = multiSizeNow();
     var names = lobbyArr();
     var inputs = '';
     for (var i = 0; i < size; i++) {
@@ -749,20 +787,43 @@ var UI = (function () {
         '<input type="text" maxlength="10" autocomplete="off" spellcheck="false" data-lobby-name="' + i + '" value="' +
         esc(names[i] || '') + '" placeholder="玩家 ' + (i + 1) + ' 的名字" aria-label="玩家 ' + (i + 1) + ' 的名字"></label>';
     }
+    var byeHTML = '';
+    if (size === 6) {
+      var chosen = lobbyByeList(6);
+      var bbtns = '';
+      for (var k = 0; k < 6; k++) {
+        var bnm = (names[k] || '').trim() || ('玩家 ' + (k + 1));
+        bbtns += '<button type="button" class="btn bye-btn' + (chosen.indexOf(k) >= 0 ? ' on' : '') +
+          '" data-act="lobby-bye" data-idx="' + k + '">' + (chosen.indexOf(k) >= 0 ? '⭕ ' : '') + esc(bnm) + '</button>';
+      }
+      byeHTML = '<div class="bye-pick"><div class="bye-title">选择 2 支轮空队 <span class="dim">（点选 / 取消；其余 4 队随机抽签打首轮）</span></div>' +
+        '<div class="bye-grid" id="byeGrid">' + bbtns + '</div>' +
+        '<div class="hint mt" id="byeHint">已选 ' + chosen.length + ' / 2' +
+        (chosen.length ? '：' + chosen.map(function (x) { return esc((names[x] || '').trim() || ('玩家 ' + (x + 1))); }).join('、') : '') + '</div></div>';
+    }
     return topbar('多人对战', '先填好每位玩家的名字 · 再开始对战', '', true) +
       '<div class="wrap narrow">' +
       '<section class="panel"><h2>选择人数</h2>' +
-      '<div class="seg">' + seg('multiSize', [[3, '3 人 · 轮流对战'], [4, '4 人 · 随机淘汰']], size) + '</div>' +
-      (size === 4
+      '<div class="seg">' + seg('multiSize', [[3, '3 人 · 轮流对战'], [4, '4 人 · 随机淘汰'], [6, '6 人 · 轮空淘汰']], size) + '</div>' +
+      ((size === 4 || size === 6)
         ? '<div class="row wrap mt"><span class="hint">决赛赛制</span><div class="seg">' +
           seg('multiFinal', [['bo1', '一场定胜负'], ['bo3', '三局两胜']], App.S.multiFinal) + '</div>' +
           '<span class="hint">三局两胜先赢两局夺冠，每局交换黑白</span></div>'
         : '') +
+      (size === 6
+        ? '<div class="mt">' +
+          switchRow('multiThird', '季军战', '半决赛两位负者再打一场，决出第 3 / 4 名（关闭则并列第 3 名）', App.S.multiThird) +
+          switchRow('multiFifth', '5~6 名战', '首轮两位负者再打一场，决出第 5 / 6 名（关闭则并列第 5 名）', App.S.multiFifth) +
+          '</div>'
+        : '') +
       '<div class="hint mt">' + (size === 3
         ? '3 人轮流：1 打 2 → 2 打 3 → 1 打 3，每场黑白轮换先手。'
-        : '4 人随机抽签：两两半决赛 → 季军赛 → 决赛；淘汰赛和棋换色加赛。') + '</div></section>' +
+        : (size === 4
+          ? '4 人随机抽签：两两半决赛 → 季军赛 → 决赛；淘汰赛和棋换色加赛。'
+          : '6 人轮空淘汰：自定义 2 支轮空队，其余 4 队随机打首轮 → 胜者与轮空队打半决赛 → 决赛；可选季军战与 5~6 名战。')) + '</div></section>' +
       '<section class="panel"><h2>玩家名字 <span class="dim">（每人填一个，不能重名）</span></h2>' +
       '<div class="name-grid' + (size === 4 ? ' four' : '') + '">' + inputs + '</div>' +
+      byeHTML +
       '<div class="multi-preview" id="lobbyPreview">' + lobbyPreviewHTML() + '</div>' +
       '<div class="row wrap mt">' +
       '<button class="btn primary big" data-act="multi-start">▶ 开始对战</button>' +
@@ -775,20 +836,30 @@ var UI = (function () {
       '</div>';
   }
 
-  function buildMultiSession(names) {
+  function buildMultiSession(names, byes) {
     var size = names.length;
     var s = {
       id: 'ms' + Date.now() + Math.floor(Math.random() * 1000),
       time: Date.now(), size: size, names: names.slice(), matches: [], cur: 0, stage: 'running',
-      finalBo: App.S.multiFinal === 'bo3' ? 3 : 1
+      finalBo: App.S.multiFinal === 'bo3' ? 3 : 1,
+      byes: null,
+      thirdOn: !!App.S.multiThird,
+      fifthOn: !!App.S.multiFifth
     };
-    /* a = 本场执黑（先手）的玩家序号，b = 执白（后手） */
-    function mk(label, a, b, bo) {
+    /* a = 本场执黑（先手）的玩家序号，b = 执白（后手）；type 供 6 人赛对阵填充与排名使用 */
+    function mk(label, a, b, bo, type) {
       return {
-        label: label, a: a, b: b,
+        label: label, a: a, b: b, type: type || '',
         winner: undefined, loser: undefined, draw: false, played: false, reason: '', moves: 0,
         elapsed: 0, startAt: 0, bo: bo || 1, series: null, gameResults: []
       };
+    }
+    function shuffle(arr) {
+      for (var i = arr.length - 1; i > 0; i--) {
+        var j = Math.floor(Math.random() * (i + 1));
+        var t = arr[i]; arr[i] = arr[j]; arr[j] = t;
+      }
+      return arr;
     }
     if (size === 3) {
       s.matches = [
@@ -796,24 +867,36 @@ var UI = (function () {
         mk('第 2 场', 1, 2),
         mk('第 3 场', 2, 0)
       ];
-    } else {
-      var order = [0, 1, 2, 3];
-      for (var i = order.length - 1; i > 0; i--) {
-        var j = Math.floor(Math.random() * (i + 1));
-        var t = order[i]; order[i] = order[j]; order[j] = t;
-      }
+    } else if (size === 4) {
+      var order = shuffle([0, 1, 2, 3]);
       s.matches = [
         mk('半决赛 1', order[0], order[1]),
         mk('半决赛 2', order[2], order[3]),
         mk('季军赛', null, null),
         mk('决赛', null, null, s.finalBo)
       ];
+    } else {
+      /* 6 人轮空淘汰：自定义 2 支轮空队；其余 4 队随机两两打首轮；首轮胜者随机对阵 2 支轮空队打半决赛 */
+      var byeArr = shuffle((byes || []).slice(0, 2));
+      var rest = [];
+      for (var k = 0; k < 6; k++) if (byeArr.indexOf(k) < 0) rest.push(k);
+      shuffle(rest);
+      s.byes = [byeArr[0], byeArr[1]];
+      s.matches = [
+        mk('首轮 1', rest[0], rest[1], 1, 'r1'),
+        mk('首轮 2', rest[2], rest[3], 1, 'r1'),
+        mk('半决赛 1', null, byeArr[0], 1, 'sf'),
+        mk('半决赛 2', null, byeArr[1], 1, 'sf')
+      ];
+      if (App.S.multiFifth) s.matches.push(mk('5~6 名战', null, null, 1, 'fifth'));
+      if (App.S.multiThird) s.matches.push(mk('季军战', null, null, 1, 'third'));
+      s.matches.push(mk('决赛', null, null, s.finalBo, 'final'));
     }
     return s;
   }
 
   function startMultiFromLobby() {
-    var size = Number(App.S.multiSize) === 4 ? 4 : 3;
+    var size = multiSizeNow();
     var arr = lobbyArr();
     var names = [];
     for (var i = 0; i < size; i++) {
@@ -827,8 +910,14 @@ var UI = (function () {
         if (names[a] === names[b]) { toast('玩家名字不能重复：' + names[a]); return; }
       }
     }
-    multi = buildMultiSession(names);
+    var byes = null;
+    if (size === 6) {
+      byes = lobbyByeList(6);
+      if (byes.length !== 2) { toast('请先选择 2 支轮空队（其余 4 队随机抽签打首轮）'); return; }
+    }
+    multi = buildMultiSession(names, byes);
     lobbyNames = null;
+    lobbyByes = [];
     startCurrentMultiMatch(false, true);
   }
 
@@ -865,7 +954,7 @@ var UI = (function () {
     var reason = G.overBy === 'timeout' ? '超时判负'
       : G.overBy === 'resign' ? '认输'
       : G.overBy === 'draw' ? '棋盘下满和棋' : '连成五子';
-    var isBo3Final = (multi.size === 4 && m.bo === 3);
+    var isBo3Final = ((multi.size === 4 || multi.size === 6) && m.bo === 3);
 
     m.elapsed = (m.elapsed || 0) + gameElapsed;
     m.moves = (m.moves || 0) + G.moves.length;
@@ -901,8 +990,8 @@ var UI = (function () {
       return;
     }
 
-    /* 4 人淘汰赛（半决赛 / 季军赛）：和棋必须换色加赛，直到分出胜负 */
-    if (isDraw && multi.size === 4) {
+    /* 淘汰赛（4 人 / 6 人，含半决赛、季军赛、5~6 名战）：和棋必须换色加赛，直到分出胜负 */
+    if (isDraw && (multi.size === 4 || multi.size === 6)) {
       drawTone();
       showModal('🤝 和棋 · 需要加赛',
         '<p class="muted">' + esc(m.label) + '：' + esc(names[m.a]) + '（⚫ 黑） vs ' + esc(names[m.b]) +
@@ -928,6 +1017,27 @@ var UI = (function () {
       tm.elapsed = 0; tm.moves = 0; tm.reason = ''; tm.series = null;
       fm.a = w1; fm.b = w2; fm.winner = undefined; fm.loser = undefined; fm.draw = false; fm.played = false;
       fm.elapsed = 0; fm.moves = 0; fm.reason = ''; fm.series = null; fm.gameResults = []; fm.bo = multi.finalBo;
+    }
+
+    /* 6 人轮空淘汰：首轮两场打完后，首轮胜者分别对轮空队，首轮负者进 5~6 名战；两场半决赛打完后，胜者进决赛、负者进季军战 */
+    if (multi.size === 6) {
+      var byType = function (tp) { return multi.matches.filter(function (x) { return x.type === tp; }); };
+      var r1s = byType('r1');
+      if (r1s.length === 2 && r1s[0].played && r1s[1].played) {
+        var sfs = byType('sf');
+        if (sfs[0] && sfs[1] && (sfs[0].a === null || sfs[0].a === undefined)) {
+          sfs[0].a = r1s[0].winner; sfs[0].b = multi.byes[0];
+          sfs[1].a = r1s[1].winner; sfs[1].b = multi.byes[1];
+        }
+        var fif = byType('fifth')[0];
+        if (fif && (fif.a === null || fif.a === undefined)) { fif.a = r1s[0].loser; fif.b = r1s[1].loser; }
+      }
+      var sfs2 = byType('sf');
+      if (sfs2.length === 2 && sfs2[0].played && sfs2[1].played) {
+        var fin = byType('final')[0], th = byType('third')[0];
+        if (fin && (fin.a === null || fin.a === undefined)) { fin.a = sfs2[0].winner; fin.b = sfs2[1].winner; fin.bo = multi.finalBo; }
+        if (th && (th.a === null || th.a === undefined)) { th.a = sfs2[0].loser; th.b = sfs2[1].loser; }
+      }
     }
 
     var nextIdx = -1;
@@ -1011,7 +1121,7 @@ var UI = (function () {
         }
         curIdx = end;
       }
-    } else {
+    } else if (multi.size === 4) {
       var thirdM = multi.matches[2], finalM = multi.matches[3];
       var champ = finalM.winner, runner = finalM.loser;
       var third = thirdM.winner, fourth = thirdM.loser;
@@ -1025,6 +1135,37 @@ var UI = (function () {
         { idx: third, name: names[third], rank: 3, note: '季军', w: wins[third], played: 2 },
         { idx: fourth, name: names[fourth], rank: 4, note: '第四名', w: wins[fourth], played: 2 }
       ];
+    } else {
+      /* 6 人轮空淘汰：决赛定冠亚；季军战定 3/4 名（关闭则并列第 3）；5~6 名战定 5/6 名（关闭则并列第 5） */
+      var byTypeR = function (tp) { return multi.matches.filter(function (x) { return x.type === tp; }); };
+      var finM6 = byTypeR('final')[0], thM6 = byTypeR('third')[0], fifM6 = byTypeR('fifth')[0];
+      var sfs6 = byTypeR('sf'), r1s6 = byTypeR('r1');
+      var wins6 = {}, played6 = {};
+      multi.matches.forEach(function (m) {
+        if (!m.played) return;
+        played6[m.a] = (played6[m.a] || 0) + 1;
+        played6[m.b] = (played6[m.b] || 0) + 1;
+        if (m.winner !== undefined && m.winner >= 0) wins6[m.winner] = (wins6[m.winner] || 0) + 1;
+      });
+      var row6 = function (idx, rank, note) {
+        return { idx: idx, name: names[idx], rank: rank, note: note, w: wins6[idx] || 0, played: played6[idx] || 0 };
+      };
+      rows.push(row6(finM6.winner, 1, '冠军'));
+      rows.push(row6(finM6.loser, 2, '亚军'));
+      if (thM6 && thM6.played) {
+        rows.push(row6(thM6.winner, 3, '季军'));
+        rows.push(row6(thM6.loser, 4, '第四名'));
+      } else {
+        rows.push(row6(sfs6[0].loser, 3, '并列第 3 名'));
+        rows.push(row6(sfs6[1].loser, 3, '并列第 3 名'));
+      }
+      if (fifM6 && fifM6.played) {
+        rows.push(row6(fifM6.winner, 5, '第五名'));
+        rows.push(row6(fifM6.loser, 6, '第六名'));
+      } else {
+        rows.push(row6(r1s6[0].loser, 5, '并列第 5 名'));
+        rows.push(row6(r1s6[1].loser, 5, '并列第 5 名'));
+      }
     }
     rows.forEach(function (r) {
       r.tie = rows.filter(function (o) { return o.rank === r.rank; }).length > 1;
@@ -1034,11 +1175,16 @@ var UI = (function () {
 
   function rankingHTML(ranking, size) {
     return '<div class="rank-list">' + ranking.map(function (r) {
-      var medal = r.rank === 1 ? '🥇' : r.rank === 2 ? '🥈' : r.rank === 3 ? '🥉' : (r.rank === 4 ? '第四名' : ('第 ' + r.rank + ' 名'));
+      var medal = r.rank === 1 ? '🥇' : r.rank === 2 ? '🥈' : r.rank === 3 ? '🥉' : (r.rank === 4 ? '第四名' : (r.rank === 5 ? '第五名' : (r.rank === 6 ? '第六名' : ('第 ' + r.rank + ' 名'))));
       var detail;
       if (size === 3) {
         detail = (r.pts || 0) + ' 分 · ' + (r.w || 0) + ' 胜 ' + (r.d || 0) + ' 平 ' + (r.l || 0) + ' 负' +
           ((r.w || r.d || r.l) ? '' : ' · 未赛');
+      } else if (size === 6) {
+        var parts6 = [];
+        if (r.note) parts6.push(r.note);
+        if (r.w) parts6.push(r.w + ' 胜');
+        detail = parts6.join(' · ') || '—';
       } else {
         var parts = [];
         if (r.rank <= 3 && r.note) parts.push(r.note);
@@ -1059,6 +1205,7 @@ var UI = (function () {
     var rec = {
       id: 'mr' + Date.now() + Math.floor(Math.random() * 1000),
       time: Date.now(), size: multi.size, finalBo: multi.finalBo, names: multi.names.slice(),
+      thirdOn: !!multi.thirdOn, fifthOn: !!multi.fifthOn,
       matches: multi.matches.map(function (m) {
         return {
           label: m.label,
@@ -1078,10 +1225,15 @@ var UI = (function () {
     multi.ranking = ranking;
     multiSave();
     winJingle();
-    var fmtName = multi.size === 3 ? '3 人轮流对战' : ('4 人随机淘汰 · 决赛' + (multi.finalBo === 3 ? '三局两胜' : '一场定胜负'));
+    var fmtName = multi.size === 3 ? '3 人轮流对战'
+      : (multi.size === 4
+        ? ('4 人随机淘汰 · 决赛' + (multi.finalBo === 3 ? '三局两胜' : '一场定胜负'))
+        : ('6 人轮空淘汰 · 季军战' + (multi.thirdOn ? '开' : '关') + ' / 5~6 名战' + (multi.fifthOn ? '开' : '关') + ' · 决赛' + (multi.finalBo === 3 ? '三局两胜' : '一场定胜负')));
     var ruleTxt = multi.size === 3
       ? '排名规则：积分（胜 2 / 平 1 / 负 0）→ 胜场 → 相互胜负；仍相同则并列。'
-      : '排名规则：决赛胜者冠军、负者亚军；季军赛胜者季军、负者第四名；三局两胜先赢两局者夺冠。';
+      : (multi.size === 4
+        ? '排名规则：决赛胜者冠军、负者亚军；季军赛胜者季军、负者第四名；三局两胜先赢两局者夺冠。'
+        : '排名规则：决赛胜者冠军、负者亚军；季军战胜者季军、负者第四名（未开季军战则并列第 3）；5~6 名战胜者第五名、负者第六名（未开则并列第 5）；三局两胜先赢两局者夺冠。');
     showModal('🏆 本届排行榜',
       '<p class="muted">' + fmtName + ' · ' + dateText(rec.time) + '</p>' + rankingHTML(ranking, multi.size) +
       '<div class="hint mt">' + ruleTxt + ' 本届记录已保存到「多人排行」。</div>', [
@@ -1175,7 +1327,7 @@ var UI = (function () {
           }).join('');
           return '<div class="multi-rec">' +
             '<div class="hist-top"><b>' + (idx === 0 ? '最新一届 · ' : '') +
-            rec.size + ' 人' + (rec.size === 3 ? '轮流对战' : ('随机淘汰' + (rec.finalBo === 3 ? ' · 决赛三局两胜' : ''))) + '</b>' +
+            rec.size + ' 人' + (rec.size === 3 ? '轮流对战' : (rec.size === 4 ? '随机淘汰' : '轮空淘汰')) + (rec.size >= 4 && rec.finalBo === 3 ? ' · 决赛三局两胜' : '') + '</b>' +
             '<span class="hist-mode">' + dateText(rec.time) + '</span></div>' +
             rankingHTML(rec.ranking || [], rec.size) +
             (matches ? '<div class="mr-matches">' + matches + '</div>' : '') +
@@ -1202,7 +1354,7 @@ var UI = (function () {
     if (G.puzzle) chips.push('残局 · ' + G.puzzle.name);
     else if (G.mode === 'pvp') chips.push('双人对战');
     else if (isMulti) {
-      chips.push('多人对战 · ' + (multi && multi.size === 4 ? '4 人淘汰' : '3 人轮流'));
+      chips.push('多人对战 · ' + (multi && multi.size === 6 ? '6 人轮空淘汰' : (multi && multi.size === 4 ? '4 人淘汰' : '3 人轮流')));
       var mm = multiMatch();
       if (mm) chips.push(mm.label);
     } else chips.push('人机 · ' + (DIFF_NAMES[G.difficulty] || '普通'));
@@ -1279,14 +1431,16 @@ var UI = (function () {
       ' · 棋盘 15×15，连成五子即胜</div></div>';
 
     var subTxt;
-    if (isMulti) subTxt = '多人对战 · ' + (multi.size === 4 ? '4 人淘汰' : '3 人轮流') + (mm ? ' · ' + mm.label : '') + ' · 手数 ' + G.moves.length;
+    if (isMulti) subTxt = '多人对战 · ' + (multi.size === 6 ? '6 人轮空淘汰' : (multi.size === 4 ? '4 人淘汰' : '3 人轮流')) + (mm ? ' · ' + mm.label : '') + ' · 手数 ' + G.moves.length;
     else subTxt = (G.mode === 'pvp' ? '双人对战' : '人机 · ' + (DIFF_NAMES[G.difficulty] || '普通')) + ' · 手数 ' + G.moves.length;
 
     var infoRows;
     if (isMulti) {
       var stM = multi.size === 4
         ? ('4 人随机淘汰' + (multi.finalBo === 3 ? ' · 决赛三局两胜' : ' · 决赛一场定胜负'))
-        : '3 人轮流对战';
+        : (multi.size === 6
+          ? ('6 人轮空淘汰 · 决赛' + (multi.finalBo === 3 ? '三局两胜' : '一场定胜负'))
+          : '3 人轮流对战');
       infoRows =
         '<div class="irow"><span>模式</span><b>' + stM + '</b></div>' +
         '<div class="irow"><span>赛程</span><b>第 ' + (multi.cur + 1) + ' / ' + multi.matches.length + ' 场' + (mm ? ' · ' + esc(mm.label) : '') + '</b></div>' +
@@ -1741,6 +1895,7 @@ var UI = (function () {
     var S = App.S;
     if (S.mode === 'multi') {
       lobbyNames = null;
+      lobbyByes = [];
       if (currentView() !== 'multi') nav('multi');
       else render();
       return;
@@ -1923,8 +2078,10 @@ var UI = (function () {
         App.S.handicap = val;
         if (val > 0 && App.S.mode === 'ai') App.S.playerColor = 'black';   /* 让子固定执黑 */
       } else if (key === 'multiSize') {
-        App.S.multiSize = Number(val) === 4 ? 4 : 3;
+        var ms = Number(val);
+        App.S.multiSize = (ms === 6 || ms === 4) ? ms : 3;
         lobbyNames = null;
+        lobbyByes = [];
       } else if (key === 'clockMin') {
         App.S.clockMin = ([5, 10, 15].indexOf(Number(val)) >= 0) ? Number(val) : 10;
         clock = null;
