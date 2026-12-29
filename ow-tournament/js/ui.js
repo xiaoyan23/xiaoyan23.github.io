@@ -2166,6 +2166,10 @@ var UI = (function () {
       '<a class="about-link" href="https://b23.tv/B35VmGK" target="_blank" rel="noopener">【小严23的个人空间-哔哩哔哩】 https://b23.tv/B35VmGK</a>' +
       '</section>' +
       '<section class="panel">' +
+      '<h2>我的其他项目</h2>' +
+      '<a class="about-link" href="https://xiaoyan23.github.io/" target="_blank" rel="noopener">我的其他项目 · https://xiaoyan23.github.io/</a>' +
+      '</section>' +
+      '<section class="panel">' +
       '<h2>更新日志 <span class="dim">当前版本 Beta V1.1.6.30（Beta 公测阶段）</span></h2>' +
       '<div class="log">' + log + '</div>' +
       '</section>' +
