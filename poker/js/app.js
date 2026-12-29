@@ -9,7 +9,7 @@ var App = (function () {
     mode: 'cash', players: 6, stack: 2000, buyin: 1000, sb: 10, bb: 20,
     levelHands: 10, difficulty: 'normal', aiSpeed: 'normal',
     sound: true, showEquity: true, peek: false, showLog: true, heroName: '你',
-    variant: 'holdem', autoNext: true, customOn: false,
+    variant: 'holdem', autoNext: true, customOn: false, theme: 'classic',
     probHoldem: Cards.PROBS.map(function (p) { return p.pct; }),
     probOmaha: Cards.PROBS_OMAHA.map(function (p) { return p.pct; })
   };
@@ -39,6 +39,7 @@ var App = (function () {
     S.sound = !!S.sound; S.showEquity = !!S.showEquity;
     S.peek = !!S.peek; S.showLog = !!S.showLog;
     if (['holdem', 'omaha'].indexOf(S.variant) < 0) S.variant = DEFAULTS.variant;
+    if (['classic', 'ocean', 'plum', 'sand'].indexOf(S.theme) < 0) S.theme = DEFAULTS.theme;
     S.autoNext = !!S.autoNext; S.customOn = !!S.customOn;
     ['probHoldem', 'probOmaha'].forEach(function (k) {
       var a = Array.isArray(S[k]) ? S[k] : null;
