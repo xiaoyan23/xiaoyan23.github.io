@@ -1,13 +1,16 @@
-/* ============ 贪吃蛇 · 规则引擎（单人 / AI / 双人 / 闯关 + 道具 + 穿墙） ============ */
+/* ============ 贪吃蛇 · 规则引擎（4 模式 / 道具 / 穿墙 / 地形 / 连击 / 回放） ============ */
 var Engine = (function () {
   'use strict';
 
   var MAX_APPLES = 5;
   var EXTRA_ROLLS = 4;
+  var COMBO_MS = 6000;
+  var MAX_FRAMES = 600;
   var G = null;
 
   var DIRS = { up: { x: 0, y: -1 }, down: { x: 0, y: 1 }, left: { x: -1, y: 0 }, right: { x: 1, y: 0 } };
   var MODES = ['solo', 'ai', 'pvp', 'challenge'];
+  var TERRAINS = ['none', 'corners', 'cross', 'ring', 'custom'];
   var DEFAULT_COLOR = { name: '竹青', light: '#78e396', dark: '#34a853' };
   var ALT_COLOR = { name: '琥珀', light: '#f0c078', dark: '#c28336' };
 
@@ -27,6 +30,15 @@ var Engine = (function () {
   function normalizeCfg(c) {
     c = c || {};
     var ch = c.challenge || {};
+    var obs = [];
+    if (Array.isArray(c.customObstacles)) {
+      c.customObstacles.forEach(function (p) {
+        if (p && typeof p.x === 'number' && typeof p.y === 'number') {
+          var x = Math.round(p.x), y = Math.round(p.y);
+          if (x >= 0 && y >= 0 && x < 30 && y < 30 && !hasXY(obs, x, y)) obs.push({ x: x, y: y });
+        }
+      });
+    }
     return {
       mode: MODES.indexOf(c.mode) >= 0 ? c.mode : 'ai',
       grid: clampInt(c.grid, 10, 30, 20, 2),
@@ -35,6 +47,9 @@ var Engine = (function () {
       speed: ['slow', 'normal', 'fast'].indexOf(c.speed) >= 0 ? c.speed : 'normal',
       wrapWall: !!c.wrapWall,
       items: !!c.items,
+      combo: c.combo !== false,
+      terrain: TERRAINS.indexOf(c.terrain) >= 0 ? c.terrain : 'none',
+      customObstacles: obs,
       playerColor: colorOf(c.playerColor, DEFAULT_COLOR),
       opponentColor: colorOf(c.opponentColor, ALT_COLOR),
       challenge: {
@@ -47,11 +62,45 @@ var Engine = (function () {
   }
 
   function key(x, y) { return x + ',' + y; }
+  function hasXY(list, x, y) {
+    for (var i = 0; i < list.length; i++) if (list[i].x === x && list[i].y === y) return true;
+    return false;
+  }
   function bounds(G) {
     var m = G.margin || 0;
     return { lo: m, hi: G.cfg.grid - 1 - m };
   }
   function inPlay(x, y, b) { return x >= b.lo && y >= b.lo && x <= b.hi && y <= b.hi; }
+  function rebuildObsSet(G) {
+    var set = Object.create(null);
+    G.obstacles.forEach(function (p) { set[key(p.x, p.y)] = true; });
+    G.obsSet = set;
+  }
+
+  function buildObstacles(terrain, N, custom) {
+    var out = [];
+    function add(x, y) { if (x >= 0 && y >= 0 && x < N && y < N && !hasXY(out, x, y)) out.push({ x: x, y: y }); }
+    if (terrain === 'corners' && N >= 12) {
+      [[2, 2], [N - 4, 2], [2, N - 4], [N - 4, N - 4]].forEach(function (o) {
+        for (var dy = 0; dy < 2; dy++) for (var dx = 0; dx < 2; dx++) add(o[0] + dx, o[1] + dy);
+      });
+    } else if (terrain === 'cross' && N >= 12) {
+      var cy = Math.floor(N / 2), cx = Math.floor(N / 2);
+      for (var x = 2; x <= N - 3; x++) if (Math.abs(x - cx) > 1) add(x, cy);
+      for (var y = 2; y <= N - 3; y++) if (Math.abs(y - cy) > 1) add(cx, y);
+    } else if (terrain === 'ring' && N >= 12) {
+      var c = Math.floor(N / 2), o = 3;
+      for (var rx = o; rx <= N - 1 - o; rx++) {
+        if (Math.abs(rx - c) > 1) { add(rx, o); add(rx, N - 1 - o); }
+      }
+      for (var ry = o; ry <= N - 1 - o; ry++) {
+        if (Math.abs(ry - c) > 1) { add(o, ry); add(N - 1 - o, ry); }
+      }
+    } else if (terrain === 'custom') {
+      (custom || []).forEach(function (p) { if (p.x < N && p.y < N) add(p.x, p.y); });
+    }
+    return out;
+  }
 
   function occupied(G) {
     var set = Object.create(null);
@@ -59,6 +108,7 @@ var Engine = (function () {
       s.body.forEach(function (p) { set[key(p.x, p.y)] = true; });
     });
     G.apples.forEach(function (a) { set[key(a.x, a.y)] = true; });
+    G.obstacles.forEach(function (o) { set[key(o.x, o.y)] = true; });
     return set;
   }
 
@@ -91,7 +141,8 @@ var Engine = (function () {
     return {
       id: id, name: name, color: color,
       body: body, dir: { x: dir.x, y: dir.y }, queued: { x: dir.x, y: dir.y },
-      alive: true, frozen: 0, score: 0, apples: 0, crash: null
+      alive: true, frozen: 0, score: 0, apples: 0, items: 0,
+      combo: 0, comboUntil: 0, multiplier: 1, crash: null
     };
   }
 
@@ -120,6 +171,36 @@ var Engine = (function () {
       G.snakes.push(makeSnake('player2', '玩家2', pos.opponent, DIRS.left, G.cfg.opponentColor));
     }
     G.apples = [];
+    /* 障碍不能压住出生点 */
+    G.obstacles = G.obstacles.filter(function (o) {
+      return !hasXY(pos.player, o.x, o.y) && !hasXY(pos.opponent, o.x, o.y);
+    });
+    rebuildObsSet(G);
+  }
+
+  function snapshot() {
+    return {
+      tick: G.tick, phase: G.phase, margin: G.margin,
+      level: G.level, levelScore: G.levelScore, levelTarget: G.levelTarget, totalScore: G.totalScore,
+      score: G.cfg.mode === 'challenge' ? G.totalScore : (G.snakes[0] ? G.snakes[0].score : 0),
+      obstacles: G.obstacles.map(function (o) { return { x: o.x, y: o.y }; }),
+      apples: G.apples.map(function (a) { return { x: a.x, y: a.y, kind: a.kind }; }),
+      snakes: G.snakes.map(function (s) {
+        return {
+          id: s.id, name: s.name, color: s.color,
+          body: s.body.map(function (p) { return { x: p.x, y: p.y }; }),
+          dir: { x: s.dir.x, y: s.dir.y }, alive: s.alive, frozen: s.frozen,
+          crash: s.crash ? { x: s.crash.x, y: s.crash.y } : null,
+          score: s.score, combo: s.combo, multiplier: s.multiplier
+        };
+      })
+    };
+  }
+
+  function recordFrame() {
+    if (!G) return;
+    G.frames.push(snapshot());
+    if (G.frames.length > MAX_FRAMES) G.frames.shift();
   }
 
   function newGame(cfg) {
@@ -132,6 +213,9 @@ var Engine = (function () {
       margin: 0,
       snakes: [],
       apples: [],
+      obstacles: buildObstacles(cfg.terrain, N, cfg.customObstacles),
+      obsSet: Object.create(null),
+      frames: [],
       logs: [],
       level: 1,
       levelScore: 0,
@@ -152,14 +236,24 @@ var Engine = (function () {
         (cfg.challenge.timeLimit ? '，限时 ' + cfg.challenge.timeLimit + ' 秒' : '，不限时'));
     } else {
       var mname = { solo: '单人经典', ai: 'AI 对战', pvp: '双人热座' }[cfg.mode];
-      log(G, '开局：' + mname + '，方格 ' + N + '×' + N + (cfg.wrapWall ? '，边界穿行' : ''));
+      log(G, '开局：' + mname + '，方格 ' + N + '×' + N +
+        (cfg.wrapWall ? '，边界穿行' : '') + (cfg.terrain !== 'none' ? '，地形已启用' : ''));
     }
     spawnApple(G, false);
     spawnApple(G, false);
+    recordFrame();
     return G;
   }
 
   function state() { return G; }
+  function replayData() {
+    if (!G) return null;
+    return {
+      cfg: JSON.parse(JSON.stringify(G.cfg)),
+      frames: G.frames.slice(),
+      logs: G.logs.slice()
+    };
+  }
 
   function snakeById(id) {
     if (!G) return null;
@@ -196,11 +290,16 @@ var Engine = (function () {
     else if (G.cfg.mode === 'pvp') winner = leaver === 'player' ? 'player2' : 'player1';
     finish(by || 'quit', winner);
     log(G, '主动结束本局', true);
+    recordFrame();
   }
 
   function remainingSec() {
     if (!G || !G.deadline) return null;
     return Math.max(0, Math.ceil((G.deadline - Date.now()) / 1000));
+  }
+  function comboLeftSec(s) {
+    if (!G || !G.cfg.combo || !s || s.combo <= 0) return 0;
+    return Math.max(0, Math.ceil((s.comboUntil - Date.now()) / 1000));
   }
 
   function applyShrink() {
@@ -225,22 +324,34 @@ var Engine = (function () {
       }
     });
     G.apples = G.apples.filter(function (a) { return inPlay(a.x, a.y, b); });
+    G.obstacles = G.obstacles.filter(function (o) { return inPlay(o.x, o.y, b); });
+    rebuildObsSet(G);
     log(G, '场地缩小：四周各收 ' + ch.shrinkStep + ' 格（' + (b.hi - b.lo + 1) + '×' + (b.hi - b.lo + 1) + '）', true);
     return deaths;
   }
 
-  function applyItem(s, apple, b) {
+  function applyItem(s, apple) {
     var kind = apple.kind || 'normal';
-    var pts = kind === 'gold' ? 30 : kind === 'normal' ? 10 : 15;
+    var base = kind === 'gold' ? 30 : kind === 'normal' ? 10 : 15;
+    var mult = 1;
+    if (G.cfg.combo) {
+      s.combo = (Date.now() <= s.comboUntil) ? s.combo + 1 : 1;
+      s.comboUntil = Date.now() + COMBO_MS;
+      s.multiplier = Math.min(3, s.combo);
+      mult = s.multiplier;
+    }
+    var pts = base * mult;
     s.score += pts;
     s.apples++;
+    if (kind !== 'normal') s.items++;
     if (G.cfg.mode === 'challenge') {
       G.levelScore += pts;
       G.totalScore += pts;
     }
+    var suffix = mult > 1 ? '，连击 ×' + mult : '';
     if (kind === 'shrink') {
       while (s.body.length > 3) s.body.pop();
-      log(G, s.name + ' 吃到缩身苹果（+' + pts + ' 分，长度 -2）', s.id === 'player');
+      log(G, s.name + ' 吃到缩身苹果（+' + pts + ' 分' + suffix + '）', s.id === 'player');
     } else {
       if (kind === 'ice') {
         G.snakes.forEach(function (o) {
@@ -248,12 +359,12 @@ var Engine = (function () {
         });
       }
       log(G, s.name + ' 吃到' + (kind === 'gold' ? '金苹果' : kind === 'ice' ? '冰苹果' : '苹果') +
-        '（+' + pts + ' 分）', kind !== 'normal' || s.id === 'player');
+        '（+' + pts + ' 分' + suffix + '）', kind !== 'normal' || s.id === 'player' || mult > 1);
     }
     return pts;
   }
 
-  /* 一步推进：同时结算缩边、蛇头移动、道具苹果、撞墙/撞身 */
+  /* 一步推进：同时结算缩边、蛇头移动、道具苹果、连击、撞墙/撞障碍/撞身 */
   function step() {
     if (!G || G.phase !== 'playing') return null;
 
@@ -261,9 +372,21 @@ var Engine = (function () {
     if (G.deadline && Date.now() >= G.deadline) {
       finish('timeout', null);
       log(G, '时间到，闯关失败', true);
+      recordFrame();
       return { timeout: true, eaten: false, deaths: [] };
     }
     G.tick++;
+
+    /* 连击超时归零 */
+    if (G.cfg.combo) {
+      G.snakes.forEach(function (s) {
+        if (s.combo > 0 && Date.now() > s.comboUntil) {
+          s.combo = 0; s.multiplier = 1;
+          log(G, s.name + ' 连击中断', false);
+        }
+      });
+    }
+
     var b = bounds(G);
     var deaths = [];
     var shrinkDeaths = G.cfg.mode === 'challenge' ? applyShrink() : null;
@@ -275,13 +398,14 @@ var Engine = (function () {
     }
     if (deaths.length) {
       finish(deaths[0].reason, null);
+      recordFrame();
       return { eaten: false, deaths: deaths };
     }
 
     var moving = G.snakes.filter(function (s) { return s.alive && s.frozen <= 0; });
     var plans = [], i, s;
 
-    /* 1) 计算目标格与撞墙 */
+    /* 1) 计算目标格与撞墙/撞障碍 */
     for (i = 0; i < moving.length; i++) {
       s = moving[i];
       s.dir = { x: s.queued.x, y: s.queued.y };
@@ -290,22 +414,24 @@ var Engine = (function () {
         nx = (nx + G.cfg.grid) % G.cfg.grid;
         ny = (ny + G.cfg.grid) % G.cfg.grid;
       }
-      var hitWall = !inPlay(nx, ny, b);
+      var out = !inPlay(nx, ny, b);
+      var obs = !out && !!G.obsSet[key(nx, ny)];
       var apple = null;
-      if (!hitWall) {
+      if (!out && !obs) {
         for (var j = 0; j < G.apples.length; j++) {
           if (G.apples[j].x === nx && G.apples[j].y === ny) { apple = G.apples[j]; break; }
         }
       }
       plans.push({
-        snake: s, next: { x: nx, y: ny }, hitWall: hitWall, ate: apple,
-        grows: !!apple && apple.kind !== 'shrink', die: false, reason: null
+        snake: s, next: { x: nx, y: ny }, hitWall: out || obs,
+        reason: obs ? 'obstacle' : 'wall',
+        ate: apple, grows: !!apple && apple.kind !== 'shrink', die: false
       });
     }
 
     /* 2) 预测移动后的身体（不吃则尾格让出） */
     plans.forEach(function (p) {
-      if (p.hitWall) { p.die = true; p.reason = 'wall'; return; }
+      if (p.hitWall) { p.die = true; return; }
       p.predicted = [p.next].concat(p.grows ? p.snake.body : p.snake.body.slice(0, -1));
     });
 
@@ -354,6 +480,7 @@ var Engine = (function () {
         p.snake.crash = p.next;
         deaths.push({ snake: p.snake, reason: p.reason });
         log(G, p.snake.name + (p.reason === 'wall' ? ' 撞墙了' :
+          p.reason === 'obstacle' ? ' 撞到障碍' :
           p.reason === 'self' ? ' 撞到自己' : p.reason === 'head' ? ' 迎头相撞' : ' 撞到对方蛇身'), true);
         return;
       }
@@ -362,7 +489,7 @@ var Engine = (function () {
         for (var ai = G.apples.length - 1; ai >= 0; ai--) {
           if (G.apples[ai].x === p.ate.x && G.apples[ai].y === p.ate.y) { G.apples.splice(ai, 1); break; }
         }
-        applyItem(p.snake, p.ate, b);
+        applyItem(p.snake, p.ate);
         eatenAny = true;
         if (p.ate.kind && p.ate.kind !== 'normal') itemEaten = true;
       }
@@ -370,7 +497,7 @@ var Engine = (function () {
     /* 冻结倒计时 */
     G.snakes.forEach(function (sn) { if (sn.alive && sn.frozen > 0) sn.frozen--; });
 
-    /* 5) 补苹果：保底 1 个；每次吃到后按概率额外掉落，上限 MAX_APPLES（额外苹果可能带道具） */
+    /* 5) 补苹果：保底 1 个；每次吃到后按概率额外掉落，上限 MAX_APPLES */
     if (eatenAny) {
       var pChance = G.cfg.appleChance / 100;
       for (var r = 0; r < EXTRA_ROLLS && G.apples.length < MAX_APPLES; r++) {
@@ -387,7 +514,7 @@ var Engine = (function () {
       var opp = snakeById('ai') || snakeById('player2');
       var winner = null;
       if (G.cfg.mode === 'ai' || G.cfg.mode === 'pvp') {
-        var wid = function (s) { return s.id === 'player' && G.cfg.mode === 'pvp' ? 'player1' : s.id; };
+        var wid = function (sn) { return sn.id === 'player' && G.cfg.mode === 'pvp' ? 'player1' : sn.id; };
         if (pl && pl.alive && opp && !opp.alive) winner = wid(pl);
         else if (opp && opp.alive && pl && !pl.alive) winner = wid(opp);
       }
@@ -406,6 +533,7 @@ var Engine = (function () {
       log(G, '棋盘已满，平局', true);
     }
 
+    recordFrame();
     return { eaten: eatenAny, item: itemEaten, deaths: deaths };
   }
 
@@ -427,14 +555,17 @@ var Engine = (function () {
     spawnApple(G, false);
     log(G, '进入第 ' + G.level + ' 关：目标 ' + G.levelTarget + ' 分' +
       (G.cfg.challenge.timeLimit ? '，限时 ' + G.cfg.challenge.timeLimit + ' 秒' : ''), true);
+    recordFrame();
     return G;
   }
 
   return {
-    DIRS: DIRS, MODES: MODES, MAX_APPLES: MAX_APPLES,
-    normalizeCfg: normalizeCfg, newGame: newGame, state: state,
+    DIRS: DIRS, MODES: MODES, TERRAINS: TERRAINS,
+    MAX_APPLES: MAX_APPLES, COMBO_MS: COMBO_MS, MAX_FRAMES: MAX_FRAMES,
+    normalizeCfg: normalizeCfg, buildObstacles: buildObstacles,
+    newGame: newGame, state: state, replayData: replayData, snapshot: snapshot,
     snakeById: snakeById, setDir: setDir, setPhase: setPhase,
     step: step, nextLevel: nextLevel, end: end, log: log,
-    bounds: bounds, remainingSec: remainingSec
+    bounds: bounds, remainingSec: remainingSec, comboLeftSec: comboLeftSec
   };
 })();
