@@ -3110,6 +3110,12 @@ var FT = (function () {
 
   /* ---------------- 瑞士轮 ---------------- */
   function kk(a, b) { return a < b ? a + '|' + b : b + '|' + a; }
+  /* 跨阶段已交手集合（stage._facedHistory 由 Stage 以不可枚举属性注入，默认空 → 旧行为逐字节不变） */
+  function addHistoryFaced(faced, stage) {
+    if (stage && Array.isArray(stage._facedHistory)) {
+      stage._facedHistory.forEach(function (k) { faced.add(k); });
+    }
+  }
 
   function swissRows(stage, group) {
     var winPts = (stage.config && stage.config.winPts != null && stage.config.winPts !== '' &&
@@ -3287,6 +3293,7 @@ var FT = (function () {
     var rows = swissRows(stage, group);
     if (rows.length < 2) return null;
     var faced = new Set();
+    addHistoryFaced(faced, stage);
     var played = false;
     stage.matches.forEach(function (m) {
       if (m.stage !== 'swiss') return;
@@ -3407,6 +3414,7 @@ var FT = (function () {
     var byTid = {};
     rows.forEach(function (r) { byTid[r.tid] = r; });
     var faced = new Set();
+    addHistoryFaced(faced, stage);
     stage.matches.forEach(function (m) {
       if (m.stage !== 'swiss') return;
       if (group != null && m.group !== group) return;
@@ -3597,6 +3605,7 @@ var FT = (function () {
         if (open || round >= swisskoRounds(stage)) return;
       }
       var faced = new Set();
+      addHistoryFaced(faced, stage);
       gms.forEach(function (m) {
         if (m.stage !== 'swiss') return;
         if (m.status === 'done' && m.t1 && m.t2) faced.add(kk(m.t1, m.t2));
