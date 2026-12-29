@@ -113,6 +113,61 @@ var App = (function () {
     saveSet();
   }
 
+  /* ---------------- 完整存档导出 / 导入 ---------------- */
+  function winRate() { return stats.hands > 0 ? (stats.wins / stats.hands * 100) : 0; }
+
+  function exportSave() {
+    var data = {};
+    try {
+      for (var i = 0; i < localStorage.length; i++) {
+        var k = localStorage.key(i);
+        if (k && k.indexOf('xy23poker.') === 0) {
+          try { data[k] = JSON.parse(localStorage.getItem(k)); }
+          catch (e2) { data[k] = localStorage.getItem(k); }
+        }
+      }
+    } catch (e) {}
+    data[SET_KEY] = clone(S);
+    data[STAT_KEY] = clone(stats);
+    return JSON.stringify({
+      app: 'xy23poker', format: 1, version: 'V0.2.10',
+      exportedAt: new Date().toISOString(),
+      summary: {
+        hands: stats.hands, wins: stats.wins,
+        winRate: Number(winRate().toFixed(2)),
+        tourneys: stats.tourneys, titles: stats.titles,
+        profit: stats.profit, bestPot: stats.bestPot
+      },
+      data: data
+    }, null, 2);
+  }
+
+  function importSave(raw) {
+    if (typeof raw !== 'string' || !raw.trim()) return { ok: false, err: '存档内容为空' };
+    var obj;
+    try { obj = JSON.parse(raw); } catch (e) { return { ok: false, err: '不是有效的 JSON 格式' }; }
+    if (!obj || typeof obj !== 'object') return { ok: false, err: '存档格式无效' };
+    var items = [];
+    if (obj.app === 'xy23poker' && obj.data && typeof obj.data === 'object') {
+      Object.keys(obj.data).forEach(function (k) {
+        if (k.indexOf('xy23poker.') === 0) items.push([k, obj.data[k]]);
+      });
+      if (!items.length) return { ok: false, err: '存档中没有本游戏数据' };
+    } else if (obj.hands !== undefined || obj.wins !== undefined || obj.profit !== undefined) {
+      /* 兼容旧版「导出战绩（复制）」的纯战绩 JSON */
+      items.push([STAT_KEY, obj]);
+    } else {
+      return { ok: false, err: '不是德州扑克存档文件' };
+    }
+    try {
+      items.forEach(function (kv) {
+        localStorage.setItem(kv[0], typeof kv[1] === 'string' ? kv[1] : JSON.stringify(kv[1]));
+      });
+    } catch (e) { return { ok: false, err: '写入本机存储失败：' + e.message }; }
+    load();
+    return { ok: true, count: items.length };
+  }
+
   function onHashChange() { UI.render(); }
 
   function boot() {
@@ -130,6 +185,7 @@ var App = (function () {
     S: S, stats: stats, DEFAULTS: DEFAULTS,
     saveSet: saveSet, saveStats: saveStats,
     onHandResult: onHandResult, record: record,
-    clearStats: clearStats, resetSettings: resetSettings, load: load
+    clearStats: clearStats, resetSettings: resetSettings, load: load,
+    winRate: winRate, exportSave: exportSave, importSave: importSave
   };
 })();
