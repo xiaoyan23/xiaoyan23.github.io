@@ -490,6 +490,14 @@ var Engine = (function () {
     return true;
   }
 
+  /* 超时判负：side 一方时限用完，判对方胜 */
+  function timeout(pos, side) {
+    pos = pos || G;
+    if (!pos || pos.over) return false;
+    endWith(pos, enemy(side), 'timeout');
+    return true;
+  }
+
   function declareDraw(pos, reason) {
     pos = pos || G;
     if (!pos || pos.over) return false;
@@ -550,7 +558,7 @@ var Engine = (function () {
     newGame: newGame, setPosition: setPosition, state: state, result: result,
     pseudoMoves: pseudoMoves, legalMoves: legalMoves,
     make: make, unmake: unmake, kingAttacked: kingAttacked,
-    move: move, undo: undo, resign: resign, declareDraw: declareDraw,
+    move: move, undo: undo, resign: resign, timeout: timeout, declareDraw: declareDraw,
     isCheck: isCheck, isCheckmate: isCheckmate, isStalemate: isStalemate,
     notation: notation, hashPos: hashPos, replayAt: replayAt
   };
