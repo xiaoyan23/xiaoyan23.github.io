@@ -263,6 +263,23 @@ var UI = (function () {
     else s += ' · 本轮首出（自由出牌）';
     return s;
   }
+  /* 记牌器：场上还剩的牌（点数 3~2 / 小王 / 大王，听用模式额外多出的牌单独一项） */
+  function counterHTML(G) {
+    var ct = Engine.counter(G);
+    if (!ct) return '';
+    var items = '';
+    for (var i = 0; i < ct.items.length; i++) {
+      var it = ct.items[i];
+      var cls = 'ctr-item' + (it.kind === 'joker' ? ' joker ' + it.key : '') + (it.kind === 'ting' ? ' ting' : '') + (it.count === 0 ? ' zero' : '');
+      items += '<div class="' + cls + '" data-ctr="' + it.key + '">' +
+        '<span class="ctr-r">' + esc(it.label) + '</span><span class="ctr-n">' + it.count + '</span></div>';
+    }
+    return '<div class="dz-counter">' +
+      '<div class="ctr-head"><span class="ctr-title">记牌器</span>' +
+      '<span class="ctr-sum">场上还剩 <b>' + ct.total + '</b> 张</span>' +
+      '<span class="ctr-tip">已打出的牌不计</span></div>' +
+      '<div class="ctr-grid">' + items + '</div></div>';
+  }
   function tableHTML(G) {
     var mid = '<div class="center-col">' + bottomHTML(G) + '<div class="dz-status">' + statusText(G) + '</div></div>';
     if (G.count === 3) {
@@ -454,6 +471,8 @@ var UI = (function () {
       '<li><b>超级万能牌</b>：额外多 1 张超级万能牌混在牌堆里（总牌数 55 张，底牌 4 张）；它既能当万能牌用，还能当作大王 / 小王，与单张王组成 2 张王炸、或与大小王一起组成 3 张王炸。</li>' +
       '</ul>' +
       '<p>炸弹大小：<b>重炸 ＞ 纯癞子炸弹 ＞ 王炸 ＞ 硬炸弹 ＞ 软炸弹</b>。硬炸弹 = 4 张同点数真牌；软炸弹 = 用万能牌凑成的炸弹（比所代表的点数）；纯癞子炸弹 = 4 张全是万能牌；重炸 = 万能牌与硬炸弹或王炸一起打出（5 张 / 3 张）。每出一个炸弹 / 王炸 / 重炸，倍数 ×2。</p>' +
+      '<h3>记牌器</h3>' +
+      '<p>牌桌下方实时显示<b>场上还剩的牌</b>：按点数 3～2、小王、大王逐项列出剩余张数（已打出的牌不计），合计为场上剩余总数；二人局的作废牌不计入；公共听用牌 / 超级万能牌这类额外多出的牌单独列为「听用 / 超级」一项。剩余 0 张的牌会变灰。</p>' +
       '<h3>叫地主与结算</h3>' +
       '<p>依次叫地主（叫 / 不叫），有人叫后其余人可抢地主（抢一次倍数 ×2），最后叫或抢的人当地主并拿底牌，先出完手牌者一方获胜。春天（农民一张没出）或反春（地主只出了第一手）再 ×2。</p>' +
       '<h3>二人局</h3>' +
@@ -499,7 +518,7 @@ var UI = (function () {
       '<button class="btn ghost" data-act="rules">ⓘ 规则</button>' +
       '<button class="btn ghost" data-act="quit-game">← 退出对局</button>', false);
     return top +
-      '<div class="dz-wrap">' + infoHTML(G) + tableHTML(G) + myZoneHTML(G) + actionsHTML(G) + '</div>' +
+      '<div class="dz-wrap">' + infoHTML(G) + tableHTML(G) + counterHTML(G) + myZoneHTML(G) + actionsHTML(G) + '</div>' +
       handoffHTML(G);
   }
 
@@ -555,7 +574,13 @@ var UI = (function () {
   /* ---------------- 关于 ---------------- */
   var CHANGELOG = [
     {
-      v: 'V0.3.2', date: '2026-12-30', cur: true, items: [
+      v: 'V0.3.3', date: '2026-12-30', cur: true, items: [
+        '新增「记牌器」：牌桌下方实时显示场上还剩的牌，按点数 3～2、小王、大王逐项列出剩余张数并显示合计（已打出的牌不计）；剩余 0 张的牌自动变灰；公共听用牌 / 超级万能牌单独列为「听用 / 超级」一项；二人局的作废牌不计入',
+        '玩法说明里补充记牌器说明'
+      ]
+    },
+    {
+      v: 'V0.3.2', date: '2026-12-30', cur: false, items: [
         '听用模式新增二级选项「超级万能牌」：额外多 1 张超级万能牌混进牌堆（总牌数 55 张，底牌 4 张）；它既是万能牌（可代替除大小王外任意牌），还能当作大王 / 小王，与单张王组成 2 张王炸、与大小王组成 3 张王炸；AI 也会识别和打出这种王炸',
         '手机版牌桌重排放大：窄屏下两个对手座位并排占一行、底牌与状态整行显示在下方，底牌缩小不再挤占牌桌；座位名字、字数、状态文字与牌桌留白整体放大，牌桌一眼看清'
       ]
@@ -588,7 +613,7 @@ var UI = (function () {
       '<p class="muted">一个纯本地运行的斗地主网页：可以单机挑战三档 AI（2 人 / 3 人），也可以同屏轮流作战（2 人 / 3 人，同一块屏幕交接设备看牌）。' +
       '支持标准模式与听用模式（万能听用牌），二人局可选简化版或「去 3 和 4」。纯本地运行、不联网，数据只存浏览器。</p>' +
       '<div class="row wrap mt" style="gap:16px">' +
-      '<span class="hint">版本 <b class="gold-t">V0.3.2</b></span>' +
+      '<span class="hint">版本 <b class="gold-t">V0.3.3</b></span>' +
       '<span class="hint">作者 ID：<b class="about-id">小严23</b></span>' +
       '<span class="hint">类型：单机 AI / 同屏作战 · 纯本地存档</span>' +
       '</div></section>' +
