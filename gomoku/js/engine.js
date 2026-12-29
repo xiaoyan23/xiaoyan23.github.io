@@ -56,7 +56,7 @@ var Engine = (function () {
    *       puzzle = {id,name,stones:[{x,y,c}],turn}（残局：玩家执黑，按给定局面开始） */
   function newGame(cfg) {
     cfg = cfg || {};
-    var mode = cfg.mode === 'pvp' ? 'pvp' : 'ai';
+    var mode = cfg.mode === 'pvp' ? 'pvp' : (cfg.mode === 'multi' ? 'multi' : 'ai');
     var diff = ['easy', 'normal', 'hard'].indexOf(cfg.difficulty) >= 0 ? cfg.difficulty : 'normal';
     var pz = (mode === 'ai' && cfg.puzzle && Array.isArray(cfg.puzzle.stones)) ? cfg.puzzle : null;
     var hc = (!pz && mode === 'ai' && (cfg.handicap === 2 || cfg.handicap === 3)) ? cfg.handicap : 0;
@@ -80,8 +80,9 @@ var Engine = (function () {
       phase: 'playing',          /* 'playing' | 'over' */
       winner: 0,                 /* 0=和 1=黑胜 2=白胜 */
       winLine: null,             /* 获胜连线 [{x,y}] */
-      overBy: '',                /* 'win' | 'draw' | 'resign' */
+      overBy: '',                /* 'win' | 'draw' | 'resign' | 'timeout' */
       resigned: 0,               /* 认输方 */
+      timeoutBy: 0,              /* 超时判负方 */
       recorded: false,           /* 战绩是否已记（防重复） */
       historySaved: false,       /* 棋谱是否已存（防重复） */
       hintLeft: HINT_TOTAL,      /* 剩余提示次数 */
@@ -165,6 +166,18 @@ var Engine = (function () {
     return G;
   }
 
+  /* 超时判负：color 默认当前落子方 */
+  function timeout(color) {
+    if (!G || G.phase !== 'playing') return null;
+    var c = (color === 1 || color === 2) ? color : G.turn;
+    G.phase = 'over';
+    G.winner = 3 - c;
+    G.winLine = null;
+    G.overBy = 'timeout';
+    G.timeoutBy = c;
+    return G;
+  }
+
   function canPlay(x, y) {
     return !!G && G.phase === 'playing' && inB(x, y) && G.board[idx(x, y)] === 0;
   }
@@ -188,6 +201,7 @@ var Engine = (function () {
     obj.hintLeft = typeof obj.hintLeft === 'number' ? obj.hintLeft : HINT_TOTAL;
     obj.handicap = (obj.handicap === 2 || obj.handicap === 3) ? obj.handicap : 0;
     obj.puzzle = obj.puzzle || null;
+    obj.timeoutBy = (obj.timeoutBy === 1 || obj.timeoutBy === 2) ? obj.timeoutBy : 0;
     obj.recorded = false;             /* 恢复的是进行中对局：打完后正常记战绩 / 棋谱 */
     obj.historySaved = false;
     G = obj;
@@ -197,7 +211,7 @@ var Engine = (function () {
   return {
     N: N, DIRS: DIRS, HINT_TOTAL: HINT_TOTAL,
     newGame: newGame, state: state,
-    play: play, undo: undo, resign: resign,
+    play: play, undo: undo, resign: resign, timeout: timeout,
     checkWin: checkWin, canPlay: canPlay,
     emptyBoard: emptyBoard, idx: idx, inB: inB,
     snapshot: snapshot, restore: restore
