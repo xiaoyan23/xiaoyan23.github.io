@@ -131,7 +131,7 @@ var Store = (function () {
       }
     }
     if (!Array.isArray(t.stages)) return path + '缺少 stages 数组';
-    var TYPES = { rr: 1, swiss: 1, single: 1, double: 1, triple: 1, quad: 1, swissko: 1, ladder: 1, crossover: 1 };
+    var TYPES = { rr: 1, swiss: 1, single: 1, double: 1, triple: 1, quad: 1, swissko: 1, ladder: 1, king: 1, crossover: 1 };
     for (var j = 0; j < t.stages.length; j++) {
       var s = t.stages[j];
       var where = path + '的第 ' + (j + 1) + ' 个阶段';
@@ -193,6 +193,63 @@ var Store = (function () {
     throw new Error('文件格式不正确：找不到「one」（单赛事导出）或「db」（整库导出）字段');
   }
 
+  /* 导入前只读核对：解析并校验，列出整库覆盖时的赛事/逐场比分差异（不写库） */
+  function previewImport(text) {
+    var o;
+    try { o = JSON.parse(text); } catch (e) { return { err: 'JSON 解析失败：' + e.message }; }
+    if (!o || typeof o !== 'object') return { err: '文件内容不是有效的 JSON 对象' };
+    if (o.one) {
+      var e1 = validateTournament(o.one, '单赛事数据');
+      if (e1) return { err: e1 };
+      return { kind: 'one', conflict: false, lines: ['单赛事「' + o.one.name + '」将作为新赛事追加，不覆盖现有数据。'] };
+    }
+    if (o.db) {
+      var d = o.db;
+      if (!d || typeof d !== 'object' || typeof d.tournaments !== 'object' || !Array.isArray(d.order)) {
+        return { err: '整库数据结构不正确：需要 db.tournaments（对象）与 db.order（数组）' };
+      }
+      var ids = Object.keys(d.tournaments);
+      for (var i = 0; i < ids.length; i++) {
+        var e2 = validateTournament(d.tournaments[ids[i]], '整库第 ' + (i + 1) + ' 个赛事');
+        if (e2) return { err: e2 };
+      }
+      var cur = db.tournaments || {}, lines = [], conflict = false;
+      var added = [], removed = [], changed = [];
+      ids.forEach(function (id) {
+        if (!cur[id]) { added.push(d.tournaments[id].name); return; }
+        var oldT = cur[id], newT = d.tournaments[id], diffs = [];
+        (newT.stages || []).forEach(function (ns) {
+          var os = (oldT.stages || []).find(function (x) { return x.id === ns.id; });
+          if (!os) { diffs.push('新增阶段「' + (ns.name || ns.id) + '」'); return; }
+          (ns.matches || []).forEach(function (nm) {
+            var om = (os.matches || []).find(function (x) { return x.id === nm.id; });
+            var sa = om ? (om.sa == null ? '—' : om.sa) + ':' + (om.sb == null ? '—' : om.sb) : '无此场';
+            var sb = (nm.sa == null ? '—' : nm.sa) + ':' + (nm.sb == null ? '—' : nm.sb);
+            if (sa !== sb) diffs.push('「' + (ns.name || ns.id) + '」第 ' + ((nm.round || 0) + 1) + ' 轮：' + sa + ' → ' + sb);
+          });
+          (os.matches || []).forEach(function (om) {
+            if (!(ns.matches || []).some(function (x) { return x.id === om.id; })) diffs.push('「' + (ns.name || ns.id) + '」删除 1 场');
+          });
+        });
+        if (oldT.name !== newT.name) diffs.push('赛事更名「' + oldT.name + '」→「' + newT.name + '」');
+        if (diffs.length) { conflict = true; changed.push({ name: newT.name, diffs: diffs }); }
+      });
+      Object.keys(cur).forEach(function (id) { if (!d.tournaments[id]) removed.push(cur[id].name); });
+      if (removed.length) conflict = true;
+      lines.push('整库导入：现有 ' + Object.keys(cur).length + ' 个赛事 → 导入后 ' + ids.length + ' 个赛事。');
+      if (added.length) lines.push('新增赛事（' + added.length + '）：' + added.join('、'));
+      if (removed.length) lines.push('将被移除的赛事（' + removed.length + '）：' + removed.join('、') + '（本机有、导入文件无）');
+      changed.forEach(function (c) {
+        lines.push('赛事「' + c.name + '」有 ' + c.diffs.length + ' 处差异：');
+        c.diffs.slice(0, 30).forEach(function (x) { lines.push('  · ' + x); });
+        if (c.diffs.length > 30) lines.push('  · …其余 ' + (c.diffs.length - 30) + ' 处省略');
+      });
+      if (!conflict) lines.push('与本机现有赛事完全一致，无覆盖差异。');
+      return { kind: 'db', conflict: conflict, lines: lines };
+    }
+    return { err: '文件格式不正确：找不到「one」（单赛事导出）或「db」（整库导出）字段' };
+  }
+
   function clearAll() {
     db = blank();
     save();
@@ -218,7 +275,7 @@ var Store = (function () {
     KEY: KEY,
     load: load, save: save, initSync: initSync,
     list: list, get: get, create: create, touch: touch, remove: remove,
-    exportAll: exportAll, exportOne: exportOne, importText: importText,
+    exportAll: exportAll, exportOne: exportOne, importText: importText, previewImport: previewImport,
     clearAll: clearAll, makeSample: makeSample,
     get db() { return db; }
   };
