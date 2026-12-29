@@ -1,0 +1,964 @@
+/* ============ 轮盘 · 界面层（视图 / 路由 / Canvas 轮盘与指针 / 抽取动画） ============ */
+var UI = (function () {
+  'use strict';
+
+  var VERSION = 'V0.1.5';
+  var FONT = 'system-ui, -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif';
+  var DEG = Math.PI / 180;
+
+  var app = null;
+  var rot = 0;                 /* 轮盘当前角度（度，顺时针为正，0 = 初始） */
+  var anim = null;             /* 旋转动画 {from,to,t0,dur,hits,lastSector,lastTick} */
+  var justPicked = [];         /* 上一轮抽中的选项 id（画金边高亮） */
+  var justPickedMap = {};
+  var csObj = { cv: null, ctx: null, side: 420, dpr: 1, R: 162 };
+  var focusAdd = false;
+  var resizeTimer = null;
+  var toastTimer = null;
+
+  var THEMES = [
+    ['amber',   '暖木琥珀', '#12161d', '#d7a061', '#e0a458'],
+    ['celadon', '青瓷雾蓝', '#10161a', '#b4c2c6', '#86a8b8'],
+    ['moss',    '苔绿',     '#111610', '#b4b396', '#9aa87f'],
+    ['clay',    '豆沙赤陶', '#151110', '#c7a390', '#c09a86'],
+    ['mauve',   '藕荷紫灰', '#131016', '#beaec5', '#ae9cb8'],
+    ['slate',   '墨玉青灰', '#111518', '#b6b9b6', '#9fabb3']
+  ];
+
+  var PALETTES = {
+    vivid:   { name: '经典多彩', colors: ['#E2A457', '#5C8FDE', '#DD6E7E', '#48B3A6', '#A67FE0', '#E4C155', '#57A86C', '#EA8A50'] },
+    cool:    { name: '冷色调',   colors: ['#4F86C6', '#5FA8D3', '#3F9BA6', '#6C7FD8', '#4C6FA8', '#62B6CB', '#547AA5', '#5E8C9E'] },
+    warm:    { name: '暖色调',   colors: ['#D9822B', '#E0A458', '#C8553D', '#D96C47', '#B5651D', '#E4B363', '#CE6A6B', '#A85C3A'] },
+    morandi: { name: '莫兰迪',   colors: ['#B7A99A', '#A3B1A1', '#C2A8A0', '#9EA8B4', '#C4B7A6', '#A9A29B', '#B0A8B9', '#9FB0AC'] },
+    neon:    { name: '霓虹',     colors: ['#FF5F9E', '#3DE0D0', '#FFD23F', '#7C6CFF', '#FF7A45', '#39C5FF', '#B4FF39', '#FF4D6D'] },
+    mono:    { name: '主题单色', colors: null }
+  };
+  var PALETTE_ORDER = ['vivid', 'cool', 'warm', 'morandi', 'neon', 'mono'];
+  var SPEED_MS = { fast: 2600, normal: 3900, slow: 5400 };
+
+  var raf = (window.requestAnimationFrame ? window.requestAnimationFrame.bind(window)
+    : function (cb) { return setTimeout(function () { cb(Date.now()); }, 16); });
+  var nowMs = (window.performance && window.performance.now) ? function () { return window.performance.now(); }
+    : function () { return Date.now(); };
+
+  /* ---------------- 工具 ---------------- */
+  function esc(s) {
+    return String(s).replace(/[&<>"']/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+    });
+  }
+  function fmt(n) { return Number(n).toLocaleString('zh-CN'); }
+  function $(id) { return document.getElementById(id); }
+
+  function toast(msg) {
+    var t = $('toast');
+    if (!t) return;
+    t.textContent = msg;
+    t.classList.add('show');
+    if (toastTimer) clearTimeout(toastTimer);
+    toastTimer = setTimeout(function () { t.classList.remove('show'); }, 2200);
+  }
+
+  var actx = null;
+  function beep(freq, dur, type, vol) {
+    if (!App.S.sound) return;
+    try {
+      if (!actx) actx = new (window.AudioContext || window.webkitAudioContext)();
+      if (actx.state === 'suspended') actx.resume();
+      var o = actx.createOscillator(), g = actx.createGain();
+      o.type = type || 'sine';
+      o.frequency.value = freq;
+      var t0 = actx.currentTime;
+      var v = vol || 0.05;
+      g.gain.setValueAtTime(v, t0);
+      g.gain.exponentialRampToValueAtTime(0.0001, t0 + (dur || 0.12));
+      o.connect(g); g.connect(actx.destination);
+      o.start(t0); o.stop(t0 + (dur || 0.12) + 0.03);
+    } catch (e) {}
+  }
+  function chime() {
+    beep(523, 0.1, 'triangle', 0.045);
+    setTimeout(function () { beep(659, 0.1, 'triangle', 0.045); }, 85);
+    setTimeout(function () { beep(784, 0.2, 'triangle', 0.045); }, 170);
+  }
+
+  /* ---------------- 弹窗 ---------------- */
+  function showModal(title, body, buttons) {
+    $('modalTitle').innerHTML = title;
+    $('modalBody').innerHTML = body;
+    var wrap = $('modalBtns');
+    wrap.innerHTML = '';
+    (buttons || []).forEach(function (b) {
+      var el = document.createElement('button');
+      el.className = 'btn ' + (b.cls || 'ghost');
+      el.textContent = b.label;
+      el.addEventListener('click', function () {
+        closeModal();
+        if (b.fn) b.fn();
+      });
+      wrap.appendChild(el);
+    });
+    $('modalMask').hidden = false;
+  }
+  function closeModal() { $('modalMask').hidden = true; }
+  function modalOpen() { return !$('modalMask').hidden; }
+
+  /* ---------------- 主题 / 配色 ---------------- */
+  function applyTheme() {
+    var id = App.S.theme || 'amber';
+    var ok = THEMES.some(function (t) { return t[0] === id; });
+    document.documentElement.setAttribute('data-theme', ok ? id : 'amber');
+  }
+  function themeCards() {
+    var cur = App.S.theme || 'amber';
+    return '<div class="theme-grid">' + THEMES.map(function (t) {
+      var on = cur === t[0];
+      return '<button type="button" class="theme-card' + (on ? ' on' : '') + '" data-seg="theme" data-val="' + t[0] + '">' +
+        '<span class="sw" style="background:linear-gradient(90deg,' + t[2] + ' 0 33%,' + t[3] + ' 33% 67%,' + t[4] + ' 67% 100%)"></span>' +
+        '<span class="tn">' + t[1] + '</span>' + (on ? '<span class="tk">✓</span>' : '') + '</button>';
+    }).join('') + '</div>';
+  }
+  function cssv(name, fb) {
+    try {
+      var v = getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+      return v || fb;
+    } catch (e) { return fb; }
+  }
+  function paletteColors() {
+    var p = PALETTES[App.S.palette] || PALETTES.vivid;
+    if (p.colors) return p.colors;
+    return [cssv('--gold', '#e0a458'), cssv('--gold-hi', '#efb978')];
+  }
+  function palettePreview(id) {
+    if (id === 'mono' || !PALETTES[id] || !PALETTES[id].colors) {
+      return 'linear-gradient(90deg,var(--gold) 0 50%,var(--gold-hi) 50% 100%)';
+    }
+    return 'linear-gradient(90deg,' + PALETTES[id].colors.slice(0, 4).join(',') + ')';
+  }
+  function paletteCards(wide) {
+    var cur = App.S.palette;
+    return '<div class="palette-row' + (wide ? ' wide' : '') + '">' + PALETTE_ORDER.map(function (id) {
+      var on = cur === id;
+      return '<button type="button" class="pal-btn' + (on ? ' on' : '') + '" data-seg="palette" data-val="' + id + '" title="' + PALETTES[id].name + '">' +
+        '<span class="bar" style="background:' + palettePreview(id) + '"></span>' +
+        '<span class="pn">' + PALETTES[id].name + '</span>' + (on ? '<span class="pk">✓</span>' : '') + '</button>';
+    }).join('') + '</div>';
+  }
+  /* 扇区底色上的文字取深色还是浅色（按相对亮度决定） */
+  function contrastText(hex) {
+    var m = /^#?([0-9a-f]{6})$/i.exec(String(hex || '').trim());
+    if (!m) return '#14181f';
+    var v = parseInt(m[1], 16);
+    function lin(c) { c /= 255; return c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4); }
+    var L = 0.2126 * lin((v >> 16) & 255) + 0.7152 * lin((v >> 8) & 255) + 0.0722 * lin(v & 255);
+    return L > 0.19 ? '#14181f' : '#f4f7fb';
+  }
+
+  /* ---------------- 路由 / 渲染 ---------------- */
+  function currentView() {
+    var h = (location.hash || '').replace(/^#\/?/, '');
+    if (h === 'settings') return 'settings';
+    if (h === 'about') return 'about';
+    return 'wheel';
+  }
+  function nav(h) { location.hash = h; }
+
+  function render() {
+    if (!app) app = $('app');
+    anim = null;                     /* 切页面 / 重绘时中止动画 */
+    applyTheme();
+    var v = currentView();
+    if (v === 'settings') app.innerHTML = viewSettings();
+    else if (v === 'about') app.innerHTML = viewAbout();
+    else app.innerHTML = viewWheel();
+    afterRender(v);
+  }
+  function afterRender(v) {
+    if (v !== 'wheel') return;
+    setupCanvas();
+    draw();
+    if (focusAdd) {
+      focusAdd = false;
+      var inp = $('itemInput');
+      if (inp) { try { inp.focus(); } catch (e) {} }
+    }
+  }
+
+  function topbar(title, sub, actsHTML, homeBtn) {
+    return '<header class="topbar">' +
+      '<div class="brand">' +
+      (homeBtn ? '<button class="btn ghost" data-nav="">← 轮盘</button>' : '<span class="logo-wheel"></span>') +
+      '<div><h1>' + title + '</h1><div class="sub">' + sub + '</div></div></div>' +
+      '<div class="topbar-acts">' + (actsHTML || '') + '</div></header>';
+  }
+  function field(label, control, hint) {
+    return '<div class="field"><label>' + label + '</label>' + control +
+      (hint ? '<div class="fhint">' + hint + '</div>' : '') + '</div>';
+  }
+  function seg(key, opts, cur) {
+    return opts.map(function (o) {
+      return '<button class="btn' + (cur === o[0] ? ' on' : '') + '" data-seg="' + key + '" data-val="' + o[0] + '">' + o[1] + '</button>';
+    }).join('');
+  }
+  function switchRow(key, title, desc, on) {
+    return '<div class="switch-row"><div><div class="sr-t">' + title + '</div>' +
+      '<div class="sr-d">' + desc + '</div></div>' +
+      '<div class="switch' + (on ? ' on' : '') + '" data-toggle="' + key + '"></div></div>';
+  }
+  function stat(v, k) {
+    return '<div class="stat"><div class="v">' + v + '</div><div class="k">' + k + '</div></div>';
+  }
+
+  /* ---------------- 主界面：轮盘 ---------------- */
+  function viewWheel() {
+    var S = App.S, items = App.items, n = items.length;
+    var picked = App.pickedCount(), limit = App.effectiveLimit();
+    var done = App.isDone();
+    var spinning = !!anim;
+    var colors = paletteColors();
+    var limitLabel = S.drawLimit > 0 ? ('抽满 ' + limit + ' 项') : '抽完为止';
+
+    var mainBtn;
+    if (spinning) mainBtn = '<button class="btn primary big" disabled>抽取中…</button>';
+    else if (done) mainBtn = '<button class="btn good big" data-act="reset">↻ 重新开始</button>';
+    else mainBtn = '<button class="btn primary big" data-act="spin"' + (n < App.ITEM_MIN ? ' disabled' : '') + '>开始抽取</button>';
+
+    var resetBtn = (!done && !spinning)
+      ? '<button class="btn" data-act="reset"' + (picked || App.rounds.length ? '' : ' disabled') + '>重置轮盘</button>' : '';
+
+    /* 结果栏 */
+    var rounds = App.rounds;
+    var resultHTML;
+    if (rounds.length) {
+      var last = rounds[rounds.length - 1];
+      var chipsR = last.map(function (id) {
+        var it = App.findItem(id);
+        if (!it) return '';
+        var ci = items.indexOf(it);
+        return '<span class="rc"><span class="rc-dot" style="background:' + colors[(ci < 0 ? 0 : ci) % colors.length] + '"></span>' + esc(it.text) + '</span>';
+      }).join('');
+      resultHTML = '<div class="result-box"><div class="rb-title">最近一次抽中 · 第 ' + rounds.length + ' 轮</div><div class="result-chips">' + chipsR +
+        (done ? '<span class="rc done-flag">' + (picked >= n ? '全部选项已抽完' : '已达设定数量 ' + limit + ' 项') + ' · 本轮结束</span>' : '') +
+        '</div></div>';
+    } else {
+      resultHTML = '<div class="result-box"><div class="rb-title">抽取结果</div><div class="result-chips"><span class="hint">' +
+        (n >= App.ITEM_MIN ? '还没有抽取记录。点「开始抽取」或直接点轮盘即可。' : '先在右侧添加至少 2 个选项，再开始抽取。') +
+        '</span></div></div>';
+    }
+
+    /* 选项列表 */
+    var listHTML = items.length ? items.map(function (it, i) {
+      var col = colors[i % colors.length];
+      return '<div class="item-row' + (it.picked ? ' picked' : '') + '">' +
+        '<span class="dot" style="background:' + col + '"></span>' +
+        '<span class="it-text" title="' + esc(it.text) + '">' + esc(it.text) + '</span>' +
+        (it.picked ? '<span class="tag tg-gray">已抽中</span>' : '') +
+        '<button class="del" data-act="del-item" data-id="' + esc(it.id) + '" title="删除此选项">×</button></div>';
+    }).join('') : '<div class="hint" style="padding:10px 2px">还没有选项，在上方输入框添加；至少 ' + App.ITEM_MIN + ' 个才能开始抽取。</div>';
+
+    /* 抽取记录（最新在上） */
+    var roundsHTML = rounds.length ? rounds.map(function (rd, i) {
+      var names = rd.map(function (id) { var it = App.findItem(id); return it ? esc(it.text) : ''; })
+        .filter(Boolean).join('、');
+      return '<div class="round-row"><span class="rn">第' + (i + 1) + '轮</span><span class="rnames">' + names + '</span></div>';
+    }).reverse().join('') : '<div class="hint" style="padding:6px 2px">抽中的选项会依次记在这里。</div>';
+
+    /* 快速设置：指针数 */
+    var segNums = '';
+    for (var k = 1; k <= WheelEngine.POINTER_MAX; k++) {
+      segNums += '<button class="btn' + (S.pointers === k ? ' on' : '') + '" data-seg="pointers" data-val="' + k + '">' + k + '</button>';
+    }
+
+    return topbar('轮盘', '小严23 · 随机决定轮盘 · ' + VERSION,
+      '<button class="btn" data-nav="settings">⚙ 设置</button><button class="btn" data-nav="about">关于</button>') +
+      '<div class="wrap">' +
+      '<div class="wheel-main">' +
+      '<div class="wheel-col">' +
+      '<div class="statusbar">' +
+      '<span class="chip turn">指针 × ' + S.pointers + '</span>' +
+      '<span class="chip">已抽 ' + picked + ' / ' + n + '</span>' +
+      '<span class="chip">上限：' + limitLabel + '</span>' +
+      (S.pointers > 1 ? '<span class="chip">每轮同时最多抽 ' + S.pointers + ' 项</span>' : '') +
+      '</div>' +
+      '<div class="wheel-stage" id="wheelStage"><canvas id="wheel" aria-label="轮盘" role="img"></canvas></div>' +
+      '<div class="actionbar"><div class="act-btns">' + mainBtn + resetBtn + '</div>' +
+      '<div class="act-hint">点击轮盘或「开始抽取」转动；抽中的选项会涂灰并记入右侧，继续转直到达到设定数量或全部抽完。</div></div>' +
+      resultHTML +
+      '</div>' +
+
+      '<aside class="side-col">' +
+      '<section class="panel"><h2>选项 <span class="dim">（' + n + ' 项 · 最多 ' + App.ITEM_MAX + ' 项）</span></h2>' +
+      '<div class="add-row"><input type="text" id="itemInput" maxlength="' + App.TEXT_MAX + '" placeholder="输入新选项，回车添加" autocomplete="off">' +
+      '<button class="btn primary" data-act="add-item">添加</button></div>' +
+      '<div class="item-list">' + listHTML + '</div>' +
+      '<div class="row wrap item-tools">' +
+      '<button class="btn mini-btn" data-act="bulk-edit">批量编辑</button>' +
+      '<button class="btn mini-btn" data-act="shuffle">打乱顺序</button>' +
+      '<button class="btn mini-btn" data-act="clear-items">清空选项</button>' +
+      '</div></section>' +
+
+      '<section class="panel"><h2>抽取记录 <span class="dim">（共 ' + rounds.length + ' 轮）</span></h2>' +
+      roundsHTML +
+      (rounds.length ? '<div class="row wrap mt"><button class="btn mini-btn" data-act="undo-round">↶ 撤销上一轮</button></div>' : '') +
+      '</section>' +
+
+      '<section class="panel"><h2>轮盘外观 <span class="dim">（即时生效）</span></h2>' +
+      '<div class="qs-row"><span class="qs-k">指针数</span><div class="seg tight">' + segNums + '</div></div>' +
+      '<div class="qs-row"><span class="qs-k">轮盘大小</span>' +
+      '<input type="range" min="55" max="100" step="5" value="' + S.wheelSize + '" data-set="wheelSize">' +
+      '<b id="v-wheelSize">' + S.wheelSize + '%</b></div>' +
+      '<div class="qs-row"><span class="qs-k">轮盘配色</span>' + paletteCards(false) + '</div>' +
+      '<div class="hint">界面配色、标签字号、旋转时长、抽取数量、音效等在「设置」里。</div>' +
+      '</section>' +
+      '</aside>' +
+      '</div>' +
+      '<footer class="foot"><a class="foot-link" href="../">← 返回工具列表</a> · 数据仅保存在本机浏览器</footer>' +
+      '</div>';
+  }
+
+  /* ---------------- 设置页 ---------------- */
+  function viewSettings() {
+    var S = App.S, n = App.items.length;
+    var segNums = '';
+    for (var k = 1; k <= WheelEngine.POINTER_MAX; k++) {
+      segNums += '<button class="btn' + (S.pointers === k ? ' on' : '') + '" data-seg="pointers" data-val="' + k + '">' + k + '</button>';
+    }
+    var limitOpts = '<option value="0"' + (S.drawLimit === 0 ? ' selected' : '') + '>抽完为止（一直抽到全部选项都变灰）</option>';
+    for (var i = 1; i <= n; i++) {
+      limitOpts += '<option value="' + i + '"' + (S.drawLimit === i ? ' selected' : '') + '>' + i + ' 项</option>';
+    }
+
+    return topbar('设置', '所有选项即时保存到本机', '', true) +
+      '<div class="wrap narrow">' +
+
+      '<section class="panel"><h2>界面配色 <span class="dim">（6 套低饱和色系 · 点选即时生效）</span></h2>' +
+      themeCards() +
+      '<div class="hint mt">改变背景、面板、文字、主色、顶栏玻璃与中心按钮；选择会记在本机，恢复默认设置会回到暖木琥珀。</div></section>' +
+
+      '<section class="panel"><h2>轮盘外观 <span class="dim">（主界面右侧也能直接调指针数 / 大小 / 轮盘配色）</span></h2>' +
+      '<div class="form-grid">' +
+      field('指针数', '<div class="seg tight">' + segNums + '</div>',
+        '均匀分布在圆周上：1 = 正上；2 = 正上 + 正下（一次同时抽 2 项）；4 = 上下左右。可选 1–6 个') +
+      field('标签字号', '<div class="seg">' + seg('labelSize', [['small', '小'], ['mid', '标准'], ['large', '大']], S.labelSize) + '</div>',
+        '扇区里选项文字的大小；选项很多时会自动缩小到放得下') +
+      '</div>' +
+      '<div class="qs-row mt"><span class="qs-k">轮盘大小</span>' +
+      '<input type="range" min="55" max="100" step="5" value="' + S.wheelSize + '" data-set="wheelSize">' +
+      '<b id="v-wheelSize">' + S.wheelSize + '%</b>' +
+      '<div class="fhint" style="flex-basis:100%">轮盘占舞台宽度的比例：55% 小巧 → 100% 铺满（默认）</div></div>' +
+      '<div style="margin-top:10px"><div class="hint" style="margin-bottom:6px">轮盘配色（扇区颜色；选项多于 8 个时循环使用）</div>' + paletteCards(true) + '</div>' +
+      '</section>' +
+
+      '<section class="panel"><h2>抽取规则</h2>' +
+      '<div class="form-grid">' +
+      field('抽取数量', '<select data-change="drawLimit">' + limitOpts + '</select>',
+        '累计抽满设定数量后本轮结束；「抽完为止」则一直能抽到所有选项都变灰') +
+      field('旋转时长', '<div class="seg">' + seg('spinSpeed', [['fast', '快'], ['normal', '标准'], ['slow', '慢']], S.spinSpeed) + '</div>',
+        '轮盘从开始转到停下的时长：约 2.6 / 3.9 / 5.4 秒') +
+      '</div>' +
+      switchRow('sound', '音效', '指针拨动扇区的哒哒声与抽中提示音', S.sound) +
+      '<div class="hint">连续抽取：抽中的选项会涂灰，可以接着再按轮盘，直到抽满设定数量或全部抽完；每轮同时抽中的数量由指针数决定。</div>' +
+      '</section>' +
+
+      '<section class="panel"><h2>数据 <span class="dim">（仅存在本机浏览器）</span></h2>' +
+      '<div class="stat-grid">' +
+      stat(fmt(n), '选项数') + stat(fmt(App.pickedCount()), '已抽中') + stat(fmt(App.rounds.length), '抽取轮数') +
+      '</div>' +
+      '<div class="row wrap mt">' +
+      '<button class="btn" data-act="reset-round">清空抽取记录（重置涂灰）</button>' +
+      '<button class="btn" data-act="reset-items">恢复默认选项</button>' +
+      '<button class="btn" data-act="reset-settings">恢复默认设置</button>' +
+      '</div></section>' +
+
+      '<footer class="foot"><a class="foot-link" href="#/">← 回到轮盘</a>' +
+      ' · <a class="foot-link" href="../">← 返回工具列表</a></footer>' +
+      '</div>';
+  }
+
+  /* ---------------- 关于页 ---------------- */
+  var CHANGELOG = [
+    {
+      v: VERSION, date: '2026-12-30', cur: true, items: [
+        '首个版本：新增「工具合集」二级入口下的轮盘，位置 toolbox/roulette/',
+        '自定义设置：选项（增删 / 批量编辑 / 打乱 / 清空 / 恢复默认，2–40 项）、轮盘大小（55%–100%）、6 套轮盘配色、6 套界面配色、标签字号、旋转时长、抽取数量上限、音效',
+        '指针与选中机制：指针数 1–6 均匀分布在圆周上；2 个指针时居于正上与正下，转一圈同时选中两项；停下时优先让每个指针都落在未抽中的选项上',
+        '持续抽取：抽中的选项扇区涂灰、列表加删除线与「已抽中」标记并记入抽取记录；可继续按轮盘直到抽满设定数量或全部抽完，支持撤销上一轮与重新开始',
+        '界面：顶栏采用柔光玻璃（半透明 + 背景模糊 + 柔光高光），深色面板风格与五子棋 / 中国象棋一致；设置页与关于页齐全，手机端自适应',
+        '数据：选项、设置与抽取记录自动保存在本机浏览器，刷新后不丢'
+      ]
+    }
+  ];
+
+  function viewAbout() {
+    var log = CHANGELOG.map(function (e) {
+      return '<div class="logentry' + (e.cur ? ' cur' : '') + '">' +
+        '<div class="logver"><span class="ver">' + e.v + '</span>' +
+        (e.cur ? '<span class="badge">当前</span>' : '') +
+        '<span class="dim">' + e.date + '</span></div>' +
+        '<ul>' + e.items.map(function (x) { return '<li>' + esc(x) + '</li>'; }).join('') + '</ul>' +
+        '</div>';
+    }).join('');
+
+    return topbar('关于', '轮盘 · 更新日志', '', true) +
+      '<div class="wrap narrow">' +
+      '<section class="panel"><h2>关于</h2>' +
+      '<p class="muted">一个纯本地运行的轮盘小工具：写下你的选项，转动轮盘，交给随机来决定。' +
+      '指针数、轮盘大小、轮盘配色、界面配色、标签字号、旋转时长和抽取数量都可以自己调；' +
+      '支持多个指针同时抽取，抽中的选项涂灰后还能继续抽，直到达到设定数量或全部抽完。' +
+      '纯本地运行、不联网、数据只存浏览器——不上传任何数据。</p>' +
+      '<div class="row wrap mt" style="gap:16px">' +
+      '<span class="hint">版本 <b class="gold-t">' + VERSION + '</b></span>' +
+      '<span class="hint">作者 ID：<b class="about-id">小严23</b></span>' +
+      '<span class="hint">类型：随机抽取工具 · 纯本地存档</span>' +
+      '</div></section>' +
+
+      '<section class="panel"><h2>玩法说明</h2>' +
+      '<ul class="rule-list">' +
+      '<li><b>指针：</b>均匀分布在圆周上，可选 1–6 个；2 个指针时居于正上与正下，同一时刻各指一个选项，轮盘转一圈同时选中两项。</li>' +
+      '<li><b>涂灰与连续抽取：</b>抽中的扇区会涂灰并描上金边，右侧「抽取记录」写明第几轮抽中了谁，选项列表标「已抽中」；接着再按轮盘就能继续抽，直到达到「抽取数量」上限或全部选项抽完。</li>' +
+      '<li><b>名额不足时：</b>例如上限 3 项、2 个指针已抽 2 项，下一轮只会记 1 项，另一个指针不会多吞名额。</li>' +
+      '<li><b>操作：</b>点轮盘任意位置或中央「开始」按钮都能转；「撤销上一轮」可回退最近一轮，「重置轮盘 / 重新开始」清空所有涂灰与记录。</li>' +
+      '<li><b>自定义：</b>主界面右侧可即时调指针数、轮盘大小、轮盘配色；「设置」里还有界面配色、标签字号、旋转时长、抽取数量和音效，全部自动记在本机。</li>' +
+      '</ul></section>' +
+
+      '<section class="panel"><h2>联系我</h2>' +
+      '<a class="about-link" href="https://b23.tv/B35VmGK" target="_blank" rel="noopener">【小严23的个人空间-哔哩哔哩】 https://b23.tv/B35VmGK</a>' +
+      '</section>' +
+
+      '<section class="panel"><h2>更新日志 <span class="dim">当前版本 ' + VERSION + '（0.x 为公测阶段）</span></h2>' +
+      '<div class="log">' + log + '</div></section>' +
+
+      '<footer class="foot"><a class="foot-link" href="#/">← 回到轮盘</a>' +
+      ' · <a class="foot-link" href="../">← 返回工具列表</a></footer>' +
+      '</div>';
+  }
+
+  /* ---------------- Canvas：尺寸 / 绘制 ---------------- */
+  function setupCanvas() {
+    var cv = $('wheel');
+    if (!cv) { csObj = { cv: null, ctx: null, side: 420, dpr: 1, R: 162 }; return; }
+    var stage = $('wheelStage');
+    var avail = stage ? stage.clientWidth : 0;
+    if (!avail) avail = 460;                        /* 隐藏 / 无布局环境（测试）兜底 */
+    var base = Math.min(avail - 8, 640);
+    if (base < 180) base = 180;
+    var side = Math.round(Math.max(180, base * (App.S.wheelSize || 100) / 100));
+    var dpr = Math.min(2, window.devicePixelRatio || 1);
+    cv.style.width = side + 'px';
+    cv.style.height = side + 'px';
+    cv.width = Math.round(side * dpr);
+    cv.height = Math.round(side * dpr);
+    var ctx = null;
+    try { ctx = cv.getContext('2d'); } catch (e) { ctx = null; }
+    csObj = { cv: cv, ctx: ctx, side: side, dpr: dpr, R: side * 0.385 };
+    if (!cv._rouletteBound) {
+      cv._rouletteBound = true;
+      cv.addEventListener('click', onCanvasClick);
+    }
+  }
+
+  function deg(d) { return d * DEG; }
+  function measure(ctx, txt) {
+    try { return ctx.measureText(txt).width || 0; } catch (e) { return String(txt).length * 7; }
+  }
+  function ellipsize(ctx, txt, maxW) {
+    if (measure(ctx, txt) <= maxW) return txt;
+    var lo = 0, hi = txt.length;
+    while (lo < hi) {
+      var mid = Math.ceil((lo + hi) / 2);
+      if (measure(ctx, txt.slice(0, mid) + '…') <= maxW) lo = mid; else hi = mid - 1;
+    }
+    return lo > 0 ? txt.slice(0, lo) + '…' : '…';
+  }
+  function hubRadius(R, n) {
+    var k = n > 24 ? 0.16 : (n > 12 ? 0.19 : 0.215);
+    return Math.max(24, R * k);
+  }
+
+  function draw() {
+    var cs = csObj, ctx = cs.ctx, cv = cs.cv;
+    if (!ctx || !cv) return;
+    var side = cs.side, dpr = cs.dpr, R = cs.R;
+    var cx = side / 2, cy = side / 2;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, side, side);
+
+    var items = App.items, n = items.length;
+    var P = App.S.pointers;
+    var gold = cssv('--gold', '#e0a458'), goldHi = cssv('--gold-hi', '#efb978');
+    var panel = cssv('--panel', '#151a21'), panel2 = cssv('--panel-2', '#1b212b');
+    var dim = cssv('--dim', '#8b96a5'), line2 = cssv('--line-2', '#333b47');
+
+    /* 底盘 + 柔光阴影 */
+    ctx.save();
+    ctx.shadowColor = 'rgba(0,0,0,.55)';
+    ctx.shadowBlur = R * 0.16;
+    ctx.shadowOffsetY = R * 0.04;
+    ctx.beginPath(); ctx.arc(cx, cy, R, 0, Math.PI * 2);
+    ctx.fillStyle = panel2; ctx.fill();
+    ctx.restore();
+
+    if (!n) {
+      ctx.beginPath(); ctx.arc(cx, cy, R * 0.985, 0, Math.PI * 2);
+      ctx.fillStyle = panel; ctx.fill();
+      drawRim(ctx, cx, cy, R);
+      ctx.fillStyle = dim; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.font = '600 ' + Math.max(12, R * 0.085).toFixed(1) + 'px ' + FONT;
+      ctx.fillText('请先在右侧添加选项', cx, cy);
+      drawPointers(ctx, cx, cy, R, P, gold, goldHi);
+      return;
+    }
+
+    var step = 360 / n, hubR = hubRadius(R, n);
+    var colors = paletteColors();
+    var pickedFill = cssv('--picked', '#363c45'), pickedInk = cssv('--picked-ink', '#8f9aa7');
+    var rSector = R * 0.985;
+    var i, it, a0, a1;
+
+    /* 1. 扇区底色（已抽中：涂灰） */
+    for (i = 0; i < n; i++) {
+      it = items[i];
+      a0 = deg(rot + i * step - 90);
+      a1 = deg(rot + (i + 1) * step - 90);
+      ctx.beginPath(); ctx.moveTo(cx, cy); ctx.arc(cx, cy, rSector, a0, a1); ctx.closePath();
+      ctx.fillStyle = it.picked ? pickedFill : colors[i % colors.length];
+      ctx.fill();
+      if (!it.picked) {
+        /* 轻微内暗外亮的立体感 */
+        ctx.save(); ctx.clip();
+        var g = ctx.createRadialGradient(cx, cy, hubR * 0.9, cx, cy, rSector);
+        g.addColorStop(0, 'rgba(255,255,255,.12)');
+        g.addColorStop(0.55, 'rgba(255,255,255,0)');
+        g.addColorStop(1, 'rgba(0,0,0,.12)');
+        ctx.fillStyle = g;
+        ctx.fillRect(cx - R, cy - R, R * 2, R * 2);
+        ctx.restore();
+      }
+    }
+
+    /* 2. 上一轮抽中的扇区：金色高亮描边 */
+    if (justPicked.length) {
+      var lw = Math.max(2, R * 0.016);
+      for (i = 0; i < n; i++) {
+        it = items[i];
+        if (!it.picked || !justPickedMap[it.id]) continue;
+        a0 = deg(rot + i * step - 90);
+        a1 = deg(rot + (i + 1) * step - 90);
+        ctx.beginPath(); ctx.arc(cx, cy, rSector - lw, a0 + 0.008, a1 - 0.008);
+        ctx.strokeStyle = goldHi; ctx.lineWidth = lw; ctx.stroke();
+      }
+    }
+
+    /* 3. 扇区分隔线 */
+    ctx.strokeStyle = 'rgba(14,17,22,.5)';
+    ctx.lineWidth = Math.max(1, R * 0.006);
+    for (i = 0; i < n; i++) {
+      var sa = deg(rot + i * step - 90);
+      ctx.beginPath();
+      ctx.moveTo(cx + Math.cos(sa) * hubR, cy + Math.sin(sa) * hubR);
+      ctx.lineTo(cx + Math.cos(sa) * rSector, cy + Math.sin(sa) * rSector);
+      ctx.stroke();
+    }
+
+    /* 4. 扇区文字（沿半径方向，从外侧向圆心读） */
+    var labelMult = { small: 0.86, mid: 1, large: 1.16 }[App.S.labelSize] || 1;
+    var fontPx = Math.max(9, 14 * (R / 170)) * labelMult;
+    if (step < 24) fontPx *= Math.max(0.5, step / 24);
+    fontPx = Math.max(7, Math.min(26, fontPx));
+    for (i = 0; i < n; i++) {
+      it = items[i];
+      var mid = rot + (i + 0.5) * step;
+      var rad = deg(mid - 90);
+      var tx = rSector - Math.max(10, R * 0.05);
+      var maxW = tx - hubR - R * 0.055;
+      if (maxW < 12) maxW = 12;
+      ctx.save();
+      ctx.translate(cx, cy); ctx.rotate(rad);
+      ctx.textAlign = 'right'; ctx.textBaseline = 'middle';
+      var fs = fontPx, txt = it.text;
+      ctx.font = '700 ' + fs.toFixed(1) + 'px ' + FONT;
+      var w = measure(ctx, txt);
+      while (fs > 7.5 && w > maxW) {
+        fs -= 0.5;
+        ctx.font = '700 ' + fs.toFixed(1) + 'px ' + FONT;
+        w = measure(ctx, txt);
+      }
+      if (w > maxW) txt = ellipsize(ctx, txt, maxW);
+      ctx.fillStyle = it.picked ? pickedInk : contrastText(colors[i % colors.length]);
+      ctx.fillText(txt, tx, 0);
+      ctx.restore();
+    }
+
+    /* 5. 外圈 + 中心按钮 + 指针 */
+    drawRim(ctx, cx, cy, R);
+    drawHub(ctx, cx, cy, R, hubR, gold, goldHi, dim);
+    drawPointers(ctx, cx, cy, R, P, gold, goldHi);
+
+    /* 空转态不留残影：什么都不用做 */
+    void line2;
+  }
+
+  function drawRim(ctx, cx, cy, R) {
+    ctx.beginPath(); ctx.arc(cx, cy, R * 0.992, 0, Math.PI * 2);
+    ctx.strokeStyle = 'rgba(255,255,255,.13)'; ctx.lineWidth = Math.max(1.5, R * 0.018); ctx.stroke();
+    ctx.beginPath(); ctx.arc(cx, cy, R * 1.014, 0, Math.PI * 2);
+    ctx.strokeStyle = 'rgba(0,0,0,.45)'; ctx.lineWidth = Math.max(1, R * 0.012); ctx.stroke();
+  }
+
+  function drawHub(ctx, cx, cy, R, hubR, gold, goldHi, dim) {
+    var spinning = !!anim, done = App.isDone();
+    var hg = ctx.createLinearGradient(0, cy - hubR, 0, cy + hubR);
+    hg.addColorStop(0, cssv('--hub-1', '#29313d'));
+    hg.addColorStop(1, cssv('--hub-2', '#171c24'));
+    ctx.save();
+    ctx.shadowColor = 'rgba(0,0,0,.5)';
+    ctx.shadowBlur = R * 0.06; ctx.shadowOffsetY = R * 0.015;
+    ctx.beginPath(); ctx.arc(cx, cy, hubR, 0, Math.PI * 2);
+    ctx.fillStyle = hg; ctx.fill();
+    ctx.restore();
+    ctx.beginPath(); ctx.arc(cx, cy, hubR, 0, Math.PI * 2);
+    ctx.strokeStyle = spinning ? goldHi : gold;
+    ctx.lineWidth = Math.max(2, R * 0.014 + (spinning ? 1 : 0));
+    ctx.stroke();
+
+    var mainTxt = spinning ? '抽取中' : (done ? '重来' : '开始');
+    var fs = hubR * (mainTxt.length > 2 ? 0.40 : 0.54);
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillStyle = goldHi;
+    ctx.font = '800 ' + fs.toFixed(1) + 'px ' + FONT;
+    ctx.fillText(mainTxt, cx, cy + (hubR >= 40 && !spinning ? -hubR * 0.13 : 0));
+    if (hubR >= 40 && !spinning) {
+      ctx.fillStyle = dim;
+      ctx.font = '500 ' + (hubR * 0.24).toFixed(1) + 'px ' + FONT;
+      ctx.fillText(done ? '点击重置' : '点击抽取', cx, cy + hubR * 0.42);
+    }
+  }
+
+  function drawPointers(ctx, cx, cy, R, P, gold, goldHi) {
+    var angs = WheelEngine.pointerAngles(P);
+    var rIn = R * 0.905, rOut = R * 1.085;
+    var w = Math.max(9, R * 0.082);
+    for (var k = 0; k < angs.length; k++) {
+      var a = deg(angs[k] - 90);
+      ctx.save();
+      ctx.translate(cx, cy); ctx.rotate(a);
+      ctx.beginPath();
+      ctx.moveTo(rIn, 0); ctx.lineTo(rOut, -w); ctx.lineTo(rOut, w); ctx.closePath();
+      var pg = ctx.createLinearGradient(rIn, 0, rOut, 0);
+      pg.addColorStop(0, goldHi); pg.addColorStop(1, gold);
+      ctx.save();
+      ctx.shadowColor = 'rgba(0,0,0,.55)'; ctx.shadowBlur = R * 0.05; ctx.shadowOffsetY = R * 0.012;
+      ctx.fillStyle = pg; ctx.fill();
+      ctx.restore();
+      ctx.lineWidth = Math.max(1, R * 0.008);
+      ctx.strokeStyle = 'rgba(0,0,0,.5)';
+      ctx.stroke();
+      if (angs.length > 1) {
+        /* 指针编号（1 起，正上为 1）：尾部小圆牌 */
+        var bx = rOut - w * 0.58, br = Math.max(6.5, w * 0.5);
+        ctx.beginPath(); ctx.arc(bx, 0, br, 0, Math.PI * 2);
+        ctx.fillStyle = 'rgba(14,17,22,.92)'; ctx.fill();
+        ctx.strokeStyle = goldHi; ctx.lineWidth = 1.2; ctx.stroke();
+        ctx.fillStyle = goldHi;
+        ctx.font = '800 ' + (br * 1.25).toFixed(1) + 'px ' + FONT;
+        ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        ctx.fillText(String(k + 1), bx, 0.5);
+      }
+      ctx.restore();
+    }
+  }
+
+  /* ---------------- 抽取动画 ---------------- */
+  function spinDur() {
+    var ms = SPEED_MS[App.S.spinSpeed] || SPEED_MS.normal;
+    var scale = (typeof window.__rouletteSpeedScale === 'number' && window.__rouletteSpeedScale > 0)
+      ? window.__rouletteSpeedScale : 1;
+    return Math.max(16, ms * scale);
+  }
+  function rebuildJustMap() {
+    justPickedMap = {};
+    justPicked.forEach(function (id) { justPickedMap[id] = 1; });
+  }
+
+  function startSpin() {
+    if (anim) return;
+    var items = App.items, n = items.length;
+    if (n < App.ITEM_MIN) { toast('至少需要 ' + App.ITEM_MIN + ' 个选项'); return; }
+    if (App.isDone()) { toast('已抽满设定数量，点「重新开始」'); return; }
+    var picked = items.map(function (it) { return !!it.picked; });
+    var quota = App.effectiveLimit() - App.pickedCount();
+    var res = WheelEngine.chooseTarget({ picked: picked, pointers: App.S.pointers, maxPicks: quota, rng: Math.random });
+    if (!res || !res.hits.length) { toast('没有可抽的选项了'); return; }
+    var dur = spinDur();
+    var to = WheelEngine.spinTarget(rot, res.rot, Math.random, 5);
+    anim = { from: rot, to: to, t0: nowMs(), dur: dur, hits: res.hits, lastSector: -1, lastTick: 0 };
+    justPicked = []; rebuildJustMap();
+    syncBusy(true);
+    draw();
+    raf(frame);
+  }
+
+  function syncBusy(busy) {
+    var cv = csObj.cv;
+    if (cv) cv.classList.toggle('busy', !!busy);
+    var btn = document.querySelector('[data-act="spin"]');
+    if (btn) { btn.disabled = !!busy; btn.textContent = busy ? '抽取中…' : '开始抽取'; }
+    var rb = document.querySelector('.act-btns [data-act="reset"]');
+    if (rb) rb.disabled = !!busy;
+  }
+
+  function frame(now) {
+    if (!anim) return;
+    if (now === undefined) now = nowMs();
+    var t = (now - anim.t0) / anim.dur;
+    if (t < 0) t = 0;
+    if (t > 1) t = 1;
+    var e = 1 - Math.pow(1 - t, 4);
+    rot = anim.from + (anim.to - anim.from) * e;
+    tickSound();
+    draw();
+    if (t < 1) raf(frame);
+    else finishSpin();
+  }
+
+  function tickSound() {
+    if (!App.S.sound || !anim) return;
+    var n = App.items.length;
+    if (!n) return;
+    var sec = WheelEngine.sectorAt(rot, n, 0);
+    if (anim.lastSector >= 0 && sec !== anim.lastSector) {
+      var t = nowMs();
+      if (t - anim.lastTick > 26) {
+        anim.lastTick = t;
+        beep(560 + Math.random() * 260, 0.028, 'triangle', 0.022);
+      }
+    }
+    anim.lastSector = sec;
+  }
+
+  function finishSpin() {
+    var hits = anim ? anim.hits.slice() : [];
+    anim = null;
+    rot = WheelEngine.norm360(rot);
+    var items = App.items;
+    var ids = [];
+    hits.forEach(function (i) { if (items[i] && !items[i].picked) ids.push(items[i].id); });
+    var got = App.recordRound(ids);
+    justPicked = got.slice();
+    rebuildJustMap();
+    if (got.length) chime(); else beep(330, 0.12, 'triangle', 0.03);
+    render();
+    if (got.length) {
+      var names = got.map(function (id) { var it = App.findItem(id); return it ? it.text : ''; }).join('、');
+      toast('抽中：' + names);
+    }
+  }
+
+  function cancelAnim() {
+    if (!anim) return;
+    anim = null;
+    rot = WheelEngine.norm360(rot);
+  }
+
+  /* ---------------- 操作 ---------------- */
+  function resetWheel(silence) {
+    if (anim) { toast('轮盘正在转动，请稍候'); return; }
+    App.resetRound();
+    justPicked = []; rebuildJustMap();
+    render();
+    if (!silence) toast('已重置：所有选项恢复可抽');
+  }
+
+  function undoLast() {
+    if (anim) { toast('轮盘正在转动，请稍候'); return; }
+    var rd = App.undoRound();
+    if (!rd) { toast('还没有可撤销的抽取'); return; }
+    justPicked = []; rebuildJustMap();
+    render();
+    toast('已撤销上一轮');
+  }
+
+  function doAdd() {
+    if (anim) { toast('轮盘正在转动，请稍候'); return; }
+    var inp = $('itemInput');
+    if (!inp) return;
+    var r = App.addItem(inp.value);
+    if (r === 'empty') { toast('请输入选项内容'); return; }
+    if (r === 'full') { toast('最多 ' + App.ITEM_MAX + ' 个选项'); return; }
+    focusAdd = true;
+    render();
+  }
+
+  function delItem(id) {
+    if (anim) { toast('轮盘正在转动，请稍候'); return; }
+    var r = App.removeItem(id);
+    if (r === 'min') { toast('至少保留 ' + App.ITEM_MIN + ' 个选项'); return; }
+    if (r !== 'ok') return;
+    justPicked = justPicked.filter(function (x) { return x !== id; });
+    rebuildJustMap();
+    render();
+  }
+
+  function openBulkEdit() {
+    if (anim) { toast('轮盘正在转动，请稍候'); return; }
+    var text = App.items.map(function (it) { return it.text; }).join('\n');
+    showModal('批量编辑选项',
+      '<textarea id="bulkText" spellcheck="false">' + esc(text) + '</textarea>' +
+      '<div class="hint mt">每行一个选项（最多 ' + App.ITEM_MAX + ' 项、每项最多 ' + App.TEXT_MAX + ' 字）。应用后会替换现有选项并清空抽取记录。</div>',
+      [
+        { label: '取消', cls: 'ghost' },
+        { label: '应用', cls: 'primary', fn: applyBulk }
+      ]);
+  }
+  function applyBulk() {
+    var el = $('bulkText');
+    if (!el) return;
+    var count = App.bulkSet(el.value.split(/\r?\n/));
+    if (!count) { toast('至少需要 ' + App.ITEM_MIN + ' 个有效选项'); return; }
+    justPicked = []; rebuildJustMap();
+    render();
+    toast('已更新为 ' + count + ' 个选项');
+  }
+
+  function setSetting(key, val) {
+    if (anim) { toast('轮盘正在转动，请稍候'); return; }
+    var S = App.S;
+    if (key === 'theme') S.theme = val;
+    else if (key === 'palette') S.palette = val;
+    else if (key === 'labelSize') S.labelSize = val;
+    else if (key === 'spinSpeed') S.spinSpeed = val;
+    else if (key === 'pointers') S.pointers = WheelEngine.clampInt(val, WheelEngine.POINTER_MIN, WheelEngine.POINTER_MAX);
+    else if (key === 'wheelSize') S.wheelSize = Math.max(55, Math.min(100, Math.round(Number(val) || 100)));
+    else if (key === 'drawLimit') S.drawLimit = Math.max(0, Math.min(App.items.length, Math.round(Number(val) || 0)));
+    else return;
+    App.saveSet();
+    if (key === 'theme') applyTheme();
+    render();
+  }
+
+  function toggleSetting(key) {
+    if (anim) { toast('轮盘正在转动，请稍候'); return; }
+    if (key === 'sound') { App.S.sound = !App.S.sound; }
+    else return;
+    App.saveSet();
+    render();
+  }
+
+  function onCanvasClick() {
+    if (anim) return;
+    if (App.isDone() && App.items.length >= App.ITEM_MIN) {
+      if (modalOpen()) return;
+      resetWheel();
+      return;
+    }
+    startSpin();
+  }
+
+  /* ---------------- 事件（委托） ---------------- */
+  function onClick(e) {
+    var t = e.target && e.target.closest ? e.target.closest('[data-nav],[data-act],[data-seg],[data-toggle]') : null;
+    if (!t) return;
+    if (t.hasAttribute('data-nav')) { nav(t.getAttribute('data-nav')); return; }
+    if (t.hasAttribute('data-seg')) { setSetting(t.getAttribute('data-seg'), t.getAttribute('data-val')); return; }
+    if (t.hasAttribute('data-toggle')) { toggleSetting(t.getAttribute('data-toggle')); return; }
+    var act = t.getAttribute('data-act');
+    if (act === 'spin') { startSpin(); return; }
+    if (act === 'reset') { resetWheel(); return; }
+    if (act === 'undo-round') { undoLast(); return; }
+    if (act === 'add-item') { doAdd(); return; }
+    if (act === 'del-item') { delItem(t.getAttribute('data-id')); return; }
+    if (act === 'bulk-edit') { openBulkEdit(); return; }
+    if (act === 'shuffle') {
+      if (anim) { toast('轮盘正在转动，请稍候'); return; }
+      App.shuffle(); render(); toast('已打乱选项顺序'); return;
+    }
+    if (act === 'clear-items') {
+      if (anim) { toast('轮盘正在转动，请稍候'); return; }
+      showModal('清空选项', '<p class="muted">确定清空全部选项吗？抽取记录也会一起清空。</p>', [
+        { label: '取消', cls: 'ghost' },
+        { label: '清空', cls: 'danger', fn: function () {
+          App.clearItems(); justPicked = []; rebuildJustMap(); render(); toast('已清空选项');
+        } }
+      ]);
+      return;
+    }
+    if (act === 'reset-items') {
+      if (anim) { toast('轮盘正在转动，请稍候'); return; }
+      showModal('恢复默认选项', '<p class="muted">确定把选项恢复为默认的 8 项吗？现有选项和抽取记录会被替换。</p>', [
+        { label: '取消', cls: 'ghost' },
+        { label: '恢复默认', cls: 'primary', fn: function () {
+          App.resetItems(); justPicked = []; rebuildJustMap(); render(); toast('已恢复默认选项');
+        } }
+      ]);
+      return;
+    }
+    if (act === 'reset-round') { resetWheel(); return; }
+    if (act === 'reset-settings') {
+      if (anim) { toast('轮盘正在转动，请稍候'); return; }
+      showModal('恢复默认设置', '<p class="muted">确定把界面配色、轮盘外观与抽取规则恢复为默认值吗？选项与抽取记录不受影响。</p>', [
+        { label: '取消', cls: 'ghost' },
+        { label: '恢复默认', cls: 'primary', fn: function () {
+          App.resetSettings(); applyTheme(); render(); toast('已恢复默认设置');
+        } }
+      ]);
+      return;
+    }
+  }
+
+  /* 滑块拖动：即时调轮盘大小但不整页重绘（保住拖动焦点），松手后再整页同步 */
+  function onInput(e) {
+    var t = e.target;
+    if (!t || t.getAttribute('data-set') !== 'wheelSize') return;
+    if (anim) { t.value = App.S.wheelSize; return; }
+    App.S.wheelSize = Math.max(55, Math.min(100, Math.round(Number(t.value) || 100)));
+    var lb = $('v-wheelSize');
+    if (lb) lb.textContent = App.S.wheelSize + '%';
+    if (currentView() === 'wheel') { setupCanvas(); draw(); }
+  }
+  function onChange(e) {
+    var t = e.target;
+    if (!t || !t.getAttribute) return;
+    if (t.getAttribute('data-set') === 'wheelSize') { setSetting('wheelSize', t.value); return; }
+    var ch = t.getAttribute('data-change');
+    if (ch === 'drawLimit') { setSetting('drawLimit', t.value); return; }
+  }
+  function onKeydown(e) {
+    if (e.key === 'Escape' && modalOpen()) { closeModal(); return; }
+    if (e.key === 'Enter' && e.target && e.target.id === 'itemInput') {
+      e.preventDefault();
+      doAdd();
+    }
+  }
+  function onResize() {
+    if (resizeTimer) clearTimeout(resizeTimer);
+    resizeTimer = setTimeout(function () {
+      if (currentView() === 'wheel' && !anim) { setupCanvas(); draw(); }
+    }, 120);
+  }
+
+  function bind() {
+    app = $('app');
+    app.addEventListener('click', onClick);
+    app.addEventListener('input', onInput);
+    app.addEventListener('change', onChange);
+    app.addEventListener('keydown', onKeydown);
+    var mask = $('modalMask');
+    if (mask) mask.addEventListener('click', function (e) { if (e.target === mask) closeModal(); });
+    window.addEventListener('hashchange', render);
+    window.addEventListener('resize', onResize);
+  }
+
+  function boot() {
+    App.load();
+    bind();
+    render();
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot);
+  else boot();
+
+  return {
+    render: render, VERSION: VERSION,
+    /* 测试用内部钩子（页面不依赖） */
+    _state: function () { return { rot: rot, anim: !!anim, justPicked: justPicked.slice() }; }
+  };
+})();
