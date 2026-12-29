@@ -7,7 +7,7 @@ var App = (function () {
 
   var DEFAULTS = {
     mode: 'cash', players: 6, stack: 2000, buyin: 1000, sb: 10, bb: 20,
-    levelHands: 10, difficulty: 'normal', aiSpeed: 'normal',
+    levelHands: 10, difficulty: 'normal', aiSpeed: 'normal', aiBlunder: 0,
     sound: true, showEquity: true, peek: false, showLog: true, heroName: '你',
     variant: 'holdem', autoNext: true, customOn: false, theme: 'classic',
     probHoldem: Cards.PROBS.map(function (p) { return p.pct; }),
@@ -36,6 +36,7 @@ var App = (function () {
     else S.levelHands = Number(S.levelHands);
     if (['easy', 'normal', 'hard'].indexOf(S.difficulty) < 0) S.difficulty = DEFAULTS.difficulty;
     if (['fast', 'normal', 'slow'].indexOf(S.aiSpeed) < 0) S.aiSpeed = DEFAULTS.aiSpeed;
+    S.aiBlunder = Math.round(clamp(S.aiBlunder, 0, 50, DEFAULTS.aiBlunder));
     S.sound = !!S.sound; S.showEquity = !!S.showEquity;
     S.peek = !!S.peek; S.showLog = !!S.showLog;
     if (['holdem', 'omaha'].indexOf(S.variant) < 0) S.variant = DEFAULTS.variant;
