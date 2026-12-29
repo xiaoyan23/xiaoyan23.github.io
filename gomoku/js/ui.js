@@ -305,7 +305,7 @@ var UI = (function () {
 
     var isPvp = S.mode === 'pvp';
 
-    return topbar('五子棋', '小严23 · 人机 / 双人 · V0.1.8',
+    return topbar('五子棋', '小严23 · 人机 / 双人 · V0.1.9',
       '<button class="btn ghost" data-nav="settings">⚙ 设置</button>' +
       '<button class="btn ghost" data-nav="about">ⓘ 关于</button>', false) +
       '<div class="wrap narrow">' +
@@ -388,7 +388,15 @@ var UI = (function () {
   /* ---------------- 关于页 ---------------- */
   var CHANGELOG = [
     {
-      v: 'V0.1.8', date: '2026-12-29', cur: true, items: [
+      v: 'V0.1.9', date: '2026-12-30', cur: true, items: [
+        '顶栏换成「柔光玻璃」样式：半透明底色 + 背景模糊（backdrop-filter）+ 顶部柔光高光与细描边，页面滚动时内容从玻璃下模糊透出',
+        '玻璃里的「设置 / 关于 / 首页」等按钮也改为半透明磨砂质感，悬停时点亮描边',
+        '6 套界面配色各自带同色系的玻璃底色与描边，换配色时顶栏一起协调变化',
+        '不支持的旧浏览器自动退回不透明顶栏，保证文字可读'
+      ]
+    },
+    {
+      v: 'V0.1.8', date: '2026-12-29', items: [
         '界面配色扩展：设置页新增「界面配色」，提供 6 套低饱和色系——暖木琥珀（默认）/ 青瓷雾蓝 / 苔绿 / 豆沙赤陶 / 藕荷紫灰 / 墨玉青灰',
         '换色不是只换按钮：主色、背景、面板、描边与棋盘底色、木纹、网格、坐标一起切换，整体协调不刺眼',
         '点选即时生效并记在本机；「恢复默认设置」会回到暖木琥珀；黑白棋子与胜负标记保持经典配色',
@@ -438,14 +446,14 @@ var UI = (function () {
       '可以单机挑战三档 AI，也可以和身边的朋友同屏双人对弈。' +
       '纯本地运行、不联网、数据只存浏览器——不上传任何数据。</p>' +
       '<div class="row wrap mt" style="gap:16px">' +
-      '<span class="hint">版本 <b class="gold-t">V0.1.8</b></span>' +
+      '<span class="hint">版本 <b class="gold-t">V0.1.9</b></span>' +
       '<span class="hint">作者 ID：<b class="about-id">小严23</b></span>' +
       '<span class="hint">类型：单机 / 同屏双人 · 纯本地存档</span>' +
       '</div></section>' +
       '<section class="panel"><h2>联系我</h2>' +
       '<a class="about-link" href="https://b23.tv/B35VmGK" target="_blank" rel="noopener">【小严23的个人空间-哔哩哔哩】 https://b23.tv/B35VmGK</a>' +
       '</section>' +
-      '<section class="panel"><h2>更新日志 <span class="dim">当前版本 V0.1.8（0.x 为公测阶段）</span></h2>' +
+      '<section class="panel"><h2>更新日志 <span class="dim">当前版本 V0.1.9（0.x 为公测阶段）</span></h2>' +
       '<div class="log">' + log + '</div></section>' +
       '<footer class="foot"><a class="foot-link" href="#/">← 回到开始菜单</a>' +
       ' · <a class="foot-link" href="../games/">← 返回小游戏列表</a></footer>' +
