@@ -9,7 +9,7 @@ var App = (function () {
   var DEFAULTS = {
     theme: 'amber',        /* 界面配色：amber | celadon | moss | clay | mauve | slate */
     wheelSize: 100,        /* 轮盘大小：占舞台宽度百分比 55–100 */
-    pointers: 2,           /* 指针数：1–6（均匀分布在圆周上；2 = 正上 + 正下） */
+    pointers: 1,           /* 指针数：1–6（均匀分布在圆周上；默认 1 = 正上；2 = 正上 + 正下） */
     palette: 'vivid',      /* 轮盘配色：vivid | cool | warm | morandi | neon | mono */
     labelSize: 'mid',      /* 标签字号：small | mid | large */
     spinSpeed: 'normal',   /* 旋转时长：fast | normal | slow */
@@ -96,6 +96,21 @@ var App = (function () {
     items.push({ id: nowId(), text: t, picked: false });
     save();
     return 'ok';
+  }
+  /* 一键全部导入：每行文字各作为一个选项，追加到现有选项后面（空行跳过，超过上限的丢弃）
+     返回 { added, blank, overflow, valid } */
+  function addItems(lines) {
+    var res = { added: 0, blank: 0, overflow: 0, valid: 0 };
+    (lines || []).forEach(function (raw) {
+      var t = cleanText(raw);
+      if (!t) { res.blank++; return; }
+      res.valid++;
+      if (items.length >= ITEM_MAX) { res.overflow++; return; }
+      items.push({ id: nowId(), text: t, picked: false });
+      res.added++;
+    });
+    if (res.added) save();
+    return res;
   }
   function removeItem(id) {
     if (items.length <= ITEM_MIN) return 'min';
@@ -203,7 +218,7 @@ var App = (function () {
     S: S, items: items, rounds: rounds, DEFAULTS: DEFAULTS,
     ITEM_MIN: ITEM_MIN, ITEM_MAX: ITEM_MAX, TEXT_MAX: TEXT_MAX,
     load: load, save: save, saveSet: saveSet, resetSettings: resetSettings,
-    addItem: addItem, removeItem: removeItem, bulkSet: bulkSet, shuffle: shuffle,
+    addItem: addItem, addItems: addItems, removeItem: removeItem, bulkSet: bulkSet, shuffle: shuffle,
     clearItems: clearItems, resetItems: resetItems, findItem: findItem,
     pickedCount: pickedCount, effectiveLimit: effectiveLimit, isDone: isDone,
     recordRound: recordRound, undoRound: undoRound, resetRound: resetRound
