@@ -186,7 +186,7 @@ var UI = (function () {
 
     var sngNote = S.mode === 'cash' ? '仅锦标赛 / Sit & Go 生效' : '本赛制生效';
 
-    return topbar('德州扑克', '小严23 · 单机 AI 对战 · V0.2.9',
+    return topbar('德州扑克', '小严23 · 单机 AI 对战 · V0.2.10',
       '<button class="btn ghost" data-nav="odds">🂠 牌型概率</button>' +
       '<button class="btn ghost" data-nav="settings">⚙ 设置</button>' +
       '<button class="btn ghost" data-nav="about">ⓘ 关于</button>', false) +
@@ -310,7 +310,13 @@ var UI = (function () {
   /* ---------------- 关于页 ---------------- */
   var CHANGELOG = [
     {
-      v: 'V0.2.9', date: '2026-12-29', cur: true, items: [
+      v: 'V0.2.10', date: '2026-12-29', cur: true, items: [
+        '新增完整存档导出 / 导入：一键下载 JSON 存档、复制存档文本、选择文件或粘贴文本导入，覆盖全部自定义设置与本地战绩',
+        '设置页「数据」补充胜率、锦标赛参加次数与最大赢池展示，方便核对存档内容'
+      ]
+    },
+    {
+      v: 'V0.2.9', date: '2026-12-29', items: [
         '新增「AI 失误率」：设置页可调 0–50%，0% 保持原有水平；调高后 AI 会按概率出现弱牌加注、好牌错弃、硬跟大注等失误',
         '实时牌型：牌桌中央实时显示你当前的成牌牌型（翻前高牌/对子，翻牌后按德州/奥马哈计算），顺子及以上高亮',
         '结算优化：列出所有在场未弃牌玩家的底牌与牌型，每人只出现一次，边池奖金合并到同一行',
@@ -364,14 +370,14 @@ var UI = (function () {
       '<p class="muted">一个纯本地运行的单机德州扑克网页：小时候玩过的那种，长大后自己做一个过瘾。' +
       '所有对手都是本地 AI，不联网、不上传、不涉及任何真实货币——欢乐豆只是游戏道具。</p>' +
       '<div class="row wrap mt" style="gap:16px">' +
-      '<span class="hint">版本 <b class="gold-t">V0.2.9</b></span>' +
+      '<span class="hint">版本 <b class="gold-t">V0.2.10</b></span>' +
       '<span class="hint">作者 ID：<b class="about-id">小严23</b></span>' +
       '<span class="hint">类型：单机 · 纯本地存档</span>' +
       '</div></section>' +
       '<section class="panel"><h2>联系我</h2>' +
       '<a class="about-link" href="https://b23.tv/B35VmGK" target="_blank" rel="noopener">【小严23的个人空间-哔哩哔哩】 https://b23.tv/B35VmGK</a>' +
       '</section>' +
-      '<section class="panel"><h2>更新日志 <span class="dim">当前版本 V0.2.9（0.x 为公测阶段）</span></h2>' +
+      '<section class="panel"><h2>更新日志 <span class="dim">当前版本 V0.2.10（0.x 为公测阶段）</span></h2>' +
       '<div class="log">' + log + '</div></section>' +
       '<footer class="foot"><a class="foot-link" href="#/">← 回到开始菜单</a></footer>' +
       '</div>';
@@ -443,15 +449,19 @@ var UI = (function () {
       '</div></section>' +
 
       '<section class="panel"><h2>数据 <span class="dim">（仅存在本机浏览器）</span></h2>' +
-      '<div class="stat-grid" style="grid-template-columns:repeat(4,1fr)">' +
+      '<div class="stat-grid" style="grid-template-columns:repeat(3,1fr)">' +
       stat(fmt(st.hands), '对局手数') + stat(fmt(st.wins), '赢下手数') +
-      stat(fmt(st.titles), '冠军次数') +
+      stat(App.winRate().toFixed(1) + '%', '胜率', 'gold-t') +
+      stat(fmt(st.tourneys), '锦标赛参加') + stat(fmt(st.titles), '冠军次数') +
       stat((st.profit >= 0 ? '+' : '') + fmt(st.profit), '累计盈亏', st.profit >= 0 ? 'good-t' : 'red-t') +
       '</div>' +
+      '<p class="hint mt">最大赢池：' + fmt(st.bestPot) + ' · 存档含全部自定义设置与本地战绩</p>' +
       '<div class="row wrap mt">' +
+      '<button class="btn primary" data-act="export-save">导出存档（下载）</button>' +
+      '<button class="btn" data-act="import-save">导入存档</button>' +
+      '<button class="btn ghost" data-act="copy-save">复制存档文本</button>' +
       '<button class="btn danger" data-act="clear-stats">清空战绩</button>' +
-      '<button class="btn" data-act="reset-settings">恢复默认设置</button>' +
-      '<button class="btn ghost" data-act="export-stats">导出战绩（复制）</button>' +
+      '<button class="btn ghost" data-act="reset-settings">恢复默认设置</button>' +
       '</div></section>' +
 
       '<footer class="foot"><a class="foot-link" href="#/">← 回到开始菜单</a></footer>' +
@@ -1080,15 +1090,83 @@ var UI = (function () {
           { label: '取消', cls: 'ghost', fn: function () {} }
         ]);
         break;
-      case 'export-stats': {
-        var txt = JSON.stringify(App.stats, null, 2);
+      case 'export-save': {
+        var txt = App.exportSave();
+        var name = 'xy23poker-save-' + saveStamp() + '.json';
         try {
-          navigator.clipboard.writeText(txt);
-          toast('战绩 JSON 已复制到剪贴板');
-        } catch (err) { toast('复制失败：' + err.message); }
+          var blob = new Blob([txt], { type: 'application/json;charset=utf-8' });
+          var url = URL.createObjectURL(blob);
+          var a = document.createElement('a');
+          a.href = url; a.download = name;
+          document.body.appendChild(a); a.click(); document.body.removeChild(a);
+          setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
+          toast('存档已下载：' + name);
+        } catch (err) { showSaveTextModal(txt); }
+        break;
+      }
+      case 'copy-save': {
+        var txt2 = App.exportSave();
+        try {
+          navigator.clipboard.writeText(txt2);
+          toast('完整存档已复制到剪贴板');
+        } catch (err) { showSaveTextModal(txt2); }
+        break;
+      }
+      case 'import-save': {
+        showModal('导入存档',
+          '<p class="muted">选择存档文件，或直接粘贴存档 JSON 文本。导入将覆盖当前本机全部设置与战绩。</p>' +
+          '<div class="field"><label>存档文件（.json）</label>' +
+          '<input type="file" id="saveFile" accept=".json,application/json"></div>' +
+          '<div class="field mt"><label>或粘贴存档文本</label>' +
+          '<textarea id="saveText" rows="6" placeholder="粘贴导出的存档 JSON…"></textarea></div>', [
+          { label: '确认导入', cls: 'primary', fn: doImportSave },
+          { label: '取消', cls: 'ghost', fn: function () {} }
+        ]);
         break;
       }
     }
+  }
+
+  function saveStamp() {
+    var d = new Date();
+    function pad(n) { return n < 10 ? '0' + n : '' + n; }
+    return '' + d.getFullYear() + pad(d.getMonth() + 1) + pad(d.getDate()) +
+      '-' + pad(d.getHours()) + pad(d.getMinutes());
+  }
+
+  function showSaveTextModal(txt) {
+    showModal('存档文本',
+      '<p class="hint">自动下载不可用，请全选复制下面文本保存。</p>' +
+      '<textarea id="saveOut" rows="10" readonly>' + esc(txt) + '</textarea>', [
+      { label: '全选复制', cls: 'primary', fn: function () {
+        var el = $('modalBody').querySelector('#saveOut');
+        if (!el) return;
+        try { el.select(); navigator.clipboard.writeText(el.value); toast('存档已复制到剪贴板'); }
+        catch (e) { toast('请手动复制选中文本'); }
+      } },
+      { label: '关闭', cls: 'ghost', fn: function () {} }
+    ]);
+  }
+
+  function doImportSave() {
+    var body = $('modalBody');
+    var textEl = body.querySelector('#saveText');
+    var fileEl = body.querySelector('#saveFile');
+    var txt = textEl ? textEl.value.trim() : '';
+    var file = fileEl && fileEl.files && fileEl.files[0];
+    function apply(raw) {
+      var r = App.importSave(raw);
+      if (!r.ok) { toast('导入失败：' + r.err); render(); return; }
+      toast('存档导入成功（' + r.count + ' 项数据）');
+      render();
+    }
+    if (file) {
+      var reader = new FileReader();
+      reader.onload = function () { apply(String(reader.result || '')); };
+      reader.onerror = function () { toast('读取存档文件失败'); };
+      reader.readAsText(file, 'utf-8');
+    } else if (txt) apply(txt);
+    else toast('请选择存档文件或粘贴存档文本');
   }
 
   function confirmLeave() {
