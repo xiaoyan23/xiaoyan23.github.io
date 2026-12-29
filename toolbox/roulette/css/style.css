@@ -400,3 +400,75 @@ html[data-theme="slate"] .btn.accent:hover { background: var(--btn-hover); }
   .act-hint { min-width: 0; }
   .palette-row.wide .pal-btn { flex-basis: calc(50% - 6px); }
 }
+
+/* ---------- V0.1.8：选项分组 / 权重 / 柔光玻璃扩展 / 抽中彩带 ---------- */
+.wheel-stage { position: relative; }
+
+/* 选项分组（场景库）下拉条 */
+.preset-bar { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-bottom: 8px; }
+.preset-bar select { flex: 1 1 100%; min-width: 0; padding: 6px 8px; font-size: 13px; }
+.preset-bar .btn.mini-btn { padding: 5px 8px; font-size: 12px; flex: 1 1 0; }
+
+/* 选项权重按钮（×1 ~ ×5） */
+.w-btn {
+  border: 1px solid var(--line-2); background: transparent; color: #6b7683;
+  border-radius: 6px; padding: 1px 6px; font-size: 11px; line-height: 1.7; font-family: var(--mono);
+  cursor: pointer; flex: none; transition: color .12s, border-color .12s, background .12s;
+}
+.w-btn:hover { color: var(--gold-hi); border-color: var(--accent-line); background: var(--accent-soft); }
+.w-btn.up { color: var(--gold); border-color: var(--accent-line); background: var(--accent-soft); font-weight: 700; }
+
+/* 柔光玻璃：结果栏 */
+.result-box {
+  background-color: var(--glass-bg);
+  background-image: linear-gradient(180deg, rgba(255, 255, 255, .065), rgba(255, 255, 255, .015) 55%, rgba(255, 255, 255, 0));
+  border-color: var(--glass-line);
+  -webkit-backdrop-filter: blur(16px) saturate(140%);
+  backdrop-filter: blur(16px) saturate(140%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .07), 0 10px 24px -14px rgba(0, 0, 0, .55);
+}
+
+/* 柔光玻璃：底部提示气泡 */
+.toast {
+  background-color: var(--glass-bg);
+  background-image: linear-gradient(180deg, rgba(255, 255, 255, .075), rgba(255, 255, 255, .015) 60%, rgba(255, 255, 255, 0));
+  border-color: var(--glass-line);
+  -webkit-backdrop-filter: blur(18px) saturate(150%);
+  backdrop-filter: blur(18px) saturate(150%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .08), 0 10px 28px -12px rgba(0, 0, 0, .6);
+}
+
+/* 柔光玻璃：弹窗遮罩 + 弹窗卡片 */
+.modal-mask {
+  background: rgba(5, 7, 11, .52);
+  -webkit-backdrop-filter: blur(6px);
+  backdrop-filter: blur(6px);
+}
+.modal {
+  background-color: rgba(19, 24, 32, .82);
+  background-image: linear-gradient(180deg, rgba(255, 255, 255, .07), rgba(255, 255, 255, .015) 45%, rgba(255, 255, 255, 0));
+  border-color: var(--glass-line);
+  -webkit-backdrop-filter: blur(24px) saturate(150%);
+  backdrop-filter: blur(24px) saturate(150%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .08), 0 24px 60px -12px rgba(0, 0, 0, .65);
+}
+
+/* 不支持 backdrop-filter 的旧浏览器：退回不透明，保证可读 */
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .result-box, .toast { background: var(--panel); border-color: var(--line); }
+  .modal { background: var(--panel); border-color: var(--line-2); }
+  .modal-mask { background: rgba(0, 0, 0, .66); }
+}
+
+/* 抽中彩带 */
+.confetti-layer { position: absolute; left: 0; right: 0; top: 0; bottom: 0; overflow: hidden; pointer-events: none; z-index: 3; }
+.confetti-layer .cf {
+  position: absolute; top: -16px; width: 9px; height: 14px; border-radius: 2px; opacity: 0;
+  animation-name: cf-fall; animation-timing-function: cubic-bezier(.22, .61, .36, 1); animation-fill-mode: forwards;
+}
+@keyframes cf-fall {
+  0% { opacity: 0; transform: translate3d(0, -12px, 0) rotate(0deg); }
+  10% { opacity: 1; }
+  100% { opacity: 0; transform: translate3d(var(--dx, 0px), var(--fall, 360px), 0) rotate(var(--rot, 360deg)); }
+}
+@media (prefers-reduced-motion: reduce) { .confetti-layer .cf { animation: none; display: none; } }
