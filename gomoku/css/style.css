@@ -421,6 +421,10 @@ input[type="range"] { width: 100%; accent-color: var(--gold); }
   color: var(--text); font-size: 14px; padding: 4px 2px; font-family: inherit;
 }
 .name-field input::placeholder { color: var(--dim); opacity: .7; }
+.bye-pick { margin-top: 12px; background: var(--panel-2); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; }
+.bye-title { font-size: 13px; font-weight: 600; color: var(--text); }
+.bye-grid { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.bye-btn.on { border-color: var(--gold); background: var(--accent-soft); color: var(--gold); font-weight: 700; }
 .multi-preview {
   margin-top: 14px; background: var(--panel-2); border: 1px solid var(--line);
   border-radius: 10px; padding: 12px 14px;
