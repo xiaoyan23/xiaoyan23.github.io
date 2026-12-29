@@ -131,7 +131,7 @@ var UI = (function () {
       if (ll) ll.scrollTop = ll.scrollHeight;
       updateEquity(true);
       var G = Engine.state();
-      if (G) animatePotAndBets(G);
+      if (G) { animatePotAndBets(G); updateHeroHand(G); }
       lastBoardN = G ? G.board.length : 0;
       if (!G) return;
       if (G.phase === 'handover') {
@@ -186,7 +186,7 @@ var UI = (function () {
 
     var sngNote = S.mode === 'cash' ? '仅锦标赛 / Sit & Go 生效' : '本赛制生效';
 
-    return topbar('德州扑克', '小严23 · 单机 AI 对战 · V0.2.5',
+    return topbar('德州扑克', '小严23 · 单机 AI 对战 · V0.2.9',
       '<button class="btn ghost" data-nav="odds">🂠 牌型概率</button>' +
       '<button class="btn ghost" data-nav="settings">⚙ 设置</button>' +
       '<button class="btn ghost" data-nav="about">ⓘ 关于</button>', false) +
@@ -310,7 +310,15 @@ var UI = (function () {
   /* ---------------- 关于页 ---------------- */
   var CHANGELOG = [
     {
-      v: 'V0.2.5', date: '2026-12-29', cur: true, items: [
+      v: 'V0.2.9', date: '2026-12-29', cur: true, items: [
+        '新增「AI 失误率」：设置页可调 0–50%，0% 保持原有水平；调高后 AI 会按概率出现弱牌加注、好牌错弃、硬跟大注等失误',
+        '实时牌型：牌桌中央实时显示你当前的成牌牌型（翻前高牌/对子，翻牌后按德州/奥马哈计算），顺子及以上高亮',
+        '结算优化：列出所有在场未弃牌玩家的底牌与牌型，每人只出现一次，边池奖金合并到同一行',
+        'AI 姓名：改为真实中文姓名随机组合（单姓/复姓 + 单/双字名，2–4 字），同桌不重名、每局不同'
+      ]
+    },
+    {
+      v: 'V0.2.5', date: '2026-12-29', items: [
         'UI 多主题：4 套低饱和配色（经典金绿 / 雾蓝深海 / 暮紫酒红 / 陶土橄榄），设置页即时切换并本地保存',
         '手牌复盘：每手结算可查看完整行动时间线、各街底池变化与全员底牌',
         'AI 性格化：对手随机分配紧凶 / 松凶 / 跟注站 / 诈唬党风格，座位徽章提示并影响跟注与诈唬策略',
@@ -356,14 +364,14 @@ var UI = (function () {
       '<p class="muted">一个纯本地运行的单机德州扑克网页：小时候玩过的那种，长大后自己做一个过瘾。' +
       '所有对手都是本地 AI，不联网、不上传、不涉及任何真实货币——欢乐豆只是游戏道具。</p>' +
       '<div class="row wrap mt" style="gap:16px">' +
-      '<span class="hint">版本 <b class="gold-t">V0.2.5</b></span>' +
+      '<span class="hint">版本 <b class="gold-t">V0.2.9</b></span>' +
       '<span class="hint">作者 ID：<b class="about-id">小严23</b></span>' +
       '<span class="hint">类型：单机 · 纯本地存档</span>' +
       '</div></section>' +
       '<section class="panel"><h2>联系我</h2>' +
       '<a class="about-link" href="https://b23.tv/B35VmGK" target="_blank" rel="noopener">【小严23的个人空间-哔哩哔哩】 https://b23.tv/B35VmGK</a>' +
       '</section>' +
-      '<section class="panel"><h2>更新日志 <span class="dim">当前版本 V0.2.5（0.x 为公测阶段）</span></h2>' +
+      '<section class="panel"><h2>更新日志 <span class="dim">当前版本 V0.2.9（0.x 为公测阶段）</span></h2>' +
       '<div class="log">' + log + '</div></section>' +
       '<footer class="foot"><a class="foot-link" href="#/">← 回到开始菜单</a></footer>' +
       '</div>';
@@ -411,6 +419,9 @@ var UI = (function () {
       '<div class="switch-row"><div><div class="sr-t">对局节奏</div>' +
       '<div class="sr-d">对手思考与发牌的快慢</div></div>' +
       '<div class="seg">' + seg('aiSpeed', [['fast', '快'], ['normal', '中'], ['slow', '慢']], S.aiSpeed) + '</div></div>' +
+      '<div class="switch-row"><div><div class="sr-t">AI 失误率 <b id="v-aiBlunder">' + S.aiBlunder + '</b>%</div>' +
+      '<div class="sr-d">0% = 正常发挥；调高后 AI 偶尔拿弱牌加注、好牌错弃或硬跟大注</div></div>' +
+      '<input type="range" min="0" max="50" step="1" value="' + S.aiBlunder + '" data-set="aiBlunder" style="width:140px"></div>' +
       switchRow('sound', '音效', '出牌、胜负的提示音', false, S.sound) +
       switchRow('autoNext', '自动进入下一手', '结算弹窗 2.5 秒后自动继续；鼠标移到弹窗上会暂停，点「继续」随时手动进入', false, S.autoNext) +
       switchRow('showEquity', '显示胜率（牌型概率）', '牌桌中央实时显示你当前手牌的蒙特卡洛胜率', false, S.showEquity) +
@@ -548,6 +559,7 @@ var UI = (function () {
       '<div class="pot-line"><span class="pot-chip">底池 <span id="potVal">' + fmt(pot) + '</span></span>' +
       '<span class="street-tag">' + streetTag + '</span></div>' +
       '<div class="equity-line" id="eqLine"></div>' +
+      '<div class="hand-line" id="handLine"></div>' +
       '</div>';
 
     var seats = G.players.map(function (p) { return seatHTML(p, G); }).join('');
@@ -693,6 +705,28 @@ var UI = (function () {
     else if (e.type === 'game-over') handleGameOver(e.G.summary);
   }
 
+  function heroHandText(G) {
+    var hero = G && G.players[0];
+    if (!hero || hero.out || hero.folded || !hero.hole || hero.hole.length < 2) return '';
+    var nb = G.board.length;
+    if (G.variant === 'omaha') {
+      return nb >= 3 ? Cards.describe(Cards.classifyOmaha(hero.hole, G.board)) : '';
+    }
+    if (nb < 3) {
+      var r1 = Cards.rank(hero.hole[0]), r2 = Cards.rank(hero.hole[1]);
+      return r1 === r2 ? '一对 ' + Cards.rankLabel(r1) :
+        Cards.rankLabel(Math.max(r1, r2)) + ' 高牌';
+    }
+    return Cards.describe(Cards.classify(hero.hole.concat(G.board)));
+  }
+  function updateHeroHand(G) {
+    var el = $('handLine');
+    if (!el) return;
+    var txt = heroHandText(G);
+    el.innerHTML = txt ? '当前牌型 <b>' + esc(txt) + '</b>' : '';
+    el.classList.toggle('strong', !!txt && /顺子|同花|葫芦|四条|三条|两对/.test(txt));
+  }
+
   function playActionSound(a) {
     if (!a) return;
     if (a.type === 'fold') beep(220, 0.09, 'sawtooth', 0.03);
@@ -781,23 +815,31 @@ var UI = (function () {
         '<span class="hint">公共牌：</span>' +
         R.board.map(function (c) { return cardHTML(c, 'small'); }).join('') + '</div>';
     }
-    if (R.showdown) {
-      var hero = G.players[0];
-      if (!hero.folded && !hero.out) {
-        var he = Cards.classify(hero.hole.concat(R.board));
-        body += '<div class="res-line"><span class="who">你的牌</span>' +
-          '<span class="cards">' + hero.hole.map(Cards.label).join(' ') + '</span>' +
-          '<span>' + Cards.describe(he) + '</span></div>';
-      }
-    }
-    R.pots.forEach(function (pt) {
+    var winAmt = {};
+    (R.pots || []).forEach(function (pt) {
       var share = Math.floor(pt.amt / pt.winners.length);
-      pt.winners.forEach(function (w) {
-        body += '<div class="res-line"><span class="who">' + esc(w.name) + '</span>' +
-          (w.hand ? '<span class="cards">' + (w.five ? w.five.map(Cards.label).join(' ') : '') + '</span>' +
-            '<span>' + w.hand + '</span>' : '<span class="dim">其余人弃牌</span>') +
-          '<span class="win-amt">+' + fmt(share) + '</span></div>';
+      var rem = pt.amt - share * pt.winners.length;
+      pt.winners.forEach(function (w, k) {
+        winAmt[w.id] = (winAmt[w.id] || 0) + share + (k < rem ? 1 : 0);
       });
+    });
+    var shown = G.players.filter(function (p) {
+      return !p.folded && !p.out && p.hole && p.hole.length;
+    });
+    body += '<div class="res-title">在场玩家摊牌</div>';
+    shown.forEach(function (p) {
+      var ev = null;
+      if (G.variant === 'omaha') {
+        if (R.board.length >= 3) ev = Cards.classifyOmaha(p.hole, R.board);
+      } else if (R.board.length >= 3) {
+        ev = Cards.classify(p.hole.concat(R.board));
+      }
+      var amt = winAmt[p.id] || 0;
+      body += '<div class="res-line' + (amt ? ' winner' : '') + '">' +
+        '<span class="who">' + esc(p.name) + (p.isHero ? '（你）' : '') + '</span>' +
+        '<span class="cards">' + p.hole.map(function (c) { return cardHTML(c, 'small'); }).join('') + '</span>' +
+        '<span class="hand-desc">' + (ev ? esc(Cards.describe(ev)) : '<span class="dim">—</span>') + '</span>' +
+        '<span class="win-amt">' + (amt ? '+' + fmt(amt) : '—') + '</span></div>';
     });
 
     showModal('第 ' + R.handNo + ' 手 · 底池 ' + fmt(R.pot), body, [
@@ -899,7 +941,7 @@ var UI = (function () {
       mode: S.mode, players: S.players, stack: S.stack, buyin: S.buyin,
       sb: S.sb, bb: S.bb,
       levelHands: S.mode === 'sng' ? 6 : S.levelHands,
-      difficulty: S.difficulty, heroName: S.heroName || '你',
+      difficulty: S.difficulty, heroName: S.heroName || '你', aiBlunder: S.aiBlunder,
       variant: S.variant,
       customProb: { on: !!S.customOn, holdem: S.probHoldem, omaha: S.probOmaha }
     };
@@ -1082,6 +1124,7 @@ var UI = (function () {
       val = Number(val);
       if (isNaN(val)) return;
       if (key === 'players') val = Math.max(2, Math.min(9, Math.round(val)));
+      else if (key === 'aiBlunder') val = Math.max(0, Math.min(50, Math.round(val)));
       else if (key === 'buyin' || key === 'stack') val = Math.max(100, Math.round(val));
       else val = Math.max(1, Math.round(val));
     }
