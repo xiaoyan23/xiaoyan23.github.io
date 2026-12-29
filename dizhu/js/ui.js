@@ -240,6 +240,10 @@ var UI = (function () {
     }
     var meta = '<span class="chip">底分 ' + G.base + '</span><span class="chip">倍数 ×' + G.mult + '</span>' +
       '<span class="chip">' + G.count + ' 人 · ' + (G.mode === 'hotseat' ? '同屏' : '人机') + '</span>';
+    var op = G.opts || {};
+    if (op.triple2 === false) meta += '<span class="chip off">未启用三带对</span>';
+    if (op.four2 === false) meta += '<span class="chip off">未启用四带二</span>';
+    if (op.forceCall === false) meta += '<span class="chip off">必叫地主已关</span>';
     return '<div class="dz-info">' + tingHtml + '<div class="dz-meta">' + meta + '</div></div>';
   }
   function bottomHTML(G) {
@@ -334,8 +338,13 @@ var UI = (function () {
     if (G.phase === 'bid') {
       var who = isAI ? '你' : ('<b>' + esc(G.names[as]) + '</b>');
       if (G.bid.phase === 'call') {
-        return '<div class="dz-actions"><div class="act-hint">轮到 ' + who + ' 叫地主（叫了之后其他人可抢）</div>' +
-          '<div class="act-btns"><button class="btn primary" data-bid="call">叫地主</button><button class="btn ghost" data-bid="pass">不叫</button></div></div>';
+        var fc = Engine.callForce ? Engine.callForce(G, as) : '';
+        var hint = fc
+          ? '轮到 ' + who + ' 叫地主：手牌含' + (fc === 'rocket' ? '王炸' : '四个 2') + '，按「必叫地主」规则必须叫地主'
+          : '轮到 ' + who + ' 叫地主（叫了之后其他人可抢）';
+        return '<div class="dz-actions"><div class="act-hint">' + hint + '</div>' +
+          '<div class="act-btns"><button class="btn primary" data-bid="call">叫地主</button>' +
+          (fc ? '' : '<button class="btn ghost" data-bid="pass">不叫</button>') + '</div></div>';
       }
       return '<div class="dz-actions"><div class="act-hint">轮到 ' + who + ' 抢地主（抢一次倍数 ×2）</div>' +
         '<div class="act-btns"><button class="btn primary" data-bid="rob">抢地主</button><button class="btn ghost" data-bid="pass">不抢</button></div></div>';
@@ -440,7 +449,7 @@ var UI = (function () {
         (isAi ? field('AI 难度',
           '<div class="seg">' + seg('aiLevel', [['easy', '轻松'], ['normal', '普通'], ['hard', '老手']], S.aiLevel) + '</div>',
           '轻松会随机失误 · 普通会算手数 · 老手更会顶炸弹') : '') +
-      '</div>' + tingSub +
+      '</div>' + tingSub + ruleOptsHTML() +
       '<div class="mt">' + resumeBtn() +
       '<button class="btn primary big" data-act="start">' + (isHot ? '▶ 填写名字，开始发牌' : '▶ 开始游戏') + '</button></div>' +
       (isHot ? '<div class="hint mt">同屏流程：提交名字 → 发牌（先不亮牌）→ 点到名字的人点「我已就位」后单独看牌 → 出完一手后进入隐藏过渡，屏幕上方提示下一位由谁看牌。</div>' : '') +
@@ -475,6 +484,12 @@ var UI = (function () {
       '<p>牌桌下方实时显示<b>场上还剩的牌</b>：按点数 3～2、小王、大王逐项列出剩余张数（已打出的牌不计），合计为场上剩余总数；二人局的作废牌不计入；公共听用牌 / 超级万能牌这类额外多出的牌单独列为「听用 / 超级」一项。剩余 0 张的牌会变灰。</p>' +
       '<h3>叫地主与结算</h3>' +
       '<p>依次叫地主（叫 / 不叫），有人叫后其余人可抢地主（抢一次倍数 ×2），最后叫或抢的人当地主并拿底牌，先出完手牌者一方获胜。春天（农民一张没出）或反春（地主只出了第一手）再 ×2。</p>' +
+      '<h3>规则选项（所有模式通用 · 默认全部开启）</h3>' +
+      '<ul>' +
+      '<li><b>启用三带对（三带二）</b>：关闭后「三张 + 一对」不再算合法牌型，也不能用它压牌。</li>' +
+      '<li><b>启用四带二</b>：关闭后「四张 + 两单」「四张 + 两对」不再算合法牌型（四张本身的炸弹不受影响）。</li>' +
+      '<li><b>王炸或四个二必叫地主</b>：叫地主阶段，手里有<b>王炸</b>（大王 + 小王）或<b>四个 2</b> 的人必须叫地主，不能选「不叫」。听用模式下：万能牌（单张万能牌 / 公共听用牌 / 点数癞子 / 超级万能牌）都算作一张 2；<b>超级万能牌</b>还能算作一张王（超级万能牌 + 大王或小王 = 王炸）。</li>' +
+      '</ul>' +
       '<h3>二人局</h3>' +
       '<p><b>简化版（默认）</b>：54 张，每人 17 张 + 3 张底牌，其余 17 张作废不发，1 打 1。<b>去 3 和 4</b>：去掉全部 3 和 4（剩 46 张），每人 17 张 + 3 张底牌 + 9 张废牌不作数。</p>' +
       '<h3>同屏作战流程</h3>' +
@@ -546,7 +561,7 @@ var UI = (function () {
           '<div class="seg">' + seg('twoRule', [['simple', '简化版（17+3）'], ['no34', '去 3 和 4']], S.twoRule, !isTwo) + '</div>',
           isTwo ? (S.twoRule === 'no34' ? '去掉全部 3 和 4（剩 46 张）+ 9 张废牌' : '54 张，每人 17 张 + 3 张底牌，其余作废') : '仅 2 人局生效（已置灰）') +
         field('AI 难度', '<div class="seg">' + seg('aiLevel', [['easy', '轻松'], ['normal', '普通'], ['hard', '老手']], S.aiLevel) + '</div>', '影响人机对战时 AI 的水平') +
-      '</div></section>' +
+      '</div>' + ruleOptsHTML() + '</section>' +
 
       '<section class="panel"><h2>对局体验</h2>' +
       switchRow('sound', '音效', '叫地主 / 出牌 / 不要 提示音与胜负小旋律', S.sound) +
@@ -576,7 +591,8 @@ var UI = (function () {
     {
       v: 'V0.3.3', date: '2026-12-30', cur: true, items: [
         '新增「记牌器」：牌桌下方实时显示场上还剩的牌，按点数 3～2、小王、大王逐项列出剩余张数并显示合计（已打出的牌不计）；剩余 0 张的牌自动变灰；公共听用牌 / 超级万能牌单独列为「听用 / 超级」一项；二人局的作废牌不计入',
-        '玩法说明里补充记牌器说明'
+        '新增 3 个规则选项（所有模式通用，默认全部开启，可在开始菜单 / 我的设置里关闭）：① 启用三带对（三带二）；② 启用四带二（含四带两对）；③ 王炸或四个二必叫地主（万能牌都算一张 2，超级万能牌还可算一张王；满足时叫地主阶段不能选「不叫」，AI 同样遵守）',
+        '玩法说明里补充记牌器与规则选项说明'
       ]
     },
     {
@@ -631,8 +647,21 @@ var UI = (function () {
   function gameOpts(G) {
     return {
       mode: G.mode, count: G.count, rule: G.rule, tingType: G.tingType, twoRule: G.twoRule,
-      aiLevel: G.aiLevel, names: G.mode === 'hotseat' ? G.names.slice(0, G.count) : null
+      aiLevel: G.aiLevel, names: G.mode === 'hotseat' ? G.names.slice(0, G.count) : null,
+      triple2: !(G.opts && G.opts.triple2 === false), four2: !(G.opts && G.opts.four2 === false), forceCall: !(G.opts && G.opts.forceCall === false)
     };
+  }
+  function ruleOptsFromS() {
+    var S = App.S;
+    return { triple2: S.optTriple2 !== false, four2: S.optFour2 !== false, forceCall: S.optForceCall !== false };
+  }
+  function ruleOptsHTML() {
+    var S = App.S;
+    return '<div class="rule-opts"><h3 class="ro-h">规则选项 <span class="dim">（所有模式通用 · 默认全部开启，可关闭）</span></h3>' +
+      switchRow('optTriple2', '启用三带对（三带二）', '关闭后「三张 + 一对」不再算合法牌型', S.optTriple2 !== false) +
+      switchRow('optFour2', '启用四带二', '关闭后「四张 + 两单」「四张 + 两对」不再算合法牌型', S.optFour2 !== false) +
+      switchRow('optForceCall', '王炸或四个二必叫地主', '手里有王炸或四个 2 时必须叫地主、不能选「不叫」；万能牌（含单张万能牌 / 超级万能牌）都算一张 2，超级万能牌还能算一张王', S.optForceCall !== false) +
+      '</div>';
   }
   function startGame(opts) {
     sel = []; overShownTs = 0; nameErr = '';
@@ -645,7 +674,7 @@ var UI = (function () {
   function onStartClick() {
     var S = App.S;
     if (S.mode === 'hotseat') { nameErr = ''; nav('names'); return; }
-    startGame({ mode: 'ai', count: S.count, rule: S.rule, tingType: S.tingType, twoRule: S.twoRule, aiLevel: S.aiLevel });
+    startGame(Object.assign({ mode: 'ai', count: S.count, rule: S.rule, tingType: S.tingType, twoRule: S.twoRule, aiLevel: S.aiLevel }, ruleOptsFromS()));
   }
   function submitNames() {
     var S = App.S;
@@ -656,7 +685,7 @@ var UI = (function () {
       S.hotNames[i] = nm;
     }
     App.saveSet();
-    startGame({ mode: 'hotseat', count: S.count, rule: S.rule, tingType: S.tingType, twoRule: S.twoRule, names: names });
+    startGame(Object.assign({ mode: 'hotseat', count: S.count, rule: S.rule, tingType: S.tingType, twoRule: S.twoRule, names: names }, ruleOptsFromS()));
   }
 
   function hsReady() {
@@ -839,6 +868,7 @@ var UI = (function () {
   }
   function toggleSwitch(key) {
     if (key === 'sound') App.S.sound = !App.S.sound;
+    else if (['optTriple2', 'optFour2', 'optForceCall'].indexOf(key) >= 0) App.S[key] = (App.S[key] === false);
     App.saveSet();
     render();
   }
