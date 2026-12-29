@@ -22,12 +22,14 @@ var UI = (function () {
   var TING_HINT = {
     rank: '默认：开赛前随机翻一张牌，该点数的 4 张牌都是万能牌（可代替除大小王外任意牌，单出时只按自身牌面算）。',
     single: '开赛前随机翻一张牌作为听用牌，再放回牌堆正常发牌；拿到它的玩家可把它当万能牌用。',
-    public: '参考「听用斗地主」：在 54 张之外额外多 1 张听用牌混在牌堆里（底牌变 4 张），拿到它可当万能牌用。'
+    public: '参考「听用斗地主」：在 54 张之外额外多 1 张听用牌混在牌堆里（底牌变 4 张），拿到它可当万能牌用。',
+    super: '在 54 张之外额外多 1 张超级万能牌混在牌堆里（总牌数 55 张，底牌变 4 张）：它既能当万能牌（可代替除大小王外任意牌），还能当作大王 / 小王，与单张王或双王一起组成王炸。'
   };
   var TING_SHORT = {
     rank: '听用牌 · 点数癞子',
     single: '听用牌 · 单张万能牌',
-    public: '听用牌 · 公共听用牌'
+    public: '听用牌 · 公共听用牌',
+    super: '听用牌 · 超级万能牌'
   };
 
   /* ---------------- 工具 ---------------- */
@@ -167,7 +169,7 @@ var UI = (function () {
     var attr = o.noCid ? '' : ' data-cid="' + c.id + '"';
     if (c.ting) {
       return '<div class="' + cls + ' c-ting' + (o.wild ? ' wild' : '') + '"' + attr + '>' +
-        '<span class="ct-star">★</span><span class="ct-txt">听用</span></div>';
+        '<span class="ct-star">★</span><span class="ct-txt">' + (c.sup ? '超级' : '听用') + '</span></div>';
     }
     if (c.r >= 16) {
       var big = c.r === 17;
@@ -228,7 +230,8 @@ var UI = (function () {
     if (G.rule === 'ting') {
       var sub = G.tingType === 'rank' ? (' 点数 ' + Engine.rankName(G.ting.rank) + '（4 张万能牌）')
         : (G.tingType === 'single' ? (' ' + Engine.cardLabel(G.ting.card) + '（1 张万能牌）')
-          : (' 额外 1 张 · 牌面 ' + Engine.cardLabel(G.ting.card)));
+          : (G.tingType === 'super' ? (' 额外 1 张 · 牌面 ' + Engine.cardLabel(G.ting.card) + '（可当万能牌 / 可与大小王组成王炸）')
+            : (' 额外 1 张 · 牌面 ' + Engine.cardLabel(G.ting.card))));
       tingHtml = '<div class="ting-banner"><span class="tb-t">' + TING_SHORT[G.tingType] + '</span>' +
         cardHTML(G.ting.card, { sm: true, wild: true, noCid: true }) +
         '<span class="tb-d">' + esc(sub) + '</span></div>';
@@ -376,7 +379,7 @@ var UI = (function () {
     var tingSub = isTing
       ? '<div class="ting-panel">' +
           field('听用牌规则 <span class="dim">（听用模式的二级选项）</span>',
-            '<div class="seg">' + seg('tingType', [['rank', '点数癞子'], ['single', '单张万能牌'], ['public', '公共听用牌']], S.tingType) + '</div>',
+            '<div class="seg">' + seg('tingType', [['rank', '点数癞子'], ['single', '单张万能牌'], ['public', '公共听用牌'], ['super', '超级万能牌']], S.tingType) + '</div>',
             TING_HINT[S.tingType]) +
         '</div>'
       : '';
@@ -443,11 +446,12 @@ var UI = (function () {
       '<p>单张 · 对子 · 三张 · 三带一 · 三带二 · 顺子（≥5 张连续单牌，最大到 A）· 连对（≥3 连对）· 飞机（连续三张，可不带 / 带单 / 带对）· 四带二 · 四带两对 · 炸弹（4 张同点数）· 王炸（大小王）。</p>' +
       '<p>同牌型且同张数才能比大小；炸弹可压任意普通牌型，王炸最大（听用模式下见下）。</p>' +
       '<h3>听用模式（万能牌）</h3>' +
-      '<p>开赛前随机抽 1 张牌作为听用牌，听用牌可以代替<b>除大小王外</b>的任意一张牌；听用牌<b>单出时只按自身牌面算</b>，不能当万能牌单出，也不能当大小王凑王炸。</p>' +
+      '<p>开赛前随机抽 1 张牌作为听用牌，听用牌可以代替<b>除大小王外</b>的任意一张牌；听用牌<b>单出时只按自身牌面算</b>，不能当万能牌单出，也不能当大小王凑王炸（<b>超级万能牌</b>除外，见下）。</p>' +
       '<ul>' +
       '<li><b>点数癞子（默认）</b>：随机翻一张牌，该点数的 4 张牌都是万能牌（癞子场）。</li>' +
       '<li><b>单张万能牌</b>：随机翻一张牌再放回牌堆正常发牌，只有这一张是万能牌。</li>' +
       '<li><b>公共听用牌</b>：额外多 1 张听用牌混在牌堆里，底牌变成 4 张（地主 21 张）；只有这张听用牌是万能牌。</li>' +
+      '<li><b>超级万能牌</b>：额外多 1 张超级万能牌混在牌堆里（总牌数 55 张，底牌 4 张）；它既能当万能牌用，还能当作大王 / 小王，与单张王组成 2 张王炸、或与大小王一起组成 3 张王炸。</li>' +
       '</ul>' +
       '<p>炸弹大小：<b>重炸 ＞ 纯癞子炸弹 ＞ 王炸 ＞ 硬炸弹 ＞ 软炸弹</b>。硬炸弹 = 4 张同点数真牌；软炸弹 = 用万能牌凑成的炸弹（比所代表的点数）；纯癞子炸弹 = 4 张全是万能牌；重炸 = 万能牌与硬炸弹或王炸一起打出（5 张 / 3 张）。每出一个炸弹 / 王炸 / 重炸，倍数 ×2。</p>' +
       '<h3>叫地主与结算</h3>' +
@@ -517,7 +521,7 @@ var UI = (function () {
         field('对战人数', '<div class="seg">' + seg('count', [[2, '2 人'], [3, '3 人']], S.count) + '</div>', isTwo ? '2 人：一人地主对抗一人农民' : '3 人：地主 1 打 2') +
         field('规则模式', '<div class="seg">' + seg('rule', [['standard', '标准模式'], ['ting', '听用模式']], S.rule) + '</div>', isTing ? '开赛前随机抽 1 张牌作为听用牌' : '标准斗地主牌型') +
         field('听用牌规则 <span class="dim">（听用模式二级选项）</span>',
-          '<div class="seg">' + seg('tingType', [['rank', '点数癞子'], ['single', '单张万能牌'], ['public', '公共听用牌']], S.tingType, !isTing) + '</div>',
+          '<div class="seg">' + seg('tingType', [['rank', '点数癞子'], ['single', '单张万能牌'], ['public', '公共听用牌'], ['super', '超级万能牌']], S.tingType, !isTing) + '</div>',
           isTing ? TING_HINT[S.tingType] : '先选「听用模式」才生效（已置灰）') +
         field('二人局发牌规则',
           '<div class="seg">' + seg('twoRule', [['simple', '简化版（17+3）'], ['no34', '去 3 和 4']], S.twoRule, !isTwo) + '</div>',
@@ -551,7 +555,13 @@ var UI = (function () {
   /* ---------------- 关于 ---------------- */
   var CHANGELOG = [
     {
-      v: 'V0.2.2', date: '2026-12-30', cur: true, items: [
+      v: 'V0.3.2', date: '2026-12-30', cur: true, items: [
+        '听用模式新增二级选项「超级万能牌」：额外多 1 张超级万能牌混进牌堆（总牌数 55 张，底牌 4 张）；它既是万能牌（可代替除大小王外任意牌），还能当作大王 / 小王，与单张王组成 2 张王炸、与大小王组成 3 张王炸；AI 也会识别和打出这种王炸',
+        '手机版牌桌重排放大：窄屏下两个对手座位并排占一行、底牌与状态整行显示在下方，底牌缩小不再挤占牌桌；座位名字、字数、状态文字与牌桌留白整体放大，牌桌一眼看清'
+      ]
+    },
+    {
+      v: 'V0.2.2', date: '2026-12-30', cur: false, items: [
         '新增「斗地主」小游戏（小游戏合集进入）：人机对战（2 人 / 3 人 · 三档 AI 难度）与同屏作战（2 人 / 3 人）',
         '标准斗地主模型：叫地主 / 抢地主（抢一次倍数 ×2）、底牌、顺子 / 连对 / 飞机 / 四带二 / 炸弹 / 王炸、炸弹翻倍、春天与反春结算',
         '同屏作战：先提交名字 → 发牌后不亮牌，进入隐藏过渡页（屏幕上方提示「下一轮的牌由谁看」、下方「我已就位」）→ 就位后只亮当前玩家手牌 → 叫地主 / 出牌 / 不要 → 出完一手立刻回到隐藏过渡，提示下一位由谁看牌',
@@ -578,7 +588,7 @@ var UI = (function () {
       '<p class="muted">一个纯本地运行的斗地主网页：可以单机挑战三档 AI（2 人 / 3 人），也可以同屏轮流作战（2 人 / 3 人，同一块屏幕交接设备看牌）。' +
       '支持标准模式与听用模式（万能听用牌），二人局可选简化版或「去 3 和 4」。纯本地运行、不联网，数据只存浏览器。</p>' +
       '<div class="row wrap mt" style="gap:16px">' +
-      '<span class="hint">版本 <b class="gold-t">V0.2.2</b></span>' +
+      '<span class="hint">版本 <b class="gold-t">V0.3.2</b></span>' +
       '<span class="hint">作者 ID：<b class="about-id">小严23</b></span>' +
       '<span class="hint">类型：单机 AI / 同屏作战 · 纯本地存档</span>' +
       '</div></section>' +
