@@ -152,6 +152,12 @@ var AI = (function () {
           var a = takeRank(st, 16, 1), b = takeRank(st, 17, 1);
           return a.cards.concat(b.cards);
         }
+        /* 超级万能牌可以当大王 / 小王用：万能牌 + 单张王 = 王炸 */
+        if (st.wilds.length >= 1 && (st.cnt[16] >= 1 || st.cnt[17] >= 1)) {
+          var rk = st.cnt[16] >= 1 ? 16 : 17;
+          var a2 = takeRank(st, rk, 1), w0 = st.wilds.splice(0, 1);
+          return a2.cards.concat(w0);
+        }
         return null;
       case 'rechao':
         if (st.wilds.length < 1) return null;
@@ -240,6 +246,8 @@ var AI = (function () {
     for (r = 3; r <= 15; r++) if (base.cnt[r] + base.wilds.length >= 4) attempt('bomb', 4, r);
     if (base.wilds.length >= 4) attemptCards(base.wilds.slice(0, 4));
     if (base.cnt[16] >= 1 && base.cnt[17] >= 1) attempt('rocket', 2, 17);
+    /* 超级万能牌：万能牌 + 单张王 也能凑王炸 */
+    if (base.wilds.length >= 1 && (base.cnt[16] >= 1 || base.cnt[17] >= 1)) attempt('rocket', 2, 17);
     if (base.wilds.length >= 1) {
       if (base.cnt[16] >= 1 && base.cnt[17] >= 1) attempt('rechao', 0, 0);
       for (r = 3; r <= 15; r++) if (base.cnt[r] >= 4) attempt('rechao', 0, 0);
