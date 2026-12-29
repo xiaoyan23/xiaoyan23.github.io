@@ -41,7 +41,7 @@ var UI = (function () {
     { k: 'teal', n: '深海青' }, { k: 'brown', n: '暖炭棕' },
     { k: 'crimson', n: '暗红夜' }, { k: 'slate', n: '石墨灰' }
   ];
-  var uiPrefs = { theme: 'orange', bg: 'navy', themeCustom: '', bgCustom: '', cols: 3, standCols: 2, wide: 0, winColor: 1, loseColor: 1, loseAlpha: 38, scoreSize: 100, scoreLayout: 'horizontal', fastScore: 0, srcOrd: 'group' };
+  var uiPrefs = { theme: 'orange', bg: 'navy', themeCustom: '', bgCustom: '', glass: 68, cols: 3, standCols: 2, wide: 0, winColor: 1, loseColor: 1, loseAlpha: 38, scoreSize: 100, scoreLayout: 'horizontal', fastScore: 0, srcOrd: 'group' };
   function loadUiPrefs() {
     var o = null;
     try {
@@ -77,6 +77,9 @@ var UI = (function () {
     uiPrefs.fastScore = uiPrefs.fastScore === 1 || uiPrefs.fastScore === true ? 1 : 0; // 快速录分开关（V1.0.3.72）
     // 「应用来源」写入次序开关（V1.0.23.212 需求A）：group=小组顺序（默认/现状）· rank=排行榜顺序
     uiPrefs.srcOrd = uiPrefs.srcOrd === 'rank' ? 'rank' : 'group';
+    // 柔光玻璃透度（50=最透、100=实心；默认 68，保证文字可读）
+    uiPrefs.glass = Number(uiPrefs.glass);
+    if (isNaN(uiPrefs.glass) || uiPrefs.glass < 50 || uiPrefs.glass > 100) uiPrefs.glass = 68;
     // 赛季积分榜（V1.0.20.x 后续批次）：1~16名自定义积分 + 展示列开关（同一全局偏好键落库）
     if (!Array.isArray(uiPrefs.sbPts) || uiPrefs.sbPts.length !== 16 ||
       uiPrefs.sbPts.some(function (x) { return typeof x !== 'number' || !isFinite(x); })) delete uiPrefs.sbPts; // 缺省/坏数据 → 默认映射
@@ -92,6 +95,7 @@ var UI = (function () {
     uiPrefs.bgCustom = /^#[0-9a-fA-F]{6}$/.test(uiPrefs.bgCustom || '') ? uiPrefs.bgCustom : '';
     applyWidePref();
     applyLosePref();
+    applyGlassPref();
     applyThemePref();
     if (migrated) saveUiPrefs(); // 旧合并键一次性回写，之后不再带 scoreColor
   }
@@ -99,7 +103,17 @@ var UI = (function () {
     try { localStorage.setItem(UIKEY, JSON.stringify(uiPrefs)); } catch (e) { /* 忽略 */ }
     applyWidePref();
     applyLosePref();
+    applyGlassPref();
     applyThemePref();
+  }
+  /* 柔光玻璃透度 → CSS 变量（顶栏/设置弹窗同源；越透模糊越强，保证文字清晰） */
+  function applyGlassPref() {
+    var p = uiPrefs.glass;
+    try {
+      document.documentElement.style.setProperty('--glass-pct', p + '%');
+      document.documentElement.style.setProperty('--glass-pct-b', Math.max(40, p - 10) + '%');
+      document.documentElement.style.setProperty('--glass-blur', Math.round(8 + (100 - p) * 0.28) + 'px');
+    } catch (e) { /* 忽略 */ }
   }
   /* ---------- 自定义取色器：颜色派生与变量应用 ---------- */
   var _themeVars = {};
@@ -217,6 +231,9 @@ var UI = (function () {
       row('自定义背景色', '<input type="color" data-uifld="bgCustom" style="width:54px;height:32px;padding:2px;vertical-align:middle" value="' +
       (uiPrefs.bgCustom || '#0d1220') + '"> <button class="btn-mini" data-act="color-clear" data-k="bgCustom">恢复预设</button>' +
       '<span class="hint-inline">选色即按该色相派生深色背景与面板色调（自动压暗保证文字可读）</span>') +
+      row('柔光玻璃透度', '<input type="range" min="50" max="100" step="2" value="' + uiPrefs.glass + '" data-uifld="glass" ' +
+      'style="width:220px;vertical-align:middle"> <b class="uival">' + uiPrefs.glass + '</b>' +
+      '<span class="hint-inline">50 = 最通透（模糊更强）→ 100 = 实心不透明；默认 68，控制顶栏与设置弹窗</span>') +
       row('小组每排（循环/瑞士）', '<select class="sel" data-uifld="cols">' +
       '<option value="3"' + (uiPrefs.cols === 3 ? ' selected' : '') + '>3 组（紧凑）</option>' +
       '<option value="2"' + (uiPrefs.cols === 2 ? ' selected' : '') + '>2 组（更开放）</option></select>' +
@@ -1203,7 +1220,11 @@ var UI = (function () {
   /* ================= 赛事列表 ================= */
   /* ================= 关于 / 更新日志 ================= */
   var CHANGELOG = [
-    { v: 'Beta V1.1.6.19', date: '2026-12-30', cur: true, items: [
+    { v: 'Beta V1.1.6.30', date: '2026-12-30', cur: true, items: [
+      '修复设置弹窗底部「完成/取消」按钮栏透出下方文字的 UI 问题：按钮栏改为实心并加上顶部分隔线与阴影，作为窗口干净结尾',
+      '柔光玻璃更通透：默认透度由 82~86% 降到 68%（模糊同步增强），并在全局设置新增「柔光玻璃透度」滑杆（50~100，50=最透、100=实心），顶栏与设置弹窗同步生效并持久化'
+    ] },
+    { v: 'Beta V1.1.6.19', date: '2026-12-30', items: [
       '「擂台连胜赛」更名「擂台赛」，并新增「精确排名」开关与「前2/前3/前4/前6/全部名次」下拉：沿用同一套夺冠条件与全程累计战绩，冠军锁定后由未锁定队伍中战绩最高者接任擂主继续挑战，谁先达标即锁定下一名次；已锁定名次完全固定，不再随后续变化',
       '擂台赛全新界面：顶部固定擂主卡（战绩 + 进度条 + 距下一名次/夺冠还差多少胜、连胜等）、左侧竖向对战轨迹（擂主更替 👑 标记、原录分按钮照常可用）、右侧实时战绩榜与挑战队列；开启累计败场淘汰后，已淘汰队伍锁定榜单末尾、越早淘汰排越后；实时榜同步渲染晋级线/晋级绿/淘汰红',
       '顶栏与设置弹窗改为柔光玻璃样式（半透明 + 模糊，随主题/背景预设自适应，文字保持高对比可读）',
@@ -2145,7 +2166,7 @@ var UI = (function () {
       '<a class="about-link" href="https://b23.tv/B35VmGK" target="_blank" rel="noopener">【小严23的个人空间-哔哩哔哩】 https://b23.tv/B35VmGK</a>' +
       '</section>' +
       '<section class="panel">' +
-      '<h2>更新日志 <span class="dim">当前版本 Beta V1.1.6.19（Beta 公测阶段）</span></h2>' +
+      '<h2>更新日志 <span class="dim">当前版本 Beta V1.1.6.30（Beta 公测阶段）</span></h2>' +
       '<div class="log">' + log + '</div>' +
       '</section>' +
       '</main>';
