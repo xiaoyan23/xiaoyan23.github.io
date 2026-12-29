@@ -14,7 +14,7 @@ var Engine = (function () {
     straight: '顺子', pairstraight: '连对', plane: '飞机', plane1: '飞机带单', plane2: '飞机带对',
     four2: '四带二', four22: '四带两对', bomb: '炸弹', rocket: '王炸', rechao: '重炸'
   };
-  var TING_NAME = { rank: '点数癞子', single: '单张万能牌', public: '公共听用牌' };
+  var TING_NAME = { rank: '点数癞子', single: '单张万能牌', public: '公共听用牌', super: '超级万能牌' };
 
   var G = null;
 
@@ -30,7 +30,10 @@ var Engine = (function () {
     return String(r);
   }
   function cardLabel(c) {
-    if (c.ting) return '听用牌';
+    if (c.ting) {
+      if (c.r >= 3 && c.r <= 15 && c.s >= 0 && c.s < 4) return (c.sup ? '超级万能牌' : '听用牌') + ' ' + SUIT[c.s] + rankName(c.r);
+      return c.sup ? '超级万能牌' : '听用牌';
+    }
     if (c.r >= 16) return rankName(c.r);
     return SUIT[c.s] + rankName(c.r);
   }
@@ -46,7 +49,7 @@ var Engine = (function () {
     if (!g || g.rule !== 'ting' || !g.ting || !c) return false;
     if (g.tingType === 'single') return c.id === g.ting.cardId;
     if (g.tingType === 'rank') return c.s < 4 && c.r === g.ting.rank;
-    if (g.tingType === 'public') return !!c.ting;
+    if (g.tingType === 'public' || g.tingType === 'super') return !!c.ting;
     return false;
   }
 
@@ -60,6 +63,7 @@ var Engine = (function () {
     if (g.tingType === 'rank') return '点数 ' + rankName(g.ting.rank) + ' 为听用牌（4 张都是万能牌，可代替除大小王外任意牌）';
     if (g.tingType === 'single') return '翻出 ' + cardLabel(g.ting.card) + ' 作为听用牌（放回牌堆正常发牌，拿到它的人可当万能牌用）';
     if (g.tingType === 'public') return '额外 1 张听用牌（牌面 ' + cardLabel(g.ting.card) + '）混在牌堆里，底牌 4 张';
+    if (g.tingType === 'super') return '额外 1 张超级万能牌（牌面 ' + cardLabel(g.ting.card) + '）混在牌堆里，底牌 4 张；可当万能牌，也能与大王或小王组成王炸';
     return '';
   }
 
@@ -202,6 +206,16 @@ var Engine = (function () {
     /* 只剩一张万能牌单出：只能按它自己的牌面算 */
     if (n === 1) return [{ type: 'single', main: cards[0].r, len: 1, tier: 0 }];
 
+    /* 超级万能牌：可当大王 / 小王用，与单张王或双王组成王炸 */
+    if (g && g.tingType === 'super') {
+      var supCnt = 0;
+      for (i = 0; i < n; i++) if (cards[i].ting && cards[i].sup) supCnt++;
+      if (supCnt === 1) {
+        if (normals.length === 1 && (normals[0] === 16 || normals[0] === 17)) push({ type: 'rocket', main: 17, len: 2, tier: 3 });
+        if (normals.length === 2 && normals[0] === 16 && normals[1] === 17) push({ type: 'rocket', main: 17, len: 3, tier: 3 });
+      }
+    }
+
     /* 重炸：硬炸弹 / 王炸 + 至少 1 张万能牌一起打出 */
     var ex = detectExact(normals);
     var hasBig = false;
@@ -266,7 +280,7 @@ var Engine = (function () {
     opts = opts || {};
     var count = opts.count === 2 ? 2 : 3;
     var rule = opts.rule === 'ting' ? 'ting' : 'standard';
-    var tingType = rule === 'ting' ? (['rank', 'single', 'public'].indexOf(opts.tingType) >= 0 ? opts.tingType : 'rank') : 'none';
+    var tingType = rule === 'ting' ? (['rank', 'single', 'public', 'super'].indexOf(opts.tingType) >= 0 ? opts.tingType : 'rank') : 'none';
     var twoRule = (count === 2 && opts.twoRule === 'no34') ? 'no34' : 'simple';
     var mode = opts.mode === 'hotseat' ? 'hotseat' : 'ai';
     var names = [], i;
@@ -282,11 +296,12 @@ var Engine = (function () {
     deck.push({ id: id++, r: 17, s: 4 });
     if (twoRule === 'no34') deck = deck.filter(function (c) { return c.r !== 3 && c.r !== 4; });
     if (tingType === 'public') deck.push({ id: 100, r: 0, s: 5, ting: true });
+    if (tingType === 'super') deck.push({ id: 101, r: 0, s: 5, ting: true, sup: true });
 
     /* 开赛前随机抽一张牌作为听用牌 */
     var ting = { type: tingType };
     if (rule === 'ting') {
-      if (tingType === 'public') {
+      if (tingType === 'public' || tingType === 'super') {
         var pool0 = deck.filter(function (c) { return c.r >= 3 && c.r <= 15; });
         var pk0 = pool0[Math.floor(Math.random() * pool0.length)];
         var tc = deck.filter(function (c) { return c.ting; })[0];
@@ -306,9 +321,9 @@ var Engine = (function () {
       var t = deck[i]; deck[i] = deck[j]; deck[j] = t;
     }
 
-    var bottomCount = tingType === 'public' ? 4 : 3;
-    /* 公共听用牌：保证这张多出来的听用牌一定发到手上或底牌里（二人局会作废一部分牌，不能把听用牌作废掉） */
-    if (tingType === 'public') {
+    var bottomCount = (tingType === 'public' || tingType === 'super') ? 4 : 3;
+    /* 公共听用牌 / 超级万能牌：保证这张多出来的牌一定发到手上或底牌里（二人局会作废一部分牌，不能把它作废掉） */
+    if (tingType === 'public' || tingType === 'super') {
       var dealt = count * 17 + bottomCount;
       var ti = -1;
       for (i = 0; i < deck.length; i++) if (deck[i].ting) { ti = i; break; }
