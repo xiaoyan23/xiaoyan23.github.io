@@ -1,0 +1,488 @@
+/* ============ 斗地主 · 规则引擎（发牌 / 叫地主 / 牌型 / 听用牌 / 结算） ============
+   纯逻辑，不依赖 DOM。外部通过 Engine.xxx 调用：
+     newGame(opts) / state() / snapshot() / restore(snap) / clear()
+     legalBids(G) / bid(G, seat, act) / hotseatReady(G)
+     analyze(G, cards) / beats(a, b) / canPlay(G, seat, ids) / play(G, seat, ids) / pass(G, seat)
+     isWild(G, card) / rankName(r) / playDesc(interp)
+*/
+var Engine = (function () {
+  'use strict';
+
+  var SUIT = ['♠', '♥', '♣', '♦'];
+  var TYPE_NAME = {
+    single: '单张', pair: '对子', triple: '三张', triple1: '三带一', triple2: '三带二',
+    straight: '顺子', pairstraight: '连对', plane: '飞机', plane1: '飞机带单', plane2: '飞机带对',
+    four2: '四带二', four22: '四带两对', bomb: '炸弹', rocket: '王炸', rechao: '重炸'
+  };
+  var TING_NAME = { rank: '点数癞子', single: '单张万能牌', public: '公共听用牌' };
+
+  var G = null;
+
+  /* ---------------- 小工具 ---------------- */
+  function rankName(r) {
+    if (r === 16) return '小王';
+    if (r === 17) return '大王';
+    if (r === 11) return 'J';
+    if (r === 12) return 'Q';
+    if (r === 13) return 'K';
+    if (r === 14) return 'A';
+    if (r === 15) return '2';
+    return String(r);
+  }
+  function cardLabel(c) {
+    if (c.ting) return '听用牌';
+    if (c.r >= 16) return rankName(c.r);
+    return SUIT[c.s] + rankName(c.r);
+  }
+  function sortAsc(a, b) { return (a.r - b.r) || (a.s - b.s); }
+  function sortCards(arr) { return arr.slice().sort(sortAsc); }
+  function clone(o) { return JSON.parse(JSON.stringify(o)); }
+  function nextSeat(g, s) { return (s + 1) % g.count; }
+
+  function addLog(g, txt) { g.log.push(txt); if (g.log.length > 200) g.log.shift(); }
+
+  /* ---------------- 听用（万能）牌判定 ---------------- */
+  function isWild(g, c) {
+    if (!g || g.rule !== 'ting' || !g.ting || !c) return false;
+    if (g.tingType === 'single') return c.id === g.ting.cardId;
+    if (g.tingType === 'rank') return c.s < 4 && c.r === g.ting.rank;
+    if (g.tingType === 'public') return !!c.ting;
+    return false;
+  }
+
+  function rulesLabel(g) {
+    var s = (g.rule === 'ting' ? '听用模式 · ' + (TING_NAME[g.tingType] || '') : '标准模式');
+    if (g.count === 2) s += ' · ' + (g.twoRule === 'no34' ? '二人去 3 和 4' : '二人简化版');
+    return s;
+  }
+  function tingDesc(g) {
+    if (g.rule !== 'ting') return '';
+    if (g.tingType === 'rank') return '点数 ' + rankName(g.ting.rank) + ' 为听用牌（4 张都是万能牌，可代替除大小王外任意牌）';
+    if (g.tingType === 'single') return '翻出 ' + cardLabel(g.ting.card) + ' 作为听用牌（放回牌堆正常发牌，拿到它的人可当万能牌用）';
+    if (g.tingType === 'public') return '额外 1 张听用牌（牌面 ' + cardLabel(g.ting.card) + '）混在牌堆里，底牌 4 张';
+    return '';
+  }
+
+  /* ---------------- 牌型识别（不含万能牌的纯牌） ----------------
+     返回解读数组：{type, len, main, tier}
+     tier：0 普通牌型；1 软炸弹；2 硬炸弹；3 王炸；4 纯癞子炸弹；5 重炸
+     main：单张/对子/三张 = 点数；顺子/连对/飞机 = 最大点数；炸弹 = 炸弹点数 */
+  function detectExact(ranks) {
+    var n = ranks.length, out = [];
+    if (!n) return out;
+    var cnt = {}, uniq = [], i, r;
+    for (i = 0; i < n; i++) {
+      r = ranks[i];
+      if (!cnt[r]) { cnt[r] = 0; uniq.push(r); }
+      cnt[r]++;
+    }
+    uniq.sort(function (a, b) { return a - b; });
+    var maxR = uniq[uniq.length - 1], minR = uniq[0];
+    function add(type, main, len, tier) { out.push({ type: type, main: main, len: len, tier: tier || 0 }); }
+
+    if (n === 1) { add('single', minR, 1); return out; }
+    if (n === 2) {
+      if (uniq.length === 1 && cnt[uniq[0]] === 2) add('pair', uniq[0], 2);
+      if (minR === 16 && maxR === 17) add('rocket', 17, 2, 3);
+      return out;
+    }
+    if (n === 3) {
+      if (uniq.length === 1) add('triple', uniq[0], 3);
+      return out;
+    }
+    if (n === 4) {
+      if (uniq.length === 1 && cnt[uniq[0]] === 4) add('bomb', uniq[0], 4, 2);
+      else if (uniq.length === 2) {
+        var t3 = -1;
+        uniq.forEach(function (x) { if (cnt[x] === 3) t3 = x; });
+        if (t3 >= 0) add('triple1', t3, 4);
+      }
+      return out;
+    }
+    if (n === 5) {
+      var t3b = -1, hasPair = false;
+      uniq.forEach(function (x) { if (cnt[x] === 3) t3b = x; });
+      if (t3b >= 0 && uniq.length === 2) {
+        uniq.forEach(function (x) { if (x !== t3b && cnt[x] === 2) hasPair = true; });
+        if (hasPair) add('triple2', t3b, 5);
+      }
+      /* 五张顺子由下面统一判断 */
+    }
+    /* 顺子：≥5 张单牌连续，最大到 A（14），不含 2 和王 */
+    if (n >= 5 && uniq.length === n && maxR <= 14 && maxR - minR === n - 1) add('straight', maxR, n);
+    /* 连对：≥3 连对，最大到 A */
+    if (n >= 6 && n % 2 === 0 && uniq.length === n / 2 && maxR <= 14 && maxR - minR === uniq.length - 1) {
+      var allPair = true;
+      for (i = 0; i < uniq.length; i++) if (cnt[uniq[i]] !== 2) { allPair = false; break; }
+      if (allPair) add('pairstraight', maxR, uniq.length);
+    }
+    /* 纯飞机（连续三张，不带翅膀） */
+    if (n >= 6 && n % 3 === 0) {
+      var k = n / 3;
+      if (uniq.length === k && maxR <= 14 && maxR - minR === k - 1) {
+        var allTriple = true;
+        for (i = 0; i < uniq.length; i++) if (cnt[uniq[i]] !== 3) { allTriple = false; break; }
+        if (allTriple) add('plane', maxR, k);
+      }
+    }
+    /* 飞机带单：k 个连续三张 + k 张单牌（单牌可由对子拆开，不含三张点数本身） */
+    if (n >= 8 && n % 4 === 0) {
+      var k1 = n / 4;
+      for (var s1 = 3; s1 + k1 - 1 <= 14; s1++) {
+        var ok1 = true;
+        for (r = s1; r < s1 + k1; r++) if ((cnt[r] || 0) < 3) { ok1 = false; break; }
+        if (!ok1) continue;
+        /* 拆掉每个三张各 3 张后，剩下的牌恰好 k1 张，且点数不能落在飞机三张的点数里（不能拿第 4 张当翅膀） */
+        var rem1 = 0, bad1 = false;
+        for (r = 3; r <= 17; r++) {
+          var c = cnt[r] || 0;
+          if (r >= s1 && r < s1 + k1) c -= 3;
+          if (c < 0) c = 0;
+          if (c > 0 && r >= s1 && r < s1 + k1) bad1 = true;
+          rem1 += c;
+        }
+        if (!bad1 && rem1 === k1) add('plane1', s1 + k1 - 1, k1);
+      }
+    }
+    /* 飞机带对：k 个连续三张 + k 个对子（对子点数互不相同） */
+    if (n >= 10 && n % 5 === 0) {
+      var k2 = n / 5;
+      for (var s2 = 3; s2 + k2 - 1 <= 14; s2++) {
+        var ok2 = true;
+        for (r = s2; r < s2 + k2; r++) if ((cnt[r] || 0) < 3) { ok2 = false; break; }
+        if (!ok2) continue;
+        var pairs = 0, bad2 = false;
+        for (r = 3; r <= 17; r++) {
+          var c2 = cnt[r] || 0;
+          if (r >= s2 && r < s2 + k2) c2 -= 3;
+          if (c2 < 0) c2 = 0;
+          if (c2 === 0) continue;
+          if (c2 === 2) pairs++; else { bad2 = true; break; }
+        }
+        if (!bad2 && pairs === k2) add('plane2', s2 + k2 - 1, k2);
+      }
+    }
+    /* 四带二（两张单牌，可成对） / 四带两对（两个不同点数的对子） */
+    if (n === 6) {
+      uniq.forEach(function (x) { if (cnt[x] === 4) add('four2', x, 4); });
+    }
+    if (n === 8) {
+      uniq.forEach(function (x) {
+        if (cnt[x] !== 4) return;
+        var p2 = 0, bad = false;
+        uniq.forEach(function (y) { if (y === x) return; if (cnt[y] === 2) p2++; else bad = true; });
+        if (!bad && p2 === 2) add('four22', x, 4);
+      });
+    }
+    return out;
+  }
+
+  /* 枚举 w 张万能牌可以代替的点数（3..15，可重复，非降序去重） */
+  function enumAssign(w, cur, cb) {
+    if (w === 0) { cb(cur); return; }
+    var start = cur.length ? cur[cur.length - 1] : 3;
+    for (var r = start; r <= 15; r++) { cur.push(r); enumAssign(w - 1, cur, cb); cur.pop(); }
+  }
+
+  /* 分析一次出牌选择（cards 为牌对象数组），返回所有合法解读（可能多个） */
+  function analyze(g, cards) {
+    if (!cards || !cards.length) return [];
+    var n = cards.length, normals = [], wilds = 0, i;
+    for (i = 0; i < n; i++) {
+      if (isWild(g, cards[i])) wilds++; else normals.push(cards[i].r);
+    }
+    normals.sort(function (a, b) { return a - b; });
+    var out = [], seen = {};
+    function push(it) {
+      var k = it.type + '|' + it.len + '|' + it.main + '|' + it.tier;
+      if (!seen[k]) { seen[k] = 1; out.push(it); }
+    }
+    if (wilds === 0) { detectExact(normals).forEach(push); return out; }
+
+    /* 只剩一张万能牌单出：只能按它自己的牌面算 */
+    if (n === 1) return [{ type: 'single', main: cards[0].r, len: 1, tier: 0 }];
+
+    /* 重炸：硬炸弹 / 王炸 + 至少 1 张万能牌一起打出 */
+    var ex = detectExact(normals);
+    var hasBig = false;
+    for (i = 0; i < ex.length; i++) if (ex[i].type === 'bomb' || ex[i].type === 'rocket') hasBig = true;
+    if (hasBig) push({ type: 'rechao', main: 0, len: n, tier: 5 });
+
+    /* 万能牌可代替除大小王外的任意点数（3..15） */
+    enumAssign(wilds, [], function (combo) {
+      var all = normals.concat(combo).sort(function (a, b) { return a - b; });
+      var its = detectExact(all);
+      for (var j = 0; j < its.length; j++) {
+        var it = its[j];
+        if (it.type === 'bomb') {
+          if (wilds === 4 && normals.length === 0) it = { type: 'bomb', main: it.main, len: 4, tier: 4 };
+          else it = { type: 'bomb', main: it.main, len: 4, tier: 1 };
+        }
+        push(it);
+      }
+    });
+    return out;
+  }
+
+  /* a 能否压过 b（b 为空=首出） */
+  function beats(a, b) {
+    if (!a) return false;
+    if (!b) return true;
+    if (a.tier > 0) {
+      if (b.tier === 0) return true;
+      if (a.tier !== b.tier) return a.tier > b.tier;
+      return a.main > b.main;
+    }
+    if (b.tier > 0) return false;
+    return a.type === b.type && a.len === b.len && a.main > b.main;
+  }
+
+  /* 在一组解读里挑出能压过 prev 的（按“最小代价”排序：先用普通牌型，再看点数） */
+  function pickBeating(interps, prev) {
+    var ok = interps.filter(function (it) { return beats(it, prev); });
+    ok.sort(function (x, y) { return (x.tier - y.tier) || (y.main - x.main); });
+    return ok;
+  }
+
+  function playDesc(it) {
+    if (!it) return '';
+    if (it.type === 'bomb') {
+      if (it.tier === 4) return '纯癞子炸弹';
+      if (it.tier === 1) return '软炸弹 ' + rankName(it.main);
+      return '硬炸弹 ' + rankName(it.main);
+    }
+    if (it.type === 'rocket') return '王炸';
+    if (it.type === 'rechao') return '重炸';
+    var lo = it.main - it.len + 1;
+    if (it.type === 'single' || it.type === 'pair' || it.type === 'triple') return TYPE_NAME[it.type] + ' ' + rankName(it.main);
+    if (it.type === 'triple1' || it.type === 'triple2' || it.type === 'four2' || it.type === 'four22') {
+      return TYPE_NAME[it.type] + '（' + rankName(it.main) + '）';
+    }
+    return TYPE_NAME[it.type] + ' ' + rankName(lo) + '-' + rankName(it.main);
+  }
+
+  /* ---------------- 发牌 ---------------- */
+  function newGame(opts) {
+    opts = opts || {};
+    var count = opts.count === 2 ? 2 : 3;
+    var rule = opts.rule === 'ting' ? 'ting' : 'standard';
+    var tingType = rule === 'ting' ? (['rank', 'single', 'public'].indexOf(opts.tingType) >= 0 ? opts.tingType : 'rank') : 'none';
+    var twoRule = (count === 2 && opts.twoRule === 'no34') ? 'no34' : 'simple';
+    var mode = opts.mode === 'hotseat' ? 'hotseat' : 'ai';
+    var names = [], i;
+    for (i = 0; i < count; i++) {
+      var nm = opts.names && opts.names[i] !== undefined ? String(opts.names[i] || '').trim() : '';
+      if (!nm) nm = mode === 'ai' ? (i === 0 ? '你' : '电脑' + i) : '玩家' + (i + 1);
+      names.push(nm.slice(0, 8));
+    }
+
+    var deck = [], id = 0, r, s;
+    for (r = 3; r <= 15; r++) for (s = 0; s < 4; s++) deck.push({ id: id++, r: r, s: s });
+    deck.push({ id: id++, r: 16, s: 4 });
+    deck.push({ id: id++, r: 17, s: 4 });
+    if (twoRule === 'no34') deck = deck.filter(function (c) { return c.r !== 3 && c.r !== 4; });
+    if (tingType === 'public') deck.push({ id: 100, r: 0, s: 5, ting: true });
+
+    /* 开赛前随机抽一张牌作为听用牌 */
+    var ting = { type: tingType };
+    if (rule === 'ting') {
+      if (tingType === 'public') {
+        var pool0 = deck.filter(function (c) { return c.r >= 3 && c.r <= 15; });
+        var pk0 = pool0[Math.floor(Math.random() * pool0.length)];
+        var tc = deck.filter(function (c) { return c.ting; })[0];
+        tc.r = pk0.r; tc.s = pk0.s;      /* 听用牌带一个随机牌面：单出时按此牌面算 */
+        ting.card = tc; ting.cardId = tc.id;
+      } else {
+        var pool = deck.filter(function (c) { return c.r >= 3 && c.r <= 15; });
+        var pick = pool[Math.floor(Math.random() * pool.length)];
+        if (tingType === 'single') { ting.cardId = pick.id; ting.card = pick; }
+        else { ting.rank = pick.r; ting.card = pick; }
+      }
+    }
+
+    /* Fisher–Yates 洗牌 */
+    for (i = deck.length - 1; i > 0; i--) {
+      var j = Math.floor(Math.random() * (i + 1));
+      var t = deck[i]; deck[i] = deck[j]; deck[j] = t;
+    }
+
+    var bottomCount = tingType === 'public' ? 4 : 3;
+    var hands = [], idx = 0;
+    for (i = 0; i < count; i++) { hands.push(sortCards(deck.slice(idx, idx + 17))); idx += 17; }
+    var bottom = sortCards(deck.slice(idx, idx + bottomCount));
+    var startSeat = Math.floor(Math.random() * count);
+
+    G = {
+      v: 1, ts: Date.now(), mode: mode, count: count, names: names, aiLevel: opts.aiLevel || 'normal',
+      rule: rule, tingType: tingType, twoRule: twoRule, ting: ting,
+      hands: hands, bottom: bottom, bottomCount: bottomCount,
+      phase: 'bid',
+      bid: { phase: 'call', turn: startSeat, caller: -1, lastBidder: -1, robs: 0, passes: 0 },
+      landlord: -1, turn: startSeat,
+      last: null, passes: 0,
+      shown: [null, null, null],
+      mult: 1, base: 1,
+      landPlays: 0, farmPlays: 0,
+      log: [],
+      winner: -1, winSide: '', spring: false, antiSpring: false, delta: 0,
+      hs: mode === 'hotseat' ? { stage: 'handoff', seat: startSeat } : null
+    };
+    addLog(G, '开始发牌：' + count + ' 人局 · ' + rulesLabel(G));
+    if (rule === 'ting') addLog(G, '听用牌：' + tingDesc(G));
+    return G;
+  }
+
+  /* ---------------- 叫地主 / 抢地主 ---------------- */
+  function legalBids(g) {
+    if (!g || g.phase !== 'bid') return [];
+    if (g.bid.phase === 'call') return ['call', 'pass'];
+    return g.bid.robs >= 8 ? ['pass'] : ['rob', 'pass'];
+  }
+
+  function finishBid(g) {
+    var b = g.bid;
+    g.landlord = b.lastBidder;
+    g.turn = g.landlord;
+    g.hands[g.landlord] = sortCards(g.hands[g.landlord].concat(g.bottom));
+    g.phase = 'play';
+    g.last = null; g.passes = 0; g.shown = [null, null, null];
+    addLog(g, g.names[g.landlord] + ' 成为地主，底牌 ' + g.bottom.map(cardLabel).join(' '));
+    if (g.hs) g.hs = { stage: 'handoff', seat: g.landlord };
+  }
+
+  function bid(g, seat, act) {
+    if (!g || g.phase !== 'bid') return { ok: false, err: '不在叫地主阶段' };
+    if (seat !== g.bid.turn) return { ok: false, err: '还没轮到你' };
+    var acts = legalBids(g);
+    if (acts.indexOf(act) < 0) return { ok: false, err: '当前不能这样叫' };
+    var b = g.bid, nm = g.names[seat];
+    if (b.phase === 'call') {
+      if (act === 'call') {
+        b.phase = 'rob'; b.caller = seat; b.lastBidder = seat; b.turn = nextSeat(g, seat); b.passes = 0;
+        addLog(g, nm + ' 叫地主');
+      } else {
+        addLog(g, nm + ' 不叫');
+        b.passes++;
+        if (b.passes >= g.count) return { ok: true, redeal: true };
+        b.turn = nextSeat(g, seat);
+      }
+    } else {
+      if (act === 'rob') {
+        b.robs++; g.mult *= 2; b.lastBidder = seat; b.turn = nextSeat(g, seat);
+        addLog(g, nm + ' 抢地主（倍数 ×2）');
+      } else {
+        addLog(g, nm + ' 不抢');
+        b.turn = nextSeat(g, seat);
+      }
+      if (b.turn === b.lastBidder) finishBid(g);
+    }
+    if (g.hs && g.phase === 'bid') g.hs = { stage: 'handoff', seat: g.bid.turn };
+    return { ok: true };
+  }
+
+  /* 同屏：点击「我已就位」后亮出当前行动者的手牌 */
+  function hotseatReady(g) {
+    if (!g || !g.hs || g.hs.stage !== 'handoff') return false;
+    g.hs = { stage: 'look', seat: g.hs.seat };
+    return true;
+  }
+
+  /* ---------------- 出牌 ---------------- */
+  function canPlay(g, seat, cardIds) {
+    if (!g || g.phase !== 'play') return { ok: false, err: '当前不能出牌' };
+    if (seat !== g.turn) return { ok: false, err: '还没轮到你出牌' };
+    if (!cardIds || !cardIds.length) return { ok: false, err: '请先选牌' };
+    var hand = g.hands[seat], map = {}, i;
+    for (i = 0; i < hand.length; i++) map[hand[i].id] = hand[i];
+    var cards = [], used = {};
+    for (i = 0; i < cardIds.length; i++) {
+      var cid = cardIds[i];
+      if (!map[cid]) return { ok: false, err: '手牌里没有这张牌' };
+      if (used[cid]) continue;
+      used[cid] = 1; cards.push(map[cid]);
+    }
+    var interps = analyze(g, cards);
+    if (!interps.length) return { ok: false, err: '牌型不符合规则' };
+    var prev = g.last ? g.last.interp : null;
+    var cands = pickBeating(interps, prev);
+    if (!cands.length) return { ok: false, err: '管不上上家的牌' };
+    return { ok: true, interp: cands[0], cards: cards };
+  }
+
+  function play(g, seat, cardIds) {
+    var chk = canPlay(g, seat, cardIds);
+    if (!chk.ok) return chk;
+    var set = {}, i;
+    for (i = 0; i < chk.cards.length; i++) set[chk.cards[i].id] = 1;
+    g.hands[seat] = g.hands[seat].filter(function (c) { return !set[c.id]; });
+    var it = chk.interp;
+    g.last = { seat: seat, cards: chk.cards, interp: it };
+    g.passes = 0;
+    g.shown = [null, null, null];
+    g.shown[seat] = { kind: 'play', cards: chk.cards, interp: it };
+    var nm = g.names[seat];
+    if (it.tier > 0) {
+      g.mult *= 2;
+      addLog(g, nm + ' 出 ' + playDesc(it) + '（炸弹翻倍 ×2）');
+    } else {
+      addLog(g, nm + ' 出 ' + playDesc(it));
+    }
+    if (seat === g.landlord) g.landPlays++; else g.farmPlays++;
+    if (!g.hands[seat].length) { settle(g, seat); return { ok: true, interp: it }; }
+    g.turn = nextSeat(g, seat);
+    if (g.hs) g.hs = { stage: 'handoff', seat: g.turn };
+    return { ok: true, interp: it };
+  }
+
+  function pass(g, seat) {
+    if (!g || g.phase !== 'play') return { ok: false, err: '当前不能不出' };
+    if (seat !== g.turn) return { ok: false, err: '还没轮到你' };
+    if (!g.last) return { ok: false, err: '你是本轮首出，必须出牌' };
+    g.passes++;
+    g.shown[seat] = { kind: 'pass' };
+    addLog(g, g.names[seat] + ' 不要');
+    g.turn = nextSeat(g, seat);
+    if (g.passes >= g.count - 1) { g.last = null; g.passes = 0; }   /* 其余人都不要：出牌者重新领出 */
+    if (g.hs) g.hs = { stage: 'handoff', seat: g.turn };
+    return { ok: true };
+  }
+
+  function settle(g, seat) {
+    var ll = seat === g.landlord;
+    g.winner = seat;
+    g.winSide = ll ? 'landlord' : 'farmer';
+    if (ll && g.farmPlays === 0) { g.spring = true; g.mult *= 2; }
+    if (!ll && g.landPlays <= 1) { g.antiSpring = true; g.mult *= 2; }
+    var stake = g.base * g.mult;
+    var winSeat0 = (g.landlord === 0) === ll;
+    var unit0 = (g.landlord === 0 && g.count === 3) ? stake * 2 : stake;
+    g.delta = winSeat0 ? unit0 : -unit0;
+    g.phase = 'over';
+    g.hs = null;
+    addLog(g, '地主 ' + g.names[g.landlord] + (ll ? ' 先出完手牌 —— 地主胜！' : ' 的对手先出完手牌 —— 农民胜！'));
+    if (g.spring) addLog(g, '春天：农民一张没出，倍数 ×2');
+    if (g.antiSpring) addLog(g, '反春：地主只出了第一手，倍数 ×2');
+  }
+
+  /* ---------------- 存档 ---------------- */
+  function state() { return G; }
+  function snapshot() { return G ? clone(G) : null; }
+  function restore(snap) {
+    if (!snap || typeof snap !== 'object') return false;
+    G = snap;
+    if (G.hs && G.phase !== 'over') G.hs = { stage: 'handoff', seat: G.phase === 'bid' ? G.bid.turn : G.turn };
+    if (G.mode === 'hotseat' && !G.hs && G.phase !== 'over') G.hs = { stage: 'handoff', seat: G.phase === 'bid' ? G.bid.turn : G.turn };
+    return true;
+  }
+  function clear() { G = null; }
+
+  return {
+    SUIT: SUIT, TYPE_NAME: TYPE_NAME, TING_NAME: TING_NAME,
+    rankName: rankName, cardLabel: cardLabel, playDesc: playDesc, rulesLabel: rulesLabel, tingDesc: tingDesc,
+    newGame: newGame, state: state, snapshot: snapshot, restore: restore, clear: clear,
+    nextSeat: nextSeat, legalBids: legalBids, bid: bid, hotseatReady: hotseatReady,
+    analyze: analyze, beats: beats, canPlay: canPlay, play: play, pass: pass,
+    isWild: isWild, detectExact: detectExact
+  };
+})();
+if (typeof module !== 'undefined' && module.exports) module.exports = Engine;
