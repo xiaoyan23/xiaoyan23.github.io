@@ -18,6 +18,9 @@
   /* 组成色（随界面配色主题切换） */
   --on-ink: #14181f;                 /* 主色按钮/选中项上的文字 */
   --topbar: #12161d;
+  --glass-bg: rgba(18, 22, 29, .60);      /* 顶栏柔光玻璃底色（半透明） */
+  --glass-line: rgba(255, 255, 255, .09); /* 玻璃底边细线 */
+  --glass-btn: rgba(255, 255, 255, .055); /* 玻璃里的按钮底色 */
   --btn-bg: #1e242e;
   --btn-hover: #262d38;
   --btn-hi-line: #465061;
@@ -38,7 +41,7 @@
 html[data-theme="celadon"] {   /* 青瓷雾蓝 */
   --bg: #0e1214; --panel: #141a1d; --panel-2: #1a2226; --line: #253036; --line-2: #33424a;
   --text: #e4ecef; --dim: #8a9aa2; --gold: #86a8b8; --gold-hi: #a3c0cd; --blue: #7fa8bd;
-  --on-ink: #10181b; --topbar: #10161a; --btn-bg: #1c262b; --btn-hover: #243238; --btn-hi-line: #42565f;
+  --on-ink: #10181b; --topbar: #10161a; --glass-bg: rgba(16, 22, 26, .60); --glass-line: rgba(190, 220, 230, .10); --glass-btn: rgba(190, 220, 230, .06); --btn-bg: #1c262b; --btn-hover: #243238; --btn-hi-line: #42565f;
   --input-bg: #0d1417; --accent-soft: #17262c; --accent-line: #4d6b78; --row-hl: rgba(134,168,184,.12);
   --wood-hi: #c6d1d4; --wood: #b4c2c6; --wood-lo: #9fb0b5;
   --wood-grain: rgba(70,95,105,.10); --wood-frame: rgba(58,82,92,.85); --wood-line: rgba(50,74,84,.92);
@@ -47,7 +50,7 @@ html[data-theme="celadon"] {   /* 青瓷雾蓝 */
 html[data-theme="moss"] {      /* 苔绿 */
   --bg: #0e110e; --panel: #141913; --panel-2: #1a2019; --line: #263024; --line-2: #344233;
   --text: #e6ece1; --dim: #8e9a8a; --gold: #9aa87f; --gold-hi: #b2be9a; --blue: #83a695;
-  --on-ink: #12170f; --topbar: #111610; --btn-bg: #1d251c; --btn-hover: #263124; --btn-hi-line: #465842;
+  --on-ink: #12170f; --topbar: #111610; --glass-bg: rgba(17, 22, 16, .60); --glass-line: rgba(200, 220, 180, .10); --glass-btn: rgba(200, 220, 180, .06); --btn-bg: #1d251c; --btn-hover: #263124; --btn-hi-line: #465842;
   --input-bg: #0d120c; --accent-soft: #1c2317; --accent-line: #566646; --row-hl: rgba(154,168,127,.12);
   --wood-hi: #c6c5ab; --wood: #b4b396; --wood-lo: #a1a085;
   --wood-grain: rgba(95,95,62,.10); --wood-frame: rgba(80,84,54,.85); --wood-line: rgba(66,70,44,.92);
@@ -56,7 +59,7 @@ html[data-theme="moss"] {      /* 苔绿 */
 html[data-theme="clay"] {      /* 豆沙赤陶 */
   --bg: #120f0e; --panel: #191514; --panel-2: #201b1a; --line: #2f2725; --line-2: #413632;
   --text: #efe7e1; --dim: #a39690; --gold: #c09a86; --gold-hi: #d4b2a0; --blue: #a3a0bd;
-  --on-ink: #1a1210; --topbar: #151110; --btn-bg: #241d1b; --btn-hover: #2e2522; --btn-hi-line: #59463f;
+  --on-ink: #1a1210; --topbar: #151110; --glass-bg: rgba(21, 17, 16, .60); --glass-line: rgba(230, 200, 185, .10); --glass-btn: rgba(230, 200, 185, .06); --btn-bg: #241d1b; --btn-hover: #2e2522; --btn-hi-line: #59463f;
   --input-bg: #110d0c; --accent-soft: #261c18; --accent-line: #6b5144; --row-hl: rgba(192,154,134,.12);
   --wood-hi: #d6b6a5; --wood: #c7a390; --wood-lo: #b6907c;
   --wood-grain: rgba(110,74,58,.10); --wood-frame: rgba(96,62,48,.85); --wood-line: rgba(82,52,40,.92);
@@ -65,7 +68,7 @@ html[data-theme="clay"] {      /* 豆沙赤陶 */
 html[data-theme="mauve"] {     /* 藕荷紫灰 */
   --bg: #100e12; --panel: #17141a; --panel-2: #1e1b23; --line: #2c2731; --line-2: #3c3544;
   --text: #ebe5ef; --dim: #9c92a4; --gold: #ae9cb8; --gold-hi: #c5b4cf; --blue: #9aa5d1;
-  --on-ink: #16111a; --topbar: #131016; --btn-bg: #221e28; --btn-hover: #2b2633; --btn-hi-line: #52485e;
+  --on-ink: #16111a; --topbar: #131016; --glass-bg: rgba(19, 16, 22, .60); --glass-line: rgba(215, 200, 230, .10); --glass-btn: rgba(215, 200, 230, .06); --btn-bg: #221e28; --btn-hover: #2b2633; --btn-hi-line: #52485e;
   --input-bg: #0f0c12; --accent-soft: #231c28; --accent-line: #5e4c68; --row-hl: rgba(174,156,184,.12);
   --wood-hi: #cdbfd2; --wood: #beaec5; --wood-lo: #ab99b3;
   --wood-grain: rgba(92,72,100,.10); --wood-frame: rgba(80,62,88,.85); --wood-line: rgba(66,50,74,.92);
@@ -74,7 +77,7 @@ html[data-theme="mauve"] {     /* 藕荷紫灰 */
 html[data-theme="slate"] {     /* 墨玉青灰 */
   --bg: #0e1012; --panel: #14181b; --panel-2: #1a2024; --line: #262d32; --line-2: #343e45;
   --text: #e6ebee; --dim: #8b979f; --gold: #9fabb3; --gold-hi: #b9c4ca; --blue: #8aa5ba;
-  --on-ink: #111619; --topbar: #111518; --btn-bg: #1c2327; --btn-hover: #242e34; --btn-hi-line: #45525b;
+  --on-ink: #111619; --topbar: #111518; --glass-bg: rgba(17, 21, 24, .60); --glass-line: rgba(200, 210, 215, .10); --glass-btn: rgba(200, 210, 215, .06); --btn-bg: #1c2327; --btn-hover: #242e34; --btn-hi-line: #45525b;
   --input-bg: #0d1114; --accent-soft: #1a2125; --accent-line: #4f5e68; --row-hl: rgba(159,171,179,.12);
   --wood-hi: #c7cac7; --wood: #b6b9b6; --wood-lo: #a2a6a4;
   --wood-grain: rgba(72,80,80,.10); --wood-frame: rgba(62,70,70,.85); --wood-line: rgba(52,60,60,.92);
@@ -90,12 +93,30 @@ body {
 button { font-family: inherit; }
 a { color: var(--blue); }
 
-/* ---------- 顶栏 ---------- */
+/* ---------- 顶栏：柔光玻璃（半透明 + 背景模糊 + 顶部柔光高光，颜色随界面配色主题） ---------- */
 .topbar {
   display: flex; align-items: center; justify-content: space-between; gap: 12px;
-  padding: 14px 20px; border-bottom: 1px solid var(--line); background: var(--topbar);
+  padding: 14px 20px; background: var(--topbar); border-bottom: 1px solid var(--line);
   position: sticky; top: 0; z-index: 20; flex-wrap: wrap;
+  background-color: var(--glass-bg);
+  background-image: linear-gradient(180deg, rgba(255, 255, 255, .075), rgba(255, 255, 255, .015) 55%, rgba(255, 255, 255, 0));
+  -webkit-backdrop-filter: blur(20px) saturate(150%);
+  backdrop-filter: blur(20px) saturate(150%);
+  border-bottom-color: var(--glass-line);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .07), 0 10px 28px -12px rgba(0, 0, 0, .55);
 }
+/* 不支持 backdrop-filter 的旧浏览器：退回不透明顶栏，保证可读 */
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .topbar { background: var(--topbar); border-bottom-color: var(--line); }
+}
+/* 玻璃里的按钮也做成半透明柔光质感 */
+.topbar .btn {
+  background: var(--glass-btn);
+  border-color: var(--glass-line);
+  -webkit-backdrop-filter: blur(8px);
+  backdrop-filter: blur(8px);
+}
+.topbar .btn:hover { background: var(--btn-hover); border-color: var(--btn-hi-line); }
 .brand { display: flex; align-items: center; gap: 12px; min-width: 0; }
 .brand h1 { margin: 0; font-size: 18px; font-weight: 700; letter-spacing: 1px; }
 .brand .sub { color: var(--dim); font-size: 12px; margin-top: 2px; }
