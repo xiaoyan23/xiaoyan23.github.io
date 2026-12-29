@@ -28,8 +28,11 @@ var App = (function () {
     mode: 'ai',             /* ai 人机 / pvp 同屏双人 / multi 多人对战 */
     multiSize: 3,           /* 多人对战人数：3 / 4 / 6 */
     multiFinal: 'bo1',      /* 淘汰赛决赛赛制：bo1 一场定胜负 / bo3 三局两胜（4 人、6 人赛） */
-    multiThird: true,       /* 4 / 6 人淘汰赛是否设季军赛（半决赛负者争第 3 名） */
+    multiThird: true,       /* 4 / 6 人单败淘汰赛是否设季军赛（半决赛负者争第 3 名）；双败下强制关闭 */
     multiFifth: true,       /* 6 人淘汰赛是否设 5–6 名战（首轮负者争第 5 名） */
+    multiDouble: false,     /* 4 人双败淘汰：胜者组 / 败者组 + 总决赛 */
+    multiReset: true,       /* 双败总决赛重置赛：败者组冠军赢下首场总决赛时加赛一场（交换黑白） */
+    multiLoop: false,       /* 3 人双循环：随机 1 队与另外两队各加赛 1 场（共 5 场） */
     clockOn: false,         /* 对局计时（包干制） */
     clockMin: 10,           /* 每方时限：5 / 10 / 15 分钟 */
     difficulty: 'normal',   /* easy / normal / hard */
@@ -55,6 +58,10 @@ var App = (function () {
     if (S.multiFinal !== 'bo3') S.multiFinal = 'bo1';
     S.multiThird = S.multiThird === undefined ? true : !!S.multiThird;
     S.multiFifth = S.multiFifth === undefined ? true : !!S.multiFifth;
+    S.multiDouble = !!S.multiDouble;
+    S.multiReset = S.multiReset === undefined ? true : !!S.multiReset;
+    S.multiLoop = !!S.multiLoop;
+    if (S.multiDouble && S.multiSize === 4) S.multiThird = false;   /* 4 人双败赛制下不设季军赛 */
     S.clockOn = !!S.clockOn;
     S.clockMin = [5, 10, 15].indexOf(Number(S.clockMin)) >= 0 ? Number(S.clockMin) : 10;
     S.difficulty = inList(S.difficulty, ['easy', 'normal', 'hard'], DEFAULTS.difficulty);
