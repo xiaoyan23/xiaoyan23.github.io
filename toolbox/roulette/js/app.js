@@ -1,0 +1,212 @@
+/* ============ 轮盘 · 应用壳（选项 / 设置 / 抽取记录 存储） ============ */
+var App = (function () {
+  'use strict';
+
+  var KEY = 'xy23roulette.v1';
+  var DEFAULT_ITEMS = ['火锅', '烧烤', '日料', '麻辣烫', '汉堡', '披萨', '炒饭', '面条'];
+  var ITEM_MIN = 2, ITEM_MAX = 40, TEXT_MAX = 24;
+
+  var DEFAULTS = {
+    theme: 'amber',        /* 界面配色：amber | celadon | moss | clay | mauve | slate */
+    wheelSize: 100,        /* 轮盘大小：占舞台宽度百分比 55–100 */
+    pointers: 2,           /* 指针数：1–6（均匀分布在圆周上；2 = 正上 + 正下） */
+    palette: 'vivid',      /* 轮盘配色：vivid | cool | warm | morandi | neon | mono */
+    labelSize: 'mid',      /* 标签字号：small | mid | large */
+    spinSpeed: 'normal',   /* 旋转时长：fast | normal | slow */
+    drawLimit: 0,          /* 抽取数量上限：0 = 抽完为止；N = 累计抽满 N 项后本轮结束 */
+    sound: true
+  };
+
+  var S = {}, items = [], rounds = [], seq = 1;
+
+  function clone(o) { return JSON.parse(JSON.stringify(o)); }
+  function nowId() { seq++; return 'i' + Date.now().toString(36) + seq.toString(36); }
+  function cleanText(t) { return String(t == null ? '' : t).replace(/\s+/g, ' ').trim().slice(0, TEXT_MAX); }
+
+  function sanitizeSettings() {
+    if (['amber', 'celadon', 'moss', 'clay', 'mauve', 'slate'].indexOf(S.theme) < 0) S.theme = DEFAULTS.theme;
+    if (['vivid', 'cool', 'warm', 'morandi', 'neon', 'mono'].indexOf(S.palette) < 0) S.palette = DEFAULTS.palette;
+    if (['small', 'mid', 'large'].indexOf(S.labelSize) < 0) S.labelSize = DEFAULTS.labelSize;
+    if (['fast', 'normal', 'slow'].indexOf(S.spinSpeed) < 0) S.spinSpeed = DEFAULTS.spinSpeed;
+    S.wheelSize = Math.round(Number(S.wheelSize));
+    if (isNaN(S.wheelSize) || S.wheelSize < 55 || S.wheelSize > 100) S.wheelSize = DEFAULTS.wheelSize;
+    S.pointers = Math.round(Number(S.pointers));
+    if (isNaN(S.pointers) || S.pointers < 1 || S.pointers > 6) S.pointers = DEFAULTS.pointers;
+    S.drawLimit = Math.round(Number(S.drawLimit));
+    if (isNaN(S.drawLimit) || S.drawLimit < 0) S.drawLimit = DEFAULTS.drawLimit;
+    S.sound = !!S.sound;
+  }
+
+  function defaultItems() {
+    return DEFAULT_ITEMS.map(function (t) { return { id: nowId(), text: t, picked: false }; });
+  }
+
+  function load() {
+    var saved = null;
+    try { saved = JSON.parse(localStorage.getItem(KEY) || 'null'); } catch (e) { saved = null; }
+
+    var s = clone(DEFAULTS);
+    if (saved && saved.S && typeof saved.S === 'object') Object.assign(s, saved.S);
+    Object.keys(S).forEach(function (k) { delete S[k]; });
+    Object.assign(S, s);
+    sanitizeSettings();
+
+    items.length = 0;
+    if (saved && Array.isArray(saved.items) && saved.items.length) {
+      saved.items.slice(0, ITEM_MAX).forEach(function (it) {
+        if (!it) return;
+        var t = cleanText(it.text);
+        if (!t) return;
+        items.push({ id: String(it.id || nowId()), text: t, picked: !!it.picked });
+      });
+    }
+    if (!items.length) defaultItems().forEach(function (it) { items.push(it); });
+
+    /* 抽取记录：去掉指向已不存在选项的 id */
+    var byId = {};
+    items.forEach(function (it) { byId[it.id] = it; });
+    rounds.length = 0;
+    if (saved && Array.isArray(saved.rounds)) {
+      saved.rounds.forEach(function (rd) {
+        if (!Array.isArray(rd)) return;
+        var ids = rd.filter(function (id) { return !!byId[id]; });
+        if (ids.length) rounds.push(ids);
+      });
+    }
+    /* 口径兜底：有抽取记录但选项没标灰 / 标灰了却没有记录的，以记录为准补齐 */
+    var seen = {};
+    rounds.forEach(function (rd) { rd.forEach(function (id) { seen[id] = 1; }); });
+    items.forEach(function (it) {
+      if (seen[it.id]) it.picked = true;
+      else if (it.picked) rounds.push([it.id]);
+    });
+    if (S.drawLimit > items.length) S.drawLimit = items.length;
+  }
+
+  function save() {
+    try { localStorage.setItem(KEY, JSON.stringify({ v: 1, S: S, items: items, rounds: rounds })); } catch (e) {}
+  }
+  function saveSet() { save(); }
+
+  /* ---------------- 选项 ---------------- */
+  function addItem(text) {
+    var t = cleanText(text);
+    if (!t) return 'empty';
+    if (items.length >= ITEM_MAX) return 'full';
+    items.push({ id: nowId(), text: t, picked: false });
+    save();
+    return 'ok';
+  }
+  function removeItem(id) {
+    if (items.length <= ITEM_MIN) return 'min';
+    var idx = -1;
+    for (var i = 0; i < items.length; i++) if (items[i].id === id) { idx = i; break; }
+    if (idx < 0) return 'missing';
+    items.splice(idx, 1);
+    /* 同时从抽取记录里移除该项 */
+    rounds.forEach(function (rd) {
+      for (var k = rd.length - 1; k >= 0; k--) if (rd[k] === id) rd.splice(k, 1);
+    });
+    for (var r = rounds.length - 1; r >= 0; r--) if (!rounds[r].length) rounds.splice(r, 1);
+    if (S.drawLimit > items.length) S.drawLimit = items.length;
+    save();
+    return 'ok';
+  }
+  function bulkSet(list) {
+    var arr = [];
+    (list || []).forEach(function (x) {
+      var t = cleanText(x);
+      if (t && arr.length < ITEM_MAX) arr.push({ id: nowId(), text: t, picked: false });
+    });
+    if (arr.length < ITEM_MIN) return null;
+    items.length = 0;
+    arr.forEach(function (it) { items.push(it); });
+    rounds.length = 0;
+    if (S.drawLimit > items.length) S.drawLimit = items.length;
+    save();
+    return arr.length;
+  }
+  function shuffle() {
+    for (var i = items.length - 1; i > 0; i--) {
+      var j = Math.floor(Math.random() * (i + 1));
+      var t = items[i]; items[i] = items[j]; items[j] = t;
+    }
+    save();
+  }
+  function clearItems() {
+    items.length = 0;
+    rounds.length = 0;
+    save();
+  }
+  function resetItems() {
+    items.length = 0;
+    defaultItems().forEach(function (it) { items.push(it); });
+    rounds.length = 0;
+    if (S.drawLimit > items.length) S.drawLimit = items.length;
+    save();
+  }
+
+  /* ---------------- 抽取 ---------------- */
+  function pickedCount() {
+    var c = 0;
+    for (var i = 0; i < items.length; i++) if (items[i].picked) c++;
+    return c;
+  }
+  function effectiveLimit() {
+    var n = items.length;
+    if (S.drawLimit > 0) return Math.min(S.drawLimit, n);
+    return n;
+  }
+  function isDone() {
+    if (items.length < ITEM_MIN) return false;
+    return pickedCount() >= effectiveLimit();
+  }
+  function recordRound(ids) {
+    var byId = {};
+    items.forEach(function (it) { byId[it.id] = it; });
+    var keep = [];
+    (ids || []).forEach(function (id) {
+      if (byId[id] && !byId[id].picked) { byId[id].picked = true; keep.push(id); }
+    });
+    if (!keep.length) return [];
+    rounds.push(keep);
+    save();
+    return keep;
+  }
+  function undoRound() {
+    if (!rounds.length) return null;
+    var rd = rounds.pop();
+    var byId = {};
+    items.forEach(function (it) { byId[it.id] = it; });
+    var back = [];
+    rd.forEach(function (id) { if (byId[id]) { byId[id].picked = false; back.push(byId[id].text); } });
+    save();
+    return rd;
+  }
+  function resetRound() {
+    items.forEach(function (it) { it.picked = false; });
+    rounds.length = 0;
+    save();
+  }
+  function findItem(id) {
+    for (var i = 0; i < items.length; i++) if (items[i].id === id) return items[i];
+    return null;
+  }
+
+  function resetSettings() {
+    Object.keys(S).forEach(function (k) { delete S[k]; });
+    Object.assign(S, clone(DEFAULTS));
+    save();
+  }
+
+  return {
+    S: S, items: items, rounds: rounds, DEFAULTS: DEFAULTS,
+    ITEM_MIN: ITEM_MIN, ITEM_MAX: ITEM_MAX, TEXT_MAX: TEXT_MAX,
+    load: load, save: save, saveSet: saveSet, resetSettings: resetSettings,
+    addItem: addItem, removeItem: removeItem, bulkSet: bulkSet, shuffle: shuffle,
+    clearItems: clearItems, resetItems: resetItems, findItem: findItem,
+    pickedCount: pickedCount, effectiveLimit: effectiveLimit, isDone: isDone,
+    recordRound: recordRound, undoRound: undoRound, resetRound: resetRound
+  };
+})();
+if (typeof module !== 'undefined' && module.exports) module.exports = App;
