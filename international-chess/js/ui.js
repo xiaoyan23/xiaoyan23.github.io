@@ -1660,7 +1660,7 @@ var UI = (function () {
   function onSetting(key, val) {
     var S = App.S;
     if (key === 'multiSize' || key === 'clockMin') val = Number(val);
-    if (['mode', 'difficulty', 'side', 'theme', 'board', 'multiSize', 'multiFinal', 'clockMin'].indexOf(key) >= 0) S[key] = val;
+    if (['mode', 'difficulty', 'side', 'theme', 'board', 'multiSize', 'multiFinal', 'clockMin', 'aiPace'].indexOf(key) >= 0) S[key] = val;
     if (key === 'theme' || key === 'board') App.applyLook();
     App.saveSet();
     render();
