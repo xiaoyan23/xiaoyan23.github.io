@@ -71,8 +71,11 @@ var Engine = (function () {
      返回解读数组：{type, len, main, tier}
      tier：0 普通牌型；1 软炸弹；2 硬炸弹；3 王炸；4 纯癞子炸弹；5 重炸
      main：单张/对子/三张 = 点数；顺子/连对/飞机 = 最大点数；炸弹 = 炸弹点数 */
-  function detectExact(ranks) {
+  /* opts（可选）：{ triple2:false 禁用三带对 / 三带二，four2:false 禁用四带二 / 四带两对 }，不传则全部启用 */
+  function detectExact(ranks, opts) {
     var n = ranks.length, out = [];
+    var allowTriple2 = !(opts && opts.triple2 === false);
+    var allowFour2 = !(opts && opts.four2 === false);
     if (!n) return out;
     var cnt = {}, uniq = [], i, r;
     for (i = 0; i < n; i++) {
@@ -103,7 +106,7 @@ var Engine = (function () {
       }
       return out;
     }
-    if (n === 5) {
+    if (n === 5 && allowTriple2) {
       var t3b = -1, hasPair = false;
       uniq.forEach(function (x) { if (cnt[x] === 3) t3b = x; });
       if (t3b >= 0 && uniq.length === 2) {
@@ -167,10 +170,10 @@ var Engine = (function () {
       }
     }
     /* 四带二（两张单牌，可成对） / 四带两对（两个不同点数的对子） */
-    if (n === 6) {
+    if (n === 6 && allowFour2) {
       uniq.forEach(function (x) { if (cnt[x] === 4) add('four2', x, 4); });
     }
-    if (n === 8) {
+    if (n === 8 && allowFour2) {
       uniq.forEach(function (x) {
         if (cnt[x] !== 4) return;
         var p2 = 0, bad = false;
@@ -197,11 +200,12 @@ var Engine = (function () {
     }
     normals.sort(function (a, b) { return a - b; });
     var out = [], seen = {};
+    var op = (g && g.opts) || {};
     function push(it) {
       var k = it.type + '|' + it.len + '|' + it.main + '|' + it.tier;
       if (!seen[k]) { seen[k] = 1; out.push(it); }
     }
-    if (wilds === 0) { detectExact(normals).forEach(push); return out; }
+    if (wilds === 0) { detectExact(normals, op).forEach(push); return out; }
 
     /* 只剩一张万能牌单出：只能按它自己的牌面算 */
     if (n === 1) return [{ type: 'single', main: cards[0].r, len: 1, tier: 0 }];
@@ -217,7 +221,7 @@ var Engine = (function () {
     }
 
     /* 重炸：硬炸弹 / 王炸 + 至少 1 张万能牌一起打出 */
-    var ex = detectExact(normals);
+    var ex = detectExact(normals, op);
     var hasBig = false;
     for (i = 0; i < ex.length; i++) if (ex[i].type === 'bomb' || ex[i].type === 'rocket') hasBig = true;
     if (hasBig) push({ type: 'rechao', main: 0, len: n, tier: 5 });
@@ -225,7 +229,7 @@ var Engine = (function () {
     /* 万能牌可代替除大小王外的任意点数（3..15） */
     enumAssign(wilds, [], function (combo) {
       var all = normals.concat(combo).sort(function (a, b) { return a - b; });
-      var its = detectExact(all);
+      var its = detectExact(all, op);
       for (var j = 0; j < its.length; j++) {
         var it = its[j];
         if (it.type === 'bomb') {
@@ -284,6 +288,12 @@ var Engine = (function () {
     var twoRule = (count === 2 && opts.twoRule === 'no34') ? 'no34' : 'simple';
     var mode = opts.mode === 'hotseat' ? 'hotseat' : 'ai';
     var names = [], i;
+    /* 规则选项（所有模式通用，默认全部开启）：triple2 三带对（三带二）；four2 四带二（含四带两对）；forceCall 王炸或四个2必叫地主 */
+    var ruleOpts = {
+      triple2: !(opts.triple2 === false),
+      four2: !(opts.four2 === false),
+      forceCall: !(opts.forceCall === false)
+    };
     for (i = 0; i < count; i++) {
       var nm = opts.names && opts.names[i] !== undefined ? String(opts.names[i] || '').trim() : '';
       if (!nm) nm = mode === 'ai' ? (i === 0 ? '你' : '电脑' + i) : '玩家' + (i + 1);
@@ -339,7 +349,7 @@ var Engine = (function () {
 
     G = {
       v: 1, ts: Date.now(), mode: mode, count: count, names: names, aiLevel: opts.aiLevel || 'normal',
-      rule: rule, tingType: tingType, twoRule: twoRule, ting: ting,
+      rule: rule, tingType: tingType, twoRule: twoRule, ting: ting, opts: ruleOpts,
       hands: hands, bottom: bottom, bottomCount: bottomCount,
       phase: 'bid',
       bid: { phase: 'call', turn: startSeat, caller: -1, lastBidder: -1, robs: 0, passes: 0 },
@@ -386,10 +396,33 @@ var Engine = (function () {
     return { total: total, items: items };
   }
 
-  /* ---------------- 叫地主 / 抢地主 ---------------- */
+  /* ---------------- 叫地主 / 抢地主 ----------------
+     必叫地主（规则选项 forceCall 开启时生效，只在「叫地主」阶段判定）：
+       手牌含王炸（大王 + 小王），或含四个 2（点数 2 的真牌 + 万能牌都算一张 2）。
+       超级万能牌除了算一张 2，还能当作一张王：超级万能牌 + 大王 / 小王 即算王炸。
+     返回 '' 表示不强制；'rocket' 表示王炸；'four2' 表示四个 2。 */
+  function callForce(g, seat) {
+    if (!g || !g.hands || !g.hands[seat]) return '';
+    var op = g.opts || {};
+    if (op.forceCall === false) return '';
+    var hand = g.hands[seat], i, c;
+    var twos = 0, wilds = 0, sup = 0, big = 0, small = 0;
+    for (i = 0; i < hand.length; i++) {
+      c = hand[i];
+      if (isWild(g, c)) { wilds++; if (c.ting && c.sup) sup++; }
+      else if (c.r === 15) twos++;
+      else if (c.r === 16) small++;
+      else if (c.r === 17) big++;
+    }
+    var rocket = (big >= 1 && small >= 1) || (sup >= 1 && (big + small >= 1)) || sup >= 2;
+    if (rocket) return 'rocket';
+    if (twos + wilds >= 4) return 'four2';
+    return '';
+  }
+
   function legalBids(g) {
     if (!g || g.phase !== 'bid') return [];
-    if (g.bid.phase === 'call') return ['call', 'pass'];
+    if (g.bid.phase === 'call') return callForce(g, g.bid.turn) ? ['call'] : ['call', 'pass'];
     return g.bid.robs >= 8 ? ['pass'] : ['rob', 'pass'];
   }
 
@@ -408,7 +441,12 @@ var Engine = (function () {
     if (!g || g.phase !== 'bid') return { ok: false, err: '不在叫地主阶段' };
     if (seat !== g.bid.turn) return { ok: false, err: '还没轮到你' };
     var acts = legalBids(g);
-    if (acts.indexOf(act) < 0) return { ok: false, err: '当前不能这样叫' };
+    if (acts.indexOf(act) < 0) {
+      if (g.bid.phase === 'call' && act === 'pass' && callForce(g, g.bid.turn)) {
+        return { ok: false, err: (callForce(g, g.bid.turn) === 'rocket' ? '手牌含王炸' : '手牌含四个 2') + '，按规则必须叫地主' };
+      }
+      return { ok: false, err: '当前不能这样叫' };
+    }
     var b = g.bid, nm = g.names[seat];
     if (b.phase === 'call') {
       if (act === 'call') {
@@ -536,7 +574,7 @@ var Engine = (function () {
     newGame: newGame, state: state, snapshot: snapshot, restore: restore, clear: clear,
     nextSeat: nextSeat, legalBids: legalBids, bid: bid, hotseatReady: hotseatReady,
     analyze: analyze, beats: beats, canPlay: canPlay, play: play, pass: pass,
-    isWild: isWild, detectExact: detectExact, counter: counter
+    isWild: isWild, detectExact: detectExact, counter: counter, callForce: callForce
   };
 })();
 if (typeof module !== 'undefined' && module.exports) module.exports = Engine;
