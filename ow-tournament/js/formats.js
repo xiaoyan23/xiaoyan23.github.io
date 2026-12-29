@@ -2231,7 +2231,7 @@ var FT = (function () {
     });
     var defender = tids[0], queue = tids.slice(1), ranked = [], reason = null;
     var lossLimit = parseInt(cfg.kingLossLimit, 10) || 0;
-    var exact = kingExactOn(cfg), target = kingTarget(cfg, n);
+    var exact = kingExactOn(cfg), target = kingTarget(cfg, n), elimSeq = 0;
     function rankedOf(tid) { return ranked.some(function (r) { return r.tid === tid; }); }
     function cands() { return tids.filter(function (tid) { return stats[tid].alive && !rankedOf(tid); }); }
     function lockNext(force) {
@@ -2243,9 +2243,15 @@ var FT = (function () {
       return false;
     }
     function orderAll() {
-      var rest = tids.filter(function (tid) { return !rankedOf(tid); })
+      // 已锁定名次恒在前且完全固定；未淘汰按战绩；已淘汰锁定末尾，越晚淘汰越靠前
+      var alive = tids.filter(function (tid) { return !rankedOf(tid) && stats[tid].alive; })
         .sort(function (x, y) { return kingCmp(x, y, stats, seedIdx); });
-      return ranked.map(function (r) { return r.tid; }).concat(rest);
+      var dead = tids.filter(function (tid) { return !rankedOf(tid) && !stats[tid].alive; })
+        .sort(function (x, y) {
+          if ((stats[y].elimSeq || 0) !== (stats[x].elimSeq || 0)) return (stats[y].elimSeq || 0) - (stats[x].elimSeq || 0);
+          return kingCmp(x, y, stats, seedIdx);
+        });
+      return ranked.map(function (r) { return r.tid; }).concat(alive, dead);
     }
     function refreshThrone() {
       var cs = cands().sort(function (x, y) { return kingCmp(x, y, stats, seedIdx); });
@@ -2272,8 +2278,9 @@ var FT = (function () {
       L.smallPts += (l === a ? mrs[0] : mrs[1]);
       L.losses++; L.streak = 0; L.defend = 0;
       W.defend = (w === defender) ? (W.defend + 1) : 1;
-      if (lossLimit > 0 && L.losses >= lossLimit) L.alive = false;
-      else queue.push(l); // 败者回队尾（含失去擂主的旧擂主），达败场上限则淘汰
+      if (lossLimit > 0 && L.losses >= lossLimit) {
+        L.alive = false; L.elimSeq = ++elimSeq; L.elimAt = i; // 记录淘汰先后：越早淘汰名次越靠后
+      } else queue.push(l); // 败者回队尾（含失去擂主的旧擂主），达败场上限则淘汰
       defender = w;
       queue = queue.filter(function (tid) { return stats[tid].alive && tid !== defender && !rankedOf(tid); });
       if (exact) {
@@ -2308,7 +2315,7 @@ var FT = (function () {
     var done = [];
     for (var i = 0; i < matches.length; i++) { if (matches[i].status === 'done') done.push(matches[i]); else break; }
     var state = kingState(tids, cfg, done);
-    if (state.done) return state;
+    if (state.done || matches.length > done.length) return state; // 已有待录场 → 不提前补下一场
     var q = (state.queue || []).filter(function (tid) {
       return state.stats[tid].alive && tid !== state.defender &&
         !state.ranked.some(function (r) { return r.tid === tid; });
@@ -2339,7 +2346,7 @@ var FT = (function () {
       return {
         tid: tid, rank: i + 1, wins: s.wins, losses: s.losses, streak: s.streak,
         defend: s.defend, bigPts: s.bigPts, smallPts: s.smallPts, mapPts: s.mapPts,
-        beatenCnt: s.beatenCnt, alive: s.alive, locked: locked ? locked.reason : null,
+        beatenCnt: s.beatenCnt, alive: s.alive, elimSeq: s.elimSeq || 0, locked: locked ? locked.reason : null,
         need: need, minLeft: minLeft
       };
     });
