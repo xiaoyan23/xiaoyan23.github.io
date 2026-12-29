@@ -2134,7 +2134,7 @@ var FT = (function () {
     };
   }
 
-  /* ---------------- 擂台连胜赛（king，Beta V1.1.5.17） ----------------
+  /* ---------------- 擂台赛（king，Beta V1.1.5.17） ----------------
    * 种子队列：1 号坐擂，2..N 按种子依次挑战；败者累计败场，达 kingLossLimit（>0）直接淘汰，
    * 否则排到挑战队列队尾；胜者坐擂/连任。禁平局（与淘汰赛同口径）。
    * 7 个夺冠条件可任意勾选，同时达成时按 cfg.kingOrder 自定义顺序取第一条为夺冠原因：
@@ -2143,6 +2143,10 @@ var FT = (function () {
    * 渐进生成：每次只补一场（round = 已完赛场数），Stage.submit / clearResult 回放前缀重生成。
    * 名次：冠军第 1，其余按 胜场 → 大分 → 小分 → 种子 降序。 */
   var KING_CONDS = ['wins', 'streak', 'beatAll', 'distinct', 'defend', 'lead', 'mapPts'];
+  var KING_COND_LABELS = {
+    wins: '胜', streak: '连胜', beatAll: '击败全部', distinct: '击败不同队',
+    defend: '守擂', lead: '领先', mapPts: '盘分'
+  };
   function kingOrder(cfg) {
     var ord = (cfg && Array.isArray(cfg.kingOrder)) ? cfg.kingOrder : KING_CONDS;
     var out = [];
@@ -2154,36 +2158,102 @@ var FT = (function () {
     var on = (cfg && Array.isArray(cfg.kingConds)) ? cfg.kingConds : ['streak', 'wins'];
     return on.filter(function (k) { return KING_CONDS.indexOf(k) >= 0; });
   }
+  function kingExactOn(cfg) {
+    return cfg && (cfg.kingExact === 1 || cfg.kingExact === '1' || cfg.kingExact === true);
+  }
+  function kingTarget(cfg, n) {
+    var e = parseInt(cfg && cfg.kingExactTo, 10);
+    return kingExactOn(cfg) ? (e > 0 ? Math.min(e, n) : n) : 1;
+  }
   function kingMapScore(m, tid) {
     var rs = roundScores(m); // 优先每盘明细求和，无明细退回大分
     return tid === m.s1.tid ? rs[0] : rs[1];
   }
-  function kingCheck(winner, stats, tids, cfg) {
-    var w = stats[winner], on = kingConds(cfg), ord = kingOrder(cfg);
+  function kingThresholds(cfg) {
     var num = function (key, dflt) { var v = parseInt(cfg[key], 10); return isNaN(v) ? dflt : v; };
+    return {
+      wins: Math.max(1, num('kingWin', 5)), streak: Math.max(1, num('kingStreak', 3)),
+      distinct: num('kingDistinct', 0), defend: num('kingDefend', 0),
+      lead: num('kingLead', 0), mapPts: num('kingMapPts', 0)
+    };
+  }
+  function kingCheck(tid, stats, tids, cfg) {
+    var w = stats[tid], on = kingConds(cfg), ord = kingOrder(cfg), th = kingThresholds(cfg);
     var otherMax = 0;
-    tids.forEach(function (tid) { if (tid !== winner && stats[tid] && stats[tid].wins > otherMax) otherMax = stats[tid].wins; });
+    tids.forEach(function (x) { if (x !== tid && stats[x] && stats[x].wins > otherMax) otherMax = stats[x].wins; });
     for (var i = 0; i < ord.length; i++) {
       var k = ord[i];
       if (on.indexOf(k) < 0) continue;
-      if (k === 'wins' && w.wins >= Math.max(1, num('kingWin', 5))) return 'wins';
-      if (k === 'streak' && w.streak >= Math.max(1, num('kingStreak', 3))) return 'streak';
+      if (k === 'wins' && w.wins >= th.wins) return 'wins';
+      if (k === 'streak' && w.streak >= th.streak) return 'streak';
       if (k === 'beatAll' && w.beatenCnt >= tids.length - 1) return 'beatAll';
-      if (k === 'distinct' && num('kingDistinct', 0) > 0 && w.beatenCnt >= num('kingDistinct', 0)) return 'distinct';
-      if (k === 'defend' && num('kingDefend', 0) > 0 && w.defend >= num('kingDefend', 0)) return 'defend';
-      if (k === 'lead' && num('kingLead', 0) > 0 && w.wins - otherMax >= num('kingLead', 0)) return 'lead';
-      if (k === 'mapPts' && num('kingMapPts', 0) > 0 && w.mapPts >= num('kingMapPts', 0)) return 'mapPts';
+      if (k === 'distinct' && th.distinct > 0 && w.beatenCnt >= th.distinct) return 'distinct';
+      if (k === 'defend' && th.defend > 0 && w.defend >= th.defend) return 'defend';
+      if (k === 'lead' && th.lead > 0 && w.wins - otherMax >= th.lead) return 'lead';
+      if (k === 'mapPts' && th.mapPts > 0 && w.mapPts >= th.mapPts) return 'mapPts';
     }
     return null;
   }
+  /* 距各已启用夺冠条件的剩余量（UI 实时进度条用） */
+  function kingNeed(tid, stats, tids, cfg) {
+    var w = stats[tid], on = kingConds(cfg), ord = kingOrder(cfg), th = kingThresholds(cfg);
+    var otherMax = 0;
+    tids.forEach(function (x) { if (x !== tid && stats[x] && stats[x].wins > otherMax) otherMax = stats[x].wins; });
+    var out = [];
+    ord.forEach(function (k) {
+      if (on.indexOf(k) < 0) return;
+      var left = 0, got = 0, tot = 0;
+      if (k === 'wins') { tot = th.wins; got = w.wins; }
+      else if (k === 'streak') { tot = th.streak; got = w.streak; }
+      else if (k === 'beatAll') { tot = tids.length - 1; got = w.beatenCnt; }
+      else if (k === 'distinct') { tot = th.distinct; got = w.beatenCnt; }
+      else if (k === 'defend') { tot = th.defend; got = w.defend; }
+      else if (k === 'lead') { tot = th.lead; got = w.wins - otherMax; }
+      else if (k === 'mapPts') { tot = th.mapPts; got = w.mapPts; }
+      left = Math.max(0, tot - got);
+      out.push({ k: k, label: KING_COND_LABELS[k], left: left, got: Math.min(got, tot), tot: tot });
+    });
+    return out;
+  }
+  function kingCmp(x, y, stats, seedIdx) {
+    var A = stats[x], B = stats[y];
+    if (B.wins !== A.wins) return B.wins - A.wins;
+    if (B.bigPts !== A.bigPts) return B.bigPts - A.bigPts;
+    if (B.smallPts !== A.smallPts) return B.smallPts - A.smallPts;
+    return (seedIdx[x] || 0) - (seedIdx[y] || 0);
+  }
   function kingState(tids, cfg, matches) {
+    cfg = cfg || {};
     var n = tids.length, stats = {}, seedIdx = {};
     tids.forEach(function (tid, i) {
       seedIdx[tid] = i;
       stats[tid] = { wins: 0, losses: 0, streak: 0, defend: 0, mapPts: 0, bigPts: 0, smallPts: 0, beaten: {}, beatenCnt: 0, alive: true };
     });
-    var defender = tids[0], queue = tids.slice(1), champion = null, reason = null;
+    var defender = tids[0], queue = tids.slice(1), ranked = [], reason = null;
     var lossLimit = parseInt(cfg.kingLossLimit, 10) || 0;
+    var exact = kingExactOn(cfg), target = kingTarget(cfg, n);
+    function rankedOf(tid) { return ranked.some(function (r) { return r.tid === tid; }); }
+    function cands() { return tids.filter(function (tid) { return stats[tid].alive && !rankedOf(tid); }); }
+    function lockNext(force) {
+      var cs = cands().sort(function (x, y) { return kingCmp(x, y, stats, seedIdx); });
+      for (var ci = 0; ci < cs.length; ci++) {
+        var rsn = force ? 'lastAlive' : kingCheck(cs[ci], stats, tids, cfg);
+        if (rsn) { ranked.push({ tid: cs[ci], reason: rsn }); return true; }
+      }
+      return false;
+    }
+    function orderAll() {
+      var rest = tids.filter(function (tid) { return !rankedOf(tid); })
+        .sort(function (x, y) { return kingCmp(x, y, stats, seedIdx); });
+      return ranked.map(function (r) { return r.tid; }).concat(rest);
+    }
+    function refreshThrone() {
+      var cs = cands().sort(function (x, y) { return kingCmp(x, y, stats, seedIdx); });
+      if (!cs.length) return false;
+      defender = cs[0];
+      queue = cs.slice(1).sort(function (x, y) { return (seedIdx[x] || 0) - (seedIdx[y] || 0); });
+      return true;
+    }
     for (var i = 0; i < matches.length; i++) {
       var m = matches[i];
       if (m.status !== 'done') break;
@@ -2205,28 +2275,49 @@ var FT = (function () {
       if (lossLimit > 0 && L.losses >= lossLimit) L.alive = false;
       else queue.push(l); // 败者回队尾（含失去擂主的旧擂主），达败场上限则淘汰
       defender = w;
-      queue = queue.filter(function (tid) { return stats[tid].alive && tid !== defender; });
-      reason = kingCheck(w, stats, tids, cfg);
-      if (reason) { champion = w; break; }
-      if (!queue.length) {
-        var alive = tids.filter(function (tid) { return stats[tid].alive && tid !== defender; });
-        if (!alive.length) { champion = defender; reason = 'lastAlive'; break; }
-        queue = alive; // 队列打空且仍有存活队 → 按种子重新排队
+      queue = queue.filter(function (tid) { return stats[tid].alive && tid !== defender && !rankedOf(tid); });
+      if (exact) {
+        var guard = 0;
+        while (ranked.length < target && guard++ < n + 1 && lockNext(false)) {
+          if (ranked.length < target && !refreshThrone()) break;
+        }
+        if (ranked.length < target && cands().length <= 1) lockNext(true); // 仅剩末席 → 直接锁定
+        if (ranked.length >= target || !refreshThrone()) break;
+      } else {
+        reason = kingCheck(w, stats, tids, cfg);
+        if (reason) { ranked.push({ tid: w, reason: reason }); break; }
+        if (!queue.length) {
+          var alive = tids.filter(function (tid) { return stats[tid].alive && tid !== defender; });
+          if (!alive.length) { ranked.push({ tid: defender, reason: 'lastAlive' }); reason = 'lastAlive'; break; }
+          queue = alive;
+        }
       }
     }
-    return { stats: stats, seedIdx: seedIdx, defender: defender, queue: queue, champion: champion, reason: reason };
+    var champion = ranked.length ? ranked[0].tid : null;
+    return {
+      stats: stats, seedIdx: seedIdx, defender: defender, queue: queue,
+      champion: champion, reason: ranked.length ? ranked[0].reason : reason,
+      ranked: ranked, order: orderAll(), target: target,
+      done: ranked.length >= target || !refreshThrone()
+    };
   }
-  /* 渐进补下一场；返回当前状态（含 champion/reason），供 Stage.start/submit/clearResult 调用 */
+  /* 渐进补下一场；返回当前状态（含 champion/ranked/order），供 Stage.start/submit/clearResult 调用 */
   function genKing(stage) {
     var tids = stage.teamIds || [], cfg = stage.config || {};
     var matches = stage.matches || [];
     var done = [];
     for (var i = 0; i < matches.length; i++) { if (matches[i].status === 'done') done.push(matches[i]); else break; }
     var state = kingState(tids, cfg, done);
-    if (state.champion) return state;
-    var q = (state.queue || []).filter(function (tid) { return state.stats[tid].alive && tid !== state.defender; });
-    if (!q.length) q = tids.filter(function (tid) { return state.stats[tid].alive && tid !== state.defender; });
-    if (q.length && done.length < Math.max(200, tids.length * 30)) {
+    if (state.done) return state;
+    var q = (state.queue || []).filter(function (tid) {
+      return state.stats[tid].alive && tid !== state.defender &&
+        !state.ranked.some(function (r) { return r.tid === tid; });
+    });
+    if (!q.length) q = tids.filter(function (tid) {
+      return state.stats[tid].alive && tid !== state.defender &&
+        !state.ranked.some(function (r) { return r.tid === tid; });
+    });
+    if (q.length && done.length < Math.max(300, tids.length * 30)) {
       matches.push(mkMatch({ round: done.length, stage: 'wb', s1: side(state.defender), s2: side(q[0]) }));
       resolve(matches, null);
     }
@@ -2235,18 +2326,24 @@ var FT = (function () {
   function kingPlacements(stage) {
     var tids = stage.teamIds || [], cfg = stage.config || {};
     var done = (stage.matches || []).filter(function (m) { return m.status === 'done'; });
-    var state = kingState(tids, cfg, done);
-    if (state.champion) done = done.slice(0, done.findIndex(function (m) { return winnerOf(m) === state.champion; }) + 1);
-    var st2 = kingState(tids, cfg, done);
-    var stats = st2.stats;
-    var rest = tids.slice().sort(function (x, y) {
-      var A = stats[x], B = stats[y];
-      if (B.wins !== A.wins) return B.wins - A.wins;
-      if (B.bigPts !== A.bigPts) return B.bigPts - A.bigPts;
-      if (B.smallPts !== A.smallPts) return B.smallPts - A.smallPts;
-      return (st2.seedIdx[x] || 0) - (st2.seedIdx[y] || 0);
+    return kingState(tids, cfg, done).order;
+  }
+  /* UI 实时战绩/进度数据（只读） */
+  function kingProgress(tids, cfg, matches) {
+    var done = (matches || []).filter(function (m) { return m.status === 'done'; });
+    var st = kingState(tids, cfg, done);
+    var rows = st.order.map(function (tid, i) {
+      var s = st.stats[tid], need = kingNeed(tid, st.stats, tids, cfg);
+      var minLeft = need.length ? Math.min.apply(null, need.map(function (x) { return x.left; })) : 0;
+      var locked = st.ranked.find(function (r) { return r.tid === tid; });
+      return {
+        tid: tid, rank: i + 1, wins: s.wins, losses: s.losses, streak: s.streak,
+        defend: s.defend, bigPts: s.bigPts, smallPts: s.smallPts, mapPts: s.mapPts,
+        beatenCnt: s.beatenCnt, alive: s.alive, locked: locked ? locked.reason : null,
+        need: need, minLeft: minLeft
+      };
     });
-    return state.champion ? [state.champion].concat(rest.filter(function (tid) { return tid !== state.champion; })) : rest;
+    return Object.assign({}, st, { rows: rows });
   }
 
   /* 一败组结构说明（场次数与每场标签，供二败组自定义入组顺序的 UI 使用） */
@@ -5775,8 +5872,9 @@ var FT = (function () {
     seriesInfo: seriesInfo,
     gfAxes: gfAxes, lfAxes: lfAxes, qfAxes: qfAxes, // 双轴读取（reset+让分，含旧键回退）
     genSingle: genSingle, genDouble: genDouble, genTriple: genTriple, genQuad: genQuad, genLadder: genLadder,
-    genKing: genKing, kingState: kingState, kingPlacements: kingPlacements,
+    genKing: genKing, kingState: kingState, kingPlacements: kingPlacements, kingProgress: kingProgress,
     KING_CONDS: KING_CONDS, kingOrder: kingOrder, kingConds: kingConds,
+    kingExactOn: kingExactOn, kingTarget: kingTarget, kingNeed: kingNeed,
     ladderByeTids: ladderByeTids, // 分级挑战赛轮空席位（首轮不作战的种子；供上游着色/标注共用）
     reseedRebuild: reseedRebuild, reseedRebuildCross: reseedRebuildCross, playinPlan: playinPlan, // 三赛制开关（agent-71）：reseed 钩子 + 入围计划（测试/集成用）
     buildExactMatches: buildExactMatches, EXACT_STAGES: EXACT_STAGES,
