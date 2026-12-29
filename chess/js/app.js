@@ -13,6 +13,9 @@ var App = (function () {
   var DEFAULTS = {
     mode: 'ai',            /* ai 人机 / pvp 双人 / multi 多人 */
     multiSize: 3,          /* 多人对战人数：3 或 4 */
+    multiFinal: 'bo1',     /* 4 人赛决赛赛制：bo1 一场定胜负 / bo3 三局两胜 */
+    clockOn: false,        /* 对局计时（包干制） */
+    clockMin: 10,          /* 每方时限：5 / 10 / 15 分钟 */
     difficulty: 'normal',  /* easy 轻松 / normal 普通 / hard 老手 */
     side: 'r',             /* r 执红先手 / b 执黑后手 / random 随机（人机生效） */
     aiSpeed: 'normal',     /* fast 快 / normal 中 / slow 慢 */
@@ -32,6 +35,9 @@ var App = (function () {
   function sanitize() {
     if (['ai', 'pvp', 'multi'].indexOf(S.mode) < 0) S.mode = DEFAULTS.mode;
     S.multiSize = Number(S.multiSize) === 4 ? 4 : 3;
+    if (S.multiFinal !== 'bo3') S.multiFinal = 'bo1';
+    S.clockOn = !!S.clockOn;
+    S.clockMin = [5, 10, 15].indexOf(Number(S.clockMin)) >= 0 ? Number(S.clockMin) : 10;
     if (['easy', 'normal', 'hard'].indexOf(S.difficulty) < 0) S.difficulty = DEFAULTS.difficulty;
     if (['r', 'b', 'random'].indexOf(S.side) < 0) S.side = DEFAULTS.side;
     if (['fast', 'normal', 'slow'].indexOf(S.aiSpeed) < 0) S.aiSpeed = DEFAULTS.aiSpeed;
