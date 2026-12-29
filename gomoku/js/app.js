@@ -4,6 +4,9 @@ var App = (function () {
 
   var SET_KEY = 'xy23gomoku.settings.v1';
   var STAT_KEY = 'xy23gomoku.stats.v1';
+  var GAME_KEY = 'xy23gomoku.game.v1';       /* 进行中的对局（刷新/重开后继续） */
+  var HIST_KEY = 'xy23gomoku.history.v1';    /* 最近完成的对局棋谱（回放 / 复盘） */
+  var HIST_MAX = 20;
 
   var DEFAULTS = {
     mode: 'ai',            /* ai | pvp */
@@ -15,11 +18,12 @@ var App = (function () {
     showLast: true,        /* 最后落子红点标记 */
     showPreview: true,      /* 悬停落子预览 */
     boardWide: 100,        /* 棋盘大小：占可用宽度百分比 40–100，100=铺满 */
-    theme: 'amber'         /* 界面配色：amber | celadon | moss | clay | mauve | slate */
+    theme: 'amber',        /* 界面配色：amber | celadon | moss | clay | mauve | slate */
+    handicap: 0            /* 人机让子：0 无 | 2 让二子 | 3 让三子 */
   };
   var STAT_DEF = { games: 0, wins: 0, losses: 0, draws: 0, pvp: 0 };
 
-  var S = {}, stats = {};
+  var S = {}, stats = {}, history = [];
 
   function clone(o) { return JSON.parse(JSON.stringify(o)); }
 
@@ -35,6 +39,8 @@ var App = (function () {
     S.boardWide = Math.round(Number(S.boardWide));
     if (isNaN(S.boardWide) || S.boardWide < 40 || S.boardWide > 100) S.boardWide = DEFAULTS.boardWide;
     if (['amber', 'celadon', 'moss', 'clay', 'mauve', 'slate'].indexOf(S.theme) < 0) S.theme = DEFAULTS.theme;
+    S.handicap = Number(S.handicap);
+    if ([0, 2, 3].indexOf(S.handicap) < 0) S.handicap = DEFAULTS.handicap;
   }
 
   function load() {
@@ -50,10 +56,60 @@ var App = (function () {
     if (typeof st.games !== 'number') st = clone(STAT_DEF);
     Object.keys(stats).forEach(function (k) { delete stats[k]; });
     Object.assign(stats, st);
+
+    /* 棋谱历史（最近 HIST_MAX 局） */
+    var hs = [];
+    try { hs = JSON.parse(localStorage.getItem(HIST_KEY) || '[]'); } catch (e) { hs = []; }
+    if (!Array.isArray(hs)) hs = [];
+    history.length = 0;
+    hs.slice(0, HIST_MAX).forEach(function (g) {
+      if (g && g.id && Array.isArray(g.moves)) history.push(g);
+    });
+
+    /* 进行中的对局：刷新 / 重开浏览器后恢复 */
+    if (!Engine.state()) {
+      try {
+        var gs = JSON.parse(localStorage.getItem(GAME_KEY) || 'null');
+        if (gs && gs.phase === 'playing') Engine.restore(gs);
+      } catch (e) {}
+    }
   }
 
   function saveSet() { try { localStorage.setItem(SET_KEY, JSON.stringify(S)); } catch (e) {} }
   function saveStats() { try { localStorage.setItem(STAT_KEY, JSON.stringify(stats)); } catch (e) {} }
+
+  /* 对局存档：进行中 → 写 localStorage；已结束 / 无对局 → 清掉 */
+  function persistGame() {
+    try {
+      var G = Engine.state();
+      if (G && G.phase === 'playing') localStorage.setItem(GAME_KEY, JSON.stringify(Engine.snapshot()));
+      else localStorage.removeItem(GAME_KEY);
+    } catch (e) {}
+  }
+  function clearGame() { try { localStorage.removeItem(GAME_KEY); } catch (e) {} }
+
+  function saveHistory() { try { localStorage.setItem(HIST_KEY, JSON.stringify(history)); } catch (e) {} }
+  /* 记一局完成的棋谱，返回记录 id（供"复盘"直接跳转） */
+  function pushHistory(G) {
+    if (!G) return null;
+    var rec = {
+      id: 'g' + Date.now() + Math.floor(Math.random() * 1000),
+      ts: Date.now(),
+      mode: G.mode, difficulty: G.difficulty, playerColor: G.playerColor,
+      winner: G.winner, overBy: G.overBy, resigned: G.resigned,
+      puzzle: G.puzzle ? G.puzzle.id : '',
+      preset: (G.preset || []).map(function (p) { return { x: p.x, y: p.y, c: p.c }; }),
+      moves: G.moves.map(function (m) { return { x: m.x, y: m.y, c: m.color !== undefined ? m.color : m.c }; })
+    };
+    history.unshift(rec);
+    if (history.length > HIST_MAX) history.length = HIST_MAX;
+    saveHistory();
+    return rec.id;
+  }
+  function findHistory(id) {
+    for (var i = 0; i < history.length; i++) if (history[i].id === id) return history[i];
+    return null;
+  }
 
   /* 一局结束记一次战绩：人机计胜负，双人只计局数 */
   function recordGame(G) {
@@ -90,8 +146,10 @@ var App = (function () {
   else boot();
 
   return {
-    S: S, stats: stats, DEFAULTS: DEFAULTS,
+    S: S, stats: stats, history: history, DEFAULTS: DEFAULTS,
     saveSet: saveSet, saveStats: saveStats,
+    persistGame: persistGame, clearGame: clearGame,
+    pushHistory: pushHistory, findHistory: findHistory,
     recordGame: recordGame,
     clearStats: clearStats, resetSettings: resetSettings, load: load
   };
