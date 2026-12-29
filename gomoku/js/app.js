@@ -25,7 +25,8 @@ var App = (function () {
     multiSize: 3,          /* 多人对战人数：3 | 4 */
     multiFinal: 'bo1',     /* 4 人淘汰赛决赛：bo1 一场定胜负 | bo3 三局两胜 */
     clockOn: false,        /* 对局计时（包干制） */
-    clockMin: 10           /* 每方时限：5 | 10 | 15 分钟 */
+    clockMin: 10,          /* 每方时限：5 | 10 | 15 分钟 */
+    hintLimit: -1          /* 每局提示次数：-1 无限制（默认） | 3 | 5 | 10 */
   };
   var STAT_DEF = { games: 0, wins: 0, losses: 0, draws: 0, pvp: 0, multi: 0 };
 
@@ -52,6 +53,8 @@ var App = (function () {
     S.clockOn = !!S.clockOn;
     S.clockMin = Number(S.clockMin);
     if ([5, 10, 15].indexOf(S.clockMin) < 0) S.clockMin = DEFAULTS.clockMin;
+    S.hintLimit = Number(S.hintLimit);
+    if ([-1, 3, 5, 10].indexOf(S.hintLimit) < 0) S.hintLimit = DEFAULTS.hintLimit;
   }
 
   function load() {
