@@ -320,6 +320,9 @@ var UI = (function () {
           sideHint) +
         '</div>';
     }
+    settingBody += '<div class="mt">' + field('提示次数',
+      '<div class="seg">' + seg('hintLimit', [[0, '不限'], [3, '3 次'], [5, '5 次'], [10, '10 次']], Number(S.hintLimit)) + '</div>',
+      '每局可点「提示」看 AI 推荐着法；默认不限次数，开赛前可改为每局限 3 / 5 / 10 次') + '</div>';
 
     return topbar('中国象棋', '小严23 · 楚河汉界 · V0.2.6',
       '<button class="btn ghost" data-nav="settings">⚙ 设置</button>' +
@@ -381,6 +384,9 @@ var UI = (function () {
       field('AI 思考节奏',
         '<div class="seg">' + seg('aiSpeed', [['fast', '快'], ['normal', '中'], ['slow', '慢']], S.aiSpeed) + '</div>',
         'AI 落子前的停顿：快约 0.3 秒 / 中约 0.6 秒 / 慢约 1 秒') +
+      field('提示次数',
+        '<div class="seg">' + seg('hintLimit', [[0, '不限'], [3, '3 次'], [5, '5 次'], [10, '10 次']], Number(S.hintLimit)) + '</div>',
+        '每局可点「提示」看 AI 推荐着法；默认不限次数，可改为每局限 3 / 5 / 10 次') +
       '</div></section>' +
 
       '<section class="panel"><h2>界面配色 <span class="dim">（6 套低饱和色系 · 点选即时生效）</span></h2>' +
@@ -434,6 +440,7 @@ var UI = (function () {
         '赛后自动生成排行榜：3 人按积分（胜 2 平 1 负 0）→ 胜场 → 相互胜负排名；4 人为冠军 / 亚军 / 季军 / 第四名',
         '新增「多人排行」数据记录页：历届赛事名次、每场对阵结果、用时与时间保存在本机（最多 30 届），并新增「名人堂总榜」按名字累计夺冠、前二、参赛届数与胜率',
         '新增可选「对局计时」（设置页开启）：5 / 10 / 15 分钟包干，轮到谁走棋谁倒计时，超时判负；多人赛每场记录用时，残局挑战不计时',
+        '走子提示默认不限次数：开局前可在「开局设置 / 设置页」的「提示次数」选择 不限（默认）/ 3 次 / 5 次 / 10 次，对局中按所选次数提示并在按钮上显示剩余次数',
         '多人对局也计入最近对局存档与多人场次；首页/设置页新增多人排行入口与多人场次统计'
       ]
     },
@@ -535,9 +542,12 @@ var UI = (function () {
     return rows;
   }
 
+  function hintUnlimited(G) {
+    return !G || G.hintLeft === undefined || G.hintLeft === null || G.hintLeft < 0;
+  }
   function hintDisabled(G) {
     if (!G || G.over || thinking) return true;
-    if (!(G.hintLeft > 0)) return true;
+    if (!hintUnlimited(G) && !(G.hintLeft > 0)) return true;
     if (G.mode === 'ai' && G.turn !== G.humanSide) return true;
     return false;
   }
@@ -659,7 +669,8 @@ var UI = (function () {
     for (var i = 0; i < G.history.length; i++) if (G.history[i].side === G.humanSide) hasHumanMove = true;
     var canUndo = !G.over && G.history.length > 0 && (isLocal || hasHumanMove);
     var hintLeft = G.hintLeft || 0;
-    var hintBtn = '<button class="btn" data-act="hint"' + (hintDisabled(G) ? ' disabled' : '') + '>提示（' + hintLeft + '）</button>';
+    var hintUnlimitedNow = hintUnlimited(G);
+    var hintBtn = '<button class="btn" data-act="hint"' + (hintDisabled(G) ? ' disabled' : '') + '>提示（' + (hintUnlimitedNow ? '不限' : hintLeft) + '）</button>';
     var clockHTML = '';
     if (App.S.clockOn && !isPuzz) {
       var ck = clockEnsure();
@@ -688,7 +699,7 @@ var UI = (function () {
         '<div>关卡：<b>' + G.puzzle.name + '</b> · ' + G.puzzle.level + '</div>' +
         '<div>目标：<b>红先，将死黑将</b>（参考 ' + G.puzzle.par + ' 步杀）</div>' +
         '<div>行棋：<b>' + sideName(G.turn) + '</b> · 已走 <b>' + G.history.length + '</b> 手</div>' +
-        '<div>提示剩余：<b>' + hintLeft + '</b> 次</div>' +
+        '<div>提示：<b>' + (hintUnlimitedNow ? '不限次数' : '剩余 ' + hintLeft + ' 次') + '</b></div>' +
         '<div class="mt">' + G.puzzle.desc + '</div>' +
         '</div>';
     } else if (isMulti && mm) {
@@ -708,7 +719,8 @@ var UI = (function () {
         '<div>执子：<b>' + (isPvp ? '红黑各一人' : SIDE_NAMES[G.humanSide] + '（你）') + '</b></div>' +
         '<div>行棋：<b>' + sideName(G.turn) + '</b> · 已走 <b>' + G.history.length + '</b> 手</div>' +
         '<div class="mt">提示：先点己方棋子，再点目标交叉点；被将军时必须应将。' +
-        '点「提示」可看 AI 推荐着法（每局 3 次）。人机模式悔棋会撤回两手回到你手上。</div>' +
+        '点「提示」可看 AI 推荐着法（' + (hintUnlimitedNow ? '本局不限次数' : '本局剩余 ' + hintLeft + ' 次') +
+        '，可在开局设置里调整）。人机模式悔棋会撤回两手回到你手上。</div>' +
         '</div>';
     }
 
@@ -972,7 +984,8 @@ var UI = (function () {
     stopTimers();
     Engine.newGame({
       mode: 'ai', difficulty: 'hard', humanSide: 'r',
-      puzzle: p, board: rowsToBoard(p.rows), turn: 'r'
+      puzzle: p, board: rowsToBoard(p.rows), turn: 'r',
+      hintLimit: Number(App.S.hintLimit) || 0
     });
     if (currentView() !== 'game') nav('game'); else render();
   }
@@ -1129,7 +1142,10 @@ var UI = (function () {
     if (!m || m.red === null || m.red === undefined || m.black === null || m.black === undefined) return;
     if (swapColors) { var t = m.red; m.red = m.black; m.black = t; }
     m.startAt = Date.now();
-    Engine.newGame({ mode: 'multi', difficulty: 'normal', humanSide: null });
+    Engine.newGame({
+      mode: 'multi', difficulty: 'normal', humanSide: null,
+      hintLimit: Number(App.S.hintLimit) || 0
+    });
     sel = null; selTargets = [];
     hintMove = null; replay = null;
     stopTimers();
@@ -1839,11 +1855,12 @@ var UI = (function () {
     var ok = false;
     for (var i = 0; i < lms.length; i++) if (lms[i].from === mv.from && lms[i].to === mv.to) { ok = true; break; }
     if (!ok) { toast('暂时找不到推荐着法'); return; }
-    G.hintLeft = Math.max(0, (G.hintLeft || 0) - 1);
+    var hintUnlimitedNow = hintUnlimited(G);
+    if (!hintUnlimitedNow) G.hintLeft = Math.max(0, G.hintLeft - 1);
     hintMove = { from: mv.from, to: mv.to };
     var note = Engine.notation(G, mv.from, mv.to);
     beep(760, 0.06, 'triangle', 0.04);
-    toast('推荐：' + note + '（剩余 ' + G.hintLeft + ' 次）');
+    toast('推荐：' + note + (hintUnlimitedNow ? '（不限次数）' : '（剩余 ' + G.hintLeft + ' 次）'));
     render();
   }
 
@@ -2016,7 +2033,8 @@ var UI = (function () {
     if (side === 'random') side = Math.random() < 0.5 ? 'r' : 'b';
     Engine.newGame({
       mode: S.mode, difficulty: S.difficulty,
-      humanSide: S.mode === 'pvp' ? null : side
+      humanSide: S.mode === 'pvp' ? null : side,
+      hintLimit: Number(S.hintLimit) || 0
     });
     sel = null; selTargets = [];
     hintMove = null; replay = null;
@@ -2158,6 +2176,9 @@ var UI = (function () {
       else if (segKey === 'clockMin') {
         segVal = Number(segVal);
         if ([5, 10, 15].indexOf(segVal) < 0) segVal = 10;
+      } else if (segKey === 'hintLimit') {
+        segVal = Number(segVal);
+        if ([0, 3, 5, 10].indexOf(segVal) < 0) segVal = 0;
       }
       App.S[segKey] = segVal;
       App.saveSet();
