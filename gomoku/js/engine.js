@@ -4,7 +4,7 @@ var Engine = (function () {
 
   var N = 15;
   var DIRS = [[1, 0], [0, 1], [1, 1], [1, -1]];
-  var HINT_TOTAL = 3;                                   /* 每局提示次数 */
+  var HINT_TOTAL = -1;                                  /* 每局提示次数：默认 -1 = 无限制 */
   var HANDICAP_PTS = {                                  /* 让子预置点（黑子）：天元 + 对角星位 */
     2: [{ x: 7, y: 7 }, { x: 3, y: 3 }],
     3: [{ x: 7, y: 7 }, { x: 3, y: 3 }, { x: 11, y: 11 }]
@@ -61,12 +61,15 @@ var Engine = (function () {
     var pz = (mode === 'ai' && cfg.puzzle && Array.isArray(cfg.puzzle.stones)) ? cfg.puzzle : null;
     var hc = (!pz && mode === 'ai' && (cfg.handicap === 2 || cfg.handicap === 3)) ? cfg.handicap : 0;
     var pc = mode === 'ai' ? ((hc || pz) ? 1 : resolveColor(cfg.playerColor)) : 0;
+    /* 提示次数：默认不限制（-1）；可在开局前选 0 / 3 / 5 / 10 等有限次数 */
+    var hl = (typeof cfg.hintLimit === 'number' && !isNaN(cfg.hintLimit) && cfg.hintLimit >= 0) ? Math.floor(cfg.hintLimit) : HINT_TOTAL;
     G = {
       cfg: {
         mode: mode, difficulty: diff,
         playerColor: mode === 'ai' ? pc : 0,
         handicap: hc,
-        puzzle: pz
+        puzzle: pz,
+        hintLimit: hl
       },
       mode: mode,
       difficulty: diff,
@@ -85,7 +88,7 @@ var Engine = (function () {
       timeoutBy: 0,              /* 超时判负方 */
       recorded: false,           /* 战绩是否已记（防重复） */
       historySaved: false,       /* 棋谱是否已存（防重复） */
-      hintLeft: HINT_TOTAL,      /* 剩余提示次数 */
+      hintLeft: hl,              /* 剩余提示次数；-1 = 无限制 */
       handicap: hc,              /* 0 / 2 / 3 */
       puzzle: pz ? { id: pz.id, name: pz.name } : null
     };
