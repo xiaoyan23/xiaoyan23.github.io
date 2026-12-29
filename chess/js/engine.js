@@ -364,17 +364,20 @@ var Engine = (function () {
     var mode = cfg.mode === 'pvp' ? 'pvp' : 'ai';
     var difficulty = ['easy', 'normal', 'hard'].indexOf(cfg.difficulty) >= 0 ? cfg.difficulty : 'normal';
     if (mode === 'pvp') humanSide = null;   /* 双人热座：双方都是人 */
+    var board = Array.isArray(cfg.board) ? cfg.board.slice() : INITIAL.slice();
+    var turn = cfg.turn === 'b' ? 'b' : 'r';
+    var puzzle = cfg.puzzle || null;
 
     G = {
-      board: INITIAL.slice(),
-      kings: findKings(INITIAL),
-      turn: 'r',
+      board: board,
+      kings: findKings(board),
+      turn: turn,
       over: false, winner: null, reason: null,
       history: [], positions: [], lastMove: null, noCapture: 0,
-      started: true, recorded: false,
+      started: true, recorded: false, hintLeft: 3, puzzle: puzzle,
       /* 顶层与 cfg 双份暴露，UI 直接读取 */
       mode: mode, humanSide: humanSide, difficulty: difficulty,
-      cfg: { mode: mode, difficulty: difficulty, humanSide: humanSide }
+      cfg: { mode: mode, difficulty: difficulty, humanSide: humanSide, board: board.slice(), turn: turn, puzzle: puzzle }
     };
     G.positions.push(hashPos(G));
     return G;
@@ -514,6 +517,33 @@ var Engine = (function () {
     return !kingAttacked(pos, side) && legalMoves(pos, side).length === 0;
   }
 
+  /* 棋谱回放：从初始局面重演 moves 的前 step 手，返回独立的局面对象（不影响当前对局 G） */
+  function replayAt(moves, step) {
+    moves = moves || [];
+    var n = Math.max(0, Math.min(step === undefined ? moves.length : step, moves.length));
+    var b = INITIAL.slice();
+    var pos = {
+      board: b, kings: findKings(b), turn: 'r',
+      history: [], positions: [], lastMove: null, noCapture: 0,
+      over: false, winner: null, reason: null
+    };
+    for (var i = 0; i < n; i++) {
+      var h = moves[i];
+      var from = (h.f !== undefined) ? h.f : h.from;
+      var to = (h.t !== undefined) ? h.t : h.to;
+      var side = pos.turn;
+      var piece = pos.board[from], cap = pos.board[to];
+      var note = notation(pos, from, to);
+      var noCapBefore = pos.noCapture;
+      make(pos, { from: from, to: to });
+      pos.turn = enemy(side);
+      pos.history.push({ from: from, to: to, side: side, piece: piece, captured: cap, notation: note, noCaptureBefore: noCapBefore });
+      pos.lastMove = { from: from, to: to };
+      pos.noCapture = (cap || typeOf(piece) === 'p') ? 0 : (noCapBefore + 1);
+    }
+    return pos;
+  }
+
   return {
     COLS: COLS, ROWS: ROWS, INITIAL: INITIAL, LABELS: LABELS,
     idx: idx, rowOf: rowOf, colOf: colOf, sideOf: sideOf, enemy: enemy, typeOf: typeOf,
@@ -522,6 +552,6 @@ var Engine = (function () {
     make: make, unmake: unmake, kingAttacked: kingAttacked,
     move: move, undo: undo, resign: resign, declareDraw: declareDraw,
     isCheck: isCheck, isCheckmate: isCheckmate, isStalemate: isStalemate,
-    notation: notation, hashPos: hashPos
+    notation: notation, hashPos: hashPos, replayAt: replayAt
   };
 })();
