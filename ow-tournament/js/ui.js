@@ -1203,7 +1203,13 @@ var UI = (function () {
   /* ================= 赛事列表 ================= */
   /* ================= 关于 / 更新日志 ================= */
   var CHANGELOG = [
-    { v: 'Beta V1.1.5.17', date: '2026-12-30', cur: true, items: [
+    { v: 'Beta V1.1.6.19', date: '2026-12-30', cur: true, items: [
+      '「擂台连胜赛」更名「擂台赛」，并新增「精确排名」开关与「前2/前3/前4/前6/全部名次」下拉：沿用同一套夺冠条件与全程累计战绩，冠军锁定后由未锁定队伍中战绩最高者接任擂主继续挑战，谁先达标即锁定下一名次；已锁定名次完全固定，不再随后续变化',
+      '擂台赛全新界面：顶部固定擂主卡（战绩 + 进度条 + 距下一名次/夺冠还差多少胜、连胜等）、左侧竖向对战轨迹（擂主更替 👑 标记、原录分按钮照常可用）、右侧实时战绩榜与挑战队列；开启累计败场淘汰后，已淘汰队伍锁定榜单末尾、越早淘汰排越后；实时榜同步渲染晋级线/晋级绿/淘汰红',
+      '顶栏与设置弹窗改为柔光玻璃样式（半透明 + 模糊，随主题/背景预设自适应，文字保持高对比可读）',
+      '擂台赛多阶段链路复查与加固：第一阶段→擂台赛→第三阶段（前三晋级）来源、名次、预览、导出导入全部同源一致；补齐擂台赛 What-if 模拟/蒙特卡洛的渐进补场、实时战绩榜晋级线着色、perGroup 来源防御提示'
+    ] },
+    { v: 'Beta V1.1.5.17', date: '2026-12-30', items: [
       '新增「擂台赛」（♛）：1 号种子坐擂、2..N 按种子排队挑战，胜者坐擂/连任、败者回队尾，禁平局；草稿设置提供 7 个可任意勾选的夺冠条件（先达 N 胜 / 先达 N 连胜 / 击败所有挑战者 / 击败 N 支不同队伍 / 连续守擂 N 场 / 领先第二名 N 胜 / 累计盘分达 N）与 ↑↓ 自定义判定顺序，同时满足时按用户排序取第一条；可选累计 N 败直接淘汰；名次 = 冠军第 1，其余按胜场→大分→小分→种子；赛程预览、对阵图、分享导出、导入校验全接入',
       '全局设置新增「自定义主题色 / 自定义背景色」取色器（自动派生按钮/高光与深色面板配色，一键恢复预设），赛事页新增「🎨 配色」支持单赛事独立配色（随赛事 JSON 导出/导入，打开其它赛事自动切回）；PNG 分享导出同步当前自定义变量',
       '首页新增整库备份提醒：从未导出或距上次整库导出超过 7 天时显示可忽略横幅，含「立即导出整库」与「稍后再说」，导出时间存独立本机键不影响赛事数据',
@@ -2139,7 +2145,7 @@ var UI = (function () {
       '<a class="about-link" href="https://b23.tv/B35VmGK" target="_blank" rel="noopener">【小严23的个人空间-哔哩哔哩】 https://b23.tv/B35VmGK</a>' +
       '</section>' +
       '<section class="panel">' +
-      '<h2>更新日志 <span class="dim">当前版本 Beta V1.1.5.17（Beta 公测阶段）</span></h2>' +
+      '<h2>更新日志 <span class="dim">当前版本 Beta V1.1.6.19（Beta 公测阶段）</span></h2>' +
       '<div class="log">' + log + '</div>' +
       '</section>' +
       '</main>';
@@ -4291,7 +4297,7 @@ var UI = (function () {
   /* 🎲 模拟结果：克隆终局的赛程/榜单（复用回看管线），带重掷与关闭 */
   function simResultPanel(t, st) {
     var s = simData.st;
-    var isElim = st.type === 'single' || st.type === 'double' || st.type === 'triple' || st.type === 'quad';
+    var isElim = st.type === 'single' || st.type === 'double' || st.type === 'triple' || st.type === 'quad' || st.type === 'ladder' || st.type === 'king';
     var qNames = (simData.qual || []).map(function (tid) {
       var tm = findTeam(t, tid); return tm ? tm.name : '—';
     });
@@ -7342,13 +7348,21 @@ var UI = (function () {
             '<i>' + (i + 1) + '</i>' + esc(nameOf(tid)) + (i === 0 ? ' <em>下一位</em>' : '') + '</span>';
         }).join('')
       : '<span class="dim">队列已空（名次全部锁定或进入收尾）</span>';
+    var qi = null;
+    try { qi = qualInfo(t, st); } catch (e) { qi = null; }
+    var cutN = (qi && qi.cut && qi.cut.mode === 'topN') ? (parseInt(qi.cut.n, 10) || 0) : 0;
     var board = prog.rows.map(function (r) {
       var medal = ['🥇', '🥈', '🥉'][r.rank - 1] || '';
-      var tag = r.locked ? '<span class="badge ok">' + esc(r.locked === 'lastAlive' ? '末席' : '已定 ' + r.locked) + '</span>'
-        : !r.alive ? '<span class="badge run">已淘汰</span>' : '';
-      var pTxt = r.locked ? '已锁定' : (r.need || []).filter(function (x) { return x.left > 0; })
-        .slice(0, 2).map(function (x) { return '差 ' + x.left + x.label; }).join(' · ') || '已达标';
-      return '<tr' + (r.tid === throne ? ' class="king-row-throne"' : '') + '>' +
+      var tag = r.locked ? '<span class="badge ok">' + esc(r.locked === 'lastAlive' ? '末席' : '已定第' + r.rank + '名') + '</span>'
+        : !r.alive ? '<span class="badge run">第 ' + r.elimSeq + ' 位淘汰</span>' : '';
+      var pTxt = r.locked ? '名次已锁定' : !r.alive ? '已出局 · 锁定末尾'
+        : (r.need || []).filter(function (x) { return x.left > 0; })
+          .slice(0, 2).map(function (x) { return '差 ' + x.left + x.label; }).join(' · ') || '已达标';
+      var cls = [];
+      if (r.tid === throne) cls.push('king-row-throne');
+      if (cutN > 0) cls.push(r.rank <= cutN ? 'ql-qual' : 'ql-out');
+      if (cutN > 0 && r.rank === cutN) cls.push('cut-qual');
+      return '<tr' + (cls.length ? ' class="' + cls.join(' ') + '"' : '') + '>' +
         '<td>' + medal + (medal ? '' : (r.rank)) + '</td>' +
         '<td class="l">' + esc(nameOf(r.tid)) + (r.tid === throne ? ' 👑' : '') + ' ' + tag + '</td>' +
         '<td>' + r.wins + '</td><td>' + r.losses + '</td><td>' + r.streak + '</td>' +
@@ -7359,7 +7373,8 @@ var UI = (function () {
       '<div class="king-cols">' +
       '<section class="king-left"><h3>⚔ 对战轨迹 <span class="dim">共 ' + ms.length + ' 场 · 擂主恒在顶部</span></h3>' +
       '<div class="king-trail">' + (trail || '<p class="hint">尚未开赛</p>') + '</div></section>' +
-      '<section class="king-right"><h3>📋 实时战绩榜 <span class="dim">胜场 → 大分 → 小分</span></h3>' +
+      '<section class="king-right"><h3>📋 实时战绩榜 <span class="dim">' +
+      (cutN > 0 ? '前 ' + cutN + ' 名晋级 · ' : '') + '胜场 → 大分 → 小分 · 淘汰锁末尾</span></h3>' +
       '<table class="stand king-board"><thead><tr><th>名次</th><th>队伍</th><th>胜</th><th>负</th><th>连胜</th><th>盘分</th><th>进度</th></tr></thead>' +
       '<tbody>' + board + '</tbody></table>' +
       '<h3 style="margin-top:14px">🎯 挑战队列 <span class="dim">败者回队尾</span></h3>' +
