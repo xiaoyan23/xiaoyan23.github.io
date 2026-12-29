@@ -326,9 +326,10 @@ var UI = (function () {
     var isPvp = S.mode === 'pvp';
     var isMulti = S.mode === 'multi';
     var isAi = S.mode === 'ai';
-    var mSize = Number(S.multiSize) === 4 ? 4 : 3;
+    var mSize = multiSizeNow();
+    var mIsElim = (mSize === 4 || mSize === 6);
 
-    return topbar('五子棋', '小严23 · 人机 / 双人 / 多人 · V0.2.6',
+    return topbar('五子棋', '小严23 · 人机 / 双人 / 多人 · V0.2.8',
       '<button class="btn ghost" data-nav="settings">⚙ 设置</button>' +
       '<button class="btn ghost" data-nav="about">ⓘ 关于</button>', false) +
       '<div class="wrap narrow">' +
@@ -435,7 +436,17 @@ var UI = (function () {
   /* ---------------- 关于页 ---------------- */
   var CHANGELOG = [
     {
-      v: 'V0.2.6', date: '2026-12-30', cur: true, items: [
+      v: 'V0.2.8', date: '2026-12-30', cur: true, items: [
+        '「💡 提示」改为默认无使用限制：对局中可反复使用、不扣次数；开赛前（首页开局设置 / 设置页默认参数 / 多人报名页）可选提示次数：无限制（默认）/ 3 次 / 5 次 / 10 次，用完按钮置灰',
+        '多人对战新增「6 人 · 轮空淘汰」：报名时填好 6 位玩家名字后，可自定义点选 2 支轮空队，其余 4 支队伍随机抽签两两打首轮',
+        '6 人赛程：首轮 2 位胜者随机分别对阵 2 支轮空队打半决赛 → 半决赛 2 位胜者进决赛（决赛可选一场定胜负 / 三局两胜，每局交换黑白）；淘汰赛和棋换色加赛',
+        '6 人赛可选「季军战」（半决赛负者决第 3 / 4 名）与「5~6 名战」（首轮负者决第 5 / 6 名），开关在报名页选择；关闭时对应名次并列（并列第 3 / 并列第 5），排行榜与名人堂同步支持',
+        '6 人赛排行榜完整记录冠军、亚军、季军、第四名、第五名、第六名（或并列名次），历届记录与名人堂总榜同样累计每位玩家数据',
+        '版本号更新为 V0.2.8'
+      ]
+    },
+    {
+      v: 'V0.2.6', date: '2026-12-30', items: [
         '新增「多人对战」模式（独立于人机 / 双人）：可选 3 人轮流对战或 4 人随机淘汰赛，开局先为每位玩家填写名字（不可重名）',
         '3 人轮流对战：第 1 场 1 打 2 → 第 2 场 2 打 3 → 第 3 场 1 打 3，每人各执黑先手一次；胜 2 分 / 和 1 分 / 负 0 分，同分看胜场与相互胜负，排出 1–3 名',
         '4 人随机淘汰赛：抽签两两半决赛 → 半决赛负者打季军赛 → 胜者打决赛，完整排出冠军 / 亚军 / 季军 / 第四名；淘汰赛和棋换色加赛，决赛可选「一场定胜负 / 三局两胜」（每局交换黑白）',
@@ -504,14 +515,14 @@ var UI = (function () {
       '可以单机挑战三档 AI，也可以和身边的朋友同屏双人对弈，或 3 / 4 人轮流、淘汰对战。' +
       '纯本地运行、不联网、数据只存浏览器——不上传任何数据。</p>' +
       '<div class="row wrap mt" style="gap:16px">' +
-      '<span class="hint">版本 <b class="gold-t">V0.2.6</b></span>' +
+      '<span class="hint">版本 <b class="gold-t">V0.2.8</b></span>' +
       '<span class="hint">作者 ID：<b class="about-id">小严23</b></span>' +
       '<span class="hint">类型：单机 / 同屏双人 / 多人对战 · 纯本地存档</span>' +
       '</div></section>' +
       '<section class="panel"><h2>联系我</h2>' +
       '<a class="about-link" href="https://b23.tv/B35VmGK" target="_blank" rel="noopener">【小严23的个人空间-哔哩哔哩】 https://b23.tv/B35VmGK</a>' +
       '</section>' +
-      '<section class="panel"><h2>更新日志 <span class="dim">当前版本 V0.2.6（0.x 为公测阶段）</span></h2>' +
+      '<section class="panel"><h2>更新日志 <span class="dim">当前版本 V0.2.8（0.x 为公测阶段）</span></h2>' +
       '<div class="log">' + log + '</div></section>' +
       '<footer class="foot"><a class="foot-link" href="#/">← 回到开始菜单</a>' +
       ' · <a class="foot-link" href="../games/">← 返回小游戏列表</a></footer>' +
@@ -2131,6 +2142,19 @@ var UI = (function () {
     switch (act) {
       case 'start-game': startGame(); break;
       case 'multi-start': startMultiFromLobby(); break;
+      case 'lobby-bye': {
+        var bi = Number(actEl.getAttribute('data-idx'));
+        if (!(bi >= 0 && bi < 6)) break;
+        var curByes = lobbyByeList(6);
+        var at = curByes.indexOf(bi);
+        if (at >= 0) curByes.splice(at, 1);
+        else if (curByes.length >= 2) { toast('只能选择 2 支轮空队，请先取消已选的一支'); break; }
+        else curByes.push(bi);
+        lobbyByes = curByes;
+        beep(600, 0.05, 'square', 0.03);
+        render();
+        break;
+      }
       case 'clear-multi':
         showModal('清空多人排行记录', '<p class="muted">确定清空全部历届多人对战排行榜记录吗？名人堂总榜也会一起清空，此操作不可恢复。</p>', [
           { label: '清空', cls: 'danger', fn: function () { App.clearMultiRecords(); multiRankTab = 'hall'; toast('多人排行记录已清空'); render(); } },
