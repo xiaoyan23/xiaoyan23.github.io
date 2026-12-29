@@ -8,6 +8,7 @@ var UI = (function () {
   var oddsTab = 'holdem';
   var lastBoardN = 0;
   var allinAt = 0;
+  var lastPot = 0, lastBets = {};
   var autoTimer = null;
   var modalOkFn = null, modalCancelFn = null;
 
@@ -87,7 +88,29 @@ var UI = (function () {
   }
   function nav(h) { location.hash = h; }
 
+  var THEMES = [
+    { id: 'classic', name: '经典金绿', dots: ['#d9ab4e', '#11613e', '#6ea6d8', '#a48cc4'] },
+    { id: 'ocean', name: '雾蓝深海', dots: ['#7ba9d9', '#1c536b', '#67b6ad', '#9a9fd4'] },
+    { id: 'plum', name: '暮紫酒红', dots: ['#c08fc4', '#4c2d52', '#d47a8b', '#8fa7d4'] },
+    { id: 'sand', name: '陶土橄榄', dots: ['#d2a066', '#3b5938', '#7ba7b8', '#b298b8'] }
+  ];
+  function applyTheme() {
+    var t = App && App.S && App.S.theme;
+    if (['classic', 'ocean', 'plum', 'sand'].indexOf(t) < 0) t = 'classic';
+    if (document.body.getAttribute('data-theme') !== t) document.body.setAttribute('data-theme', t);
+  }
+  function themeGrid(cur) {
+    return '<div class="theme-grid">' + THEMES.map(function (t) {
+      return '<button class="theme-btn' + (cur === t.id ? ' on' : '') +
+        '" data-seg="theme" data-val="' + t.id + '"><span>' + t.name + '</span>' +
+        '<span class="theme-dots">' + t.dots.map(function (c) {
+          return '<i style="background:' + c + '"></i>';
+        }).join('') + '</span></button>';
+    }).join('') + '</div>';
+  }
+
   function render() {
+    applyTheme();
     if (!app) app = $('app');
     var v = currentView();
     if (v === 'game') {
@@ -108,6 +131,7 @@ var UI = (function () {
       if (ll) ll.scrollTop = ll.scrollHeight;
       updateEquity(true);
       var G = Engine.state();
+      if (G) animatePotAndBets(G);
       lastBoardN = G ? G.board.length : 0;
       if (!G) return;
       if (G.phase === 'handover') {
@@ -162,7 +186,7 @@ var UI = (function () {
 
     var sngNote = S.mode === 'cash' ? '仅锦标赛 / Sit & Go 生效' : '本赛制生效';
 
-    return topbar('德州扑克', '小严23 · 单机 AI 对战 · V0.2',
+    return topbar('德州扑克', '小严23 · 单机 AI 对战 · V0.2.5',
       '<button class="btn ghost" data-nav="odds">🂠 牌型概率</button>' +
       '<button class="btn ghost" data-nav="settings">⚙ 设置</button>' +
       '<button class="btn ghost" data-nav="about">ⓘ 关于</button>', false) +
@@ -286,7 +310,15 @@ var UI = (function () {
   /* ---------------- 关于页 ---------------- */
   var CHANGELOG = [
     {
-      v: 'V0.2', date: '2026-12-07', cur: true, items: [
+      v: 'V0.2.5', date: '2026-12-29', cur: true, items: [
+        'UI 多主题：4 套低饱和配色（经典金绿 / 雾蓝深海 / 暮紫酒红 / 陶土橄榄），设置页即时切换并本地保存',
+        '手牌复盘：每手结算可查看完整行动时间线、各街底池变化与全员底牌',
+        'AI 性格化：对手随机分配紧凶 / 松凶 / 跟注站 / 诈唬党风格，座位徽章提示并影响跟注与诈唬策略',
+        '牌桌反馈：分级行动音效、底池数字滚动、下注弹出与全下动效提示'
+      ]
+    },
+    {
+      v: 'V0.2', date: '2026-12-07', items: [
         '修复：翻牌后的下注轮被跳过、直接发完转牌/河牌的问题（街道切换定时器竞态），现在翻牌/转牌/河牌每条街都有完整下注轮',
         '新增玩法「奥马哈」：4 张底牌、必须用恰好 2 张 + 3 张公共牌；牌型概率页新增奥马哈实测数据（500 万手蒙特卡洛）',
         '设置新增「牌型概率调节」：每个牌型的目标占比可直接修改并影响你实际发到的牌（默认关闭 = 真实概率）',
@@ -324,14 +356,14 @@ var UI = (function () {
       '<p class="muted">一个纯本地运行的单机德州扑克网页：小时候玩过的那种，长大后自己做一个过瘾。' +
       '所有对手都是本地 AI，不联网、不上传、不涉及任何真实货币——欢乐豆只是游戏道具。</p>' +
       '<div class="row wrap mt" style="gap:16px">' +
-      '<span class="hint">版本 <b class="gold-t">V0.2</b></span>' +
+      '<span class="hint">版本 <b class="gold-t">V0.2.5</b></span>' +
       '<span class="hint">作者 ID：<b class="about-id">小严23</b></span>' +
       '<span class="hint">类型：单机 · 纯本地存档</span>' +
       '</div></section>' +
       '<section class="panel"><h2>联系我</h2>' +
       '<a class="about-link" href="https://b23.tv/B35VmGK" target="_blank" rel="noopener">【小严23的个人空间-哔哩哔哩】 https://b23.tv/B35VmGK</a>' +
       '</section>' +
-      '<section class="panel"><h2>更新日志 <span class="dim">当前版本 V0.2（0.x 为公测阶段）</span></h2>' +
+      '<section class="panel"><h2>更新日志 <span class="dim">当前版本 V0.2.5（0.x 为公测阶段）</span></h2>' +
       '<div class="log">' + log + '</div></section>' +
       '<footer class="foot"><a class="foot-link" href="#/">← 回到开始菜单</a></footer>' +
       '</div>';
@@ -342,6 +374,10 @@ var UI = (function () {
     var S = App.S, st = App.stats;
     return topbar('设置', '所有选项即时保存到本机', '', true) +
       '<div class="wrap narrow">' +
+
+      '<section class="panel"><h2>主题配色 <span class="dim">（即时生效，自动保存）</span></h2>' +
+      themeGrid(S.theme) +
+      '<p class="hint mt">低饱和多色搭配；切换主题不影响牌局与本地存档。</p></section>' +
 
       '<section class="panel"><h2>开局默认参数 <span class="dim">（开始菜单同款，改这里也一样）</span></h2>' +
       '<div class="form-grid">' +
@@ -448,6 +484,7 @@ var UI = (function () {
     if (p.isHero) cls.push('hero');
     if (p.folded && !p.out) cls.push('folded');
     if (p.out) cls.push('out');
+    if (p.allIn) cls.push('allin');
     if (G.phase === 'betting' && G.toAct === p.id) cls.push('turn');
 
     var showFace = p.isHero || App.S.peek ||
@@ -465,8 +502,11 @@ var UI = (function () {
       (p.place ? '第 ' + p.place + ' 名' : '已离桌') + '</span>';
     else tag = '<span class="sname">' + esc(p.name) + '</span>' +
       '<span class="schips">' + fmt(p.chips) + '</span>';
+    if (!p.isHero && p.style && !p.out) {
+      tag = '<span class="sstyle ' + p.style.id + '" title="' + esc(p.style.desc) + '">' + p.style.name + '</span>' + tag;
+    }
 
-    return '<div class="' + cls.join(' ') + '" style="left:' + pos.x.toFixed(2) + '%;top:' + pos.y.toFixed(2) + '%">' +
+    return '<div class="' + cls.join(' ') + '" data-pid="' + p.id + '" style="left:' + pos.x.toFixed(2) + '%;top:' + pos.y.toFixed(2) + '%">' +
       '<div class="seat-cards">' + cards + '</div>' +
       '<div class="seat-tag">' + tag + '</div>' +
       (p.committed > 0 ? '<div class="sbet">' + fmt(p.committed) + '</div>' : '') +
@@ -505,7 +545,7 @@ var UI = (function () {
 
     var center = '<div class="center-cards">' +
       '<div class="board">' + board + '</div>' +
-      '<div class="pot-line"><span class="pot-chip">底池 ' + fmt(pot) + '</span>' +
+      '<div class="pot-line"><span class="pot-chip">底池 <span id="potVal">' + fmt(pot) + '</span></span>' +
       '<span class="street-tag">' + streetTag + '</span></div>' +
       '<div class="equity-line" id="eqLine"></div>' +
       '</div>';
@@ -647,9 +687,54 @@ var UI = (function () {
     else if (e.type === 'runout') scheduleRunout();
     else if (e.type === 'street') { beep(700, 0.07, 'triangle', 0.03); updateEquity(true); }
     else if (e.type === 'hand-start') { beep(880, 0.06, 'square', 0.02); }
+    else if (e.type === 'action') { playActionSound(e.data); }
     else if (e.type === 'level') { toast('⬆ 升盲！'); beep(980, 0.14, 'square', 0.04); }
     else if (e.type === 'hand-result') { App.onHandResult(e.G); showHandResult(); }
     else if (e.type === 'game-over') handleGameOver(e.G.summary);
+  }
+
+  function playActionSound(a) {
+    if (!a) return;
+    if (a.type === 'fold') beep(220, 0.09, 'sawtooth', 0.03);
+    else if (a.type === 'check') beep(360, 0.05, 'sine', 0.025);
+    else if (a.type === 'call') beep(440, 0.08, 'triangle', 0.035);
+    else if (a.type === 'raise') {
+      beep(620, 0.07, 'square', 0.03);
+      setTimeout(function () { beep(780, 0.06, 'triangle', 0.025); }, 55);
+    }
+    if (a.allIn) { toast('🔥 ' + a.name + ' 全下！'); beep(520, 0.12, 'sawtooth', 0.035); }
+  }
+
+  function animatePotAndBets(G) {
+    var pot = Engine.totalPot();
+    var chip = document.querySelector('.pot-chip');
+    var pv = $('potVal');
+    if (pv) {
+      if (lastPot === pot || typeof requestAnimationFrame !== 'function') pv.textContent = fmt(pot);
+      else {
+        var from = lastPot, to = pot, t0 = performance.now(), dur = 280;
+        (function step(now) {
+          if (!pv.isConnected) return;
+          var k = Math.min(1, (now - t0) / dur);
+          pv.textContent = fmt(Math.round(from + (to - from) * (1 - Math.pow(1 - k, 3))));
+          if (k < 1) requestAnimationFrame(step);
+        })(t0);
+      }
+    }
+    if (chip && lastPot > 0 && pot > lastPot) {
+      chip.classList.remove('bump'); void chip.offsetWidth; chip.classList.add('bump');
+    }
+    lastPot = pot;
+    G.players.forEach(function (p) {
+      var seatEl = document.querySelector('.seat[data-pid="' + p.id + '"]');
+      if (!seatEl) return;
+      var betEl = seatEl.querySelector('.sbet');
+      if (betEl && p.committed > (lastBets[p.id] || 0)) {
+        betEl.classList.remove('bet-pop'); void betEl.offsetWidth; betEl.classList.add('bet-pop');
+      }
+      seatEl.classList.toggle('allin', !!p.allIn);
+      lastBets[p.id] = p.committed;
+    });
   }
 
   function ensureTurn() {
@@ -716,9 +801,45 @@ var UI = (function () {
     });
 
     showModal('第 ' + R.handNo + ' 手 · 底池 ' + fmt(R.pot), body, [
+      { label: '复盘', cls: 'ghost', fn: function () { showHandReplay(G); } },
       { label: '继续 ▶', cls: 'primary', fn: function () { clearAuto(); Engine.nextHand(); } }
     ]);
     armAutoNext();
+  }
+
+  /* ---------------- 手牌复盘 ---------------- */
+  function showHandReplay(G) {
+    var R = G && G.result;
+    if (!R || !R.replay) return;
+    var rp = R.replay;
+    var html = '<div class="replay-wrap">';
+    if (rp.holes && rp.holes.length) {
+      html += '<div class="replay-holes"><div class="hint">本手底牌</div>' +
+        rp.holes.map(function (h) {
+          return '<div class="replay-hole' + (h.folded ? ' folded' : '') + '">' +
+            '<span class="rh-name">' + esc(h.name) +
+            (h.style ? ' <i class="rh-style">' + esc(h.style) + '</i>' : '') + '</span>' +
+            (h.hole && h.hole.length
+              ? '<span class="rh-cards">' + h.hole.map(function (c) { return cardHTML(c, 'small'); }).join('') + '</span>'
+              : '<span class="dim">—</span>') + '</div>';
+        }).join('') + '</div>';
+    }
+    html += '<div class="replay-list">';
+    var curStreet = '';
+    (rp.timeline || []).forEach(function (a) {
+      if (a.boardEvent) { html += '<div class="replay-street">' + esc(a.act) + '</div>'; return; }
+      var stName = Engine.STREET_NAMES[a.street] || '';
+      if (stName !== curStreet) { curStreet = stName; html += '<div class="replay-street">' + stName + '</div>'; }
+      html += '<div class="replay-act' + (a.pid === 0 ? ' hero' : '') + '">' +
+        '<span class="ra-n">' + esc(a.name) + '</span>' +
+        '<span class="ra-a">' + esc(a.act) + '</span>' +
+        '<span class="ra-p">池 ' + fmt(a.pot) + '</span></div>';
+    });
+    html += '</div></div>';
+    showModal('第 ' + R.handNo + ' 手 · 行动复盘', html, [
+      { label: '返回结算', cls: 'primary', fn: showHandResult },
+      { label: '继续 ▶', cls: 'good', fn: function () { clearAuto(); Engine.nextHand(); } }
+    ]);
   }
 
   /* ---------------- 自动进入下一手 ---------------- */
@@ -785,12 +906,14 @@ var UI = (function () {
   }
 
   function startGame() {
+    lastPot = 0; lastBets = {};
     Engine.newGame(buildCfg());
     Engine.startHand();
     if (currentView() !== 'game') nav('game');
     else render();
   }
   function restartGame() {
+    lastPot = 0; lastBets = {};
     var G = Engine.state();
     var cfg = G ? JSON.parse(JSON.stringify(G.cfg)) : buildCfg();
     Engine.newGame(cfg);
@@ -837,7 +960,6 @@ var UI = (function () {
     } else {
       allinAt = 0;
     }
-    beep(660, 0.08, 'square', 0.03);
     Engine.heroAct('raise', v);
   }
 
@@ -878,9 +1000,8 @@ var UI = (function () {
     switch (act) {
       case 'start-game': startGame(); break;
       case 'resume-game': nav('game'); break;
-      case 'fold': beep(220, 0.1, 'sawtooth', 0.03); Engine.heroAct('fold'); break;
+      case 'fold': Engine.heroAct('fold'); break;
       case 'call': {
-        beep(440, 0.08, 'triangle', 0.035);
         var cinfo = Engine.actionInfo();
         Engine.heroAct(cinfo && cinfo.canCheck ? 'check' : 'call');
         break;
