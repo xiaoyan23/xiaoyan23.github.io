@@ -1203,7 +1203,15 @@ var UI = (function () {
   /* ================= 赛事列表 ================= */
   /* ================= 关于 / 更新日志 ================= */
   var CHANGELOG = [
-    { v: 'Beta V1.1.3.13', date: '2026-12-30', cur: true, items: [
+    { v: 'Beta V1.1.5.17', date: '2026-12-30', cur: true, items: [
+      '新增「擂台连胜赛」（♛）：1 号种子坐擂、2..N 按种子排队挑战，胜者坐擂/连任、败者回队尾，禁平局；草稿设置提供 7 个可任意勾选的夺冠条件（先达 N 胜 / 先达 N 连胜 / 击败所有挑战者 / 击败 N 支不同队伍 / 连续守擂 N 场 / 领先第二名 N 胜 / 累计盘分达 N）与 ↑↓ 自定义判定顺序，同时满足时按用户排序取第一条；可选累计 N 败直接淘汰；名次 = 冠军第 1，其余按胜场→大分→小分→种子；赛程预览、对阵图、分享导出、导入校验全接入',
+      '全局设置新增「自定义主题色 / 自定义背景色」取色器（自动派生按钮/高光与深色面板配色，一键恢复预设），赛事页新增「🎨 配色」支持单赛事独立配色（随赛事 JSON 导出/导入，打开其它赛事自动切回）；PNG 分享导出同步当前自定义变量',
+      '首页新增整库备份提醒：从未导出或距上次整库导出超过 7 天时显示可忽略横幅，含「立即导出整库」与「稍后再说」，导出时间存独立本机键不影响赛事数据',
+      '阶段页「⋯ 更多」新增「🩺 赛制体检」（只读）：队伍/场次/来源引用/自交手/比分合法性/轮次倒挂/重复交手/阶段状态与名次表核对，擂台赛与分半区、交叉淘汰赛专项检查，支持一键复制；首页不露出',
+      '导入前核对：整库 JSON 覆盖且存在赛事/逐场比分差异时，先弹出逐场比分变化与增删赛事清单，确认后才覆盖；单赛事导入（追加新赛事）与无差异导入保持原直接完成',
+      '新增「跨阶段避免重逢」开关（默认关=旧版逐字节不变）：瑞士轮/特殊瑞士轮配对纳入此前阶段已交手对手；交叉淘汰赛覆盖阶段一历史，阶段二签位在交叉序精神下最小化调整以避开首轮重逢'
+    ] },
+    { v: 'Beta V1.1.3.13', date: '2026-12-30', items: [
       '品牌更名：页面标题、页头、关于页与示例文案统一去掉「OW」，仅保留「赛事模拟器」；本地存储键、目录与线上地址不变，历史数据不受影响',
       '全局设置新增「主题色」（10 种：守望橙/冰晶蓝/星云紫/翡翠绿/赤焰红/樱花粉/极光青/青柠绿/鎏金黄/冷银灰）与「背景色」（8 种深色系：深空蓝/午夜黑/暗夜紫/墨绿夜/深海青/暖炭棕/暗红夜/石墨灰），自由组合并持久化到本机；PNG 分享导出同步当前配色；语义红绿蓝保持不变',
       '修复分级挑战赛「分半区」奇数队 1、2 号种子不对齐：短半区挑战链整体上移，使 1 号与 2 号种子同轮平行、再进半区顶决战（7 队：r0=6×7，r1=3×5 与 4×6/7胜者，r2=1号 与 2号，r3=决赛）；轮空口径同步（7 队轮空=1~5 名），双败掉落按真实轮次升序收拢；偶数队与关闭分半区逐字节不变'
@@ -2131,7 +2139,7 @@ var UI = (function () {
       '<a class="about-link" href="https://b23.tv/B35VmGK" target="_blank" rel="noopener">【小严23的个人空间-哔哩哔哩】 https://b23.tv/B35VmGK</a>' +
       '</section>' +
       '<section class="panel">' +
-      '<h2>更新日志 <span class="dim">当前版本 Beta V1.1.3.13（Beta 公测阶段）</span></h2>' +
+      '<h2>更新日志 <span class="dim">当前版本 Beta V1.1.5.17（Beta 公测阶段）</span></h2>' +
       '<div class="log">' + log + '</div>' +
       '</section>' +
       '</main>';
@@ -2798,6 +2806,10 @@ var UI = (function () {
       '<option value="0"' + (rsOnUI ? '' : ' selected') + '>关（固定签位，与旧版一致）</option>' +
       '<option value="1"' + (rsOnUI ? ' selected' : '') + '>开（每轮按原种子重排存活队伍）</option>' +
       '</select><span class="hint-inline">每轮开始前按原种子重排：1位×当前最弱存活、2位×次弱…（奇数中位轮空），确定性两跑一致；开启时忽略手动轮空/种子分池，且不生成季军战与精确名次；仅开赛前可改</span>');
+    var avOnUI = cfg.avoidCrossRematch === 1 || cfg.avoidCrossRematch === '1' || cfg.avoidCrossRematch === true;
+    var avoidRow = row('跨阶段避免重逢', '<label class="ck"><input type="checkbox" data-cfg="avoidCrossRematch"' +
+      (avOnUI ? ' checked' : '') + '> 开启</label>' +
+      '<span class="hint-inline">瑞士轮/特殊瑞士轮配对与交叉淘汰赛阶段二签位尽量避开此前阶段已交手对手（交叉赛含阶段一历史）；默认关 = 旧版逐字节不变</span>');
     var spOnUI = cfg.splitHalves === 1 || cfg.splitHalves === '1' || cfg.splitHalves === true;
     var splitRow = row('分半区',
       '<select class="sel" data-cfg="splitHalves">' +
@@ -2823,6 +2835,7 @@ var UI = (function () {
         row('轮数', '<input class="inp num" data-cfg="rounds" type="number" min="1" max="30" value="' + (cfg.rounds || 5) + '">' +
           '<span class="hint-inline">建议 ' + sug + ' 轮（≈log₂ 队数），每组最多 ' + maxR + ' 轮</span>') +
         rankCfgHTML(t, st) +
+        avoidRow +
         row('平局', '<span class="hint-inline">瑞士轮允许平局，比分填成相同数字即可</span>');
     } else if (st.type === 'swissko') {
       var needW = parseInt(cfg.needWins, 10) || 3;
@@ -2834,6 +2847,7 @@ var UI = (function () {
         row('几败淘汰', '<input class="inp num" data-cfg="needLosses" type="number" min="1" max="9" value="' + needL + '">') +
         row('轮数', '<span class="inp num dim" style="display:inline-block;text-align:center">' + (needW + needL - 1) + '</span>' +
           '<span class="hint-inline">自动 = 几胜 + 几败 − 1（只读）· 第1轮按种子位次配对，其后同战绩池内互打、不重复交手，达标后不再出战</span>') +
+        avoidRow +
         row('平局', '<span class="hint-inline">允许平局（比分相同）：平局不计胜也不计负</span>');
     } else if (st.type === 'crossover') {
       /* 交叉淘汰赛：阶段结构（主循环类型 / 分组数 / 出线名额 / 淘汰类型）
@@ -2856,7 +2870,8 @@ var UI = (function () {
         row('淘汰类型', '<select class="sel" data-cfg="cross.elimType">' +
           [['single', '单败淘汰'], ['double', '双败淘汰'], ['triple', '三败淘汰'], ['quad', '四败淘汰'], ['ladder', '分级挑战赛']].map(function (o) {
             return '<option value="' + o[0] + '"' + (elTyX === o[0] ? ' selected' : '') + '>' + o[1] + '</option>';
-          }).join('') + '</select>');
+          }).join('') + '</select>') +
+        avoidRow;
       var p1Rows = '';
       if (rrTyX === 'rr') {
         p1Rows = row('赛程', '<label class="ck"><input type="checkbox" data-cfg="double"' + (cfg.double ? ' checked' : '') + '> 双循环（主客场各一次）</label>') +
@@ -5357,7 +5372,8 @@ var UI = (function () {
       });
       if (m.t1 && m.t2 && m.t1 === m.t2) selfPlay++;
       if (m.status === 'done') {
-        if (!isInt(m.sa) || !isInt(m.sb) || (isElimType(st) && m.sa === m.sb)) badScore++;
+        var okNum = function (x) { return typeof x === 'number' && isFinite(x) && x >= 0 && Math.floor(x) === x; };
+        if (!okNum(m.sa) || !okNum(m.sb) || (isElimType(st) && m.sa === m.sb)) badScore++;
       }
       [m.s1, m.s2].forEach(function (sd) {
         if (sd && sd.fm && byId[sd.fm] && byId[sd.fm].round > m.round) lateSrc++;
@@ -8869,6 +8885,7 @@ var UI = (function () {
         case 'export-all':
           if (download('ow-tournament-backup.json', Store.exportAll())) {
             var bk = bkInfo(); bk.last = Date.now(); delete bk.dismiss; bkSet(bk);
+            render();
             toast('已导出全部数据');
           } else toast('导出失败', false);
           break;
