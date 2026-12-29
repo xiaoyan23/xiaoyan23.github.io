@@ -6,6 +6,12 @@ var Engine = (function () {
   'use strict';
 
   var AI_NAMES = ['老王', '阿伟', '小美', '大熊', '阿强', '丽丽', '老周', '小马', '涛哥', '燕子', '飞哥', '小雪'];
+  var AI_STYLES = [
+    { id: 'tight',  name: '紧凶', desc: '只玩好牌，敢加注', call: -0.09, bluff: 0.03, raise: 0.85, bet: 0.55 },
+    { id: 'loose',  name: '松凶', desc: '入池宽、爱施压', call: 0.07, bluff: 0.10, raise: 1.25, bet: 0.70 },
+    { id: 'caller', name: '跟注站', desc: '不爱弃牌，跟得稳', call: 0.13, bluff: 0.01, raise: 0.45, bet: 0.40 },
+    { id: 'tricky', name: '诈唬党', desc: '常偷池、节奏难猜', call: -0.02, bluff: 0.16, raise: 1.20, bet: 0.65 }
+  ];
   var LEVELS = [
     [10, 20], [15, 30], [25, 50], [50, 100], [75, 150], [100, 200],
     [150, 300], [200, 400], [300, 600], [500, 1000], [750, 1500], [1000, 2000]
@@ -21,6 +27,17 @@ var Engine = (function () {
     if (!G) return;
     G.log.push({ t: msg, c: cls || '' });
     if (G.log.length > 400) G.log.shift();
+  }
+  function recordAct(pid, text, extra) {
+    if (!G || !G.handTimeline) return;
+    var p = pid >= 0 ? G.players[pid] : null;
+    var item = {
+      street: G.street, pid: pid, name: p ? p.name : '', act: text,
+      hole: p ? p.hole.slice() : [], board: G.board.slice(), pot: totalPot()
+    };
+    if (extra) Object.assign(item, extra);
+    G.handTimeline.push(item);
+    if (G.handTimeline.length > 80) G.handTimeline.shift();
   }
   function totalPot() {
     var s = 0;
@@ -67,8 +84,13 @@ var Engine = (function () {
       dealer: (Math.random() * cfg.players) | 0,
       sbIdx: -1, bbIdx: -1, toAct: -1, pending: [],
       currentBet: 0, minRaise: cfg.bb, sb: cfg.sb, bb: cfg.bb,
-      log: [], result: null, rig: null, summary: null, note: ''
+      log: [], result: null, rig: null, summary: null, note: '', handTimeline: []
     };
+    var styleIds = AI_STYLES.map(function (_, i) { return i; });
+    for (var si = styleIds.length - 1; si > 0; si--) {
+      var sj = (Math.random() * (si + 1)) | 0;
+      var tmp = styleIds[si]; styleIds[si] = styleIds[sj]; styleIds[sj] = tmp;
+    }
     for (var i = 0; i < cfg.players; i++) {
       G.players.push({
         id: i,
@@ -76,7 +98,8 @@ var Engine = (function () {
         isHero: i === 0,
         chips: cfg.mode === 'cash' ? cfg.stack : cfg.buyin,
         committed: 0, total: 0, hole: [], folded: false, allIn: false, out: false,
-        place: 0, lastAction: ''
+        place: 0, lastAction: '',
+        style: i === 0 ? null : AI_STYLES[styleIds[(i - 1) % styleIds.length]]
       });
     }
     return G;
@@ -188,7 +211,7 @@ var Engine = (function () {
     var blinds = currentBlinds();
     G.sb = blinds[0]; G.bb = blinds[1];
 
-    G.board = []; G.street = 'preflop'; G.result = null; G.note = '';
+    G.board = []; G.street = 'preflop'; G.result = null; G.note = ''; G.handTimeline = [];
     G.currentBet = 0; G.minRaise = G.bb; G.toAct = -1; G.pending = [];
 
     G.players.forEach(function (p) {
@@ -240,6 +263,7 @@ var Engine = (function () {
     var paid = payChips(p, amt);
     p.lastAction = tag + ' ' + paid;
     log(p.name + ' ' + tag + ' ' + paid);
+    recordAct(idx, tag + ' ' + paid, { blind: true });
   }
 
   /* ---------------- 下注动作 ---------------- */
@@ -291,7 +315,9 @@ var Engine = (function () {
       return false;
     }
 
+    recordAct(p.id, p.lastAction);
     dropPending(p.id);
+    emit('action', { type: type, pid: p.id, name: p.name, allIn: p.allIn, amt: p.committed });
     return advance();
   }
 
@@ -315,6 +341,7 @@ var Engine = (function () {
     while (G.board.length < target) G.board.push(G.boardPlan[G.board.length]);
     var dealt = G.board.slice(-count).map(function (c) { return Cards.label(c); }).join(' ');
     log('· ' + STREET_NAMES[G.street] + '：' + dealt, 'hl');
+    recordAct(-1, STREET_NAMES[G.street] + '：' + dealt, { boardEvent: true });
   }
 
   function endStreet() {
@@ -408,7 +435,17 @@ var Engine = (function () {
       log('🏆 ' + w.name + ' 收下底池 ' + pot + '（其余人弃牌）', 'win');
     }
 
-    G.result = { showdown: showdown, pots: winnersInfo, pot: pot, board: G.board.slice(), handNo: G.handNo };
+    G.result = {
+      showdown: showdown, pots: winnersInfo, pot: pot, board: G.board.slice(), handNo: G.handNo,
+      replay: {
+        timeline: G.handTimeline.slice(),
+        holes: G.players.map(function (p) {
+          return { pid: p.id, name: p.name, hole: p.hole.slice(), folded: p.folded,
+                   style: p.style ? p.style.name : '' };
+        }),
+        board: G.board.slice(), variant: G.variant, showdown: showdown
+      }
+    };
 
     /* 出局结算 */
     var busted = G.players.filter(function (p) { return !p.out && p.chips <= 0; });
@@ -571,15 +608,16 @@ var Engine = (function () {
     strength = Math.max(0, Math.min(1, strength + bias + (Math.random() - 0.5) * noise));
 
     var r = Math.random();
-    var bluff = diff === 'hard' ? 0.10 : diff === 'normal' ? 0.07 : 0.04;
+    var st = p.style || { call: 0, bluff: 0, raise: 1, bet: 0.6 };
+    var bluff = (diff === 'hard' ? 0.10 : diff === 'normal' ? 0.07 : 0.04) + st.bluff;
     var maxTo = p.committed + p.chips;
     var minTo = G.currentBet + G.minRaise;
     if (minTo > maxTo) minTo = maxTo;
 
     if (toCall <= 0) {
       /* 可以过牌 */
-      if (strength > 0.66 || r < bluff) {
-        var frac = diff === 'hard' ? 0.7 : diff === 'normal' ? 0.6 : 0.45;
+      if (strength > 0.66 - st.call * 0.5 || r < bluff) {
+        var frac = (diff === 'hard' ? 0.7 : diff === 'normal' ? 0.6 : 0.45) * st.bet;
         var betSize = strength > 0.9 && r < 0.4 ? pot : Math.max(G.bb, Math.round(pot * frac));
         var target = G.currentBet === 0
           ? Math.max(betSize, G.bb)
@@ -595,14 +633,14 @@ var Engine = (function () {
     /* 需要跟注 */
     var callAmt = Math.min(toCall, p.chips);
     var potOdds = callAmt / (pot + callAmt);
-    var margin = diff === 'hard' ? 0.02 : diff === 'normal' ? 0.0 : -0.04;
+    var margin = (diff === 'hard' ? 0.02 : diff === 'normal' ? 0.0 : -0.04) + st.call;
     if (strength + margin < potOdds) {
       if (callAmt <= G.bb && strength > 0.22 && r < 0.55) return { type: 'call' };
       return { type: 'fold' };
     }
-    var raiseP = strength > 0.75 ? 0.5 : strength > 0.55 ? 0.22 : (r < bluff * 0.5 ? 0.18 : 0);
+    var raiseP = (strength > 0.75 ? 0.5 : strength > 0.55 ? 0.22 : (r < bluff * 0.5 ? 0.18 : 0)) * st.raise;
     if (p.chips > toCall && r < raiseP) {
-      var size = strength > 0.85 ? pot : Math.round(pot * 0.66);
+      var size = strength > 0.85 ? pot : Math.round(pot * (0.55 + st.bet * 0.2));
       var t = Math.min(G.currentBet + Math.max(size, G.minRaise), maxTo);
       t = Math.floor(t);
       t = temper(t, strength, maxTo);
@@ -648,7 +686,7 @@ var Engine = (function () {
   }
 
   return {
-    LEVELS: LEVELS, STREET_NAMES: STREET_NAMES,
+    LEVELS: LEVELS, STREET_NAMES: STREET_NAMES, AI_STYLES: AI_STYLES,
     newGame: newGame, state: state, setHandler: setHandler, rigHand: rigHand,
     startHand: startHand, nextHand: nextHand, runoutStep: runoutStep,
     doAction: doAction, aiAct: aiAct, heroAct: heroAct, actionInfo: actionInfo,
