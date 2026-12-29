@@ -10,7 +10,7 @@ var App = (function () {
     mode: 'ai',            /* ai 人机对战 | hotseat 同屏作战 */
     count: 3,              /* 2 | 3 人 */
     rule: 'standard',      /* standard 标准模式 | ting 听用模式 */
-    tingType: 'rank',      /* rank 点数癞子（默认） | single 单张万能牌 | public 公共听用牌 */
+    tingType: 'rank',      /* rank 点数癞子（默认） | single 单张万能牌 | public 公共听用牌 | super 超级万能牌 */
     twoRule: 'simple',     /* 2 人局：simple 简化版（17+3，默认） | no34 去 3 和 4 */
     aiLevel: 'normal',     /* easy | normal | hard */
     aiSpeed: 'normal',     /* fast | normal | slow */
@@ -28,7 +28,7 @@ var App = (function () {
     if (['ai', 'hotseat'].indexOf(S.mode) < 0) S.mode = DEFAULTS.mode;
     S.count = Number(S.count) === 2 ? 2 : 3;
     if (['standard', 'ting'].indexOf(S.rule) < 0) S.rule = DEFAULTS.rule;
-    if (['rank', 'single', 'public'].indexOf(S.tingType) < 0) S.tingType = DEFAULTS.tingType;
+    if (['rank', 'single', 'public', 'super'].indexOf(S.tingType) < 0) S.tingType = DEFAULTS.tingType;
     if (['simple', 'no34'].indexOf(S.twoRule) < 0) S.twoRule = DEFAULTS.twoRule;
     if (['easy', 'normal', 'hard'].indexOf(S.aiLevel) < 0) S.aiLevel = DEFAULTS.aiLevel;
     if (['fast', 'normal', 'slow'].indexOf(S.aiSpeed) < 0) S.aiSpeed = DEFAULTS.aiSpeed;
