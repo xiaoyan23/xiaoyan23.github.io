@@ -14,6 +14,8 @@ var UI = (function () {
   var replay = null;          /* 棋谱回放状态：{rec, step, review} */
   var multi = null;           /* 多人对战进行中的赛事：{id,time,size,names,matches,cur,stage} */
   var lobbyNames = null;      /* 多人开局录名字草稿（4 个槽位） */
+  var multiRankTab = 'hall';  /* 多人排行页签：hall 名人堂总榜 / events 历届记录 */
+  var clock = null;           /* 对局计时状态：{G, r, b, last} */
 
   /* ---------------- 工具 ---------------- */
   function esc(s) {
@@ -298,12 +300,16 @@ var UI = (function () {
       : '人机模式下你执哪一方（红方先行）';
     var settingBody;
     if (isMulti) {
+      var is4 = Number(S.multiSize) === 4;
       settingBody = '<div class="form-grid">' +
         field('人数',
           '<div class="seg">' + seg('multiSize', [[3, '3 人 · 轮流对战'], [4, '4 人 · 随机淘汰']], Number(S.multiSize)) + '</div>',
-          '3 人：1 打 2 → 2 打 3 → 1 打 3（每场红黑轮换）；4 人：随机抽签，半决赛 → 决赛') +
+          '3 人：1 打 2 → 2 打 3 → 1 打 3（每场红黑轮换）；4 人：随机抽签，半决赛 → 季军赛 → 决赛') +
+        (is4 ? field('决赛赛制',
+          '<div class="seg">' + seg('multiFinal', [['bo1', '一场定胜负'], ['bo3', '三局两胜']], S.multiFinal) + '</div>',
+          '仅 4 人赛决赛生效；三局两胜先赢两局者夺冠，每局交换红黑') : '') +
         '</div>' +
-        '<div class="hint mt">点击开始后先填写每位玩家的名字，全部填好才开始对战；每场结束后按最终成绩生成排行榜并记入本地记录。</div>';
+        '<div class="hint mt">点击开始后先填写每位玩家的名字，全部填好才开始对战；4 人赛季军赛决出第 3 名，排行榜完整排出 1–4 名并记入本地记录。</div>';
     } else {
       settingBody = '<div class="form-grid">' +
         field('AI 难度',
@@ -394,6 +400,13 @@ var UI = (function () {
       switchRow('showLast', '最后落子标记', '标出上一手的起点与落点') +
       '</section>' +
 
+      '<section class="panel"><h2>对局计时 <span class="dim">（可选 · 包干制）</span></h2>' +
+      switchRow('clockOn', '启用对局计时', '轮到谁走棋谁的时间倒计时，单方时间用完即超时判负；残局挑战不计时，切出页面或弹窗时自动暂停') +
+      '<div class="switch-row"><div><div class="sr-t">每方时限</div>' +
+      '<div class="sr-d">5 / 10 / 15 分钟包干，超时判负；多人赛会记录每场用时</div></div>' +
+      '<div class="seg">' + seg('clockMin', [[5, '5 分钟'], [10, '10 分钟'], [15, '15 分钟']], Number(S.clockMin)) + '</div></div>' +
+      '</section>' +
+
       '<section class="panel"><h2>数据 <span class="dim">（仅存在本机浏览器）</span></h2>' +
       '<div class="stat-grid">' +
       stat(fmt(st.games), '对局总数') + stat(fmt(st.wins), 'AI 胜') +
@@ -414,11 +427,14 @@ var UI = (function () {
   var CHANGELOG = [
     {
       v: 'V0.2.6', date: '2026-12-30', cur: true, items: [
-        '新增「多人对战」模式（独立于人机 / 双人）：3 人轮流对战（1 打 2 → 2 打 3 → 1 打 3，红黑轮换）；4 人随机抽签淘汰赛（两场半决赛 → 决赛，和棋加赛）',
+        '新增「多人对战」模式（独立于人机 / 双人）：3 人轮流对战（1 打 2 → 2 打 3 → 1 打 3，红黑轮换）；4 人随机抽签淘汰赛（半决赛 → 季军赛 → 决赛，和棋加赛）',
         '多人开局先录名字：进入多人模式后每人填写自己的名字，重名 / 空白会提示，全部填好才开始对战',
-        '对局中显示当前对阵与轮到谁走棋；支持认输、求和、悔棋与本场重开（4 人淘汰赛和棋自动安排换色加赛）',
-        '赛后自动生成排行榜：3 人按积分（胜 2 平 1 负 0）→ 胜场 → 相互胜负排名；4 人取冠军 / 亚军 / 四强',
-        '新增「多人排行」数据记录页：历届赛事名次、每场对阵结果与时间保存在本机（最多 30 届），可清空记录；多人对局也计入最近对局存档与多人场次'
+        '4 人赛新增季军赛：半决赛负者再打一场决出第 3 名，排行榜完整排出 1–4 名；决赛可选「一场定胜负 / 三局两胜」（三局两胜先赢两局夺冠、每局交换红黑）',
+        '对局中显示当前对阵与轮到谁走棋；支持认输、求和、悔棋与本场重开（淘汰赛和棋自动安排换色加赛）',
+        '赛后自动生成排行榜：3 人按积分（胜 2 平 1 负 0）→ 胜场 → 相互胜负排名；4 人为冠军 / 亚军 / 季军 / 第四名',
+        '新增「多人排行」数据记录页：历届赛事名次、每场对阵结果、用时与时间保存在本机（最多 30 届），并新增「名人堂总榜」按名字累计夺冠、前二、参赛届数与胜率',
+        '新增可选「对局计时」（设置页开启）：5 / 10 / 15 分钟包干，轮到谁走棋谁倒计时，超时判负；多人赛每场记录用时，残局挑战不计时',
+        '多人对局也计入最近对局存档与多人场次；首页/设置页新增多人排行入口与多人场次统计'
       ]
     },
     {
@@ -526,6 +542,74 @@ var UI = (function () {
     return false;
   }
 
+  /* ---------------- 对局计时（可选的每方包干时间） ---------------- */
+  function nowMs() {
+    return (typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now();
+  }
+  function clockFullMs() {
+    var m = Number(App.S.clockMin);
+    if ([5, 10, 15].indexOf(m) < 0) m = 10;
+    return m * 60000;
+  }
+  function fmtClock(ms) {
+    ms = Math.max(0, ms || 0);
+    var total = Math.ceil(ms / 1000);
+    var m = Math.floor(total / 60), s = total % 60;
+    return (m < 10 ? '0' : '') + m + ':' + (s < 10 ? '0' : '') + s;
+  }
+  function fmtDur(ms) {
+    ms = Math.max(0, ms || 0);
+    var total = Math.round(ms / 1000);
+    var m = Math.floor(total / 60), s = total % 60;
+    return (m < 10 ? '0' : '') + m + ':' + (s < 10 ? '0' : '') + s;
+  }
+  function clockEnsure() {
+    var G = Engine.state();
+    if (!App.S.clockOn || !G || !G.started || G.puzzle) { clock = null; return null; }
+    if (!clock || clock.G !== G) {
+      var ms = clockFullMs();
+      clock = { G: G, r: ms, b: ms, last: nowMs() };
+    }
+    return clock;
+  }
+  function clockReset() { clock = null; }
+  function updateClockDom() {
+    var G = Engine.state();
+    if (!G || !clock) return;
+    var rEl = $('clockRVal'), bEl = $('clockBVal');
+    if (rEl) rEl.textContent = fmtClock(clock.r);
+    if (bEl) bEl.textContent = fmtClock(clock.b);
+    var rB = $('clockRBox'), bB = $('clockBBox');
+    if (rB) rB.className = 'clock-item' + (G.turn === 'r' && !G.over ? ' active' : '') + (clock.r <= 10000 ? ' low' : '');
+    if (bB) bB.className = 'clock-item' + (G.turn === 'b' && !G.over ? ' active' : '') + (clock.b <= 10000 ? ' low' : '');
+  }
+  /* 返回 true 表示本次触发了超时终局（已重绘，调用方应停止当前帧循环） */
+  function clockTick(nowArg) {
+    var G = Engine.state();
+    if (!App.S.clockOn || !G || G.puzzle || G.over || currentView() !== 'game') return false;
+    var c = clockEnsure();
+    if (!c || G.over) return false;
+    var now = (typeof nowArg === 'number') ? nowArg : nowMs();
+    if (modalOpen()) { c.last = now; return false; }
+    var dt = now - c.last;
+    if (dt <= 0) return false;
+    if (dt > 1000) { c.last = now; return false; }   /* 切后台 / 暂停过久不扣时 */
+    c.last = now;
+    var side = G.turn;
+    c[side] = Math.max(0, c[side] - dt);
+    updateClockDom();
+    if (c[side] <= 0) {
+      Engine.timeout(G, side);
+      sel = null; selTargets = []; hintMove = null;
+      stopTimers();
+      beep(200, 0.35, 'sawtooth', 0.06);
+      render();
+      endGame();
+      return true;
+    }
+    return false;
+  }
+
   function viewGame() {
     var G = Engine.state();
     var isPuzz = !!G.puzzle;
@@ -576,8 +660,19 @@ var UI = (function () {
     var canUndo = !G.over && G.history.length > 0 && (isLocal || hasHumanMove);
     var hintLeft = G.hintLeft || 0;
     var hintBtn = '<button class="btn" data-act="hint"' + (hintDisabled(G) ? ' disabled' : '') + '>提示（' + hintLeft + '）</button>';
+    var clockHTML = '';
+    if (App.S.clockOn && !isPuzz) {
+      var ck = clockEnsure();
+      var rMs = ck ? ck.r : clockFullMs();
+      var bMs = ck ? ck.b : clockFullMs();
+      clockHTML = '<div class="clock-bar" id="clockBar">' +
+        '<span class="clock-item' + (G.turn === 'r' && !G.over ? ' active' : '') + (rMs <= 10000 ? ' low' : '') + '" id="clockRBox">红 <b id="clockRVal">' + fmtClock(rMs) + '</b></span>' +
+        '<span class="clock-item' + (G.turn === 'b' && !G.over ? ' active' : '') + (bMs <= 10000 ? ' low' : '') + '" id="clockBBox">黑 <b id="clockBVal">' + fmtClock(bMs) + '</b></span>' +
+        '</div>';
+    }
     var bar = '<div class="actionbar">' +
       '<div class="status-line">' + status + '</div>' +
+      clockHTML +
       '<div class="act-btns">' +
       hintBtn +
       '<button class="btn" data-act="undo"' + (canUndo ? '' : ' disabled') + '>悔棋</button>' +
@@ -924,10 +1019,12 @@ var UI = (function () {
         '<div><span class="ms-no">第 3 场</span> ' + nm(2) + '（红） vs ' + nm(0) + '（黑）</div>' +
         '<div class="hint mt">共 3 场，每人各下两场且红黑各一次；胜 2 分 / 平 1 分 / 负 0 分，按积分排出 1–3 名。</div></div>';
     }
+    var isBo3 = App.S.multiFinal === 'bo3';
     return '<div class="multi-sched">' +
       '<div><span class="ms-no">半决赛</span> 随机抽签，两两对战（' + nm(0) + ' / ' + nm(1) + ' / ' + nm(2) + ' / ' + nm(3) + '）</div>' +
-      '<div><span class="ms-no">决赛</span> 半决赛两位胜者对决，决出最终冠军</div>' +
-      '<div class="hint mt">淘汰赛和棋则交换红黑加赛，直到分出胜负；最终名次为冠军、亚军、四强（两位半决赛负者并列）。</div></div>';
+      '<div><span class="ms-no">季军赛</span> 半决赛两位负者对决，决出第 3、4 名</div>' +
+      '<div><span class="ms-no">决赛</span> 半决赛两位胜者对决（' + (isBo3 ? '三局两胜，先赢两局夺冠' : '一场定胜负') + '）</div>' +
+      '<div class="hint mt">每场淘汰赛和棋则交换红黑加赛，直到分出胜负；最终完整排出冠军、亚军、季军、第四名。</div></div>';
   }
   function refreshLobbyPreview() {
     var el = $('lobbyPreview');
@@ -946,9 +1043,14 @@ var UI = (function () {
       '<div class="wrap narrow">' +
       '<section class="panel"><h2>选择人数</h2>' +
       '<div class="seg">' + seg('multiSize', [[3, '3 人 · 轮流对战'], [4, '4 人 · 随机淘汰']], size) + '</div>' +
+      (size === 4
+        ? '<div class="row wrap mt"><span class="hint">决赛赛制</span><div class="seg">' +
+          seg('multiFinal', [['bo1', '一场定胜负'], ['bo3', '三局两胜']], App.S.multiFinal) + '</div>' +
+          '<span class="hint">三局两胜先赢两局夺冠，每局交换红黑</span></div>'
+        : '') +
       '<div class="hint mt">' + (size === 3
         ? '3 人轮流：1 打 2 → 2 打 3 → 1 打 3，每场红黑轮换。'
-        : '4 人随机抽签：两两半决赛 → 两个胜者决赛；和棋换色加赛。') + '</div></section>' +
+        : '4 人随机抽签：两两半决赛 → 季军赛 → 决赛；淘汰赛和棋换色加赛。') + '</div></section>' +
       '<section class="panel"><h2>玩家名字 <span class="dim">（每人填一个，不能重名）</span></h2>' +
       '<div class="name-grid' + (size === 4 ? ' four' : '') + '">' + inputs + '</div>' +
       '<div class="multi-preview" id="lobbyPreview">' + lobbyPreviewHTML() + '</div>' +
@@ -1539,7 +1641,9 @@ var UI = (function () {
     rafId = null;
     var v = currentView();
     if (v !== 'game' && v !== 'replay') return;
-    draw(typeof performance !== 'undefined' ? performance.now() : Date.now());
+    var now = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    if (v === 'game' && clockTick(now)) return;   /* 超时终局时已重绘，避免重复调度 */
+    draw(now);
     rafId = window.requestAnimationFrame(loop);
   }
   function startLoop() { if (!rafId) rafId = window.requestAnimationFrame(loop); }
@@ -1667,7 +1771,8 @@ var UI = (function () {
     resign: '认输',
     repetition: '三次重复局面（含走棋方）—— 判和',
     draw120: '连续 120 个半回合无吃子、无兵卒移动 —— 判和',
-    agree: '双方同意和棋'
+    agree: '双方同意和棋',
+    timeout: '超时判负 —— 单方时限用完，判负'
   };
 
   function statLine() {
