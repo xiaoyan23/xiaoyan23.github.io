@@ -347,6 +347,9 @@ var UI = (function () {
           field('4 人决赛赛制',
             '<div class="seg">' + seg('multiFinal', [['bo1', '一场定胜负'], ['bo3', '三局两胜']], S.multiFinal, mSize !== 4) + '</div>',
             mSize === 4 ? '三局两胜先赢两局夺冠，每局交换黑白' : '仅 4 人淘汰赛生效（已置灰）') +
+          field('提示次数',
+            '<div class="seg">' + seg('hintLimit', [['-1', '无限制'], ['3', '3 次'], ['5', '5 次'], ['10', '10 次']], String(S.hintLimit)) + '</div>',
+            '对局中「💡 提示」每局可用次数，默认无限制，开赛前可自选') +
           '</div>' +
           '<div class="hint mt">点击下方按钮进入报名页：按人数填写每位玩家的名字后开始对战。</div>'
         : '<div class="form-grid">' +
@@ -359,6 +362,9 @@ var UI = (function () {
           field('让子（人机）',
             '<div class="seg">' + seg('handicap', [['0', '无'], ['2', '让二子'], ['3', '让三子']], String(S.handicap), !isAi) + '</div>',
             !isAi ? (isPvp ? '双人对战没有让子（已置灰）' : '此项已置灰') : 'AI 让你 2 或 3 颗黑子（天元 + 对角星位预置），你执黑、AI 执白先行') +
+          field('提示次数',
+            '<div class="seg">' + seg('hintLimit', [['-1', '无限制'], ['3', '3 次'], ['5', '5 次'], ['10', '10 次']], String(S.hintLimit)) + '</div>',
+            '对局中「💡 提示」每局可用次数，默认无限制，开赛前可自选') +
           '</div>') +
       '<div class="mt">' + resumeBtn() +
       '<button class="btn primary big" data-act="start-game">' + (isMulti ? '▶ 设置名字，开始对战' : '▶ 开始游戏') + '</button></div>' +
@@ -542,6 +548,9 @@ var UI = (function () {
       field('4 人决赛赛制',
         '<div class="seg">' + seg('multiFinal', [['bo1', '一场定胜负'], ['bo3', '三局两胜']], S.multiFinal, mSize !== 4) + '</div>',
         mSize === 4 ? '三局两胜先赢两局夺冠，每局交换黑白' : '仅 4 人淘汰赛生效（已置灰）') +
+      field('提示次数',
+        '<div class="seg">' + seg('hintLimit', [['-1', '无限制'], ['3', '3 次'], ['5', '5 次'], ['10', '10 次']], String(S.hintLimit)) + '</div>',
+        '对局中「💡 提示」每局可用次数，默认无限制') +
       '</div></section>' +
 
       '<section class="panel"><h2>对局体验</h2>' +
@@ -838,7 +847,7 @@ var UI = (function () {
     hover = null;
     hintPoint = null;
     clock = null;
-    Engine.newGame({ mode: 'multi', difficulty: 'normal', playerColor: 'black' });
+    Engine.newGame({ mode: 'multi', difficulty: 'normal', playerColor: 'black', hintLimit: App.S.hintLimit });
     multiSave();
     App.persistGame();
     if (currentView() !== 'game') nav('game');
@@ -1254,11 +1263,12 @@ var UI = (function () {
     var clockCk = (App.S.clockOn && G.phase === 'playing' && !G.puzzle) ? clockEnsure() : null;
     var canUndo = G.phase === 'playing' && G.moves.length > 0;
     var hintLeft = typeof G.hintLeft === 'number' ? G.hintLeft : Engine.HINT_TOTAL;
-    var canHint = G.phase === 'playing' && canHumanPlay() && hintLeft > 0;
+    var hintUnlimited = hintLeft < 0;
+    var canHint = G.phase === 'playing' && canHumanPlay() && (hintUnlimited || hintLeft > 0);
     var bar = '<div class="actionbar">' +
       '<div class="act-btns">' +
       '<button class="btn" data-act="undo"' + (canUndo ? '' : ' disabled') + '>悔棋</button>' +
-      '<button class="btn" data-act="hint"' + (canHint ? '' : ' disabled') + '>💡 提示' + (hintLeft > 0 ? '（' + hintLeft + '）' : '') + '</button>' +
+      '<button class="btn" data-act="hint"' + (canHint ? '' : ' disabled') + '>💡 提示' + (hintUnlimited ? '（不限）' : (hintLeft > 0 ? '（' + hintLeft + '）' : '')) + '</button>' +
       '<button class="btn" data-act="restart">' + (isMulti ? '重开本场' : '重新开始') + '</button>' +
       '<button class="btn danger" data-act="resign"' + (G.phase === 'playing' ? '' : ' disabled') + '>认输</button>' +
       '</div>' +
@@ -1309,7 +1319,7 @@ var UI = (function () {
       '<div class="info-rows">' +
       infoRows +
       '<div class="irow"><span>已落子</span><b>' + (G.moves.length + (G.preset ? G.preset.length : 0)) + ' / 225</b></div>' +
-      '<div class="irow"><span>提示</span><b>剩 ' + hintLeft + ' 次</b></div>' +
+      '<div class="irow"><span>提示</span><b>' + (hintUnlimited ? '无限制' : ('剩 ' + hintLeft + ' 次')) + '</b></div>' +
       '</div></div>' +
       '</div>' +
       '</div>';
@@ -1740,7 +1750,7 @@ var UI = (function () {
     hover = null;
     hintPoint = null;
     clock = null;
-    Engine.newGame({ mode: S.mode, difficulty: S.difficulty, playerColor: S.playerColor, handicap: hc });
+    Engine.newGame({ mode: S.mode, difficulty: S.difficulty, playerColor: S.playerColor, handicap: hc, hintLimit: S.hintLimit });
     App.persistGame();
     if (currentView() !== 'game') nav('game');
     else render();
@@ -1758,7 +1768,7 @@ var UI = (function () {
     hover = null;
     hintPoint = null;
     clock = null;
-    Engine.newGame(G && G.cfg ? G.cfg : { mode: App.S.mode, difficulty: App.S.difficulty, playerColor: App.S.playerColor });
+    Engine.newGame(G && G.cfg ? G.cfg : { mode: App.S.mode, difficulty: App.S.difficulty, playerColor: App.S.playerColor, hintLimit: App.S.hintLimit });
     App.persistGame();
     if (currentView() !== 'game') nav('game');
     else render();
@@ -1772,7 +1782,7 @@ var UI = (function () {
     hover = null;
     hintPoint = null;
     clock = null;
-    Engine.newGame({ mode: 'ai', difficulty: p.difficulty || 'normal', playerColor: 'black', puzzle: p });
+    Engine.newGame({ mode: 'ai', difficulty: p.difficulty || 'normal', playerColor: 'black', puzzle: p, hintLimit: App.S.hintLimit });
     App.persistGame();
     if (currentView() !== 'game') nav('game');
     else render();
@@ -1918,6 +1928,8 @@ var UI = (function () {
       } else if (key === 'clockMin') {
         App.S.clockMin = ([5, 10, 15].indexOf(Number(val)) >= 0) ? Number(val) : 10;
         clock = null;
+      } else if (key === 'hintLimit') {
+        App.S.hintLimit = ([-1, 3, 5, 10].indexOf(Number(val)) >= 0) ? Number(val) : -1;
       } else {
         App.S[key] = val;
       }
@@ -1991,15 +2003,16 @@ var UI = (function () {
         var Gh = Engine.state();
         if (!Gh || Gh.phase !== 'playing') break;
         if (!canHumanPlay()) { toast('等 AI 落子后再用提示'); break; }
-        if ((Gh.hintLeft || 0) <= 0) { toast('本局提示已用完（每局 3 次）'); break; }
+        var hUnlim = typeof Gh.hintLeft !== 'number' || Gh.hintLeft < 0;
+        if (!hUnlim && (Gh.hintLeft || 0) <= 0) { toast('本局提示次数已用完（可在开赛前设置提示次数）'); break; }
         var hm = null;
         try { hm = AI.chooseMove(Gh, 'hard'); } catch (err) { hm = null; }
         if (!hm || Gh.board[hm.y * N + hm.x] !== 0) { toast('暂时给不出推荐点'); break; }
-        Gh.hintLeft = (Gh.hintLeft || 0) - 1;
+        if (!hUnlim) Gh.hintLeft = (Gh.hintLeft || 0) - 1;
         hintPoint = { x: hm.x, y: hm.y };
         App.persistGame();
         beep(720, 0.06, 'sine', 0.035);
-        toast('推荐落点：' + coordLabel(hm) + '（剩余 ' + Gh.hintLeft + ' 次，金色虚线圈）');
+        toast('推荐落点：' + coordLabel(hm) + '（' + (hUnlim ? '无限制' : ('剩余 ' + Gh.hintLeft + ' 次')) + '，金色虚线圈）');
         render();
         break;
       }
