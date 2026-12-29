@@ -16,7 +16,7 @@ var Stage = (function () {
     quad:   { name: '四败淘汰', icon: 'Ⅳ' },
     crossover: { name: '交叉淘汰赛', icon: '⇄' },
     ladder: { name: '分级挑战赛', icon: '⇶' },
-    king:   { name: '擂台连胜赛', icon: '♛' }
+    king:   { name: '擂台赛', icon: '♛' }
   };
 
   function typeName(t) { return TYPES[t] ? TYPES[t].name : t; }
@@ -43,12 +43,13 @@ var Stage = (function () {
     // （exactBatches 的 lb3 批次，缺省 exact 全关 = 零生成）；让命系列赛仍不接入
     if (type === 'quad') return { groups: 1 };
     if (type === 'ladder') return { groups: 1, ladderDouble: 0, exact: { fifth: false, seventh: false } };
-    // 擂台连胜赛：1号坐擂、2..N种子排队、败者回队尾；7 个夺冠条件可任意勾选并按自定义顺序判定
+    // 擂台赛：1号坐擂、2..N种子排队、败者回队尾；7 个夺冠条件可任意勾选并按自定义顺序判定
     if (type === 'king') return {
       groups: 1, kingConds: ['streak', 'wins'],
       kingOrder: ['wins', 'streak', 'beatAll', 'distinct', 'defend', 'lead', 'mapPts'],
       kingWin: 5, kingStreak: 3, kingBeatAll: 0, kingDistinct: 0,
-      kingDefend: 0, kingLead: 0, kingMapPts: 0, kingLossLimit: 0
+      kingDefend: 0, kingLead: 0, kingMapPts: 0, kingLossLimit: 0,
+      kingExact: 0, kingExactTo: 0
     };
     /* 交叉淘汰赛（两阶段合一）：cross = 阶段结构设置；其余键沿用既有赛制的顶层键，
        旧赛事零变化、导出 JSON 自然携带（阶段一 rr/swiss/swissko 参数 + 阶段二淘汰参数） */
@@ -1210,7 +1211,7 @@ var Stage = (function () {
         st.matches = FT.genLadder(st.teamIds, st.config).matches;
       }
     } else if (st.type === 'king') {
-      // 擂台连胜赛：单池渐进生成（1号坐擂、2..N排队、败者回队尾；每场完赛后补下一场）
+      // 擂台赛：单池渐进生成（1号坐擂、2..N排队、败者回队尾；每场完赛后补下一场）
       st.groups = null;
       FT.genKing(st);
     } else if (st.type === 'single' || st.type === 'double' || st.type === 'triple' || st.type === 'quad') {
@@ -1426,7 +1427,7 @@ var Stage = (function () {
     return lost;
   }
 
-  /* 擂台连胜赛：从指定场次前缀重放（渐进生成下一场，编辑早场自动作废后续） */
+  /* 擂台赛：从指定场次前缀重放（渐进生成下一场，编辑早场自动作废后续） */
   function reworkKing(st, fromRound) {
     st.matches = st.matches.filter(function (x) { return x.status === 'done' && x.round <= fromRound; });
     FT.genKing(st);
