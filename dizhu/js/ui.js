@@ -1,0 +1,888 @@
+/* ============ 斗地主 · 界面层（视图 / 路由 / 牌桌 / 同屏交接过渡） ============ */
+var UI = (function () {
+  'use strict';
+
+  var app = null;
+  var aiTimer = null;
+  var sel = [];                  /* 当前选中的手牌 id 列表 */
+  var overShownTs = 0;           /* 已经弹过结算的局（按开局时间戳去重） */
+  var nameErr = '';
+  var toastTimer = null;
+  var modalSticky = false;
+  var actx = null;
+
+  var THEMES = [
+    ['amber', '暖木琥珀', '#12161d', '#d7a061', '#e0a458'],
+    ['celadon', '青瓷雾蓝', '#10161a', '#b4c2c6', '#86a8b8'],
+    ['moss', '苔绿', '#111610', '#b4b396', '#9aa87f'],
+    ['clay', '豆沙赤陶', '#151110', '#c7a390', '#c09a86'],
+    ['mauve', '藕荷紫灰', '#131016', '#beaec5', '#ae9cb8'],
+    ['slate', '墨玉青灰', '#111518', '#b6b9b6', '#9fabb3']
+  ];
+  var TING_HINT = {
+    rank: '默认：开赛前随机翻一张牌，该点数的 4 张牌都是万能牌（可代替除大小王外任意牌，单出时只按自身牌面算）。',
+    single: '开赛前随机翻一张牌作为听用牌，再放回牌堆正常发牌；拿到它的玩家可把它当万能牌用。',
+    public: '参考「听用斗地主」：在 54 张之外额外多 1 张听用牌混在牌堆里（底牌变 4 张），拿到它可当万能牌用。'
+  };
+  var TING_SHORT = {
+    rank: '听用牌 · 点数癞子',
+    single: '听用牌 · 单张万能牌',
+    public: '听用牌 · 公共听用牌'
+  };
+
+  /* ---------------- 工具 ---------------- */
+  function esc(s) {
+    return String(s).replace(/[&<>"']/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+    });
+  }
+  function fmt(n) { return Number(n).toLocaleString('zh-CN'); }
+  function $(id) { return document.getElementById(id); }
+
+  function toast(msg) {
+    var t = $('toast');
+    if (!t) return;
+    t.textContent = msg;
+    t.classList.add('show');
+    if (toastTimer) clearTimeout(toastTimer);
+    toastTimer = setTimeout(function () { t.classList.remove('show'); }, 2200);
+  }
+
+  /* 音效 */
+  function beep(freq, dur, type, vol) {
+    if (!App.S.sound) return;
+    try {
+      if (!actx) actx = new (window.AudioContext || window.webkitAudioContext)();
+      if (actx.state === 'suspended') actx.resume();
+      var o = actx.createOscillator(), g = actx.createGain();
+      o.type = type || 'sine';
+      o.frequency.value = freq;
+      var t0 = actx.currentTime, v = vol || 0.045;
+      g.gain.setValueAtTime(v, t0);
+      g.gain.exponentialRampToValueAtTime(0.0001, t0 + (dur || 0.1));
+      o.connect(g); g.connect(actx.destination);
+      o.start(t0); o.stop(t0 + (dur || 0.1) + 0.03);
+    } catch (e) {}
+  }
+  function winJingle() {
+    beep(523, 0.1, 'triangle', 0.05);
+    setTimeout(function () { beep(659, 0.1, 'triangle', 0.05); }, 90);
+    setTimeout(function () { beep(784, 0.18, 'triangle', 0.05); }, 180);
+  }
+  function loseTone() {
+    beep(392, 0.14, 'triangle', 0.045);
+    setTimeout(function () { beep(311, 0.16, 'triangle', 0.045); }, 130);
+    setTimeout(function () { beep(233, 0.24, 'triangle', 0.045); }, 270);
+  }
+
+  /* ---------------- 弹窗 ---------------- */
+  function showModal(title, body, buttons, sticky) {
+    $('modalTitle').innerHTML = title;
+    $('modalBody').innerHTML = body;
+    var wrap = $('modalBtns');
+    wrap.innerHTML = '';
+    modalSticky = !!sticky;
+    (buttons || []).forEach(function (b) {
+      var el = document.createElement('button');
+      el.className = 'btn ' + (b.cls || 'ghost');
+      el.textContent = b.label;
+      el.addEventListener('click', function () {
+        closeModal();
+        if (b.fn) b.fn();
+      });
+      wrap.appendChild(el);
+    });
+    $('modalMask').hidden = false;
+  }
+  function closeModal() {
+    if ($('modalMask').hidden) return;
+    $('modalMask').hidden = true;
+    modalSticky = false;
+  }
+  function modalOpen() { return !$('modalMask').hidden; }
+
+  /* ---------------- 路由 ---------------- */
+  function currentView() {
+    var h = (location.hash || '').replace(/^#\/?/, '');
+    if (h === 'settings') return 'settings';
+    if (h === 'about') return 'about';
+    if (h === 'names') return 'names';
+    if (h === 'game') return 'game';
+    return 'menu';
+  }
+  function nav(h) { location.hash = h; }
+
+  /* ---------------- 配色 ---------------- */
+  function applyTheme() {
+    var id = App.S.theme || 'amber';
+    var ok = THEMES.some(function (t) { return t[0] === id; });
+    document.documentElement.setAttribute('data-theme', ok ? id : 'amber');
+  }
+  function themeCards() {
+    var cur = App.S.theme || 'amber';
+    return '<div class="theme-grid">' + THEMES.map(function (t) {
+      var on = cur === t[0];
+      return '<button type="button" class="theme-card' + (on ? ' on' : '') + '" data-seg="theme" data-val="' + t[0] + '">' +
+        '<span class="sw" style="background:linear-gradient(90deg,' + t[2] + ' 0 33%,' + t[3] + ' 33% 67%,' + t[4] + ' 67% 100%)"></span>' +
+        '<span class="tn">' + t[1] + '</span>' + (on ? '<span class="tk">✓</span>' : '') + '</button>';
+    }).join('') + '</div>';
+  }
+
+  /* ---------------- 公共片段 ---------------- */
+  function logoMark() {
+    return '<span class="logo"><span class="lg-c lg-red">A</span><span class="lg-c">王</span></span>';
+  }
+  function topbar(title, sub, actsHTML, homeBtn) {
+    return '<header class="topbar">' +
+      '<div class="brand">' +
+      (homeBtn ? '<button class="btn ghost" data-nav="">← 首页</button>' : logoMark()) +
+      '<div><h1>' + title + '</h1><div class="sub">' + sub + '</div></div></div>' +
+      '<div class="topbar-acts">' + (actsHTML || '') + '</div></header>';
+  }
+  function stat(v, k, cls) {
+    return '<div class="stat"><div class="v ' + (cls || '') + '">' + v + '</div><div class="k">' + k + '</div></div>';
+  }
+  function field(label, control, hint) {
+    return '<div class="field"><label>' + label + '</label>' + control +
+      (hint ? '<div class="fhint">' + hint + '</div>' : '') + '</div>';
+  }
+  function seg(key, opts, cur, disabled) {
+    return opts.map(function (o) {
+      return '<button type="button" class="btn' + (String(cur) === String(o[0]) ? ' on' : '') + '"' +
+        (disabled ? ' disabled' : '') +
+        ' data-seg="' + key + '" data-val="' + o[0] + '">' + o[1] + '</button>';
+    }).join('');
+  }
+  function switchRow(key, title, desc, on) {
+    return '<div class="switch-row"><div><div class="sr-t">' + title + '</div>' +
+      '<div class="sr-d">' + desc + '</div></div>' +
+      '<div class="switch' + (on ? ' on' : '') + '" data-toggle="' + key + '"></div></div>';
+  }
+  var AI_NAMES = { easy: '轻松', normal: '普通', hard: '老手' };
+
+  /* ---------------- 牌面渲染 ---------------- */
+  function cardHTML(c, o) {
+    o = o || {};
+    var cls = 'card' + (o.sm ? ' sm' : '') + (o.sel ? ' sel' : '');
+    var attr = o.noCid ? '' : ' data-cid="' + c.id + '"';
+    if (c.ting) {
+      return '<div class="' + cls + ' c-ting' + (o.wild ? ' wild' : '') + '"' + attr + '>' +
+        '<span class="ct-star">★</span><span class="ct-txt">听用</span></div>';
+    }
+    if (c.r >= 16) {
+      var big = c.r === 17;
+      return '<div class="' + cls + (big ? ' c-jbig' : ' c-jsmall') + '"' + attr + '>' +
+        '<span class="cr">' + (big ? '大' : '小') + '</span><span class="cr">王</span><span class="cs">★</span></div>';
+    }
+    var red = c.s === 1 || c.s === 3;
+    var wild = o.wild || false;
+    return '<div class="' + cls + (red ? ' red' : '') + (wild ? ' wild' : '') + '"' + attr + '>' +
+      (wild ? '<span class="wild-star">★</span>' : '') +
+      '<span class="cr">' + Engine.rankName(c.r) + '</span><span class="cs">' + Engine.SUIT[c.s] + '</span></div>';
+  }
+  function backCard(sm) { return '<div class="card back' + (sm ? ' sm' : '') + '"></div>'; }
+  function cardsRow(cards, G) {
+    var h = '';
+    for (var i = 0; i < cards.length; i++) {
+      h += cardHTML(cards[i], { sm: true, wild: Engine.isWild(G, cards[i]), noCid: true });
+    }
+    return '<div class="cards-row">' + h + '</div>';
+  }
+
+  /* ---------------- 对局视图助手 ---------------- */
+  function viewingSeat(G) {
+    if (G.mode !== 'hotseat') return 0;
+    return (G.hs && G.hs.stage === 'look') ? G.hs.seat : -1;
+  }
+  function actSeat(G) { return G.phase === 'bid' ? G.bid.turn : G.turn; }
+  function seatIsTurn(G, seat) {
+    if (G.phase === 'bid') return G.bid.turn === seat;
+    if (G.phase === 'play') return G.turn === seat;
+    return false;
+  }
+  function roleTag(G, seat) {
+    if (G.landlord < 0) return '';
+    return seat === G.landlord ? '<span class="role ll">地主</span>' : '<span class="role fm">农民</span>';
+  }
+  function seatHTML(G, seat, cls) {
+    var isTurn = seatIsTurn(G, seat);
+    var nm = G.names[seat] || ('玩家' + (seat + 1));
+    var cnt = G.hands[seat].length;
+    var sh = G.shown[seat];
+    var act = '';
+    if (sh && sh.kind === 'play') {
+      act = '<div class="act-play">' + cardsRow(sh.cards, G) + '<div class="act-type">' + esc(Engine.playDesc(sh.interp)) + '</div></div>';
+    } else if (sh && sh.kind === 'pass') {
+      act = '<div class="pass-tag">不要</div>';
+    }
+    return '<div class="seat ' + cls + (isTurn ? ' turn' : '') + '" data-seat="' + seat + '">' +
+      '<div class="seat-head">' +
+        '<span class="avatar">' + esc(String(nm).slice(0, 1) || '?') + '</span>' +
+        '<div class="seat-meta"><div class="seat-name">' + esc(nm) + '</div>' +
+        '<div class="seat-tags">' + roleTag(G, seat) + '<span class="cnt" title="剩余手牌">' + backCard(true) + ' <b>' + cnt + '</b></span></div></div>' +
+      '</div>' + (act ? '<div class="seat-act">' + act + '</div>' : '') +
+      '</div>';
+  }
+  function infoHTML(G) {
+    var tingHtml;
+    if (G.rule === 'ting') {
+      var sub = G.tingType === 'rank' ? (' 点数 ' + Engine.rankName(G.ting.rank) + '（4 张万能牌）')
+        : (G.tingType === 'single' ? (' ' + Engine.cardLabel(G.ting.card) + '（1 张万能牌）')
+          : (' 额外 1 张 · 牌面 ' + Engine.cardLabel(G.ting.card)));
+      tingHtml = '<div class="ting-banner"><span class="tb-t">' + TING_SHORT[G.tingType] + '</span>' +
+        cardHTML(G.ting.card, { sm: true, wild: true, noCid: true }) +
+        '<span class="tb-d">' + esc(sub) + '</span></div>';
+    } else {
+      tingHtml = '<div class="ting-banner std"><span class="tb-t">标准模式</span><span class="tb-d">无听用牌</span></div>';
+    }
+    var meta = '<span class="chip">底分 ' + G.base + '</span><span class="chip">倍数 ×' + G.mult + '</span>' +
+      '<span class="chip">' + G.count + ' 人 · ' + (G.mode === 'hotseat' ? '同屏' : '人机') + '</span>';
+    return '<div class="dz-info">' + tingHtml + '<div class="dz-meta">' + meta + '</div></div>';
+  }
+  function bottomHTML(G) {
+    var hidden = G.landlord < 0;
+    var h = '<div class="bottom-row"><span class="br-label">底牌</span><div class="br-cards">';
+    for (var i = 0; i < G.bottom.length; i++) {
+      if (hidden) h += backCard(true);
+      else h += cardHTML(G.bottom[i], { sm: true, wild: Engine.isWild(G, G.bottom[i]), noCid: true });
+    }
+    return h + '</div></div>';
+  }
+  function statusText(G) {
+    if (G.phase === 'over') {
+      return (G.winSide === 'landlord' ? '地主胜！' : '农民胜！') + (G.spring ? ' · 春天' : '') + (G.antiSpring ? ' · 反春' : '') + ' · 倍数 ×' + G.mult;
+    }
+    if (G.phase === 'bid') {
+      return (G.bid.phase === 'call' ? '叫地主' : '抢地主') + '阶段 · 轮到 ' + esc(G.names[G.bid.turn]);
+    }
+    var s = '轮到 ' + esc(G.names[G.turn]);
+    if (G.last) s += ' 出牌 · 需压过 ' + esc(Engine.playDesc(G.last.interp)) + '（' + esc(G.names[G.last.seat]) + '）';
+    else s += ' · 本轮首出（自由出牌）';
+    return s;
+  }
+  function tableHTML(G) {
+    var mid = '<div class="center-col">' + bottomHTML(G) + '<div class="dz-status">' + statusText(G) + '</div></div>';
+    if (G.count === 3) {
+      var rightSeat = Engine.nextSeat(G, 0), leftSeat = Engine.nextSeat(G, rightSeat);
+      return '<div class="dz-table n3">' + seatHTML(G, leftSeat, 'seat-left') + mid + seatHTML(G, rightSeat, 'seat-right') + '</div>';
+    }
+    return '<div class="dz-table n2">' + seatHTML(G, 1, 'seat-opp') + mid + '</div>';
+  }
+  function handHTML(G, seat) {
+    var cards = G.hands[seat].slice().sort(function (a, b) { return (b.r - a.r) || (b.s - a.s); });
+    var h = '';
+    for (var i = 0; i < cards.length; i++) {
+      var c = cards[i];
+      h += cardHTML(c, { sel: sel.indexOf(c.id) >= 0, wild: Engine.isWild(G, c) });
+    }
+    return '<div class="hand">' + h + '</div>';
+  }
+  function myZoneHTML(G) {
+    var viewing = viewingSeat(G);
+    if (viewing < 0) {
+      return '<div class="dz-me hidden"><div class="me-hidden">🙈 手牌已隐藏 —— 请按屏幕上的提示交接设备</div></div>';
+    }
+    var nm = G.names[viewing];
+    var isHot = G.mode === 'hotseat';
+    var role = G.landlord < 0 ? '' : (viewing === G.landlord ? '地主' : '农民');
+    var title = isHot
+      ? ('👀 <b>' + esc(nm) + '</b> 的手牌 <span class="dim">（其他人请回避）</span>')
+      : ('你的手牌 <span class="dim">（' + esc(nm) + '）</span>');
+    var meAct = '';
+    var sh = G.shown[viewing];
+    if (sh && sh.kind === 'play') meAct = '<div class="me-act">' + cardsRow(sh.cards, G) + '<span class="dim">' + esc(Engine.playDesc(sh.interp)) + '</span></div>';
+    else if (sh && sh.kind === 'pass') meAct = '<div class="me-act"><span class="pass-tag">不要</span></div>';
+    var sub = (role ? '<span class="role ' + (role === '地主' ? 'll' : 'fm') + '">' + role + '</span> ' : '') +
+      '剩 ' + G.hands[viewing].length + ' 张' + (sel.length ? ' · <b class="gold-t">已选 ' + sel.length + ' 张</b>' : '');
+    return '<div class="dz-me">' +
+      '<div class="me-head"><div class="me-title">' + title + '</div><div class="me-sub">' + sub + '</div></div>' +
+      meAct + handHTML(G, viewing) + '</div>';
+  }
+  function actionsHTML(G) {
+    var v = viewingSeat(G);
+    if (G.phase === 'over') {
+      return '<div class="dz-actions"><div class="act-hint">本局结束</div><div class="act-btns">' +
+        '<button class="btn primary" data-act="restart">再来一局</button>' +
+        '<button class="btn ghost" data-act="go-menu">返回首页</button></div></div>';
+    }
+    var as = actSeat(G), isAI = G.mode === 'ai';
+    if (v !== as) {
+      var waitTxt = G.mode === 'hotseat' ? '等待交接…'
+        : (isAI && as !== 0 ? '电脑「' + esc(G.names[as]) + '」思考中…' : '等待 ' + esc(G.names[as]) + ' …');
+      return '<div class="dz-actions"><div class="act-hint">' + waitTxt + '</div><div class="act-btns"></div></div>';
+    }
+    if (G.phase === 'bid') {
+      var who = isAI ? '你' : ('<b>' + esc(G.names[as]) + '</b>');
+      if (G.bid.phase === 'call') {
+        return '<div class="dz-actions"><div class="act-hint">轮到 ' + who + ' 叫地主（叫了之后其他人可抢）</div>' +
+          '<div class="act-btns"><button class="btn primary" data-bid="call">叫地主</button><button class="btn ghost" data-bid="pass">不叫</button></div></div>';
+      }
+      return '<div class="dz-actions"><div class="act-hint">轮到 ' + who + ' 抢地主（抢一次倍数 ×2）</div>' +
+        '<div class="act-btns"><button class="btn primary" data-bid="rob">抢地主</button><button class="btn ghost" data-bid="pass">不抢</button></div></div>';
+    }
+    var prev = G.last ? G.last.interp : null;
+    var hint = prev ? '上家出「' + esc(Engine.playDesc(prev)) + '」，选牌压过它，或点「不要」' : '本轮首出：选好牌后点「出牌」';
+    var chk = sel.length ? Engine.canPlay(G, as, sel) : null;
+    var selInfo = '';
+    if (sel.length) selInfo = (chk && chk.ok) ? ' · 已选「' + esc(Engine.playDesc(chk.interp)) + '」' : ' · <span class="red-t">' + esc(chk ? chk.err : '') + '</span>';
+    return '<div class="dz-actions"><div class="act-hint">' + hint + '<span class="sel-info">' + selInfo + '</span></div>' +
+      '<div class="act-btns">' +
+        '<button class="btn primary" data-act="play"' + (chk && chk.ok ? '' : ' disabled') + '>出牌</button>' +
+        '<button class="btn" data-act="pass"' + (prev ? '' : ' disabled') + '>不要</button>' +
+        '<button class="btn ghost" data-act="hint">提示</button>' +
+        (sel.length ? '<button class="btn ghost" data-act="clear-sel">清空</button>' : '') +
+      '</div></div>';
+  }
+  function handoffHTML(G) {
+    if (!(G.mode === 'hotseat' && G.hs && G.hs.stage === 'handoff')) return '';
+    var seat = G.hs.seat, nm = G.names[seat];
+    var phaseTip = G.phase === 'bid' ? (G.bid.phase === 'call' ? '叫地主阶段' : '抢地主阶段') : '出牌阶段';
+    return '<div class="handoff" data-handoff="' + seat + '">' +
+      '<div class="ho-top">' +
+        '<div class="ho-label">下一轮的牌由</div>' +
+        '<div class="ho-name">' + esc(nm) + '</div>' +
+        '<div class="ho-sub">看牌 · ' + phaseTip + '</div>' +
+        '<div class="ho-warn">请把设备交到 TA 手中，其他人先回避</div>' +
+      '</div>' +
+      '<div class="ho-mid">' + backCard() + backCard() + backCard() + '</div>' +
+      '<div class="ho-bot">' +
+        '<button class="btn primary big ho-btn" data-act="hs-ready">我已就位</button>' +
+        '<div class="ho-tip">确认设备已在 <b>' + esc(nm) + '</b> 手中后再点</div>' +
+      '</div>' +
+    '</div>';
+  }
+
+  /* ---------------- 首页（开始菜单） ---------------- */
+  function resumeBtn() {
+    var G = Engine.state();
+    if (!G || G.phase === 'over') return '';
+    var kind = G.mode === 'hotseat' ? '同屏作战' : '人机对战';
+    return '<button class="btn good big" data-act="resume" style="margin-right:10px">▶ 继续对局（' + kind + ' · ' + G.count + ' 人 · ' + esc(Engine.rulesLabel(G)) + '）</button>';
+  }
+  function viewMenu() {
+    var S = App.S;
+    var isHot = S.mode === 'hotseat';
+    var isAi = S.mode === 'ai';
+    var isTwo = S.count === 2;
+    var isTing = S.rule === 'ting';
+    var modeDefs = [
+      ['ai', '人机对战', '与本地 AI 对战：可选 2 人（1 打 1）或 3 人（地主 vs 两位农民），三档 AI 难度。'],
+      ['hotseat', '同屏作战', '同一块屏幕轮流作战：先提交名字，发牌后不直接亮牌，由点到名字的人「我已就位」后单独看牌。']
+    ];
+    var modeCards = modeDefs.map(function (m) {
+      return '<div class="mode-card' + (S.mode === m[0] ? ' on' : '') + '" data-mode="' + m[0] + '">' +
+        '<div class="mname">' + m[1] + '</div><div class="mdesc">' + m[2] + '</div></div>';
+    }).join('');
+    var tingSub = isTing
+      ? '<div class="ting-panel">' +
+          field('听用牌规则 <span class="dim">（听用模式的二级选项）</span>',
+            '<div class="seg">' + seg('tingType', [['rank', '点数癞子'], ['single', '单张万能牌'], ['public', '公共听用牌']], S.tingType) + '</div>',
+            TING_HINT[S.tingType]) +
+        '</div>'
+      : '';
+    var twoField = isTwo
+      ? field('二人局发牌规则',
+          '<div class="seg">' + seg('twoRule', [['simple', '简化版（17+3）'], ['no34', '去 3 和 4']], S.twoRule) + '</div>',
+          S.twoRule === 'no34'
+            ? '去掉全部 3 和 4（剩 46 张）：每人 17 张 + 3 张底牌 + 9 张废牌作废；叫地主 / 抢地主照常'
+            : '默认：54 张，每人 17 张 + 3 张底牌，其余 17 张作废；叫地主 / 抢地主照常，1 打 1') : '';
+
+    var st = App.stats;
+    var aiTotal = (st.aiWins || 0) + (st.aiLosses || 0);
+    var rate = aiTotal ? Math.round(st.aiWins / aiTotal * 100) + '%' : '—';
+    var stats = '<div class="stat-grid">' +
+      stat(fmt(st.games), '对局总数') +
+      stat(fmt(st.aiWins), '人机胜', 'good-t') +
+      stat(fmt(st.aiLosses), '人机负') +
+      stat(fmt(st.hotGames || 0), '同屏对局') +
+      stat('×' + (st.bestMult || 1), '最高倍数') +
+      stat(rate, '人机胜率') +
+      '</div>';
+
+    return topbar('斗地主', '小严23 · 人机对战 / 同屏作战 · 标准 & 听用模式',
+      '<button class="btn ghost" data-nav="settings">⚙ 我的设置</button>' +
+      '<button class="btn ghost" data-nav="about">ⓘ 关于</button>', false) +
+      '<div class="wrap narrow">' +
+      '<div class="menu-hero"><div class="logo-big">' + logoMark() + '</div>' +
+      '<h1>斗地主</h1><div class="sub">纯本地运行 · 不联网 · 数据只存在你的浏览器里</div></div>' +
+
+      '<section class="panel"><h2>选择模式</h2><div class="mode-grid two">' + modeCards + '</div></section>' +
+
+      '<section class="panel"><h2>开局设置 <span class="dim">（会记住为默认值）</span></h2>' +
+      '<div class="form-grid">' +
+        field('对战人数',
+          '<div class="seg">' + seg('count', [[2, '2 人'], [3, '3 人']], S.count) + '</div>',
+          isTwo ? '2 人：一人地主对抗一人农民' : '3 人：地主 1 打 2，两位农民是队友') +
+        field('规则模式',
+          '<div class="seg">' + seg('rule', [['standard', '标准模式'], ['ting', '听用模式']], S.rule) + '</div>',
+          isTing ? '开赛前随机抽取一张牌作为听用牌（下方二级选项选择听用牌规则）' : '标准斗地主牌型与大小，无万能牌') +
+        twoField +
+        (isAi ? field('AI 难度',
+          '<div class="seg">' + seg('aiLevel', [['easy', '轻松'], ['normal', '普通'], ['hard', '老手']], S.aiLevel) + '</div>',
+          '轻松会随机失误 · 普通会算手数 · 老手更会顶炸弹') : '') +
+      '</div>' + tingSub +
+      '<div class="mt">' + resumeBtn() +
+      '<button class="btn primary big" data-act="start">' + (isHot ? '▶ 填写名字，开始发牌' : '▶ 开始游戏') + '</button></div>' +
+      (isHot ? '<div class="hint mt">同屏流程：提交名字 → 发牌（先不亮牌）→ 点到名字的人点「我已就位」后单独看牌 → 出完一手后进入隐藏过渡，屏幕上方提示下一位由谁看牌。</div>' : '') +
+      '</section>' +
+
+      '<section class="panel"><h2>我的战绩 <span class="dim">（本地存档）</span></h2>' + stats + '</section>' +
+
+      '<section class="panel"><h2>玩法与牌型说明</h2>' +
+      '<details class="rules"><summary>展开查看：牌型大小 / 听用牌 / 同屏流程</summary>' + rulesHTML() + '</details></section>' +
+
+      '<footer class="foot">数据仅保存在本机浏览器 localStorage，不会上传。' +
+      ' · <a class="foot-link" href="#/about">关于与更新日志</a>' +
+      ' · <a class="foot-link" href="../games/">← 返回小游戏列表</a></footer>' +
+      '</div>';
+  }
+
+  function rulesHTML() {
+    return '<div class="rules-body">' +
+      '<h3>标准牌型</h3>' +
+      '<p>单张 · 对子 · 三张 · 三带一 · 三带二 · 顺子（≥5 张连续单牌，最大到 A）· 连对（≥3 连对）· 飞机（连续三张，可不带 / 带单 / 带对）· 四带二 · 四带两对 · 炸弹（4 张同点数）· 王炸（大小王）。</p>' +
+      '<p>同牌型且同张数才能比大小；炸弹可压任意普通牌型，王炸最大（听用模式下见下）。</p>' +
+      '<h3>听用模式（万能牌）</h3>' +
+      '<p>开赛前随机抽 1 张牌作为听用牌，听用牌可以代替<b>除大小王外</b>的任意一张牌；听用牌<b>单出时只按自身牌面算</b>，不能当万能牌单出，也不能当大小王凑王炸。</p>' +
+      '<ul>' +
+      '<li><b>点数癞子（默认）</b>：随机翻一张牌，该点数的 4 张牌都是万能牌（癞子场）。</li>' +
+      '<li><b>单张万能牌</b>：随机翻一张牌再放回牌堆正常发牌，只有这一张是万能牌。</li>' +
+      '<li><b>公共听用牌</b>：额外多 1 张听用牌混在牌堆里，底牌变成 4 张（地主 21 张）；只有这张听用牌是万能牌。</li>' +
+      '</ul>' +
+      '<p>炸弹大小：<b>重炸 ＞ 纯癞子炸弹 ＞ 王炸 ＞ 硬炸弹 ＞ 软炸弹</b>。硬炸弹 = 4 张同点数真牌；软炸弹 = 用万能牌凑成的炸弹（比所代表的点数）；纯癞子炸弹 = 4 张全是万能牌；重炸 = 万能牌与硬炸弹或王炸一起打出（5 张 / 3 张）。每出一个炸弹 / 王炸 / 重炸，倍数 ×2。</p>' +
+      '<h3>叫地主与结算</h3>' +
+      '<p>依次叫地主（叫 / 不叫），有人叫后其余人可抢地主（抢一次倍数 ×2），最后叫或抢的人当地主并拿底牌，先出完手牌者一方获胜。春天（农民一张没出）或反春（地主只出了第一手）再 ×2。</p>' +
+      '<h3>二人局</h3>' +
+      '<p><b>简化版（默认）</b>：54 张，每人 17 张 + 3 张底牌，其余 17 张作废不发，1 打 1。<b>去 3 和 4</b>：去掉全部 3 和 4（剩 46 张），每人 17 张 + 3 张底牌 + 9 张废牌不作数。</p>' +
+      '<h3>同屏作战流程</h3>' +
+      '<ol><li>先提交每位玩家的名字。</li>' +
+      '<li>发牌后屏幕不显示任何手牌（只显示牌背），进入隐藏过渡页：屏幕上方提示「下一轮的牌由 XX 看」，下方点「我已就位」。</li>' +
+      '<li>就位后只亮出当前玩家的手牌，完成叫地主 / 出牌 / 不要。</li>' +
+      '<li>该玩家出完这一手后立刻回到隐藏过渡页：上方提示下一位由谁看牌，下方「我已就位」确认设备已交到对方手中。</li></ol>' +
+      '</div>';
+  }
+
+  /* ---------------- 同屏：提交名字 ---------------- */
+  function viewNames() {
+    var S = App.S;
+    var count = S.count;
+    var slots = '';
+    for (var i = 0; i < count; i++) {
+      slots += '<div class="name-field"><span class="nf-no">' + (i + 1) + '</span>' +
+        '<input type="text" maxlength="8" data-name="' + i + '" placeholder="玩家 ' + (i + 1) + '" value="' + esc(S.hotNames[i] || '') + '"></div>';
+    }
+    var rl = (S.rule === 'ting' ? '听用模式 · ' + Engine.TING_NAME[S.tingType] : '标准模式') +
+      (count === 2 ? ' · ' + (S.twoRule === 'no34' ? '二人去 3 和 4' : '二人简化版') : '');
+    return topbar('同屏作战', '提交名字 · 按名字交接设备', '', true) +
+      '<div class="wrap narrow">' +
+      '<section class="panel"><h2>提交名字 <span class="dim">（' + count + ' 人同屏 · ' + rl + '）</span></h2>' +
+      '<p class="muted">每位玩家填自己的名字（不填则用「玩家 N」）。提交后立刻发牌：<b>发牌后屏幕不会直接亮牌</b>，而是进入隐藏过渡页，先由「点到名字的人」看牌。</p>' +
+      '<div class="name-grid' + (count === 2 ? ' two' : '') + '">' + slots + '</div>' +
+      (nameErr ? '<div class="hint red-t mt">' + esc(nameErr) + '</div>' : '') +
+      '<div class="row wrap mt">' +
+      '<button class="btn primary big" data-act="start-hotseat">▶ 提交名字，开始发牌</button>' +
+      '<button class="btn ghost" data-nav="">← 返回</button>' +
+      '</div></section>' +
+      '<footer class="foot"><a class="foot-link" href="#/">← 回到开始菜单</a> · <a class="foot-link" href="../games/">← 返回小游戏列表</a></footer>' +
+      '</div>';
+  }
+
+  /* ---------------- 对局页 ---------------- */
+  function viewGame() {
+    var G = Engine.state();
+    if (!G) return '';
+    var top = topbar('斗地主', G.count + ' 人 · ' + Engine.rulesLabel(G),
+      '<button class="btn ghost" data-act="rules">ⓘ 规则</button>' +
+      '<button class="btn ghost" data-act="quit-game">← 退出对局</button>', false);
+    return top +
+      '<div class="dz-wrap">' + infoHTML(G) + tableHTML(G) + myZoneHTML(G) + actionsHTML(G) + '</div>' +
+      handoffHTML(G);
+  }
+
+  /* ---------------- 我的设置 ---------------- */
+  function viewSettings() {
+    var S = App.S, st = App.stats;
+    var isTwo = S.count === 2, isTing = S.rule === 'ting';
+    var aiTotal = (st.aiWins || 0) + (st.aiLosses || 0);
+    return topbar('我的设置', '所有选项即时保存到本机', '', true) +
+      '<div class="wrap narrow">' +
+
+      '<section class="panel"><h2>界面配色 <span class="dim">（6 套低饱和色系 · 点选即时生效）</span></h2>' +
+      themeCards() +
+      '<div class="hint mt">只改变界面主色与牌桌底色，扑克牌面黑白红不变。选择会记在本机，恢复默认设置会回到暖木琥珀。</div></section>' +
+
+      '<section class="panel"><h2>默认开局参数 <span class="dim">（开始菜单同款，改这里也一样）</span></h2>' +
+      '<div class="form-grid">' +
+        field('默认模式', '<div class="seg">' + seg('mode', [['ai', '人机对战'], ['hotseat', '同屏作战']], S.mode) + '</div>', '打开开始菜单时预选的模式') +
+        field('对战人数', '<div class="seg">' + seg('count', [[2, '2 人'], [3, '3 人']], S.count) + '</div>', isTwo ? '2 人：一人地主对抗一人农民' : '3 人：地主 1 打 2') +
+        field('规则模式', '<div class="seg">' + seg('rule', [['standard', '标准模式'], ['ting', '听用模式']], S.rule) + '</div>', isTing ? '开赛前随机抽 1 张牌作为听用牌' : '标准斗地主牌型') +
+        field('听用牌规则 <span class="dim">（听用模式二级选项）</span>',
+          '<div class="seg">' + seg('tingType', [['rank', '点数癞子'], ['single', '单张万能牌'], ['public', '公共听用牌']], S.tingType, !isTing) + '</div>',
+          isTing ? TING_HINT[S.tingType] : '先选「听用模式」才生效（已置灰）') +
+        field('二人局发牌规则',
+          '<div class="seg">' + seg('twoRule', [['simple', '简化版（17+3）'], ['no34', '去 3 和 4']], S.twoRule, !isTwo) + '</div>',
+          isTwo ? (S.twoRule === 'no34' ? '去掉全部 3 和 4（剩 46 张）+ 9 张废牌' : '54 张，每人 17 张 + 3 张底牌，其余作废') : '仅 2 人局生效（已置灰）') +
+        field('AI 难度', '<div class="seg">' + seg('aiLevel', [['easy', '轻松'], ['normal', '普通'], ['hard', '老手']], S.aiLevel) + '</div>', '影响人机对战时 AI 的水平') +
+      '</div></section>' +
+
+      '<section class="panel"><h2>对局体验</h2>' +
+      switchRow('sound', '音效', '叫地主 / 出牌 / 不要 提示音与胜负小旋律', S.sound) +
+      '<div class="switch-row"><div><div class="sr-t">AI 思考节奏</div><div class="sr-d">电脑玩家出牌前的停顿：快约 0.3 秒 / 中约 0.6 秒 / 慢约 1 秒</div></div>' +
+      '<div class="seg">' + seg('aiSpeed', [['fast', '快'], ['normal', '中'], ['slow', '慢']], S.aiSpeed) + '</div></div>' +
+      '</section>' +
+
+      '<section class="panel"><h2>数据 <span class="dim">（仅存在本机浏览器）</span></h2>' +
+      '<div class="stat-grid">' +
+      stat(fmt(st.games), '对局总数') + stat(fmt(st.aiWins), '人机胜') + stat(fmt(st.aiLosses), '人机负') +
+      stat(fmt(st.hotGames || 0), '同屏对局') + stat('×' + (st.bestMult || 1), '最高倍数') +
+      stat(aiTotal ? Math.round(st.aiWins / aiTotal * 100) + '%' : '—', '人机胜率') +
+      '</div>' +
+      '<div class="row wrap mt">' +
+      '<button class="btn danger" data-act="clear-stats">清空战绩</button>' +
+      '<button class="btn" data-act="reset-settings">恢复默认设置</button>' +
+      '<button class="btn ghost" data-act="export-stats">导出战绩（复制）</button>' +
+      '</div></section>' +
+
+      '<footer class="foot"><a class="foot-link" href="#/">← 回到开始菜单</a>' +
+      ' · <a class="foot-link" href="../games/">← 返回小游戏列表</a></footer>' +
+      '</div>';
+  }
+
+  /* ---------------- 关于 ---------------- */
+  var CHANGELOG = [
+    {
+      v: '初版', date: '2026-12-30', cur: true, items: [
+        '新增「斗地主」小游戏（小游戏合集进入）：人机对战（2 人 / 3 人 · 三档 AI 难度）与同屏作战（2 人 / 3 人）',
+        '标准斗地主模型：叫地主 / 抢地主（抢一次倍数 ×2）、底牌、顺子 / 连对 / 飞机 / 四带二 / 炸弹 / 王炸、炸弹翻倍、春天与反春结算',
+        '同屏作战：先提交名字 → 发牌后不亮牌，进入隐藏过渡页（屏幕上方提示「下一轮的牌由谁看」、下方「我已就位」）→ 就位后只亮当前玩家手牌 → 叫地主 / 出牌 / 不要 → 出完一手立刻回到隐藏过渡，提示下一位由谁看牌',
+        '规则模式可选「标准模式」与「听用模式」（开赛前随机抽 1 张牌作为听用牌）；听用模式下设二级选项：点数癞子（默认，该点数 4 张都是万能牌）/ 单张万能牌 / 公共听用牌（额外 1 张听用牌、底牌 4 张）',
+        '听用牌规则：可代替除大小王外任意牌，单出只按自身牌面算；炸弹大小 重炸 ＞ 纯癞子炸弹 ＞ 王炸 ＞ 硬炸弹 ＞ 软炸弹',
+        '二人局发牌规则可选：简化版（默认，每人 17 张 + 3 张底牌）与 去 3 和 4（另 9 张废牌）',
+        '「我的设置」：6 套界面配色、默认开局参数（模式 / 人数 / 规则 / 听用牌 / 二人规则 / AI 难度）、音效、AI 思考节奏、战绩与数据管理',
+        '「关于」：作者与联系方式、玩法牌型说明、更新日志',
+        '顶栏为柔光玻璃样式（半透明 + 背景模糊 + 顶部柔光高光），玻璃里的按钮同为磨砂质感',
+        '对局自动存档（刷新后可「继续对局」，同屏局恢复后统一回到隐藏过渡页，不泄露手牌）；出牌「提示」按钮；对局日志'
+      ]
+    }
+  ];
+  function viewAbout() {
+    var log = CHANGELOG.map(function (e) {
+      return '<div class="logentry' + (e.cur ? ' cur' : '') + '">' +
+        '<div class="logver"><span class="ver">' + e.v + '</span>' + (e.cur ? '<span class="badge">当前</span>' : '') +
+        '<span class="dim">' + e.date + '</span></div>' +
+        '<ul>' + e.items.map(function (x) { return '<li>' + esc(x) + '</li>'; }).join('') + '</ul></div>';
+    }).join('');
+    return topbar('关于', '斗地主 · 更新日志', '', true) +
+      '<div class="wrap narrow">' +
+      '<section class="panel"><h2>关于</h2>' +
+      '<p class="muted">一个纯本地运行的斗地主网页：可以单机挑战三档 AI（2 人 / 3 人），也可以同屏轮流作战（2 人 / 3 人，同一块屏幕交接设备看牌）。' +
+      '支持标准模式与听用模式（万能听用牌），二人局可选简化版或「去 3 和 4」。纯本地运行、不联网，数据只存浏览器。</p>' +
+      '<div class="row wrap mt" style="gap:16px">' +
+      '<span class="hint">版本 <b class="gold-t">初版</b></span>' +
+      '<span class="hint">作者 ID：<b class="about-id">小严23</b></span>' +
+      '<span class="hint">类型：单机 AI / 同屏作战 · 纯本地存档</span>' +
+      '</div></section>' +
+      '<section class="panel"><h2>玩法与牌型</h2><details class="rules"><summary>展开查看：牌型大小 / 听用牌 / 同屏流程</summary>' + rulesHTML() + '</details></section>' +
+      '<section class="panel"><h2>联系我</h2>' +
+      '<a class="about-link" href="https://b23.tv/B35VmGK" target="_blank" rel="noopener">【小严23的个人空间-哔哩哔哩】 https://b23.tv/B35VmGK</a>' +
+      '</section>' +
+      '<section class="panel"><h2>更新日志</h2><div class="log">' + log + '</div></section>' +
+      '<footer class="foot"><a class="foot-link" href="#/">← 回到开始菜单</a>' +
+      ' · <a class="foot-link" href="../games/">← 返回小游戏列表</a></footer>' +
+      '</div>';
+  }
+
+  /* ---------------- 流程 ---------------- */
+  function gameOpts(G) {
+    return {
+      mode: G.mode, count: G.count, rule: G.rule, tingType: G.tingType, twoRule: G.twoRule,
+      aiLevel: G.aiLevel, names: G.mode === 'hotseat' ? G.names.slice(0, G.count) : null
+    };
+  }
+  function startGame(opts) {
+    sel = []; overShownTs = 0; nameErr = '';
+    closeModal();
+    var G = Engine.newGame(opts);
+    App.persistGame();
+    if (currentView() !== 'game') nav('game');
+    render();
+  }
+  function onStartClick() {
+    var S = App.S;
+    if (S.mode === 'hotseat') { nameErr = ''; nav('names'); return; }
+    startGame({ mode: 'ai', count: S.count, rule: S.rule, tingType: S.tingType, twoRule: S.twoRule, aiLevel: S.aiLevel });
+  }
+  function submitNames() {
+    var S = App.S;
+    var names = [];
+    for (var i = 0; i < S.count; i++) {
+      var nm = String(S.hotNames[i] || '').trim().slice(0, 8) || ('玩家' + (i + 1));
+      names.push(nm);
+      S.hotNames[i] = nm;
+    }
+    App.saveSet();
+    startGame({ mode: 'hotseat', count: S.count, rule: S.rule, tingType: S.tingType, twoRule: S.twoRule, names: names });
+  }
+
+  function hsReady() {
+    var G = Engine.state();
+    if (!G || !Engine.hotseatReady(G)) return;
+    sel = [];
+    beep(660, 0.07, 'triangle', 0.05);
+    render();
+  }
+  function doBid(action) {
+    var G = Engine.state();
+    if (!G || G.phase !== 'bid') return;
+    var seat = G.bid.turn;
+    if (viewingSeat(G) !== seat) return;
+    var r = Engine.bid(G, seat, action);
+    if (!r.ok) { toast(r.err); return; }
+    beep(action === 'pass' ? 300 : 640, 0.08, 'triangle', 0.05);
+    sel = [];
+    if (r.redeal) {
+      showModal('三家都不叫', '<p class="muted">三家都选择不叫，本局流局 —— 重新洗牌发牌，听用牌也重新抽取。</p>',
+        [{ label: '重新发牌', cls: 'primary', fn: function () { var g = Engine.state(); startGame(gameOpts(g)); } }], true);
+      return;
+    }
+    render();
+  }
+  function doPlay() {
+    var G = Engine.state();
+    if (!G || G.phase !== 'play') return;
+    var seat = G.turn;
+    if (viewingSeat(G) !== seat) return;
+    if (!sel.length) { toast('请先点牌选中要出的牌'); return; }
+    var r = Engine.play(G, seat, sel.slice());
+    if (!r.ok) { toast(r.err); beep(200, 0.12, 'sawtooth', 0.04); return; }
+    beep(520, 0.06, 'triangle', 0.05);
+    sel = [];
+    render();
+  }
+  function doPass() {
+    var G = Engine.state();
+    if (!G || G.phase !== 'play') return;
+    var seat = G.turn;
+    if (viewingSeat(G) !== seat) return;
+    var r = Engine.pass(G, seat);
+    if (!r.ok) { toast(r.err); return; }
+    beep(300, 0.06, 'triangle', 0.04);
+    sel = [];
+    render();
+  }
+  function doHint() {
+    var G = Engine.state();
+    if (!G || G.phase !== 'play') return;
+    var seat = G.turn;
+    if (viewingSeat(G) !== seat) return;
+    var m = AI.hint(G, seat);
+    if (!m) {
+      sel = []; render();
+      toast(G.last ? '没有能管上的牌，建议点「不要」' : '没有可出的牌');
+      return;
+    }
+    sel = m.cards.map(function (c) { return c.id; });
+    render();
+    toast('已为你选中「' + Engine.playDesc(m.interp) + '」，点「出牌」即可');
+  }
+  function doRestart() {
+    var G = Engine.state();
+    closeModal();
+    if (!G) { nav(''); return; }
+    startGame(gameOpts(G));
+  }
+
+  /* ---------------- AI 自动走棋 ---------------- */
+  function scheduleAI() {
+    if (aiTimer) { clearTimeout(aiTimer); aiTimer = null; }
+    var G = Engine.state();
+    if (!G || G.mode !== 'ai' || G.phase === 'over') return;
+    var seat = G.phase === 'bid' ? G.bid.turn : G.turn;
+    if (seat === 0) return;
+    var delay = { fast: 300, normal: 600, slow: 950 }[App.S.aiSpeed];
+    if (delay === undefined) delay = 600;
+    aiTimer = setTimeout(aiStep, delay);
+  }
+  function aiStep() {
+    aiTimer = null;
+    var G = Engine.state();
+    if (!G || G.mode !== 'ai' || G.phase === 'over' || G.turn === undefined) return;
+    var seat = G.phase === 'bid' ? G.bid.turn : G.turn;
+    if (seat === 0) return;
+    if (G.phase === 'bid') {
+      var r = Engine.bid(G, seat, AI.chooseBid(G, seat));
+      if (r.ok && r.redeal) {
+        showModal('三家都不叫', '<p class="muted">三家都选择不叫，本局流局 —— 重新洗牌发牌，听用牌也重新抽取。</p>',
+          [{ label: '重新发牌', cls: 'primary', fn: function () { var g = Engine.state(); startGame(gameOpts(g)); } }], true);
+        return;
+      }
+    } else {
+      var m = AI.choosePlay(G, seat);
+      if (m) Engine.play(G, seat, m.cards.map(function (c) { return c.id; }));
+      else Engine.pass(G, seat);
+    }
+    render();
+  }
+
+  /* ---------------- 结算 ---------------- */
+  function playEndSound(G) {
+    if (G.mode === 'ai') {
+      var win0 = (G.landlord === 0) === (G.winner === G.landlord);
+      if (win0) winJingle(); else loseTone();
+    } else winJingle();
+  }
+  function showResultModal(G) {
+    var ll = G.winSide === 'landlord';
+    var title = ll ? '👑 地主胜！' : '🌾 农民胜！';
+    var tags = (G.spring ? '<span class="tag tg-good">春天 ×2</span>' : '') + (G.antiSpring ? '<span class="tag tg-good">反春 ×2</span>' : '');
+    var scoreTxt = G.mode === 'ai'
+      ? '你的得分 <b class="' + (G.delta >= 0 ? 'good-t' : 'red-t') + '">' + (G.delta > 0 ? '+' : '') + G.delta + '</b>'
+      : (G.landlord >= 0 ? '地主：<b>' + esc(G.names[G.landlord]) + '</b> · 胜者：<b>' + esc(G.names[G.winner]) + '</b>' : '');
+    var logTail = G.log.slice(-4).map(function (t) { return '<div class="res-log">· ' + esc(t) + '</div>'; }).join('');
+    showModal(title,
+      '<div class="res-row"><span>底分 ' + G.base + ' × 倍数 <b>' + G.mult + '</b></span>' + tags + '</div>' +
+      (scoreTxt ? '<div class="res-row">' + scoreTxt + '</div>' : '') +
+      '<div class="res-log-box">' + logTail + '</div>',
+      [{ label: '再来一局', cls: 'primary', fn: doRestart }, { label: '返回首页', cls: 'ghost', fn: function () { nav(''); } }]);
+  }
+
+  /* ---------------- 渲染 ---------------- */
+  function render() {
+    if (!app) app = $('app');
+    applyTheme();
+    var v = currentView();
+    var G = Engine.state();
+    if (v === 'game' && !G) { v = 'menu'; }
+    if (v !== 'game' && aiTimer) { clearTimeout(aiTimer); aiTimer = null; }
+    if (v === 'menu') app.innerHTML = viewMenu();
+    else if (v === 'names') app.innerHTML = viewNames();
+    else if (v === 'settings') app.innerHTML = viewSettings();
+    else if (v === 'about') app.innerHTML = viewAbout();
+    else app.innerHTML = viewGame();
+    afterRender(v);
+  }
+  function afterRender(v) {
+    if (v !== 'game') return;
+    var G = Engine.state();
+    if (!G) return;
+    if (G.mode === 'hotseat' && G.hs && G.hs.stage === 'handoff') sel = [];
+    if (G.phase === 'over') {
+      App.persistGame();   /* 结束即清掉本地进行中存档 */
+      if (overShownTs !== G.ts) {
+        overShownTs = G.ts;
+        App.recordGame(G);
+        playEndSound(G);
+        showResultModal(G);
+      }
+      return;
+    }
+    App.persistGame();
+    scheduleAI();
+  }
+
+  /* ---------------- 事件 ---------------- */
+  function toggleCard(id) {
+    var G = Engine.state();
+    if (!G || G.phase !== 'play') return;
+    if (viewingSeat(G) !== G.turn) return;
+    var ix = sel.indexOf(id);
+    if (ix >= 0) sel.splice(ix, 1); else sel.push(id);
+    beep(500, 0.035, 'sine', 0.02);
+    render();
+  }
+
+  function onSeg(el) {
+    var S = App.S;
+    var k = el.getAttribute('data-seg'), v = el.getAttribute('data-val');
+    if (el.disabled) return;
+    if (k === 'count') v = Number(v);
+    if (['mode', 'count', 'rule', 'tingType', 'twoRule', 'aiLevel', 'aiSpeed', 'theme'].indexOf(k) < 0) return;
+    S[k] = v;
+    App.saveSet();
+    beep(560, 0.04, 'triangle', 0.035);
+    render();
+  }
+  function toggleSwitch(key) {
+    if (key === 'sound') App.S.sound = !App.S.sound;
+    App.saveSet();
+    render();
+  }
+  function onInput(e) {
+    var t = e.target;
+    if (t && t.getAttribute && t.getAttribute('data-name') !== null) {
+      var ix = Number(t.getAttribute('data-name'));
+      if (ix >= 0 && ix < 3) { App.S.hotNames[ix] = String(t.value || '').slice(0, 8); App.saveSet(); }
+    }
+  }
+
+  function onAct(act) {
+    var G = Engine.state();
+    var S = App.S;
+    if (act === 'start') { onStartClick(); return; }
+    if (act === 'resume') { sel = []; nav('game'); render(); return; }
+    if (act === 'start-hotseat') { submitNames(); return; }
+    if (act === 'hs-ready') { hsReady(); return; }
+    if (act === 'play') { doPlay(); return; }
+    if (act === 'pass') { doPass(); return; }
+    if (act === 'hint') { doHint(); return; }
+    if (act === 'clear-sel') { sel = []; render(); return; }
+    if (act === 'restart') { doRestart(); return; }
+    if (act === 'go-menu') { closeModal(); nav(''); return; }
+    if (act === 'rules') {
+      showModal('玩法与牌型说明', rulesHTML(), [{ label: '知道了', cls: 'primary' }]);
+      return;
+    }
+    if (act === 'quit-game') {
+      if (!G || G.phase === 'over') { Engine.clear(); App.clearGame(); nav(''); return; }
+      showModal('退出对局？', '<p class="muted">退出后本局进度会清空（人机 / 同屏都一样），确定回到首页吗？</p>',
+        [{ label: '退出对局', cls: 'danger', fn: function () { sel = []; Engine.clear(); App.clearGame(); nav(''); render(); } },
+         { label: '继续对局', cls: 'ghost' }]);
+      return;
+    }
+    if (act === 'clear-stats') {
+      showModal('清空战绩？', '<p class="muted">对局总数、胜负与最高倍数都会清零，且不可恢复。</p>',
+        [{ label: '清空', cls: 'danger', fn: function () { App.clearStats(); render(); toast('战绩已清空'); } },
+         { label: '取消', cls: 'ghost' }]);
+      return;
+    }
+    if (act === 'reset-settings') {
+      showModal('恢复默认设置？', '<p class="muted">配色、默认开局参数、音效、AI 节奏都会回到初始默认值（战绩不受影响）。</p>',
+        [{ label: '恢复默认', cls: 'primary', fn: function () { App.resetSettings(); render(); toast('已恢复默认设置'); } },
+         { label: '取消', cls: 'ghost' }]);
+      return;
+    }
+    if (act === 'export-stats') {
+      try {
+        var txt = JSON.stringify({ stats: App.stats, settings: App.S }, null, 2);
+        if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(txt);
+        toast('已复制战绩与设置到剪贴板');
+      } catch (e) { toast('复制失败，可截图保存'); }
+      return;
+    }
+  }
+
+  function onClick(e) {
+    var t = e.target;
+    if (t === $('modalMask')) { if (!modalSticky) closeModal(); return; }
+    if (!t || !t.closest) return;
+    var el = t.closest('[data-cid],[data-act],[data-nav],[data-bid],[data-seg],[data-mode],[data-toggle]');
+    if (!el) return;
+    if (el.hasAttribute('data-cid')) { toggleCard(Number(el.getAttribute('data-cid'))); return; }
+    if (el.disabled) return;
+    if (el.hasAttribute('data-nav')) { closeModal(); nav(el.getAttribute('data-nav')); return; }
+    if (el.hasAttribute('data-mode')) {
+      App.S.mode = el.getAttribute('data-mode'); App.saveSet(); beep(560, 0.04, 'triangle', 0.035); render(); return;
+    }
+    if (el.hasAttribute('data-seg')) { onSeg(el); return; }
+    if (el.hasAttribute('data-toggle')) { toggleSwitch(el.getAttribute('data-toggle')); return; }
+    if (el.hasAttribute('data-bid')) { doBid(el.getAttribute('data-bid')); return; }
+    if (el.hasAttribute('data-act')) { onAct(el.getAttribute('data-act')); return; }
+  }
+
+  function bind() {
+    document.addEventListener('click', onClick);
+    document.addEventListener('input', onInput);
+  }
+
+  return { bind: bind, render: render, toast: toast, closeModal: closeModal, modalOpen: modalOpen };
+})();
