@@ -357,6 +357,35 @@ var Engine = (function () {
     return G;
   }
 
+  /* ---------------- 记牌器：场上还剩的牌（已打出的不计） ----------------
+     统计范围 = 所有玩家当前手牌 + 叫地主阶段尚未翻开的底牌（此时底牌还没并入地主手牌）。
+     2 人简化版 / 去 3 和 4 的作废牌本来就不在场上，自然不计入。
+     公共听用牌 / 超级万能牌是额外多出来的牌（带 ting 标记），单独作为一项计数，不混进它的牌面点数。 */
+  function counter(g) {
+    if (!g || !g.hands) return null;
+    var ranks = [3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17];
+    var cnt = {}, i;
+    for (i = 0; i < ranks.length; i++) cnt[ranks[i]] = 0;
+    var pub = 0, sup = 0, pool = [];
+    for (i = 0; i < g.count; i++) pool = pool.concat(g.hands[i] || []);
+    if (g.phase === 'bid' && g.bottom) pool = pool.concat(g.bottom);
+    for (i = 0; i < pool.length; i++) {
+      var c = pool[i];
+      if (c.ting && c.sup) sup++;
+      else if (c.ting) pub++;
+      else if (cnt[c.r] !== undefined) cnt[c.r]++;
+    }
+    var items = [], total = 0;
+    for (i = 0; i < ranks.length; i++) {
+      var r = ranks[i];
+      items.push({ key: r >= 16 ? (r === 17 ? 'jbig' : 'jsmall') : ('r' + r), kind: r >= 16 ? 'joker' : 'rank', r: r, label: rankName(r), count: cnt[r] });
+      total += cnt[r];
+    }
+    if (g.tingType === 'public') { items.push({ key: 'ting', kind: 'ting', label: '听用', count: pub }); total += pub; }
+    else if (g.tingType === 'super') { items.push({ key: 'ting', kind: 'ting', label: '超级', count: sup }); total += sup; }
+    return { total: total, items: items };
+  }
+
   /* ---------------- 叫地主 / 抢地主 ---------------- */
   function legalBids(g) {
     if (!g || g.phase !== 'bid') return [];
@@ -507,7 +536,7 @@ var Engine = (function () {
     newGame: newGame, state: state, snapshot: snapshot, restore: restore, clear: clear,
     nextSeat: nextSeat, legalBids: legalBids, bid: bid, hotseatReady: hotseatReady,
     analyze: analyze, beats: beats, canPlay: canPlay, play: play, pass: pass,
-    isWild: isWild, detectExact: detectExact
+    isWild: isWild, detectExact: detectExact, counter: counter
   };
 })();
 if (typeof module !== 'undefined' && module.exports) module.exports = Engine;
