@@ -406,7 +406,14 @@ button.rv-row .rv-side.mv-b { color: var(--mv-b); }
 
 /* ---------- 多人对战（录名字 / 排行榜记录） ---------- */
 .name-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
-.name-grid.four { grid-template-columns: repeat(2, 1fr); }
+.name-grid.four, .name-grid.six { grid-template-columns: repeat(2, 1fr); }
+.name-field.is-bye { border-color: var(--gold); background: var(--accent-soft); }
+.bye-btn {
+  flex: none; font-size: 11.5px; padding: 4px 9px; border-radius: 6px;
+  border: 1px solid var(--line-2); background: transparent; color: var(--dim);
+  cursor: pointer; font-family: inherit; white-space: nowrap;
+}
+.bye-btn.on { border-color: var(--gold); background: var(--gold); color: var(--on-gold); font-weight: 700; }
 .name-field {
   display: flex; align-items: center; gap: 8px; min-width: 0;
   background: var(--panel-2); border: 1px solid var(--line-2); border-radius: 10px;
@@ -486,7 +493,7 @@ button.rv-row .rv-side.mv-b { color: var(--mv-b); }
 /* ---------- 移动端 ---------- */
 @media (max-width: 900px) {
   .pz-grid { grid-template-columns: 1fr; }
-  .name-grid, .name-grid.four { grid-template-columns: 1fr; }
+  .name-grid, .name-grid.four, .name-grid.six { grid-template-columns: 1fr; }
   .rank-detail { margin-left: 0; width: 100%; text-align: left; padding-left: 68px; }
   .game-main { flex-direction: column; align-items: stretch; padding: 8px; }
   .side-col { width: 100%; }
