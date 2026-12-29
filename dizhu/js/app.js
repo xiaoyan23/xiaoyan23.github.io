@@ -1,0 +1,116 @@
+/* ============ 斗地主 · 应用壳（设置 / 战绩 / 存档 / 启动） ============ */
+var App = (function () {
+  'use strict';
+
+  var SET_KEY = 'xy23dizhu.settings.v1';
+  var STAT_KEY = 'xy23dizhu.stats.v1';
+  var GAME_KEY = 'xy23dizhu.game.v1';
+
+  var DEFAULTS = {
+    mode: 'ai',            /* ai 人机对战 | hotseat 同屏作战 */
+    count: 3,              /* 2 | 3 人 */
+    rule: 'standard',      /* standard 标准模式 | ting 听用模式 */
+    tingType: 'rank',      /* rank 点数癞子（默认） | single 单张万能牌 | public 公共听用牌 */
+    twoRule: 'simple',     /* 2 人局：simple 简化版（17+3，默认） | no34 去 3 和 4 */
+    aiLevel: 'normal',     /* easy | normal | hard */
+    aiSpeed: 'normal',     /* fast | normal | slow */
+    sound: true,
+    theme: 'amber',        /* amber | celadon | moss | clay | mauve | slate */
+    hotNames: ['', '', ''] /* 同屏作战：上次填的名字 */
+  };
+  var STAT_DEF = { games: 0, aiWins: 0, aiLosses: 0, hotGames: 0, bestMult: 1 };
+
+  var S = {}, stats = {};
+
+  function clone(o) { return JSON.parse(JSON.stringify(o)); }
+
+  function sanitize() {
+    if (['ai', 'hotseat'].indexOf(S.mode) < 0) S.mode = DEFAULTS.mode;
+    S.count = Number(S.count) === 2 ? 2 : 3;
+    if (['standard', 'ting'].indexOf(S.rule) < 0) S.rule = DEFAULTS.rule;
+    if (['rank', 'single', 'public'].indexOf(S.tingType) < 0) S.tingType = DEFAULTS.tingType;
+    if (['simple', 'no34'].indexOf(S.twoRule) < 0) S.twoRule = DEFAULTS.twoRule;
+    if (['easy', 'normal', 'hard'].indexOf(S.aiLevel) < 0) S.aiLevel = DEFAULTS.aiLevel;
+    if (['fast', 'normal', 'slow'].indexOf(S.aiSpeed) < 0) S.aiSpeed = DEFAULTS.aiSpeed;
+    S.sound = !!S.sound;
+    if (['amber', 'celadon', 'moss', 'clay', 'mauve', 'slate'].indexOf(S.theme) < 0) S.theme = DEFAULTS.theme;
+    if (!Array.isArray(S.hotNames) || S.hotNames.length !== 3) S.hotNames = ['', '', ''];
+    S.hotNames = S.hotNames.map(function (x) { return String(x || '').slice(0, 8); });
+  }
+
+  function load() {
+    var s = clone(DEFAULTS);
+    try { Object.assign(s, JSON.parse(localStorage.getItem(SET_KEY) || '{}')); } catch (e) {}
+    Object.keys(S).forEach(function (k) { delete S[k]; });
+    Object.assign(S, s);
+    sanitize();
+
+    var st = clone(STAT_DEF);
+    try { Object.assign(st, JSON.parse(localStorage.getItem(STAT_KEY) || '{}')); } catch (e) {}
+    if (typeof st.games !== 'number') st = clone(STAT_DEF);
+    Object.keys(stats).forEach(function (k) { delete stats[k]; });
+    Object.assign(stats, st);
+
+    /* 进行中的对局：刷新 / 重开浏览器后恢复（同屏局恢复后一律回到隐藏过渡） */
+    if (!Engine.state()) {
+      try {
+        var gs = JSON.parse(localStorage.getItem(GAME_KEY) || 'null');
+        if (gs && gs.phase && gs.phase !== 'over') Engine.restore(gs);
+      } catch (e) {}
+    }
+  }
+
+  function saveSet() { try { localStorage.setItem(SET_KEY, JSON.stringify(S)); } catch (e) {} }
+  function saveStats() { try { localStorage.setItem(STAT_KEY, JSON.stringify(stats)); } catch (e) {} }
+
+  function persistGame() {
+    try {
+      var G = Engine.state();
+      if (G && G.phase !== 'over') localStorage.setItem(GAME_KEY, JSON.stringify(Engine.snapshot()));
+      else localStorage.removeItem(GAME_KEY);
+    } catch (e) {}
+  }
+  function clearGame() { try { localStorage.removeItem(GAME_KEY); } catch (e) {} }
+
+  /* 一局结束记一次战绩 */
+  function recordGame(G) {
+    if (!G) return;
+    stats.games++;
+    if (G.mode === 'hotseat') stats.hotGames = (stats.hotGames || 0) + 1;
+    else {
+      var win0 = (G.landlord === 0) === (G.winner === G.landlord);
+      if (win0) stats.aiWins++; else stats.aiLosses++;
+    }
+    if (G.mult > (stats.bestMult || 1)) stats.bestMult = G.mult;
+    saveStats();
+  }
+  function clearStats() {
+    Object.keys(stats).forEach(function (k) { delete stats[k]; });
+    Object.assign(stats, clone(STAT_DEF));
+    saveStats();
+  }
+  function resetSettings() {
+    Object.keys(S).forEach(function (k) { delete S[k]; });
+    Object.assign(S, clone(DEFAULTS));
+    saveSet();
+  }
+
+  function onHashChange() { UI.render(); }
+
+  function boot() {
+    load();
+    UI.bind();
+    window.addEventListener('hashchange', onHashChange);
+    UI.render();
+  }
+
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot);
+  else boot();
+
+  return {
+    S: S, stats: stats, DEFAULTS: DEFAULTS,
+    saveSet: saveSet, saveStats: saveStats,
+    persistGame: persistGame, clearGame: clearGame,
+    recordGame: recordGame, clearStats: clearStats, resetSettings: resetSettings, load: load
+  };
+})();
