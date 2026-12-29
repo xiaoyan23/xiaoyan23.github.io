@@ -99,6 +99,7 @@ var UI = (function () {
 
   function render() {
     if (!app) app = $('app');
+    applyTheme();
     var v = currentView();
     if (v === 'game') {
       var G = Engine.state();
@@ -163,6 +164,36 @@ var UI = (function () {
 
   var DIFF_NAMES = { easy: '轻松', normal: '普通', hard: '老手' };
 
+  /* 界面配色（6 套低饱和色系；实际色值在 css/style.css 的 html[data-theme=…] 里，这里只管名字与预览色块） */
+  var THEMES = [
+    ['amber',   '暖木琥珀', '#12161d', '#d7a061', '#e0a458'],
+    ['celadon', '青瓷雾蓝', '#10161a', '#b4c2c6', '#86a8b8'],
+    ['moss',    '苔绿',     '#111610', '#b4b396', '#9aa87f'],
+    ['clay',    '豆沙赤陶', '#151110', '#c7a390', '#c09a86'],
+    ['mauve',   '藕荷紫灰', '#131016', '#beaec5', '#ae9cb8'],
+    ['slate',   '墨玉青灰', '#111518', '#b6b9b6', '#9fabb3']
+  ];
+  function applyTheme() {
+    var id = App.S.theme || 'amber';
+    var ok = THEMES.some(function (t) { return t[0] === id; });
+    document.documentElement.setAttribute('data-theme', ok ? id : 'amber');
+  }
+  function themeCards() {
+    var cur = App.S.theme || 'amber';
+    return '<div class="theme-grid">' + THEMES.map(function (t) {
+      var on = cur === t[0];
+      return '<button type="button" class="theme-card' + (on ? ' on' : '') + '" data-seg="theme" data-val="' + t[0] + '">' +
+        '<span class="sw" style="background:linear-gradient(90deg,' + t[2] + ' 0 33%,' + t[3] + ' 33% 67%,' + t[4] + ' 67% 100%)"></span>' +
+        '<span class="tn">' + t[1] + '</span>' + (on ? '<span class="tk">✓</span>' : '') + '</button>';
+    }).join('') + '</div>';
+  }
+  function cssv(name, fb) {
+    try {
+      var v = getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+      return v || fb;
+    } catch (e) { return fb; }
+  }
+
   /* ---------------- 首页（开始菜单） ---------------- */
   function viewMenu() {
     var S = App.S;
@@ -187,7 +218,7 @@ var UI = (function () {
 
     var isPvp = S.mode === 'pvp';
 
-    return topbar('五子棋', '小严23 · 人机 / 双人 · V0.1.5',
+    return topbar('五子棋', '小严23 · 人机 / 双人 · V0.1.8',
       '<button class="btn ghost" data-nav="settings">⚙ 设置</button>' +
       '<button class="btn ghost" data-nav="about">ⓘ 关于</button>', false) +
       '<div class="wrap narrow">' +
@@ -230,7 +261,14 @@ var UI = (function () {
   /* ---------------- 关于页 ---------------- */
   var CHANGELOG = [
     {
-      v: 'V0.1.5', date: '2026-12-07', cur: true, items: [
+      v: 'V0.1.8', date: '2026-12-29', cur: true, items: [
+        '界面配色扩展：设置页新增「界面配色」，提供 6 套低饱和色系——暖木琥珀（默认）/ 青瓷雾蓝 / 苔绿 / 豆沙赤陶 / 藕荷紫灰 / 墨玉青灰',
+        '换色不是只换按钮：主色、背景、面板、描边与棋盘底色、木纹、网格、坐标一起切换，整体协调不刺眼',
+        '点选即时生效并记在本机；「恢复默认设置」会回到暖木琥珀；黑白棋子与胜负标记保持经典配色'
+      ]
+    },
+    {
+      v: 'V0.1.5', date: '2026-12-07', items: [
         '界面铺满优化：重调桌面与手机端棋盘默认尺寸（实测顶栏/状态行/操作栏占位），四周留白更少',
         '设置新增「棋盘大小」滑杆（40%–100%），每台设备可自定义棋盘占屏宽度，默认铺满',
         '手机端收紧：页边距与棋盘间距更紧凑，棋谱区高度随内容收缩，不再留大片空白'
@@ -267,14 +305,14 @@ var UI = (function () {
       '可以单机挑战三档 AI，也可以和身边的朋友同屏双人对弈。' +
       '纯本地运行、不联网、数据只存浏览器——不上传任何数据。</p>' +
       '<div class="row wrap mt" style="gap:16px">' +
-      '<span class="hint">版本 <b class="gold-t">V0.1.5</b></span>' +
+      '<span class="hint">版本 <b class="gold-t">V0.1.8</b></span>' +
       '<span class="hint">作者 ID：<b class="about-id">小严23</b></span>' +
       '<span class="hint">类型：单机 / 同屏双人 · 纯本地存档</span>' +
       '</div></section>' +
       '<section class="panel"><h2>联系我</h2>' +
       '<a class="about-link" href="https://b23.tv/B35VmGK" target="_blank" rel="noopener">【小严23的个人空间-哔哩哔哩】 https://b23.tv/B35VmGK</a>' +
       '</section>' +
-      '<section class="panel"><h2>更新日志 <span class="dim">当前版本 V0.1.5（0.x 为公测阶段）</span></h2>' +
+      '<section class="panel"><h2>更新日志 <span class="dim">当前版本 V0.1.8（0.x 为公测阶段）</span></h2>' +
       '<div class="log">' + log + '</div></section>' +
       '<footer class="foot"><a class="foot-link" href="#/">← 回到开始菜单</a>' +
       ' · <a class="foot-link" href="../games/">← 返回小游戏列表</a></footer>' +
@@ -287,6 +325,10 @@ var UI = (function () {
     var isPvp = S.mode === 'pvp';
     return topbar('设置', '所有选项即时保存到本机', '', true) +
       '<div class="wrap narrow">' +
+
+      '<section class="panel"><h2>界面配色 <span class="dim">（6 套低饱和色系 · 点选即时生效）</span></h2>' +
+      themeCards() +
+      '<div class="hint mt">只改变界面主色与棋盘底色；黑白棋子、胜负标记不变。选择会记在本机，恢复默认设置会回到暖木琥珀。</div></section>' +
 
       '<section class="panel"><h2>开局默认参数 <span class="dim">（开始菜单同款，改这里也一样）</span></h2>' +
       '<div class="form-grid">' +
@@ -565,16 +607,16 @@ var UI = (function () {
     ctx.setTransform(bDpr, 0, 0, bDpr, 0, 0);
     ctx.clearRect(0, 0, size, size);
 
-    /* 木纹底 */
+    /* 木纹底（颜色跟随界面配色主题） */
     var wood = ctx.createLinearGradient(0, 0, size, size);
-    wood.addColorStop(0, '#e3b479');
-    wood.addColorStop(0.5, '#d7a061');
-    wood.addColorStop(1, '#c98f52');
+    wood.addColorStop(0, cssv('--wood-hi', '#e3b479'));
+    wood.addColorStop(0.5, cssv('--wood', '#d7a061'));
+    wood.addColorStop(1, cssv('--wood-lo', '#c98f52'));
     ctx.fillStyle = wood;
     ctx.fillRect(0, 0, size, size);
     /* 木纹纹理（固定参数，避免闪烁） */
     ctx.save();
-    ctx.strokeStyle = 'rgba(120,72,32,.10)';
+    ctx.strokeStyle = cssv('--wood-grain', 'rgba(120,72,32,.10)');
     ctx.lineWidth = Math.max(1, size * 0.006);
     for (var gi = 0; gi < 7; gi++) {
       var gy = size * (0.08 + gi * 0.14);
@@ -586,12 +628,12 @@ var UI = (function () {
     ctx.restore();
 
     /* 外框 */
-    ctx.strokeStyle = 'rgba(92,54,22,.85)';
+    ctx.strokeStyle = cssv('--wood-frame', 'rgba(92,54,22,.85)');
     ctx.lineWidth = Math.max(2, size * 0.012);
     ctx.strokeRect(size * 0.012, size * 0.012, size * 0.976, size * 0.976);
 
     /* 网格 */
-    ctx.strokeStyle = 'rgba(74,44,18,.92)';
+    ctx.strokeStyle = cssv('--wood-line', 'rgba(74,44,18,.92)');
     ctx.lineWidth = Math.max(1, bCell * 0.055);
     ctx.beginPath();
     for (var i = 0; i < N; i++) {
@@ -603,7 +645,7 @@ var UI = (function () {
 
     /* 星位 */
     var stars = [[3, 3], [11, 3], [3, 11], [11, 11], [7, 7]];
-    ctx.fillStyle = 'rgba(70,42,16,.95)';
+    ctx.fillStyle = cssv('--wood-star', 'rgba(70,42,16,.95)');
     for (var s = 0; s < stars.length; s++) {
       ctx.beginPath();
       ctx.arc(bPad + stars[s][0] * bCell, bPad + stars[s][1] * bCell, Math.max(2, bCell * 0.11), 0, Math.PI * 2);
@@ -612,7 +654,7 @@ var UI = (function () {
 
     /* 坐标 */
     if (S.showCoords) {
-      ctx.fillStyle = 'rgba(74,44,18,.95)';
+      ctx.fillStyle = cssv('--wood-text', 'rgba(74,44,18,.95)');
       ctx.font = '600 ' + Math.max(9, Math.round(bCell * 0.42)) + 'px ui-monospace, Consolas, monospace';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
