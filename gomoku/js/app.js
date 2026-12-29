@@ -22,8 +22,10 @@ var App = (function () {
     boardWide: 100,        /* 棋盘大小：占可用宽度百分比 40–100，100=铺满 */
     theme: 'amber',        /* 界面配色：amber | celadon | moss | clay | mauve | slate */
     handicap: 0,           /* 人机让子：0 无 | 2 让二子 | 3 让三子 */
-    multiSize: 3,          /* 多人对战人数：3 | 4 */
-    multiFinal: 'bo1',     /* 4 人淘汰赛决赛：bo1 一场定胜负 | bo3 三局两胜 */
+    multiSize: 3,          /* 多人对战人数：3 | 4 | 6 */
+    multiFinal: 'bo1',     /* 4 / 6 人淘汰赛决赛：bo1 一场定胜负 | bo3 三局两胜 */
+    multiThird: true,      /* 6 人赛：是否进行季军战 */
+    multiFifth: true,      /* 6 人赛：是否进行 5~6 名战 */
     clockOn: false,        /* 对局计时（包干制） */
     clockMin: 10,          /* 每方时限：5 | 10 | 15 分钟 */
     hintLimit: -1          /* 每局提示次数：-1 无限制（默认） | 3 | 5 | 10 */
@@ -48,8 +50,11 @@ var App = (function () {
     if (['amber', 'celadon', 'moss', 'clay', 'mauve', 'slate'].indexOf(S.theme) < 0) S.theme = DEFAULTS.theme;
     S.handicap = Number(S.handicap);
     if ([0, 2, 3].indexOf(S.handicap) < 0) S.handicap = DEFAULTS.handicap;
-    S.multiSize = Number(S.multiSize) === 4 ? 4 : 3;
+    S.multiSize = Number(S.multiSize);
+    if ([3, 4, 6].indexOf(S.multiSize) < 0) S.multiSize = DEFAULTS.multiSize;
     if (S.multiFinal !== 'bo3') S.multiFinal = 'bo1';
+    S.multiThird = S.multiThird === undefined ? DEFAULTS.multiThird : !!S.multiThird;
+    S.multiFifth = S.multiFifth === undefined ? DEFAULTS.multiFifth : !!S.multiFifth;
     S.clockOn = !!S.clockOn;
     S.clockMin = Number(S.clockMin);
     if ([5, 10, 15].indexOf(S.clockMin) < 0) S.clockMin = DEFAULTS.clockMin;
