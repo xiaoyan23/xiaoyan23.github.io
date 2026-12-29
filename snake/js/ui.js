@@ -12,8 +12,10 @@ var UI = (function () {
   var SPEED_NAMES = { slow: '慢', normal: '中', fast: '快' };
   var OVER_NAMES = {
     wall: '撞到边界', self: '撞到自己', opponent: '撞到对方蛇身',
-    head: '双蛇迎头相撞', full: '棋盘已填满', quit: '主动结束', resign: '主动认输'
+    head: '双蛇迎头相撞', full: '棋盘已填满', timeout: '时间到',
+    quit: '主动结束', resign: '主动认输'
   };
+  var VERSION = 'V0.1.5';
 
   /* ---------------- 工具 ---------------- */
   function esc(s) {
@@ -23,6 +25,9 @@ var UI = (function () {
   }
   function fmt(n) { return Number(n).toLocaleString('zh-CN'); }
   function $(id) { return document.getElementById(id); }
+  function cssVar(name) {
+    try { return getComputedStyle(document.body).getPropertyValue(name).trim(); } catch (e) { return ''; }
+  }
 
   var toastTimer = null;
   function toast(msg) {
@@ -68,11 +73,10 @@ var UI = (function () {
     $('modalBody').innerHTML = body;
     var wrap = $('modalBtns');
     wrap.innerHTML = '';
-    buttons.forEach(function (b, i) {
+    buttons.forEach(function (b) {
       var el = document.createElement('button');
       el.className = 'btn ' + (b.cls || 'ghost');
       el.textContent = b.label;
-      el.setAttribute('data-mi', i);
       el.addEventListener('click', function () {
         closeModal();
         if (b.fn) b.fn();
@@ -89,6 +93,7 @@ var UI = (function () {
     var h = (location.hash || '').replace(/^#\/?/, '');
     if (h === 'settings') return 'settings';
     if (h === 'about') return 'about';
+    if (h === 'challenge') return 'challenge';
     if (h === 'game') return 'game';
     return 'menu';
   }
@@ -97,6 +102,8 @@ var UI = (function () {
   function render() {
     if (!app) app = $('app');
     var v = currentView();
+    App.applyTheme();
+    if (v !== 'game' && modalOpen()) closeModal();
     if (v === 'game') {
       var G = Engine.state();
       if (!G) { nav(''); v = 'menu'; }
@@ -104,6 +111,7 @@ var UI = (function () {
       stopLoop();
     }
     if (v === 'menu') app.innerHTML = viewMenu();
+    else if (v === 'challenge') app.innerHTML = viewChallenge();
     else if (v === 'settings') app.innerHTML = viewSettings();
     else if (v === 'about') app.innerHTML = viewAbout();
     else app.innerHTML = viewGame();
@@ -116,6 +124,7 @@ var UI = (function () {
     draw();
     var G = Engine.state();
     if (G && G.phase === 'playing') startLoop();
+    else if (G && G.phase === 'levelup' && !modalOpen()) levelUpModal();
     else if (G && G.phase === 'over' && !modalOpen()) endOfGame();
   }
 
@@ -136,11 +145,11 @@ var UI = (function () {
       (hint ? '<div class="fhint">' + hint + '</div>' : '') + '</div>';
   }
   function seg(key, opts, cur, disabled) {
-    return opts.map(function (o) {
-      return '<button class="btn' + (cur === o[0] ? ' on' : '') + '"' +
+    return '<div class="seg">' + opts.map(function (o) {
+      return '<button class="btn' + (String(cur) === String(o[0]) ? ' on' : '') + '"' +
         (disabled ? ' disabled' : '') +
         ' data-seg="' + key + '" data-val="' + o[0] + '">' + o[1] + '</button>';
-    }).join('');
+    }).join('') + '</div>';
   }
   function switchRow(key, title, desc, on) {
     return '<div class="switch-row"><div><div class="sr-t">' + title + '</div>' +
@@ -160,8 +169,33 @@ var UI = (function () {
       stat(fmt(st.best || 0), '最高分', 'gold-t') +
       stat(fmt(st.wins || 0), 'AI 胜') +
       stat(fmt(st.losses || 0), 'AI 负') +
-      stat(fmt(st.draws || 0), '平局') +
-      '</div>';
+      stat(fmt(st.challengeBestLevel || 0), '闯关最高关') +
+      '</div>' +
+      '<div class="hint mt">双人对局 <b>' + fmt(st.pvp || 0) + '</b> 次 · 闯关最高累计分 <b>' +
+      fmt(st.challengeBestScore || 0) + '</b> · 累计吃到苹果 <b>' + fmt(st.apples || 0) + '</b> 个</div>';
+  }
+  function leaderboardHTML(all) {
+    var groups = App.boardGroups();
+    if (!groups.length) return '<div class="lb-empty">暂无上榜成绩，完成一局后会自动记录。</div>';
+    if (!all) groups = groups.slice(0, 3);
+    return groups.map(function (g) {
+      var rows = (all ? g.rows : g.rows.slice(0, 3)).map(function (r, i) {
+        return '<div class="lb-row"><span class="rk">' + (i + 1) + '.</span>' +
+          '<span class="sc">' + fmt(r.score) + ' 分</span>' +
+          (r.level ? '<span class="hint">第 ' + r.level + ' 关</span>' : '') +
+          '<span class="dt">' + esc(r.date || '') + '</span></div>';
+      }).join('');
+      return '<div class="board-group"><div class="bg-title"><b>' + esc(g.label) + '</b></div>' + rows + '</div>';
+    }).join('');
+  }
+  function swatches(key, opts, cur) {
+    return '<div class="swatch-grid">' + opts.map(function (o) {
+      var bg = o.lo ? ('linear-gradient(135deg,' + o.hi + ',' + o.lo + ')')
+        : ('linear-gradient(135deg,' + o.light + ',' + o.dark + ')');
+      return '<div class="swatch' + (cur === o.id ? ' on' : '') +
+        '" data-swatch="' + key + '" data-val="' + o.id + '">' +
+        '<span class="dot" style="background:' + bg + '"></span>' + esc(o.name) + '</div>';
+    }).join('') + '</div>';
   }
   function startFields(S) {
     return '<div class="form-grid">' +
@@ -172,29 +206,38 @@ var UI = (function () {
         rangeRow('appleChance', 0, 100, 5, S.appleChance, S.appleChance + '%'),
         '吃到苹果后额外再刷一个的概率；0% 为经典单苹果，同屏最多 5 个') +
       field('移动速度',
-        '<div class="seg">' + seg('speed', [['slow', '慢'], ['normal', '中'], ['fast', '快']], S.speed) + '</div>',
+        seg('speed', [['slow', '慢'], ['normal', '中'], ['fast', '快']], S.speed),
         '节拍间隔：慢 200ms / 中 140ms / 快 90ms') +
       field('AI 难度',
-        '<div class="seg">' + seg('difficulty', [['easy', '轻松'], ['normal', '普通'], ['hard', '老手']], S.difficulty, !S.aiBattle) + '</div>',
-        S.aiBattle ? '双蛇抢食时生效：轻松会走神，老手会预判与自保' : '未开启 AI 对战，此项暂不生效') +
+        seg('difficulty', [['easy', '轻松'], ['normal', '普通'], ['hard', '老手']], S.difficulty, S.mode !== 'ai'),
+        S.mode === 'ai' ? '双蛇抢食时生效：轻松会走神，老手会预判与自保' : '仅 AI 对战模式生效') +
       '</div>';
+  }
+  function extraSwitches(S) {
+    return switchRow('items', '道具苹果', '额外苹果有小概率变成金苹果（+30 分）、冰苹果（冻住对手 6 步）或缩身苹果', S.items) +
+      switchRow('wrapWall', '边界穿行', '开启后从一侧出界会从对侧穿回，取消撞墙判负', S.wrapWall);
   }
 
   /* ---------------- 首页（开始菜单） ---------------- */
   function viewMenu() {
     var S = App.S;
     var modeDefs = [
-      ['0', '单人经典', '独自吃苹果、刷新最高分：撞墙或撞到自己即结束。'],
-      ['1', 'AI 对战', '双蛇同场抢苹果：AI 会寻路抢食与躲避，撞到对方蛇身就出局。']
+      ['solo', '单人经典', '独自吃苹果、刷新最高分：撞墙或撞到自己即结束。', ''],
+      ['ai', 'AI 对战', '双蛇同场抢苹果：AI 寻路抢食与躲避，撞到对方蛇身出局。', '双蛇'],
+      ['pvp', '双人热座', '同屏两人抢食：玩家1 方向键、玩家2 WASD，互撞判负。', '同屏'],
+      ['challenge', '闯关挑战', '限定时间与目标分，场地随得分收缩，过关自动提速。', '二级设置']
     ];
     var modeCards = modeDefs.map(function (m) {
-      var on = (S.aiBattle ? '1' : '0') === m[0];
-      return '<div class="mode-card' + (on ? ' on' : '') + '" data-ai="' + m[0] + '">' +
-        '<div class="mname">' + m[1] + '</div>' +
+      var on = S.mode === m[0];
+      return '<div class="mode-card' + (on ? ' on' : '') + '" data-mode="' + m[0] + '">' +
+        '<div class="mname">' + m[1] + (m[3] ? '<span class="mtag">' + m[3] + '</span>' : '') + '</div>' +
         '<div class="mdesc">' + m[2] + '</div></div>';
     }).join('');
 
-    return topbar('贪吃蛇', '小严23 · 单人 / AI 对战 · V0.1.0',
+    var pc = App.colorById(S.playerColor);
+    var oc = App.resolveColors().opponentColor;
+
+    return topbar('贪吃蛇', '小严23 · 单人 / AI / 双人 / 闯关 · ' + VERSION,
       '<button class="btn ghost" data-nav="settings">⚙ 设置</button>' +
       '<button class="btn ghost" data-nav="about">ⓘ 关于</button>', false) +
       '<div class="wrap narrow">' +
@@ -207,11 +250,20 @@ var UI = (function () {
 
       '<section class="panel"><h2>开局设置 <span class="dim">（会记住为默认值）</span></h2>' +
       startFields(S) +
+      '<div class="mt" style="border-top:1px dashed #242b35;padding-top:6px">' + extraSwitches(S) + '</div>' +
+      '<div class="hint mt">你的蛇色：<b style="color:' + pc.light + '">' + pc.name + '</b>' +
+      ' · 对手蛇色：<b style="color:' + oc.light + '">' + oc.name + '</b>' +
+      ' <a class="foot-link" href="#/settings">去设置换色 →</a></div>' +
       '<div class="mt">' + resumeBtn() +
-      '<button class="btn primary big" data-act="start-game">▶ 开始游戏</button></div>' +
-      '</section>' +
+      (S.mode === 'challenge'
+        ? '<button class="btn primary big" data-act="go-challenge">▶ 进入闯关设置</button>'
+        : '<button class="btn primary big" data-act="start-game">▶ 开始游戏</button>') +
+      '</div></section>' +
 
       '<section class="panel"><h2>我的战绩 <span class="dim">（本地存档）</span></h2>' + statHTML() + '</section>' +
+
+      '<section class="panel"><h2>本地最高分榜 <span class="dim">（按模式与开局参数分组 · 每组前 5）</span></h2>' +
+      leaderboardHTML(false) + '</section>' +
 
       '<footer class="foot">数据仅保存在本机浏览器 localStorage，不会上传。' +
       ' · <a class="foot-link" href="#/about">关于与更新日志</a>' +
@@ -222,15 +274,67 @@ var UI = (function () {
   function resumeBtn() {
     var G = Engine.state();
     if (!G || (G.phase !== 'playing' && G.phase !== 'paused')) return '';
-    var modeName = G.cfg.aiBattle ? 'AI 对战' : '单人经典';
     return '<button class="btn good big" data-act="resume-game" style="margin-right:10px">' +
-      '▶ 继续对局（' + modeName + ' · 得分 ' + (Engine.snakeById('player') ? Engine.snakeById('player').score : 0) + '）</button>';
+      '▶ 继续对局（' + App.modeName(G.cfg.mode) + ' · ' + fmt(App.currentScore(G)) + ' 分）</button>';
+  }
+
+  /* ---------------- 闯关二级设置页 ---------------- */
+  function viewChallenge() {
+    var S = App.S;
+    return topbar('闯关设置', '贪吃蛇 · 挑战参数', '', true) +
+      '<div class="wrap narrow">' +
+      '<section class="panel"><h2>闯关规则 <span class="dim">（第 N 关目标 = 起始目标 × N）</span></h2>' +
+      '<div class="form-grid">' +
+      field('起始目标分（' + S.challengeTarget + ' 分）',
+        rangeRow('challengeTarget', 20, 200, 10, S.challengeTarget, S.challengeTarget + ' 分'),
+        '第 1 关要达到的分数；每过一关目标分累加，并自动提速一档') +
+      field('缩小速度（每 ' + S.challengeShrinkEvery + ' 分缩边）',
+        seg('challengeShrinkEvery', [[20, '快·20'], [30, '中·30'], [40, '慢·40'], [50, '缓·50']], S.challengeShrinkEvery),
+        '数值越小，游玩时场地收缩越频繁') +
+      field('每次缩小方块（四周各收 ' + S.challengeShrinkStep + ' 格）',
+        seg('challengeShrinkStep', [[1, '1 格'], [2, '2 格'], [3, '3 格']], S.challengeShrinkStep),
+        '四周同时内缩，场地最低保留 6×6；被缩掉的蛇身会被裁去') +
+      field('每关时限',
+        seg('challengeTime', [[0, '不限时'], [30, '30秒'], [45, '45秒'], [60, '60秒'], [90, '90秒']], S.challengeTime),
+        '超时未达目标即挑战失败') +
+      '</div>' +
+      '<p class="hint mt">示例：起始目标 ' + S.challengeTarget + ' 分、每 ' + S.challengeShrinkEvery +
+      ' 分四周各收 ' + S.challengeShrinkStep + ' 格' +
+      (S.challengeTime ? '、限时 ' + S.challengeTime + ' 秒' : '、不限时') +
+      '。过关后场地重置并进入下一关，速度逐级提高。</p></section>' +
+
+      '<section class="panel"><h2>本局地图与苹果</h2>' +
+      '<div class="form-grid">' +
+      field('起始方格数量（' + S.grid + '×' + S.grid + '）',
+        rangeRow('grid', 10, 30, 2, S.grid, S.grid + '×' + S.grid), '进入每一关时的初始棋盘大小') +
+      field('苹果掉落概率（' + S.appleChance + '%）',
+        rangeRow('appleChance', 0, 100, 5, S.appleChance, S.appleChance + '%'), '吃到后额外再刷苹果的概率，也影响道具出现') +
+      '</div>' +
+      '<div class="mt">' + extraSwitches(S) + '</div></section>' +
+
+      '<div class="row wrap">' +
+      '<button class="btn primary big" data-act="start-challenge">▶ 开始闯关</button>' +
+      '<button class="btn big" data-nav="">← 返回开始菜单</button>' +
+      '</div>' +
+      '<footer class="foot">闯关成绩按「模式 + 方格 + 苹果概率」计入本地最高分榜，并记录最高关卡。</footer>' +
+      '</div>';
   }
 
   /* ---------------- 关于页 ---------------- */
   var CHANGELOG = [
     {
-      v: 'V0.1.0', date: '2026-12-29', cur: true, items: [
+      v: VERSION, date: '2026-12-29', cur: true, items: [
+        'UI 美化：新增 4 套低饱和配色主题（琥珀暖木 / 松石青 / 暮云紫 / 雾霭蓝），按钮、棋盘与场景光晕同步换色',
+        '蛇身自定义：玩家蛇与对手/玩家2 蛇可在 6 种低饱和颜色中自由挑选，对手支持自动对比色',
+        '新增本地双人热座：玩家1 方向键、玩家2 WASD，同屏抢苹果与互撞判负',
+        '新增闯关挑战与二级设置菜单：起始目标分、缩小速度（每多少分缩边）、每次缩小方块、每关时限，过关自动提速',
+        '新增道具苹果：金苹果 +30 分、冰苹果冻结对手 6 步、缩身苹果减去蛇尾，可在设置中关闭',
+        '新增边界穿行开关：开启后出界从对侧穿回，AI 同步适配穿行寻路',
+        '新增本地最高分榜：按模式与开局参数分组保留每组前 5 名与日期，支持单独清空'
+      ]
+    },
+    {
+      v: 'V0.1.0', date: '2026-12-29', items: [
         '首个版本：方格地图贪吃蛇，方向键 / WASD 操控，手机端支持滑动与屏幕方向键',
         '进阶设置：方格数量 10×10–30×30、苹果掉落概率（吃到后额外掉落同屏苹果，最多 5 个）、移动速度三档',
         'AI 对战：可开启双蛇同场抢食，AI 按轻松 / 普通 / 老手三档寻路抢苹果、躲避障碍与预判对手',
@@ -254,17 +358,17 @@ var UI = (function () {
     return topbar('关于', '贪吃蛇 · 更新日志', '', true) +
       '<div class="wrap narrow">' +
       '<section class="panel"><h2>关于</h2>' +
-      '<p class="muted">一个纯本地运行的贪吃蛇网页：经典吃苹果长大，加上方格数量、苹果掉落概率与双蛇 AI 抢食等进阶设置。' +
-      '纯本地运行、不联网、数据只存浏览器——不上传任何数据。</p>' +
+      '<p class="muted">一个纯本地运行的贪吃蛇网页：经典吃苹果长大，加上方格数量、苹果掉落概率、道具苹果、' +
+      '双蛇 AI / 双人热座与闯关挑战等进阶玩法。纯本地运行、不联网、数据只存浏览器——不上传任何数据。</p>' +
       '<div class="row wrap mt" style="gap:16px">' +
-      '<span class="hint">版本 <b class="gold-t">V0.1.0</b></span>' +
+      '<span class="hint">版本 <b class="gold-t">' + VERSION + '</b></span>' +
       '<span class="hint">作者 ID：<b class="about-id">小严23</b></span>' +
-      '<span class="hint">类型：单机 / AI 对战 · 纯本地存档</span>' +
+      '<span class="hint">类型：单机 / AI / 双人 / 闯关 · 纯本地存档</span>' +
       '</div></section>' +
       '<section class="panel"><h2>联系我</h2>' +
       '<a class="about-link" href="https://b23.tv/B35VmGK" target="_blank" rel="noopener">【小严23的个人空间-哔哩哔哩】 https://b23.tv/B35VmGK</a>' +
       '</section>' +
-      '<section class="panel"><h2>更新日志 <span class="dim">当前版本 V0.1.0（0.x 为公测阶段）</span></h2>' +
+      '<section class="panel"><h2>更新日志 <span class="dim">当前版本 ' + VERSION + '（0.x 为公测阶段）</span></h2>' +
       '<div class="log">' + log + '</div></section>' +
       '<footer class="foot"><a class="foot-link" href="#/">← 回到开始菜单</a>' +
       ' · <a class="foot-link" href="../games/">← 返回小游戏列表</a></footer>' +
@@ -273,13 +377,27 @@ var UI = (function () {
 
   /* ---------------- 设置页 ---------------- */
   function viewSettings() {
-    var S = App.S, st = App.stats;
+    var S = App.S;
+    var colorOpts = [{ id: 'auto', name: '自动对比' }].concat(App.PALETTE);
     return topbar('设置', '所有选项即时保存到本机', '', true) +
       '<div class="wrap narrow">' +
 
+      '<section class="panel"><h2>配色与蛇身颜色</h2>' +
+      '<div class="field"><label>界面主题（低饱和）</label>' +
+      swatches('theme', App.THEMES, S.theme) +
+      '<div class="fhint">只改变本页配色与棋盘底色，不影响其他小游戏</div></div>' +
+      '<div class="field mt"><label>你的蛇色</label>' + swatches('playerColor', App.PALETTE, S.playerColor) + '</div>' +
+      '<div class="field mt"><label>对手 / 玩家2 蛇色</label>' +
+      swatches('opponentColor', colorOpts, S.opponentColor) +
+      '<div class="fhint">「自动对比」会挑一条与你蛇色区分明显的颜色</div></div>' +
+      '</section>' +
+
       '<section class="panel"><h2>开局默认参数 <span class="dim">（开始菜单同款，改这里也一样）</span></h2>' +
-      switchRow('aiBattle', 'AI 对战（双蛇抢食）', '开启后场上多一条 AI 蛇，与你同场抢苹果、互撞判负', S.aiBattle) +
+      field('默认模式',
+        seg('mode', [['solo', '单人经典'], ['ai', 'AI 对战'], ['pvp', '双人热座'], ['challenge', '闯关挑战']], S.mode),
+        '打开开始菜单时预选的模式；闯关模式另有二级设置') +
       '<div class="mt">' + startFields(S) + '</div>' +
+      '<div class="mt" style="border-top:1px dashed #242b35;padding-top:6px">' + extraSwitches(S) + '</div>' +
       '</section>' +
 
       '<section class="panel"><h2>对局体验</h2>' +
@@ -290,6 +408,11 @@ var UI = (function () {
       '<b id="v-boardWide" style="min-width:46px;text-align:right;font-family:var(--mono)">' + S.boardWide + '%</b></div></div>' +
       switchRow('showGrid', '显示网格线', '棋盘上的方格辅助线', S.showGrid) +
       switchRow('sound', '音效', '吃到苹果提示音、碰撞与胜负小旋律', S.sound) +
+      '</section>' +
+
+      '<section class="panel"><h2>本地最高分榜 <span class="dim">（按模式与参数分组 · 每组前 5）</span></h2>' +
+      leaderboardHTML(true) +
+      '<div class="row wrap mt"><button class="btn danger" data-act="clear-board">清空榜单</button></div>' +
       '</section>' +
 
       '<section class="panel"><h2>数据 <span class="dim">（仅存在本机浏览器）</span></h2>' +
@@ -307,23 +430,35 @@ var UI = (function () {
 
   /* ---------------- 对局页 ---------------- */
   function statusHTML(G) {
-    var chips = [
-      G.cfg.aiBattle ? 'AI 对战 · ' + (DIFF_NAMES[G.cfg.difficulty] || '普通') : '单人经典',
-      '方格 ' + G.cfg.grid + '×' + G.cfg.grid,
-      '苹果概率 ' + G.cfg.appleChance + '%'
-    ];
+    var b = Engine.bounds(G);
+    var side = b.hi - b.lo + 1;
+    var chips = [App.modeName(G.cfg.mode)];
+    if (G.cfg.mode === 'ai') chips.push('AI · ' + (DIFF_NAMES[G.cfg.difficulty] || '普通'));
+    chips.push('方格 ' + side + '×' + side);
+    chips.push('苹果概率 ' + G.cfg.appleChance + '%');
+    if (G.cfg.items) chips.push('道具苹果');
+    if (G.cfg.wrapWall) chips.push('穿墙');
     var pl = Engine.snakeById('player');
-    var ai = Engine.snakeById('ai');
-    chips.push('得分 ' + (pl ? pl.score : 0) + ' · 长度 ' + (pl ? pl.body.length : 0));
-    if (ai) chips.push('AI 得分 ' + ai.score);
+    var opp = Engine.snakeById('ai') || Engine.snakeById('player2');
+    chips.push('得分 ' + (G.cfg.mode === 'challenge' ? G.totalScore : (pl ? pl.score : 0)) +
+      ' · 长度 ' + (pl ? pl.body.length : 0));
+    if (opp) chips.push(opp.name + ' ' + opp.score + ' 分');
+    if (G.cfg.mode === 'challenge') {
+      chips.push('第 ' + G.level + ' 关 ' + G.levelScore + '/' + G.levelTarget);
+      var sec = Engine.remainingSec();
+      if (sec !== null) chips.push('⏱ ' + sec + ' 秒');
+    }
 
     var turnTxt;
     if (G.phase === 'paused') turnTxt = '⏸ 已暂停';
+    else if (G.phase === 'levelup') turnTxt = '🎉 过关！';
     else if (G.phase === 'over') {
-      turnTxt = G.cfg.aiBattle
+      turnTxt = G.cfg.mode === 'ai'
         ? (G.winner === 'player' ? '🎉 你赢了' : G.winner === 'ai' ? '😵 AI 获胜' : '🤝 平局')
-        : '本局结束 · ' + (OVER_NAMES[G.overBy] || '游戏结束');
-    } else turnTxt = '进行中 · 方向键 / WASD 控制';
+        : G.cfg.mode === 'pvp'
+          ? (G.winner === 'player1' ? '🏆 玩家1 获胜' : G.winner === 'player2' ? '🏆 玩家2 获胜' : '🤝 平局')
+          : (OVER_NAMES[G.overBy] || '本局结束');
+    } else turnTxt = '进行中 · ' + (G.cfg.mode === 'pvp' ? '方向键 / WASD' : '方向键 / WASD 控制');
 
     return '<div class="statusbar" id="gameStatus">' +
       chips.map(function (c) { return '<span class="chip">' + esc(c) + '</span>'; }).join('') +
@@ -332,15 +467,26 @@ var UI = (function () {
 
   function infoHTML(G) {
     var pl = Engine.snakeById('player');
-    var ai = Engine.snakeById('ai');
+    var opp = Engine.snakeById('ai') || Engine.snakeById('player2');
+    var b = Engine.bounds(G);
+    var side = b.hi - b.lo + 1;
+    var sec = Engine.remainingSec();
     return '<div class="info-rows">' +
-      '<div class="irow"><span>模式</span><b>' + (G.cfg.aiBattle ? 'AI 对战' : '单人经典') + '</b></div>' +
-      (G.cfg.aiBattle ? '<div class="irow"><span>AI 难度</span><b>' + (DIFF_NAMES[G.cfg.difficulty] || '普通') + '</b></div>' : '') +
-      '<div class="irow"><span>方格数量</span><b>' + G.cfg.grid + '×' + G.cfg.grid + '</b></div>' +
+      '<div class="irow"><span>模式</span><b>' + App.modeName(G.cfg.mode) + '</b></div>' +
+      (G.cfg.mode === 'ai' ? '<div class="irow"><span>AI 难度</span><b>' + (DIFF_NAMES[G.cfg.difficulty] || '普通') + '</b></div>' : '') +
+      '<div class="irow"><span>可玩区域</span><b>' + side + '×' + side + '</b></div>' +
       '<div class="irow"><span>苹果掉落概率</span><b>' + G.cfg.appleChance + '%</b></div>' +
+      '<div class="irow"><span>道具 / 穿墙</span><b>' + (G.cfg.items ? '开' : '关') + ' / ' + (G.cfg.wrapWall ? '开' : '关') + '</b></div>' +
+      '<div class="irow"><span>你的颜色</span><b>' + esc(G.cfg.playerColor.name || '') + '</b></div>' +
+      (opp ? '<div class="irow"><span>' + opp.name + ' 颜色</span><b>' + esc(opp.color.name || '') + '</b></div>' : '') +
       '<div class="irow"><span>移动速度</span><b>' + (SPEED_NAMES[G.cfg.speed] || '中') + '</b></div>' +
-      '<div class="irow"><span>你的得分 / 长度</span><b>' + (pl ? pl.score : 0) + ' / ' + (pl ? pl.body.length : 0) + '</b></div>' +
-      (ai ? '<div class="irow"><span>AI 得分 / 长度</span><b>' + ai.score + ' / ' + ai.body.length + '</b></div>' : '') +
+      '<div class="irow"><span>你的得分 / 长度</span><b>' + (G.cfg.mode === 'challenge' ? G.totalScore : (pl ? pl.score : 0)) +
+      ' / ' + (pl ? pl.body.length : 0) + '</b></div>' +
+      (opp ? '<div class="irow"><span>' + opp.name + ' 得分 / 长度</span><b>' + opp.score + ' / ' + opp.body.length + '</b></div>' : '') +
+      (G.cfg.mode === 'challenge'
+        ? '<div class="irow"><span>关卡 / 目标</span><b>' + G.level + ' · ' + G.levelScore + '/' + G.levelTarget + '</b></div>' +
+          (sec !== null ? '<div class="irow"><span>剩余时间</span><b>' + sec + ' 秒</b></div>' : '')
+        : '') +
       '<div class="irow"><span>场上苹果</span><b>' + G.apples.length + ' / ' + Engine.MAX_APPLES + '</b></div>' +
       '</div>';
   }
@@ -359,14 +505,18 @@ var UI = (function () {
     var acts =
       '<button class="btn ghost" data-nav="settings">⚙</button>' +
       '<button class="btn ghost" data-nav="about">ⓘ</button>';
+    var hint = G.cfg.mode === 'pvp'
+      ? '玩家1：方向键 · 玩家2：WASD · 空格暂停（双人热座建议用键盘）'
+      : '方向键 / WASD 转向，空格暂停；手机滑动或按下方方向键。';
 
     var bar = '<div class="actionbar">' +
       '<div class="act-btns">' +
-      '<button class="btn primary" id="btnPause" data-act="pause">' + (G.phase === 'paused' ? '▶ 继续' : '⏸ 暂停') + '</button>' +
+      '<button class="btn primary" id="btnPause" data-act="pause"' + (G.phase === 'over' || G.phase === 'levelup' ? ' disabled' : '') + '>' +
+      (G.phase === 'paused' ? '▶ 继续' : '⏸ 暂停') + '</button>' +
       '<button class="btn" data-act="restart">↻ 重新开始</button>' +
-      '<button class="btn danger" data-act="quit"' + (G.phase === 'over' ? ' disabled' : '') + '>结束本局</button>' +
+      '<button class="btn danger" data-act="quit"' + (G.phase === 'over' || G.phase === 'levelup' ? ' disabled' : '') + '>结束本局</button>' +
       '</div>' +
-      '<div class="act-hint">方向键 / WASD 转向，空格暂停；手机滑动或按下方方向键。</div>' +
+      '<div class="act-hint">' + hint + '</div>' +
       '<div class="dpad">' +
       '<button class="btn up" data-dir="up">↑</button>' +
       '<button class="btn left" data-dir="left">←</button>' +
@@ -374,8 +524,7 @@ var UI = (function () {
       '<button class="btn right" data-dir="right">→</button>' +
       '</div></div>';
 
-    return topbar('贪吃蛇', (G.cfg.aiBattle ? 'AI 对战' : '单人经典') + ' · ' +
-      G.cfg.grid + '×' + G.cfg.grid, acts, true) +
+    return topbar('贪吃蛇', App.modeName(G.cfg.mode) + ' · ' + G.cfg.grid + '×' + G.cfg.grid, acts, true) +
       '<div class="game-main">' +
       '<div class="board-col">' +
       statusHTML(G) +
@@ -442,8 +591,8 @@ var UI = (function () {
         var dx = t.clientX - sx, dy = t.clientY - sy;
         if (Math.max(Math.abs(dx), Math.abs(dy)) < 18) return;
         e.preventDefault();
-        if (Math.abs(dx) > Math.abs(dy)) setPlayerDir(dx > 0 ? 1 : -1, 0);
-        else setPlayerDir(0, dy > 0 ? 1 : -1);
+        if (Math.abs(dx) > Math.abs(dy)) setSnakeDir('player', dx > 0 ? 1 : -1, 0);
+        else setSnakeDir('player', 0, dy > 0 ? 1 : -1);
       }, { passive: false });
     }
   }
@@ -459,37 +608,43 @@ var UI = (function () {
     ctx.closePath();
   }
 
-  function drawSnake(ctx, snake, cell) {
+  function drawSnake(ctx, snake, cell, N) {
     var body = snake.body;
-    var isAI = snake.id === 'ai';
+    var light = (snake.color && snake.color.light) || '#78e396';
+    var dark = (snake.color && snake.color.dark) || '#34a853';
     for (var i = body.length - 1; i >= 0; i--) {
       var p = body[i];
-      if (p.x < 0 || p.y < 0) continue;
+      if (p.x < 0 || p.y < 0 || p.x >= N || p.y >= N) continue;
       var inset = cell * (i === 0 ? 0.06 : 0.10);
       var x = p.x * cell + inset, y = p.y * cell + inset;
       var w = cell - inset * 2;
-      var rad = cell * (i === 0 ? 0.28 : 0.24);
       var grad = ctx.createLinearGradient(x, y, x + w, y + w);
-      if (isAI) {
-        grad.addColorStop(0, '#f5b662');
-        grad.addColorStop(1, '#d97732');
-      } else {
-        grad.addColorStop(0, '#78e396');
-        grad.addColorStop(1, '#34a853');
-      }
+      grad.addColorStop(0, light);
+      grad.addColorStop(1, dark);
       ctx.save();
       ctx.globalAlpha = i === body.length - 1 ? 0.78 : 1;
       ctx.fillStyle = grad;
-      ctx.shadowColor = isAI ? 'rgba(217,119,50,.35)' : 'rgba(52,168,83,.35)';
+      ctx.shadowColor = dark;
       ctx.shadowBlur = cell * 0.18;
-      roundRect(ctx, x, y, w, w, rad);
+      roundRect(ctx, x, y, w, w, cell * (i === 0 ? 0.28 : 0.24));
       ctx.fill();
       ctx.restore();
-      if (i === 0) drawEyes(ctx, p, snake.dir || { x: 1, y: 0 }, cell);
+      if (i === 0) {
+        drawEyes(ctx, p, snake.dir || { x: 1, y: 0 }, cell);
+        if (snake.frozen > 0) {
+          ctx.save();
+          ctx.fillStyle = 'rgba(130,210,245,.55)';
+          roundRect(ctx, x, y, w, w, cell * 0.28); ctx.fill();
+          ctx.fillStyle = '#eaf8ff';
+          ctx.font = '700 ' + Math.round(cell * 0.45) + 'px system-ui, sans-serif';
+          ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+          ctx.fillText('❄', (p.x + 0.5) * cell, (p.y + 0.5) * cell);
+          ctx.restore();
+        }
+      }
     }
-    /* 撞击点标记 */
     if (!snake.alive && snake.crash && snake.crash.x >= 0 && snake.crash.y >= 0 &&
-        snake.crash.x < G_size() && snake.crash.y < G_size()) {
+        snake.crash.x < N && snake.crash.y < N) {
       var cx = snake.crash.x * cell, cy = snake.crash.y * cell;
       ctx.save();
       ctx.strokeStyle = 'rgba(229,83,75,.9)';
@@ -502,8 +657,6 @@ var UI = (function () {
       ctx.restore();
     }
   }
-
-  function G_size() { var g = Engine.state(); return g ? g.cfg.grid : 20; }
 
   function drawEyes(ctx, p, dir, cell) {
     var cx = (p.x + 0.5) * cell, cy = (p.y + 0.5) * cell;
@@ -519,26 +672,37 @@ var UI = (function () {
   function drawApple(ctx, a, cell) {
     var cx = (a.x + 0.5) * cell, cy = (a.y + 0.55) * cell;
     var r = cell * 0.32;
+    var kind = a.kind || 'normal';
+    var c0 = '#ff8b7a', c1 = '#e5534b', c2 = '#a82824', glow = 'rgba(229,83,75,.55)';
+    if (kind === 'gold') { c0 = '#ffe49c'; c1 = '#e0ae4e'; c2 = '#a87824'; glow = 'rgba(224,174,78,.65)'; }
+    else if (kind === 'ice') { c0 = '#d4f4ff'; c1 = '#74c6e8'; c2 = '#3b86ad'; glow = 'rgba(116,198,232,.6)'; }
+    else if (kind === 'shrink') { c0 = '#e0c4f5'; c1 = '#a982d0'; c2 = '#6d4e96'; glow = 'rgba(169,130,208,.6)'; }
+
     ctx.save();
-    ctx.shadowColor = 'rgba(229,83,75,.55)';
-    ctx.shadowBlur = cell * 0.28;
+    ctx.shadowColor = glow;
+    ctx.shadowBlur = cell * 0.3;
     var g = ctx.createRadialGradient(cx - r * 0.3, cy - r * 0.35, r * 0.1, cx, cy, r * 1.1);
-    g.addColorStop(0, '#ff8b7a');
-    g.addColorStop(0.5, '#e5534b');
-    g.addColorStop(1, '#a82824');
+    g.addColorStop(0, c0); g.addColorStop(0.5, c1); g.addColorStop(1, c2);
     ctx.fillStyle = g;
     ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2); ctx.fill();
     ctx.restore();
-    /* 果柄与叶 */
-    ctx.strokeStyle = '#7a4a24';
-    ctx.lineWidth = Math.max(1, cell * 0.05);
-    ctx.beginPath();
-    ctx.moveTo(cx, cy - r * 0.85); ctx.lineTo(cx + cell * 0.05, cy - r * 1.3);
-    ctx.stroke();
-    ctx.fillStyle = '#6fd07a';
-    ctx.beginPath();
-    ctx.ellipse(cx + cell * 0.14, cy - r * 1.18, cell * 0.11, cell * 0.055, -0.5, 0, Math.PI * 2);
-    ctx.fill();
+
+    if (kind === 'normal') {
+      ctx.strokeStyle = '#7a4a24';
+      ctx.lineWidth = Math.max(1, cell * 0.05);
+      ctx.beginPath(); ctx.moveTo(cx, cy - r * 0.85); ctx.lineTo(cx + cell * 0.05, cy - r * 1.3); ctx.stroke();
+      ctx.fillStyle = '#6fd07a';
+      ctx.beginPath();
+      ctx.ellipse(cx + cell * 0.14, cy - r * 1.18, cell * 0.11, cell * 0.055, -0.5, 0, Math.PI * 2);
+      ctx.fill();
+    } else {
+      ctx.save();
+      ctx.fillStyle = 'rgba(255,255,255,.92)';
+      ctx.font = '700 ' + Math.max(9, Math.round(cell * 0.42)) + 'px system-ui, sans-serif';
+      ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillText(kind === 'gold' ? '★' : kind === 'ice' ? '❄' : '−', cx, cy + cell * 0.02);
+      ctx.restore();
+    }
   }
 
   function draw() {
@@ -549,16 +713,17 @@ var UI = (function () {
     var G = Engine.state();
     if (!G) return;
     var size = bSize, N = G.cfg.grid, cell = size / N;
+    var b = Engine.bounds(G);
 
     ctx.setTransform(bDpr, 0, 0, bDpr, 0, 0);
     var bg = ctx.createLinearGradient(0, 0, size, size);
-    bg.addColorStop(0, '#121e1c');
-    bg.addColorStop(1, '#0d1518');
+    bg.addColorStop(0, cssVar('--board-a') || '#121e1c');
+    bg.addColorStop(1, cssVar('--board-b') || '#0d1518');
     ctx.fillStyle = bg;
     ctx.fillRect(0, 0, size, size);
 
     if (App.S.showGrid) {
-      ctx.strokeStyle = 'rgba(126,170,148,.12)';
+      ctx.strokeStyle = cssVar('--grid-line') || 'rgba(126,170,148,.12)';
       ctx.lineWidth = 1;
       ctx.beginPath();
       for (var i = 1; i < N; i++) {
@@ -568,20 +733,38 @@ var UI = (function () {
       }
       ctx.stroke();
     }
-    ctx.strokeStyle = 'rgba(126,170,148,.24)';
+
+    /* 闯关缩边：遮盖已收缩的外圈并标出可玩区域 */
+    if (b.lo > 0) {
+      ctx.fillStyle = 'rgba(6,9,13,.62)';
+      var inner = (b.hi - b.lo + 1) * cell;
+      var off = b.lo * cell;
+      ctx.fillRect(0, 0, size, off);
+      ctx.fillRect(0, off + inner, size, size - off - inner);
+      ctx.fillRect(0, off, off, inner);
+      ctx.fillRect(off + inner, off, size - off - inner, inner);
+      ctx.save();
+      ctx.strokeStyle = cssVar('--gold') || '#e0a458';
+      ctx.globalAlpha = 0.7;
+      ctx.lineWidth = 2;
+      ctx.strokeRect(off + 1, off + 1, inner - 2, inner - 2);
+      ctx.restore();
+    }
+
+    ctx.strokeStyle = cssVar('--board-edge') || 'rgba(126,170,148,.24)';
     ctx.lineWidth = 1.5;
     ctx.strokeRect(0.75, 0.75, size - 1.5, size - 1.5);
 
     G.apples.forEach(function (a) { drawApple(ctx, a, cell); });
-    G.snakes.forEach(function (s) { drawSnake(ctx, s, cell); });
+    G.snakes.forEach(function (s) { drawSnake(ctx, s, cell, N); });
 
-    if (G.phase === 'paused' || G.phase === 'over') {
+    if (G.phase === 'paused' || G.phase === 'over' || G.phase === 'levelup') {
       ctx.fillStyle = 'rgba(8,12,16,.45)';
       ctx.fillRect(0, 0, size, size);
       ctx.fillStyle = '#e6edf3';
       ctx.font = '700 ' + Math.max(16, Math.round(size * 0.055)) + 'px system-ui, "Microsoft YaHei", sans-serif';
       ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-      ctx.fillText(G.phase === 'paused' ? '已暂停' : '本局结束', size / 2, size / 2);
+      ctx.fillText(G.phase === 'paused' ? '已暂停' : G.phase === 'levelup' ? '过关！' : '本局结束', size / 2, size / 2);
     }
   }
 
@@ -605,58 +788,84 @@ var UI = (function () {
       if (d) Engine.setDir('ai', d.x, d.y);
     }
     var ev = Engine.step();
-    if (ev && ev.eaten) beep(700, 0.06, 'triangle', 0.045);
-    if (ev && ev.deaths.length) beep(220, 0.2, 'sawtooth', 0.045);
+    if (ev && ev.item) beep(880, 0.09, 'triangle', 0.05);
+    else if (ev && ev.eaten) beep(700, 0.06, 'triangle', 0.045);
+    if (ev && ev.deaths && ev.deaths.length) beep(220, 0.2, 'sawtooth', 0.045);
     refreshHUD(G);
     draw();
-    if (G.phase === 'over') {
-      stopLoop();
-      if (!modalOpen()) endOfGame();
-    }
+    if (G.phase === 'levelup') { stopLoop(); winJingle(); if (!modalOpen()) levelUpModal(); }
+    else if (G.phase === 'over') { stopLoop(); if (!modalOpen()) endOfGame(); }
   }
 
-  function setPlayerDir(dx, dy) {
+  function setSnakeDir(id, dx, dy) {
     var G = Engine.state();
     if (!G || G.phase !== 'playing' || currentView() !== 'game') return;
-    if (Engine.setDir('player', dx, dy)) beep(460, 0.03, 'square', 0.018);
+    if (Engine.setDir(id, dx, dy)) beep(460, 0.03, 'square', 0.018);
   }
 
   function togglePause() {
     var G = Engine.state();
-    if (!G || G.phase === 'over') return;
+    if (!G || G.phase === 'over' || G.phase === 'levelup') return;
     if (G.phase === 'playing') { Engine.setPhase('paused'); stopLoop(); beep(330, 0.07, 'triangle', 0.04); }
     else { Engine.setPhase('playing'); startLoop(); beep(560, 0.07, 'triangle', 0.04); }
     render();
   }
 
-  /* ---------------- 终局结算 ---------------- */
+  /* ---------------- 过关 / 终局结算 ---------------- */
+  function levelUpModal() {
+    var G = Engine.state();
+    if (!G || G.phase !== 'levelup' || modalOpen()) return;
+    var body = '<div class="stat-grid" style="grid-template-columns:repeat(3,1fr)">' +
+      stat('第 ' + G.level + ' 关', '已通过') +
+      stat(fmt(App.currentScore(G)), '累计得分', 'gold-t') +
+      stat(fmt(G.levelTarget + G.cfg.challenge.target), '下关目标') +
+      '</div>' +
+      '<p class="hint mt">下一关将重置场地与蛇身' +
+      (G.cfg.challenge.timeLimit ? '，限时 ' + G.cfg.challenge.timeLimit + ' 秒' : '') +
+      '；速度提升一档，加油！</p>';
+    showModal('🎉 过关！', body, [
+      { label: '进入下一关', cls: 'primary', fn: function () {
+        Engine.nextLevel(); render();
+      } },
+      { label: '结束挑战', cls: 'ghost', fn: function () {
+        Engine.end('resign'); render();
+      } }
+    ]);
+  }
+
   function endOfGame() {
     var G = Engine.state();
     if (!G || G.phase !== 'over') return;
     if (!G.recorded) {
       G.recorded = true;
       App.recordGame(G);
-      var pl = Engine.snakeById('player');
-      var won = G.cfg.aiBattle && G.winner === 'player';
+      var won = (G.cfg.mode === 'ai' && G.winner === 'player') ||
+        (G.cfg.mode === 'pvp' && !!G.winner) || (G.cfg.mode === 'challenge' && G.overBy !== 'resign') ||
+        (G.cfg.mode === 'solo' && G.overBy !== 'resign');
       if (won) winJingle(); else loseTone();
     }
     if (modalOpen()) return;
-    var pl2 = Engine.snakeById('player');
-    var ai2 = Engine.snakeById('ai');
+    var pl = Engine.snakeById('player');
+    var opp = Engine.snakeById('ai') || Engine.snakeById('player2');
     var title, body;
-    if (G.cfg.aiBattle) {
-      title = G.winner === 'player' ? '🎉 你赢了！'
-        : G.winner === 'ai' ? '😵 AI 获胜' : '🤝 平局';
+    if (G.cfg.mode === 'ai') {
+      title = G.winner === 'player' ? '🎉 你赢了！' : G.winner === 'ai' ? '😵 AI 获胜' : '🤝 平局';
+    } else if (G.cfg.mode === 'pvp') {
+      title = G.winner === 'player1' ? '🏆 玩家1 获胜！' : G.winner === 'player2' ? '🏆 玩家2 获胜！' : '🤝 平局';
+    } else if (G.cfg.mode === 'challenge') {
+      title = '🏁 挑战结束 · 到达第 ' + G.level + ' 关';
     } else title = '本局结束';
 
+    var mid = G.cfg.mode === 'challenge'
+      ? stat('第 ' + G.level + ' 关', '到达关卡')
+      : opp ? stat(opp.score, opp.name + ' 得分') : stat('单人', '模式');
     body = '<div class="stat-grid" style="grid-template-columns:repeat(3,1fr)">' +
-      stat(pl2 ? pl2.score : 0, '你的得分', 'gold-t') +
-      stat(pl2 ? pl2.body.length : 0, '最终长度') +
-      (G.cfg.aiBattle ? stat(ai2 ? ai2.score : 0, 'AI 得分') : stat('单人', '模式')) +
+      stat(fmt(App.currentScore(G)), G.cfg.mode === 'challenge' ? '累计得分' : '你的得分', 'gold-t') +
+      stat(pl ? pl.body.length : 0, '最终长度') +
+      mid +
       '</div>' +
       '<p class="hint mt">结束原因：' + esc(OVER_NAMES[G.overBy] || G.overBy) +
-      (G.cfg.aiBattle ? (G.winner === 'player' ? '，本局记 1 胜。' : G.winner === 'ai' ? '，本局记 1 负。' : '，本局记 1 平。') : '，已更新最高分统计。') +
-      '</p>';
+      '，成绩已记入本地战绩与最高分榜。</p>';
 
     showModal(title, body, [
       { label: '再来一局', cls: 'primary', fn: restartGame },
@@ -665,20 +874,30 @@ var UI = (function () {
   }
 
   /* ---------------- 开局 / 重开 ---------------- */
+  function gameCfgFromSettings() {
+    var S = App.S, c = App.resolveColors();
+    return {
+      mode: S.mode, grid: S.grid, appleChance: S.appleChance,
+      difficulty: S.difficulty, speed: S.speed, wrapWall: S.wrapWall, items: S.items,
+      playerColor: c.playerColor, opponentColor: c.opponentColor,
+      challenge: {
+        target: S.challengeTarget, shrinkEvery: S.challengeShrinkEvery,
+        shrinkStep: S.challengeShrinkStep, timeLimit: S.challengeTime
+      }
+    };
+  }
   function startGame() {
-    var S = App.S;
     stopLoop();
-    Engine.newGame({
-      grid: S.grid, appleChance: S.appleChance, aiBattle: S.aiBattle,
-      difficulty: S.difficulty, speed: S.speed
-    });
+    if (modalOpen()) closeModal();
+    Engine.newGame(gameCfgFromSettings());
     if (currentView() !== 'game') nav('game');
     else render();
   }
   function restartGame() {
     var G = Engine.state();
     stopLoop();
-    Engine.newGame(G && G.cfg ? G.cfg : App.S);
+    if (modalOpen()) closeModal();
+    Engine.newGame(G && G.cfg ? G.cfg : gameCfgFromSettings());
     if (currentView() !== 'game') nav('game');
     else render();
   }
@@ -688,9 +907,22 @@ var UI = (function () {
     var navEl = e.target.closest('[data-nav]');
     if (navEl) { nav(navEl.getAttribute('data-nav')); return; }
 
-    var aiEl = e.target.closest('[data-ai]');
-    if (aiEl) {
-      App.S.aiBattle = aiEl.getAttribute('data-ai') === '1';
+    var modeEl = e.target.closest('[data-mode]');
+    if (modeEl) {
+      var m = modeEl.getAttribute('data-mode');
+      if (m === 'challenge') { nav('challenge'); return; }
+      App.S.mode = m;
+      App.saveSet();
+      beep(600, 0.05, 'square', 0.03);
+      render();
+      return;
+    }
+
+    var swEl = e.target.closest('[data-swatch]');
+    if (swEl) {
+      var sk = swEl.getAttribute('data-swatch'), sv = swEl.getAttribute('data-val');
+      App.S[sk] = sv;
+      if (sk === 'theme') App.applyTheme();
       App.saveSet();
       beep(600, 0.05, 'square', 0.03);
       render();
@@ -701,7 +933,7 @@ var UI = (function () {
     if (segEl) {
       if (segEl.disabled) return;
       var key = segEl.getAttribute('data-seg'), val = segEl.getAttribute('data-val');
-      App.S[key] = val;
+      App.S[key] = ['challengeShrinkEvery', 'challengeShrinkStep', 'challengeTime'].indexOf(key) >= 0 ? Number(val) : val;
       App.saveSet();
       beep(600, 0.05, 'square', 0.03);
       render();
@@ -721,7 +953,7 @@ var UI = (function () {
     var dirEl = e.target.closest('[data-dir]');
     if (dirEl) {
       var d = Engine.DIRS[dirEl.getAttribute('data-dir')];
-      if (d) setPlayerDir(d.x, d.y);
+      if (d) setSnakeDir('player', d.x, d.y);
       return;
     }
 
@@ -729,6 +961,12 @@ var UI = (function () {
     if (!actEl) return;
     switch (actEl.getAttribute('data-act')) {
       case 'start-game': startGame(); break;
+      case 'go-challenge':
+      case 'start-challenge':
+        App.S.mode = 'challenge'; App.saveSet();
+        if (actEl.getAttribute('data-act') === 'go-challenge') nav('challenge');
+        else startGame();
+        break;
       case 'resume-game': nav('game'); break;
       case 'pause': togglePause(); break;
       case 'restart': {
@@ -743,9 +981,8 @@ var UI = (function () {
       }
       case 'quit': {
         var G1 = Engine.state();
-        if (!G1 || G1.phase === 'over') break;
-        showModal('结束本局', '<p class="muted">确定结束当前对局吗？' +
-          (G1.cfg.aiBattle ? '本局将判 AI 获胜并计入战绩。' : '本局将计入战绩并结算最高分。') + '</p>', [
+        if (!G1 || G1.phase === 'over' || G1.phase === 'levelup') break;
+        showModal('结束本局', '<p class="muted">确定结束当前对局吗？本局将计入战绩与最高分榜。</p>', [
           { label: '确认结束', cls: 'danger', fn: function () {
             stopLoop();
             Engine.end('resign');
@@ -756,6 +993,12 @@ var UI = (function () {
         break;
       }
       case 'leave': stopLoop(); nav(''); break;
+      case 'clear-board':
+        showModal('清空最高分榜', '<p class="muted">确定清空全部本地排行榜记录吗？此操作不可恢复。</p>', [
+          { label: '清空', cls: 'danger', fn: function () { App.clearBoard(); toast('榜单已清空'); render(); } },
+          { label: '取消', cls: 'ghost', fn: function () {} }
+        ]);
+        break;
       case 'clear-stats':
         showModal('清空战绩', '<p class="muted">确定清空全部本地战绩统计吗？此操作不可恢复。</p>', [
           { label: '清空', cls: 'danger', fn: function () { App.clearStats(); toast('战绩已清空'); render(); } },
@@ -763,17 +1006,17 @@ var UI = (function () {
         ]);
         break;
       case 'reset-settings':
-        showModal('恢复默认设置', '<p class="muted">将所有设置项恢复为出厂默认值（不影响战绩）。</p>', [
+        showModal('恢复默认设置', '<p class="muted">将所有设置项恢复为出厂默认值（不影响战绩与榜单）。</p>', [
           { label: '恢复', cls: 'primary', fn: function () { App.resetSettings(); toast('已恢复默认设置'); render(); } },
           { label: '取消', cls: 'ghost', fn: function () {} }
         ]);
         break;
       case 'export-stats': {
-        var txt = JSON.stringify(App.stats, null, 2);
+        var txt = JSON.stringify({ stats: App.stats, leaderboard: App.boardGroups() }, null, 2);
         try {
           if (navigator.clipboard && navigator.clipboard.writeText) {
             navigator.clipboard.writeText(txt);
-            toast('战绩 JSON 已复制到剪贴板');
+            toast('战绩与榜单 JSON 已复制到剪贴板');
           } else toast('复制失败：浏览器不支持剪贴板');
         } catch (err) { toast('复制失败：' + err.message); }
         break;
@@ -789,21 +1032,23 @@ var UI = (function () {
     var val = Number(el.value);
     if (isNaN(val)) return;
     if (key === 'grid') val = Math.max(10, Math.min(30, Math.round((val - 10) / 2) * 2 + 10));
-    else if (key === 'appleChance') val = Math.max(0, Math.min(100, Math.round(val / 5) * 5));
-    else if (key === 'boardWide') val = Math.max(40, Math.min(100, Math.round(val / 5) * 5));
+    else if (key === 'appleChance' || key === 'boardWide') val = Math.max(key === 'appleChance' ? 0 : 40, Math.min(100, Math.round(val / 5) * 5));
+    else if (key === 'challengeTarget') val = Math.max(20, Math.min(200, Math.round(val / 10) * 10));
     else val = Math.max(1, Math.round(val));
     App.S[key] = val;
     App.saveSet();
     var live = $('v-' + key);
-    if (live) live.textContent = key === 'grid' ? (val + '×' + val) : key === 'boardWide' ? (val + '%') : (val + '%');
-    /* 同步同页另一处标签（设置页 / 开始菜单的字段标题） */
+    if (live) live.textContent = key === 'grid' ? (val + '×' + val)
+      : key === 'challengeTarget' ? (val + ' 分') : (val + '%');
     var labels = document.querySelectorAll('.field > label');
     for (var i = 0; i < labels.length; i++) {
-      if (labels[i].textContent.indexOf(key === 'grid' ? '方格数量' : '苹果掉落概率') === 0) {
-        labels[i].textContent = key === 'grid'
-          ? '方格数量（' + val + '×' + val + '）'
-          : '苹果掉落概率（' + val + '%）';
-      }
+      var t = labels[i].textContent;
+      if (t.indexOf('方格数量') === 0) labels[i].textContent = '方格数量（' + val + '×' + val + '）';
+      else if (t.indexOf('苹果掉落概率') === 0) labels[i].textContent = '苹果掉落概率（' + val + '%）';
+      else if (t.indexOf('起始目标分') === 0) labels[i].textContent = '起始目标分（' + val + ' 分）';
+      else if (t.indexOf('起始方格数量') === 0) labels[i].textContent = '起始方格数量（' + val + '×' + val + '）';
+      else if (t.indexOf('缩小速度') === 0) labels[i].textContent = '缩小速度（每 ' + App.S.challengeShrinkEvery + ' 分缩边）';
+      else if (t.indexOf('每次缩小方块') === 0) labels[i].textContent = '每次缩小方块（四周各收 ' + App.S.challengeShrinkStep + ' 格）';
     }
   }
 
@@ -820,14 +1065,18 @@ var UI = (function () {
     }
     if (currentView() !== 'game') return;
     var G = Engine.state();
-    if (!G || G.phase === 'over') return;
+    if (!G || G.phase === 'over' || G.phase === 'levelup') return;
     var k = e.key.toLowerCase();
-    var d = null;
-    if (k === 'arrowup' || k === 'w') d = Engine.DIRS.up;
-    else if (k === 'arrowdown' || k === 's') d = Engine.DIRS.down;
-    else if (k === 'arrowleft' || k === 'a') d = Engine.DIRS.left;
-    else if (k === 'arrowright' || k === 'd') d = Engine.DIRS.right;
-    if (d) { e.preventDefault(); setPlayerDir(d.x, d.y); return; }
+    var d = null, id = 'player';
+    if (k === 'arrowup') d = Engine.DIRS.up;
+    else if (k === 'arrowdown') d = Engine.DIRS.down;
+    else if (k === 'arrowleft') d = Engine.DIRS.left;
+    else if (k === 'arrowright') d = Engine.DIRS.right;
+    else if (k === 'w') { d = Engine.DIRS.up; id = G.cfg.mode === 'pvp' ? 'player2' : 'player'; }
+    else if (k === 's') { d = Engine.DIRS.down; id = G.cfg.mode === 'pvp' ? 'player2' : 'player'; }
+    else if (k === 'a') { d = Engine.DIRS.left; id = G.cfg.mode === 'pvp' ? 'player2' : 'player'; }
+    else if (k === 'd') { d = Engine.DIRS.right; id = G.cfg.mode === 'pvp' ? 'player2' : 'player'; }
+    if (d) { e.preventDefault(); setSnakeDir(id, d.x, d.y); return; }
     if (k === ' ' || e.code === 'Space') { e.preventDefault(); togglePause(); }
   }
 
