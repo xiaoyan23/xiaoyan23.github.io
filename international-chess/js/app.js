@@ -26,8 +26,10 @@ var App = (function () {
 
   var DEFAULTS = {
     mode: 'ai',             /* ai 人机 / pvp 同屏双人 / multi 多人对战 */
-    multiSize: 3,           /* 多人对战人数：3 或 4 */
-    multiFinal: 'bo1',      /* 4 人赛决赛赛制：bo1 一场定胜负 / bo3 三局两胜 */
+    multiSize: 3,           /* 多人对战人数：3 / 4 / 6 */
+    multiFinal: 'bo1',      /* 淘汰赛决赛赛制：bo1 一场定胜负 / bo3 三局两胜（4 人、6 人赛） */
+    multiThird: true,       /* 4 / 6 人淘汰赛是否设季军赛（半决赛负者争第 3 名） */
+    multiFifth: true,       /* 6 人淘汰赛是否设 5–6 名战（首轮负者争第 5 名） */
     clockOn: false,         /* 对局计时（包干制） */
     clockMin: 10,           /* 每方时限：5 / 10 / 15 分钟 */
     difficulty: 'normal',   /* easy / normal / hard */
@@ -49,8 +51,10 @@ var App = (function () {
 
   function sanitize() {
     S.mode = inList(S.mode, ['ai', 'pvp', 'multi'], DEFAULTS.mode);
-    S.multiSize = Number(S.multiSize) === 4 ? 4 : 3;
+    S.multiSize = [3, 4, 6].indexOf(Number(S.multiSize)) >= 0 ? Number(S.multiSize) : 3;
     if (S.multiFinal !== 'bo3') S.multiFinal = 'bo1';
+    S.multiThird = S.multiThird === undefined ? true : !!S.multiThird;
+    S.multiFifth = S.multiFifth === undefined ? true : !!S.multiFifth;
     S.clockOn = !!S.clockOn;
     S.clockMin = [5, 10, 15].indexOf(Number(S.clockMin)) >= 0 ? Number(S.clockMin) : 10;
     S.difficulty = inList(S.difficulty, ['easy', 'normal', 'hard'], DEFAULTS.difficulty);
