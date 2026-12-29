@@ -1,6 +1,6 @@
 /* ============ 国际象棋 · 完整规则引擎 ============
    棋盘 0=a8 … 7=h8, 56=a1 … 63=h1；大写=白，小写=黑
-   支持：王车易位、吃过路兵、升变、将死/逼和、50 步、三次重复、子力不足、SAN 记谱
+   支持：王车易位、吃过路兵、升变、将死/困毙（无子可动均判负）、50 步、三次重复、子力不足、SAN 记谱
    内部 make/unmake 供搜索与悔棋共用，不依赖任何外部资源。 */
 var Engine = (function () {
   'use strict';
@@ -375,9 +375,14 @@ var Engine = (function () {
     var n = legalMoves(s, null, s.turn).length;
     var other = opp(s.turn);
     if (!n) {
-      return inCheck(s, s.turn)
-        ? { over: true, result: other, reason: 'checkmate', label: '将死', detail: other === 'w' ? '白方胜' : '黑方胜' }
-        : { over: true, result: 'draw', reason: 'stalemate', label: '逼和', detail: '和棋 · 逼和' };
+      if (inCheck(s, s.turn)) {
+        return { over: true, result: other, reason: 'checkmate', label: '将死', detail: other === 'w' ? '白方胜' : '黑方胜' };
+      }
+      /* 困毙（完全无子可动，即使当前未被将军）：同样立即判负，由对方获胜 */
+      return {
+        over: true, result: other, reason: 'stalemate', label: '困毙',
+        detail: (other === 'w' ? '白方胜' : '黑方胜') + ' · 困毙（无子可动判负）'
+      };
     }
     if (s.half >= 100) return { over: true, result: 'draw', reason: 'fifty', label: '50 步规则', detail: '和棋 · 50 步规则' };
     var key = s.posKeys[s.posKeys.length - 1], cnt = 0;
