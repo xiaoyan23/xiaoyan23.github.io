@@ -242,9 +242,10 @@ input[type="range"] { width: 100%; accent-color: var(--gold); }
 /* ---------- 侧栏：选项列表 / 抽取记录 / 快速设置 ---------- */
 .add-box { margin-bottom: 8px; }
 .add-box textarea {
-  width: 100%; min-height: 58px; max-height: 170px; resize: vertical;
+  width: 100%; min-height: 68px; max-height: 170px; resize: vertical;
   padding: 7px 10px; font-size: 13.5px; line-height: 1.55;
 }
+.add-box textarea::placeholder { font-size: 13px; line-height: 1.5; }
 .add-btns { display: flex; gap: 6px; margin-top: 6px; }
 .add-btns .btn { flex: 1; padding: 7px 10px; font-size: 13px; }
 .btn.accent { background: var(--accent-soft); border-color: var(--accent-line); color: var(--gold-hi); }
