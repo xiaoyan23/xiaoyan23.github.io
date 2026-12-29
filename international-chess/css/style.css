@@ -348,6 +348,29 @@ input[type="range"] { accent-color: var(--gold); cursor: pointer; }
 .hall-row .rank-name { min-width: 6rem; }
 .hall-row .rank-detail { line-height: 1.55; }
 
+/* 6 人轮空：名字格 + 出战 / 轮空 切换 */
+.name-cell { display: flex; align-items: stretch; gap: .36rem; min-width: 0; }
+.name-cell .name-field { flex: 1; min-width: 0; }
+.name-cell.bye .name-field { border-color: var(--gold); background: var(--accent-soft); }
+.bye-btn {
+  flex: none; padding: .36rem .5rem; font-size: .82rem; white-space: nowrap;
+  color: var(--dim); border-color: var(--line-2); background: transparent;
+}
+.bye-btn:hover { color: var(--text); border-color: var(--gold); }
+.bye-btn.on { color: #14181f; background: var(--gold); border-color: var(--gold); font-weight: 700; }
+
+/* 抽签动画 */
+.draw-box { padding: .28rem 0 .14rem; }
+.draw-rolling { display: flex; flex-wrap: wrap; gap: .5rem; justify-content: center; min-height: 3.2rem; align-items: center; }
+.draw-pair {
+  display: inline-block; padding: .36rem .71rem; border-radius: .57rem;
+  background: var(--panel-2); border: 1px dashed var(--line-2); color: var(--text);
+  font-size: .96rem; animation: drawBlink .34s ease-in-out infinite alternate;
+}
+.draw-pair i { color: var(--gold); font-style: normal; font-family: var(--mono); font-size: .82rem; padding: 0 .14rem; }
+@keyframes drawBlink { from { opacity: .55; transform: translateY(0); } to { opacity: 1; transform: translateY(-2px); } }
+.draw-list { margin-top: .14rem; }
+
 /* ---------- 对局计时 ---------- */
 .clock-bar { display: flex; gap: .43rem; align-items: center; flex-wrap: wrap; }
 .clock-item {
