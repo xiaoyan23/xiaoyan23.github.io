@@ -286,7 +286,7 @@ var UI = (function () {
       ? '双人对战双方轮流走子，此项不生效'
       : '人机模式下你执哪一方（红方先行）';
 
-    return topbar('中国象棋', '小严23 · 楚河汉界 · V0.1.8',
+    return topbar('中国象棋', '小严23 · 楚河汉界 · V0.1.9',
       '<button class="btn ghost" data-nav="settings">⚙ 设置</button>' +
       '<button class="btn ghost" data-nav="about">ⓘ 关于</button>', false) +
       '<div class="wrap narrow">' +
@@ -386,7 +386,14 @@ var UI = (function () {
   /* ---------------- 关于页 ---------------- */
   var CHANGELOG = [
     {
-      v: 'V0.1.8', date: '2026-12-29', cur: true, items: [
+      v: 'V0.1.9', date: '2026-12-30', cur: true, items: [
+        '顶部栏（设置 / 关于等按钮所在区域）改为柔光玻璃样式：半透明底色 + 背景模糊 + 顶部细高光与轻投影，滚动时内容从毛玻璃后透出',
+        '顶部栏按钮改为半透明玻璃描边按钮，悬停提亮；6 套界面配色同步适配玻璃色调',
+        '页面背景顶部加一层随主题色变化的柔和光晕；不支持毛玻璃的浏览器自动退回纯色顶栏'
+      ]
+    },
+    {
+      v: 'V0.1.8', date: '2026-12-29', items: [
         '界面配色扩展：设置页新增「界面配色」，6 套低饱和色系（朱墨赤金默认 / 青瓷雾蓝 / 苔绿 / 豆沙赤陶 / 藕荷紫灰 / 墨玉青灰），底色、按钮、棋谱与棋盘木纹整体换色',
         '对局存档与棋谱回放：对局结束自动存到本机（最近 20 局），首页「最近对局」可逐手回放（首手/上一手/下一手/末手、方向键、点着法跳转），并一键复制整局中文棋谱',
         '走子提示与复盘评价：对局中可点「提示」看 AI 推荐着法（每局 3 次，棋盘金色虚线圈标出）；终局后可进「复盘评价」，逐手标出制胜手 / 好棋 / 可行 / 疑问手 / 失误手 / 漏防 / 错失胜机，并给出推荐着法',
@@ -431,14 +438,14 @@ var UI = (function () {
       '<p class="muted">一个纯本地运行的中国象棋网页：楚河汉界、红黑对决，规则完整、AI 三档可选。' +
       '所有对局都在你的浏览器里进行——不联网、不上传、不依赖任何外部资源，数据只保存在本机浏览器的 localStorage 中。</p>' +
       '<div class="row wrap mt" style="gap:16px">' +
-      '<span class="hint">版本 <b class="gold-t">V0.1.8</b></span>' +
+      '<span class="hint">版本 <b class="gold-t">V0.1.9</b></span>' +
       '<span class="hint">作者 ID：<b class="about-id">小严23</b></span>' +
       '<span class="hint">类型：单机 · 纯本地存档</span>' +
       '</div></section>' +
       '<section class="panel"><h2>联系我</h2>' +
       '<a class="about-link" href="https://b23.tv/B35VmGK" target="_blank" rel="noopener">【小严23的个人空间-哔哩哔哩】 https://b23.tv/B35VmGK</a>' +
       '</section>' +
-      '<section class="panel"><h2>更新日志 <span class="dim">当前版本 V0.1.8（0.x 为公测阶段）</span></h2>' +
+      '<section class="panel"><h2>更新日志 <span class="dim">当前版本 V0.1.9（0.x 为公测阶段）</span></h2>' +
       '<div class="log">' + log + '</div></section>' +
       '<footer class="foot"><a class="foot-link" href="#/">← 回到开始菜单</a></footer>' +
       '</div>';
