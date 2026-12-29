@@ -340,7 +340,45 @@ input[type="range"] { width: 100%; accent-color: var(--gold); }
 .switch.on { background: var(--gold-deep); border-color: var(--gold); }
 .switch.on::after { left: 20px; background: var(--gold); }
 
+/* ---------- 成就 / 地形编辑 / 回放 ---------- */
+.ach-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; }
+.ach-item {
+  display: flex; align-items: center; gap: 10px; padding: 9px 10px;
+  border: 1px solid var(--line); border-radius: 9px; background: var(--panel-2);
+}
+.ach-item.got { border-color: var(--accent-line); background: var(--accent-soft); }
+.ach-item .medal {
+  width: 30px; height: 30px; border-radius: 8px; flex: none; display: flex;
+  align-items: center; justify-content: center; font-size: 15px;
+  background: #242b35; color: #5f6a78;
+}
+.ach-item.got .medal { background: var(--gold); color: #14181f; }
+.ach-item .an { font-size: 13px; font-weight: 700; }
+.ach-item.got .an { color: var(--gold-hi); }
+.ach-item .ad { font-size: 11.5px; color: var(--dim); line-height: 1.45; margin-top: 2px; }
+
+.terrain-editor {
+  display: grid; gap: 2px; width: 100%; max-width: 360px; margin-top: 10px;
+  padding: 6px; border: 1px solid var(--line-2); border-radius: 10px; background: #10141a;
+}
+.terrain-editor .tc {
+  aspect-ratio: 1; background: #1a2029; border-radius: 3px; cursor: pointer;
+  transition: background .08s;
+}
+.terrain-editor .tc:hover { background: #2d3642; }
+.terrain-editor .tc.stone { background: linear-gradient(135deg, #8b97a6, #5a6573); box-shadow: inset 0 1px 0 rgba(255,255,255,.2); }
+
+.replay-bar {
+  background: var(--panel); border: 1px solid var(--line); border-radius: 12px;
+  padding: 12px 14px; display: flex; flex-direction: column; gap: 10px;
+}
+.replay-bar .rb-row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.replay-bar input[type="range"] { flex: 1; min-width: 120px; }
+.replay-bar .rb-info { font-family: var(--mono); font-size: 12.5px; color: var(--gold); min-width: 110px; }
+
 /* ---------- 移动端 ---------- */
+@media (max-width: 900px) {
+  .ach-grid { grid-template-columns: 1fr; }
 @media (max-width: 900px) {
   .game-main { flex-direction: column; align-items: stretch; padding: 8px; }
   .board-col { gap: 7px; }
