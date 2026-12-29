@@ -5,7 +5,27 @@
 var Engine = (function () {
   'use strict';
 
-  var AI_NAMES = ['老王', '阿伟', '小美', '大熊', '阿强', '丽丽', '老周', '小马', '涛哥', '燕子', '飞哥', '小雪'];
+  var AI_SURNAMES = ['王','李','张','刘','陈','杨','赵','黄','周','吴','徐','孙','马','朱','胡','郭','何','高','林','罗','郑','梁','宋','唐','许','韩','冯','曹','彭','曾','肖','田','董','袁','潘','于','蒋','蔡','余','杜','叶','程','魏','苏','吕','丁','任','沈','姚','卢','姜','崔','钟','谭','陆','汪','范','金','石','廖','贾','夏','韦','方','白','邹','孟','熊','秦','邱','江','尹','薛','闫','段','雷','侯','顾','郝','龚','邵','严','覃','武','戴','汤','向','常','温','康','施','文','牛','樊','葛','邢','安','齐','易','乔','伍','庞','颜','倪','庄','聂','章','鲁','岳','殷','詹','申','欧','耿','关','兰','焦','俞','左','柳','甘','祝','包','宁','尚','符','舒','阮','柯','纪','梅','童','凌','毕','季','裴','霍','涂','成','苗','谷','盛','曲','翁','冉','骆','蓝','路','游','辛','靳','管','柴','蒙','鲍','华','喻','祁','蒲','房','滕','屈','饶','解','牟','艾','尤','阳','时','穆','农','司','卓','古','吉','缪','简','车','项','连','芦','麦','褚','娄','窦','戚','岑','景','党','宫','费','卜','冷','晏','席','卫','米','柏','宗','瞿','桂','全','佟','应','臧','闵','邬','边','卞','姬','师','和','仇','栾','隋','商','刁','沙','荣','巫','寇','桑','郎','甄','丛','仲','虞','敖','巩','明','佘','池','查','麻','苑','封','谈','匡','厉','怀','蔺','冀','屠'];
+  var AI_COMPOUND = ['欧阳','司马','上官','诸葛','夏侯','慕容','令狐','公孙','轩辕','独孤'];
+  var AI_GIVEN1 = ['伟','芳','娜','敏','静','丽','强','磊','军','洋','勇','艳','杰','娟','涛','明','超','霞','平','刚','兰','文','辉','华','琳','婷','雪','峰','鹏','翔','宁','远','航','晨','阳','悦','睿','谦','霖','萱','博','楠','皓','琪','珊','斌','洁','鹏'];
+  var AI_GIVEN2 = ['子轩','浩然','思远','嘉豪','欣怡','一诺','雨桐','梓涵','宇轩','明哲','晓雯','诗涵','若曦','子墨','清扬','致远','佳琪','晨曦','博文','雅静','俊杰','嘉怡','泽宇','思琪','景行','安然','书瑶','亦辰','沐阳','锦程','语桐','皓轩','婉清','承宇','若琳','奕辰','晋鹏','乐瑶','修杰','静姝','嘉树','知远','雨辰','梦琪','向阳','云舒','立诚','可欣','星野','怀瑾'];
+  function randomAIName(used) {
+    for (var t = 0; t < 80; t++) {
+      var roll = Math.random(), name;
+      if (roll < 0.06) {
+        name = AI_COMPOUND[(Math.random() * AI_COMPOUND.length) | 0] +
+               AI_GIVEN2[(Math.random() * AI_GIVEN2.length) | 0];
+      } else if (roll < 0.34) {
+        name = AI_SURNAMES[(Math.random() * AI_SURNAMES.length) | 0] +
+               AI_GIVEN1[(Math.random() * AI_GIVEN1.length) | 0];
+      } else {
+        name = AI_SURNAMES[(Math.random() * AI_SURNAMES.length) | 0] +
+               AI_GIVEN2[(Math.random() * AI_GIVEN2.length) | 0];
+      }
+      if (used.indexOf(name) < 0) { used.push(name); return name; }
+    }
+    return '玩家' + (used.length + 1);
+  }
   var AI_STYLES = [
     { id: 'tight',  name: '紧凶', desc: '只玩好牌，敢加注', call: -0.09, bluff: 0.03, raise: 0.85, bet: 0.55 },
     { id: 'loose',  name: '松凶', desc: '入池宽、爱施压', call: 0.07, bluff: 0.10, raise: 1.25, bet: 0.70 },
@@ -91,10 +111,11 @@ var Engine = (function () {
       var sj = (Math.random() * (si + 1)) | 0;
       var tmp = styleIds[si]; styleIds[si] = styleIds[sj]; styleIds[sj] = tmp;
     }
+    var usedNames = [cfg.heroName || '你'];
     for (var i = 0; i < cfg.players; i++) {
       G.players.push({
         id: i,
-        name: i === 0 ? (cfg.heroName || '你') : AI_NAMES[(i - 1) % AI_NAMES.length],
+        name: i === 0 ? (cfg.heroName || '你') : randomAIName(usedNames),
         isHero: i === 0,
         chips: cfg.mode === 'cash' ? cfg.stack : cfg.buyin,
         committed: 0, total: 0, hole: [], folded: false, allIn: false, out: false,
@@ -613,6 +634,23 @@ var Engine = (function () {
     var maxTo = p.committed + p.chips;
     var minTo = G.currentBet + G.minRaise;
     if (minTo > maxTo) minTo = maxTo;
+
+    /* AI 失误率（0 = 现状；>0 时按概率触发弱牌加注 / 好牌错弃 / 硬跟大注） */
+    var blunderRate = Math.max(0, Math.min(50, Number(G.cfg.aiBlunder) || 0)) / 100;
+    if (blunderRate > 0 && Math.random() < blunderRate) {
+      var kind = Math.random();
+      if (kind < 0.5) {
+        if (p.chips > toCall && maxTo > G.currentBet) {
+          var wild = Math.max(minTo, Math.floor(G.currentBet + Math.max(G.minRaise, pot * (0.7 + Math.random() * 0.6))));
+          wild = Math.min(wild, maxTo);
+          if (wild > G.currentBet) return { type: 'raise', amt: wild };
+        }
+      } else if (kind < 0.78) {
+        return toCall <= 0 ? { type: 'check' } : { type: 'fold' };
+      } else if (toCall > 0) {
+        return { type: 'call' };
+      }
+    }
 
     if (toCall <= 0) {
       /* 可以过牌 */
