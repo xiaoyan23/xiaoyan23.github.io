@@ -240,9 +240,21 @@ input[type="range"] { width: 100%; accent-color: var(--gold); }
 .rc.done-flag { border-color: #2b9450; background: rgba(31, 122, 61, .18); color: #8fe0a6; font-weight: 600; }
 
 /* ---------- 侧栏：选项列表 / 抽取记录 / 快速设置 ---------- */
-.add-row { display: flex; gap: 6px; margin-bottom: 8px; }
-.add-row input { flex: 1; min-width: 0; }
-.add-row .btn { flex: none; padding: 8px 13px; }
+.add-box { margin-bottom: 8px; }
+.add-box textarea {
+  width: 100%; min-height: 58px; max-height: 170px; resize: vertical;
+  padding: 7px 10px; font-size: 13.5px; line-height: 1.55;
+}
+.add-btns { display: flex; gap: 6px; margin-top: 6px; }
+.add-btns .btn { flex: 1; padding: 7px 10px; font-size: 13px; }
+.btn.accent { background: var(--accent-soft); border-color: var(--accent-line); color: var(--gold-hi); }
+.btn.accent:hover { background: #2b2216; border-color: var(--gold); }
+html[data-theme="celadon"] .btn.accent:hover,
+html[data-theme="moss"] .btn.accent:hover,
+html[data-theme="clay"] .btn.accent:hover,
+html[data-theme="mauve"] .btn.accent:hover,
+html[data-theme="slate"] .btn.accent:hover { background: var(--btn-hover); }
+.add-tip { margin-top: 6px; }
 .item-list { max-height: 252px; overflow-y: auto; border-top: 1px solid var(--line); }
 .item-row {
   display: flex; align-items: center; gap: 8px; padding: 6px 2px;
