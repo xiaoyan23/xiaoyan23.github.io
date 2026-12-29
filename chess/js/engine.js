@@ -367,6 +367,9 @@ var Engine = (function () {
     var board = Array.isArray(cfg.board) ? cfg.board.slice() : INITIAL.slice();
     var turn = cfg.turn === 'b' ? 'b' : 'r';
     var puzzle = cfg.puzzle || null;
+    var hintLimit = Number(cfg.hintLimit);
+    if (!isFinite(hintLimit) || hintLimit <= 0) hintLimit = -1;   /* -1 / 0 都表示不限次数 */
+    else hintLimit = Math.floor(hintLimit);
 
     G = {
       board: board,
@@ -374,10 +377,10 @@ var Engine = (function () {
       turn: turn,
       over: false, winner: null, reason: null,
       history: [], positions: [], lastMove: null, noCapture: 0,
-      started: true, recorded: false, hintLeft: 3, puzzle: puzzle,
+      started: true, recorded: false, hintLeft: hintLimit, puzzle: puzzle,
       /* 顶层与 cfg 双份暴露，UI 直接读取 */
       mode: mode, humanSide: humanSide, difficulty: difficulty,
-      cfg: { mode: mode, difficulty: difficulty, humanSide: humanSide, board: board.slice(), turn: turn, puzzle: puzzle }
+      cfg: { mode: mode, difficulty: difficulty, humanSide: humanSide, board: board.slice(), turn: turn, puzzle: puzzle, hintLimit: hintLimit }
     };
     G.positions.push(hashPos(G));
     return G;
