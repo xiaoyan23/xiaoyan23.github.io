@@ -333,6 +333,13 @@ details.rules summary:hover { color: var(--gold-hi); }
   border-radius: 999px; padding: 4px 12px; max-width: 100%; line-height: 1.5;
 }
 
+.chip.off { border-color: var(--accent-line); color: var(--gold); }
+
+/* 规则选项（开始菜单 / 我的设置通用） */
+.rule-opts { margin-top: 12px; padding-top: 10px; border-top: 1px dashed var(--line); }
+.rule-opts .ro-h { margin: 0 0 8px; font-size: 13px; font-weight: 700; color: var(--text); }
+.rule-opts .ro-h .dim { font-weight: 400; }
+
 /* 记牌器：场上还剩的牌（按点数 / 大小王 / 听用逐项计数） */
 .dz-counter {
   margin-top: 8px; background: var(--panel); border: 1px solid var(--line); border-radius: 12px;
