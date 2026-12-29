@@ -16,6 +16,9 @@ var App = (function () {
     multiFinal: 'bo1',     /* 4/6 人赛决赛赛制：bo1 一场定胜负 / bo3 三局两胜 */
     multiThird: true,      /* 4/6 人赛是否设季军赛 */
     multiFifth: true,      /* 6 人赛是否设 5–6 名战 */
+    multiDouble: false,    /* 4 人赛是否采用双败淘汰 */
+    multiReset: true,      /* 双败总决赛重置赛：败者组冠军赢下首场总决赛则加赛 */
+    multiLoop: false,      /* 3 人赛是否采用双循环（随机 1 队多赛两场） */
     clockOn: false,        /* 对局计时（包干制） */
     clockMin: 10,          /* 每方时限：5 / 10 / 15 分钟 */
     hintLimit: 0,          /* 每局提示次数：0 不限（默认）/ 3 / 5 / 10 */
@@ -41,6 +44,10 @@ var App = (function () {
     if (S.multiFinal !== 'bo3') S.multiFinal = 'bo1';
     S.multiThird = S.multiThird !== false;
     S.multiFifth = S.multiFifth !== false;
+    S.multiDouble = S.multiDouble === true;
+    S.multiReset = S.multiReset !== false;
+    S.multiLoop = S.multiLoop === true;
+    if (S.multiDouble) S.multiThird = false;
     S.clockOn = !!S.clockOn;
     S.clockMin = [5, 10, 15].indexOf(Number(S.clockMin)) >= 0 ? Number(S.clockMin) : 10;
     S.hintLimit = [0, 3, 5, 10].indexOf(Number(S.hintLimit)) >= 0 ? Number(S.hintLimit) : 0;
