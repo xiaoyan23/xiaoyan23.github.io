@@ -4,6 +4,9 @@ var App = (function () {
 
   var SET_KEY = 'xy23chess.settings.v1';
   var STAT_KEY = 'xy23chess.stats.v1';
+  var GAMES_KEY = 'xy23chess.games.v1';
+  var PUZZLE_KEY = 'xy23chess.puzzles.v1';
+  var MAX_GAMES = 20;
 
   var DEFAULTS = {
     mode: 'ai',            /* ai 人机 / pvp 双人 */
@@ -14,11 +17,12 @@ var App = (function () {
     showLegal: true,       /* 显示合法落点 */
     showCoords: true,      /* 显示盘面坐标 */
     showLast: true,        /* 最后落子标记 */
-    boardWide: 100         /* 棋盘大小：占可用宽度百分比 40–100，100=铺满 */
+    boardWide: 100,        /* 棋盘大小：占可用宽度百分比 40–100，100=铺满 */
+    theme: 'cinnabar'      /* 界面配色：cinnabar | celadon | moss | clay | mauve | slate */
   };
   var STAT_DEF = { games: 0, wins: 0, losses: 0, draws: 0, pvp: 0 };
 
-  var S = {}, stats = {};
+  var S = {}, stats = {}, games = [], puzzleDone = {};
 
   function clone(o) { return JSON.parse(JSON.stringify(o)); }
 
@@ -33,6 +37,7 @@ var App = (function () {
     S.showLast = !!S.showLast;
     S.boardWide = Math.round(Number(S.boardWide));
     if (isNaN(S.boardWide) || S.boardWide < 40 || S.boardWide > 100) S.boardWide = DEFAULTS.boardWide;
+    if (['cinnabar', 'celadon', 'moss', 'clay', 'mauve', 'slate'].indexOf(S.theme) < 0) S.theme = DEFAULTS.theme;
   }
 
   function load() {
@@ -48,10 +53,44 @@ var App = (function () {
     if (typeof st.games !== 'number') st = clone(STAT_DEF);
     Object.keys(stats).forEach(function (k) { delete stats[k]; });
     Object.assign(stats, st);
+
+    var gs = [];
+    try { gs = JSON.parse(localStorage.getItem(GAMES_KEY) || '[]'); } catch (e) {}
+    if (!Array.isArray(gs)) gs = [];
+    gs = gs.filter(function (g) { return g && Array.isArray(g.moves) && g.moves.length; }).slice(0, MAX_GAMES);
+    games.length = 0;
+    Array.prototype.push.apply(games, gs);
+
+    var pd = {};
+    try { pd = JSON.parse(localStorage.getItem(PUZZLE_KEY) || '{}'); } catch (e) {}
+    if (!pd || typeof pd !== 'object' || Array.isArray(pd)) pd = {};
+    Object.keys(puzzleDone).forEach(function (k) { delete puzzleDone[k]; });
+    Object.assign(puzzleDone, pd);
   }
 
   function saveSet() { try { localStorage.setItem(SET_KEY, JSON.stringify(S)); } catch (e) {} }
   function saveStats() { try { localStorage.setItem(STAT_KEY, JSON.stringify(stats)); } catch (e) {} }
+  function saveGames() { try { localStorage.setItem(GAMES_KEY, JSON.stringify(games)); } catch (e) {} }
+  function savePuzzles() { try { localStorage.setItem(PUZZLE_KEY, JSON.stringify(puzzleDone)); } catch (e) {} }
+
+  function addGame(rec) {
+    if (!rec || !rec.id) return null;
+    for (var i = 0; i < games.length; i++) if (games[i].id === rec.id) return games[i];
+    games.unshift(rec);
+    while (games.length > MAX_GAMES) games.pop();
+    saveGames();
+    return rec;
+  }
+  function clearGames() { games.length = 0; saveGames(); }
+  function markPuzzle(id, steps) {
+    var prev = puzzleDone[id];
+    if (!prev || steps < prev) puzzleDone[id] = steps;
+    savePuzzles();
+  }
+  function resetPuzzles() {
+    Object.keys(puzzleDone).forEach(function (k) { delete puzzleDone[k]; });
+    savePuzzles();
+  }
 
   function clearStats() {
     Object.keys(stats).forEach(function (k) { delete stats[k]; });
@@ -75,8 +114,9 @@ var App = (function () {
   else setTimeout(boot, 0);   /* 兜底：脚本非解析期加载时，等 IIFE 赋值完成 App 再启动 */
 
   return {
-    S: S, stats: stats, DEFAULTS: DEFAULTS,
-    saveSet: saveSet, saveStats: saveStats,
+    S: S, stats: stats, games: games, puzzleDone: puzzleDone, DEFAULTS: DEFAULTS,
+    saveSet: saveSet, saveStats: saveStats, saveGames: saveGames, savePuzzles: savePuzzles,
+    addGame: addGame, clearGames: clearGames, markPuzzle: markPuzzle, resetPuzzles: resetPuzzles,
     clearStats: clearStats, resetSettings: resetSettings, load: load
   };
 })();
