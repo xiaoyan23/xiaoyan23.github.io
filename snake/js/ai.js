@@ -32,6 +32,7 @@ var AI = (function () {
       var len = s.alive ? s.body.length - 1 : s.body.length;
       for (var i = 0; i < len; i++) set[k(s.body[i].x, s.body[i].y)] = true;
     });
+    if (G.obstacles) G.obstacles.forEach(function (p) { set[k(p.x, p.y)] = true; });
     if (extra) extra.forEach(function (p) { set[k(p.x, p.y)] = true; });
     return set;
   }
