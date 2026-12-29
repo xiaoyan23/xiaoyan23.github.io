@@ -17,7 +17,7 @@ var UI = (function () {
     head: '双蛇迎头相撞', full: '棋盘已填满', timeout: '时间到',
     quit: '主动结束', resign: '主动认输'
   };
-  var VERSION = 'V0.1.8';
+  var VERSION = 'V0.1.8.1';
 
   /* ---------------- 工具 ---------------- */
   function esc(s) {
@@ -382,6 +382,11 @@ var UI = (function () {
   var CHANGELOG = [
     {
       v: VERSION, date: '2026-12-29', cur: true, items: [
+        '修复开局设置中「方格数量」与「苹果掉落概率」滑杆标题串改的问题，两个滑杆的数值与预览各自独立'
+      ]
+    },
+    {
+      v: 'V0.1.8', date: '2026-12-29', items: [
         '新增成就徽章系统：12 项本地成就、实时解锁提示与独立进度页',
         '新增连击倍率：6 秒内连续吃苹果递增 ×1→×2→×3 得分倍率，高倍率蛇身发光与音效升级',
         '新增障碍地形：空旷 / 四角石柱 / 十字通道 / 环形走廊预设，以及可保存的自定义石块编辑器，AI 寻路同步避让',
@@ -1335,15 +1340,14 @@ var UI = (function () {
     var live = $('v-' + key);
     if (live) live.textContent = key === 'grid' ? (val + '×' + val)
       : key === 'challengeTarget' ? (val + ' 分') : (val + '%');
-    var labels = document.querySelectorAll('.field > label');
-    for (var i = 0; i < labels.length; i++) {
-      var t = labels[i].textContent;
-      if (t.indexOf('方格数量') === 0) labels[i].textContent = '方格数量（' + val + '×' + val + '）';
-      else if (t.indexOf('苹果掉落概率') === 0) labels[i].textContent = '苹果掉落概率（' + val + '%）';
-      else if (t.indexOf('起始目标分') === 0) labels[i].textContent = '起始目标分（' + val + ' 分）';
-      else if (t.indexOf('起始方格数量') === 0) labels[i].textContent = '起始方格数量（' + val + '×' + val + '）';
-      else if (t.indexOf('缩小速度') === 0) labels[i].textContent = '缩小速度（每 ' + App.S.challengeShrinkEvery + ' 分缩边）';
-      else if (t.indexOf('每次缩小方块') === 0) labels[i].textContent = '每次缩小方块（四周各收 ' + App.S.challengeShrinkStep + ' 格）';
+    /* 仅更新当前滑杆所属字段的标题，避免串改其他独立设置 */
+    var fieldEl = el.closest('.field');
+    var lbl = fieldEl ? fieldEl.querySelector('label') : null;
+    if (lbl) {
+      var base = lbl.textContent.split('（')[0];
+      if (key === 'grid') lbl.textContent = base + '（' + val + '×' + val + '）';
+      else if (key === 'appleChance') lbl.textContent = base + '（' + val + '%）';
+      else if (key === 'challengeTarget') lbl.textContent = base + '（' + val + ' 分）';
     }
   }
 
