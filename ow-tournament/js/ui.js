@@ -1,5 +1,5 @@
 /* ============================================================
- * OW 赛事模拟器 · ui.js —— 界面渲染与交互
+ * 赛事模拟器 · ui.js —— 界面渲染与交互
  *   路由：#/ 赛事列表 · #/t/<tid> 赛事页 · #/t/<tid>/<sid> 阶段页
  * ============================================================ */
 var UI = (function () {
@@ -10,7 +10,21 @@ var UI = (function () {
   var scoreDraft = null; // 比分录入弹窗：{mid, tab:'raw'|'maps', a, b, rawA, rawB, maps:[[str,str]...]}
   /* 全局界面偏好（独立 localStorage 键；每个页面右上角「⚙ 设置」统一入口） */
   var UIKEY = 'ow-tournament-ui-v1';
-  var uiPrefs = { cols: 3, standCols: 2, wide: 0, winColor: 1, loseColor: 1, loseAlpha: 38, scoreSize: 100, scoreLayout: 'horizontal', fastScore: 0, srcOrd: 'group' };
+  /* 主题色 / 背景色预设（对应 css/style.css 的 [data-theme] / [data-bg] 变量组） */
+  var THEMES = [
+    { k: 'orange', n: '守望橙（默认）' }, { k: 'blue', n: '冰晶蓝' },
+    { k: 'purple', n: '星云紫' }, { k: 'green', n: '翡翠绿' },
+    { k: 'red', n: '赤焰红' }, { k: 'pink', n: '樱花粉' },
+    { k: 'cyan', n: '极光青' }, { k: 'lime', n: '青柠绿' },
+    { k: 'gold', n: '鎏金黄' }, { k: 'silver', n: '冷银灰' }
+  ];
+  var BGS = [
+    { k: 'navy', n: '深空蓝（默认）' }, { k: 'black', n: '午夜黑' },
+    { k: 'purple', n: '暗夜紫' }, { k: 'green', n: '墨绿夜' },
+    { k: 'teal', n: '深海青' }, { k: 'brown', n: '暖炭棕' },
+    { k: 'crimson', n: '暗红夜' }, { k: 'slate', n: '石墨灰' }
+  ];
+  var uiPrefs = { theme: 'orange', bg: 'navy', cols: 3, standCols: 2, wide: 0, winColor: 1, loseColor: 1, loseAlpha: 38, scoreSize: 100, scoreLayout: 'horizontal', fastScore: 0, srcOrd: 'group' };
   function loadUiPrefs() {
     var o = null;
     try {
@@ -54,14 +68,26 @@ var UI = (function () {
       if (!(k in uiPrefs.sbCols)) uiPrefs.sbCols[k] = SB_COL_DEF[k]; // 未配置键取默认（best/tours/top3/top10 开，top5/prize 关）
       else uiPrefs.sbCols[k] = uiPrefs.sbCols[k] === 0 || uiPrefs.sbCols[k] === false ? 0 : 1;
     });
+    // 主题色 / 背景色：白名单校验，旧偏好无新键 → 默认守望橙 + 深空蓝
+    if (!THEMES.some(function (x) { return x.k === uiPrefs.theme; })) uiPrefs.theme = 'orange';
+    if (!BGS.some(function (x) { return x.k === uiPrefs.bg; })) uiPrefs.bg = 'navy';
     applyWidePref();
     applyLosePref();
+    applyThemePref();
     if (migrated) saveUiPrefs(); // 旧合并键一次性回写，之后不再带 scoreColor
   }
   function saveUiPrefs() {
     try { localStorage.setItem(UIKEY, JSON.stringify(uiPrefs)); } catch (e) { /* 忽略 */ }
     applyWidePref();
     applyLosePref();
+    applyThemePref();
+  }
+  /* 主题色 / 背景色 → 根元素 data-theme / data-bg（CSS 变量组生效，PNG 导出同源复制） */
+  function applyThemePref() {
+    try {
+      document.documentElement.setAttribute('data-theme', uiPrefs.theme);
+      document.documentElement.setAttribute('data-bg', uiPrefs.bg);
+    } catch (e) { /* 忽略 */ }
   }
   /* 页面宽度 → CSS 变量，所有 .wrap 页面统一生效（带过渡） */
   function applyWidePref() {
@@ -75,8 +101,17 @@ var UI = (function () {
     try { document.documentElement.style.setProperty('--lose-a', a); } catch (e) { /* 忽略 */ }
   }
   /* 设置弹窗（右上角常驻入口；后续新设置都加在这里） */
+  function selOpts(list, cur) {
+    return list.map(function (x) {
+      return '<option value="' + x.k + '"' + (cur === x.k ? ' selected' : '') + '>' + x.n + '</option>';
+    }).join('');
+  }
   function settingsBody() {
-    return row('小组每排（循环/瑞士）', '<select class="sel" data-uifld="cols">' +
+    return row('主题色', '<select class="sel" data-uifld="theme">' + selOpts(THEMES, uiPrefs.theme) + '</select>' +
+      '<span class="hint-inline">10 种强调/按钮/胜方高光配色；语义红绿蓝（晋级/淘汰/轮空）保持不变</span>') +
+      row('背景色', '<select class="sel" data-uifld="bg">' + selOpts(BGS, uiPrefs.bg) + '</select>' +
+      '<span class="hint-inline">8 种深色背景与面板色调；与主题色自由组合，保存在本机</span>') +
+      row('小组每排（循环/瑞士）', '<select class="sel" data-uifld="cols">' +
       '<option value="3"' + (uiPrefs.cols === 3 ? ' selected' : '') + '>3 组（紧凑）</option>' +
       '<option value="2"' + (uiPrefs.cols === 2 ? ' selected' : '') + '>2 组（更开放）</option></select>' +
       '<span class="hint-inline">循环赛/瑞士轮赛程里每行排几个小组块</span>') +
@@ -728,8 +763,9 @@ var UI = (function () {
     }
     var html = new XMLSerializer().serializeToString(exClone);
     var css = collectCSS().replace(/&/g, '&amp;').replace(/</g, '&lt;'); // XML 文本节点安全转义
-    var wrap = '<div xmlns="http://www.w3.org/1999/xhtml" style="width:' + W +
-      'px;box-sizing:border-box;padding:' + pad + 'px;background:#0b1020;color:#e8ecf8;' +
+    var wrap = '<div xmlns="http://www.w3.org/1999/xhtml" data-theme="' + uiPrefs.theme +
+      '" data-bg="' + uiPrefs.bg + '" style="width:' + W +
+      'px;box-sizing:border-box;padding:' + pad + 'px;background:var(--export-bg,#0b1020);color:var(--export-txt,#e8ecf8);' +
       'font-family:\'Segoe UI\',\'Microsoft YaHei\',sans-serif;">' + html + '</div>';
     return '<svg xmlns="http://www.w3.org/2000/svg" width="' + W + '" height="' + H +
       '" viewBox="0 0 ' + W + ' ' + H + '">' +
@@ -757,7 +793,12 @@ var UI = (function () {
     var img = new Image();
     img.onload = function () {
       try {
-        ctx.fillStyle = '#0b1020'; // 深色实底（页面深色底）
+        var bgc = '#0b1020'; // 深色实底（随背景色预设）
+        try {
+          var eb = getComputedStyle(document.documentElement).getPropertyValue('--export-bg').trim();
+          if (eb) bgc = eb;
+        } catch (e3) { /* jsdom 无计算样式时回退 */ }
+        ctx.fillStyle = bgc;
         ctx.fillRect(0, 0, cv.width, cv.height);
         ctx.drawImage(img, 0, 0, cv.width, cv.height);
         var a = document.createElement('a');
@@ -1039,7 +1080,12 @@ var UI = (function () {
   /* ================= 赛事列表 ================= */
   /* ================= 关于 / 更新日志 ================= */
   var CHANGELOG = [
-    { v: 'Beta V1.0.28.264', date: '2026-12-15', cur: true, items: [
+    { v: 'Beta V1.1.3.13', date: '2026-12-30', cur: true, items: [
+      '品牌更名：页面标题、页头、关于页与示例文案统一去掉「OW」，仅保留「赛事模拟器」；本地存储键、目录与线上地址不变，历史数据不受影响',
+      '全局设置新增「主题色」（10 种：守望橙/冰晶蓝/星云紫/翡翠绿/赤焰红/樱花粉/极光青/青柠绿/鎏金黄/冷银灰）与「背景色」（8 种深色系：深空蓝/午夜黑/暗夜紫/墨绿夜/深海青/暖炭棕/暗红夜/石墨灰），自由组合并持久化到本机；PNG 分享导出同步当前配色；语义红绿蓝保持不变',
+      '修复分级挑战赛「分半区」奇数队 1、2 号种子不对齐：短半区挑战链整体上移，使 1 号与 2 号种子同轮平行、再进半区顶决战（7 队：r0=6×7，r1=3×5 与 4×6/7胜者，r2=1号 与 2号，r3=决赛）；轮空口径同步（7 队轮空=1~5 名），双败掉落按真实轮次升序收拢；偶数队与关闭分半区逐字节不变'
+    ] },
+    { v: 'Beta V1.0.28.264', date: '2026-12-15', items: [
       '新增四败淘汰赛（Ⅳ）全链路：三败组接二败组掉落——1/3档入口=二败组第1/2轮败者跨半区交叉、2的幂=同轮败者互配，级联入场两档均半区对调（防同对两轮再战），Σlb3=二败组真实败者数−1；终局挑战链三场=二败组决赛胜者×三败冠军（挑战者决赛）→一败组冠军（败决）→胜者组冠军（总决赛），lb3 负方按轮次落位名次；四条主泳道+挑战链渲染、手动轮空/种子分池/入场方式/lbSplit/赛程预览面板、精确排名名次批次、提前出线跳过、审计矩阵与导出导入全部接入',
       '四败三主体独立特权：qf1/qf2/qf3 分别挂二败组决赛胜者、一败组决赛胜者、胜者组决赛胜者的擂主侧——「多一条生命」=定长两场制（擂主1胜/挑战者2胜）、「1:0起步」让1~3分走既有录分通路，三组键互不影响、默认全关与旧赛事逐字节一致，让分后平局引擎层与录分弹窗双重拒绝',
       '四败公平性审计（183 组合全尺寸扫描）：级联与入口换半区零漏换（其余归因无半区划分/规模不等的结构必然）、lb3 内零重逢与≤2轮零近重逢；入口配对优先级定稿「零重逢 > 交手链 > 跨半」——存在零交手完美配对时必取（Kuhn 择优），三败可避免入口重逢10行13对全部消除且零回归，四败入口史重逢17→14（余为小尺寸结构强制）',
@@ -1946,7 +1992,7 @@ var UI = (function () {
     }).join('');
     return '<header class="topbar">' +
       '<div class="brand"><button class="btn ghost" data-act="nav-list">← 列表</button>' +
-      '<div><h1>关于</h1><div class="sub">OW 赛事模拟器 · 本地赛事赛制模拟</div></div></div>' +
+      '<div><h1>关于</h1><div class="sub">赛事模拟器 · 本地赛事赛制模拟</div></div></div>' +
       '<div class="topbar-acts">' +
       '<button class="btn ghost" data-act="app-settings" title="全局设置">⚙ 设置</button>' +
       '</div></header>' +
@@ -1962,7 +2008,7 @@ var UI = (function () {
       '<a class="about-link" href="https://b23.tv/B35VmGK" target="_blank" rel="noopener">【小严23的个人空间-哔哩哔哩】 https://b23.tv/B35VmGK</a>' +
       '</section>' +
       '<section class="panel">' +
-      '<h2>更新日志 <span class="dim">当前版本 Beta V1.0.28.264（Beta 公测阶段）</span></h2>' +
+      '<h2>更新日志 <span class="dim">当前版本 Beta V1.1.3.13（Beta 公测阶段）</span></h2>' +
       '<div class="log">' + log + '</div>' +
       '</section>' +
       '</main>';
@@ -2095,7 +2141,7 @@ var UI = (function () {
   /* 赛季积分榜二级页（#/board）：全部队伍（不封顶），吃同一套积分/展示列设置 */
   function viewBoard() {
     return '<header class="topbar">' +
-      '<div class="brand"><span class="logo">◉</span><div><h1>OW 赛事模拟器</h1>' +
+      '<div class="brand"><span class="logo">◉</span><div><h1>赛事模拟器</h1>' +
       '<div class="sub">🏆 赛季积分榜 · 全部队伍</div></div></div>' +
       '<div class="topbar-acts"><button class="btn ghost" data-act="nav-list">← 返回首页</button></div></header>' +
       '<main class="wrap">' + seasonBoard(true) + '</main>';
@@ -2247,7 +2293,7 @@ var UI = (function () {
       : '';
 
     return '<header class="topbar">' +
-      '<div class="brand"><span class="logo">◉</span><div><h1>OW 赛事模拟器</h1>' +
+      '<div class="brand"><span class="logo">◉</span><div><h1>赛事模拟器</h1>' +
       '<div class="sub">本地存储 · 多窗口同步 · 多阶段多赛制</div></div></div>' +
       '<div class="topbar-acts">' +
       '<button class="btn ghost" data-act="app-settings" title="全局设置">⚙ 设置</button>' +
@@ -2600,15 +2646,15 @@ var UI = (function () {
     var splitRow = row('分半区',
       '<select class="sel" data-cfg="splitHalves">' +
       '<option value="0"' + (spOnUI ? '' : ' selected') + '>关（单条挑战链，与旧版一致）</option>' +
-      '<option value="1"' + (spOnUI ? ' selected' : '') + '>开（1、2号分居两半区顶端，3..N 对折分配，半区顶决战）</option>' +
-      '</select><span class="hint-inline">奇数队多出一场加在2号半区；双败同开 = 败者组也分两半区、胜者组掉落逐轮交替换半区（第1轮换、第2轮原地、第3轮换…），无掉落后合并进败者组半决赛与决赛；仅开赛前可改</span>');
+      '<option value="1"' + (spOnUI ? ' selected' : '') + '>开（1、2号分居两半区顶端且同轮平行，3..N 对折分配，半区顶决战）</option>' +
+      '</select><span class="hint-inline">奇数队多出一场加在2号半区底部、短半区整体上移对齐 1/2 号种子；双败同开 = 败者组也分两半区、胜者组掉落按轮次升序交替换半区，无掉落后合并进败者组半决赛与决赛；仅开赛前可改</span>');
     if (st.type === 'rr') {
       cfgHTML =
         (st.kind === 'final' ? '' : row('小组数', '<input class="inp num" data-cfg="groups" type="number" min="1" max="16" value="' + (cfg.groups || 1) + '">' +
           '<span class="hint-inline">1 = 单一大组单循环</span>')) +
         row('赛程', '<label class="ck"><input type="checkbox" data-cfg="double"' + (cfg.double ? ' checked' : '') + '> 双循环（主客场各一次）</label>') +
         rankCfgHTML(t, st) +
-        row('平局', '<span class="hint-inline">循环赛允许平局（OW 的 FT2/FT3 打平即记平），比分填成相同数字即可</span>') +
+        row('平局', '<span class="hint-inline">循环赛允许平局（FT2/FT3 打平即记平），比分填成相同数字即可</span>') +
         tiebreakRow;
     } else if (st.type === 'swiss') {
       var sug = Math.max(1, Math.ceil(Math.log(Math.max(2, st.teamIds.length)) / Math.LN2));
@@ -2659,7 +2705,7 @@ var UI = (function () {
       if (rrTyX === 'rr') {
         p1Rows = row('赛程', '<label class="ck"><input type="checkbox" data-cfg="double"' + (cfg.double ? ' checked' : '') + '> 双循环（主客场各一次）</label>') +
           rankCfgHTML(t, st) +
-          row('平局', '<span class="hint-inline">循环赛允许平局（OW 的 FT2/FT3 打平即记平），比分填成相同数字即可</span>') +
+          row('平局', '<span class="hint-inline">循环赛允许平局（FT2/FT3 打平即记平），比分填成相同数字即可</span>') +
           tiebreakRow;
       } else if (rrTyX === 'swiss') {
         var sugX = Math.max(1, Math.ceil(Math.log(Math.max(2, st.teamIds.length)) / Math.LN2));
@@ -8491,7 +8537,7 @@ var UI = (function () {
 
         case 'new-t':
           openModal('新建赛事',
-            '<div class="frow"><span class="flabel">名称</span><input class="inp wide" id="mtName" placeholder="赛事名称，如：OW 社区联赛 S3" maxlength="40"></div>' +
+            '<div class="frow"><span class="flabel">名称</span><input class="inp wide" id="mtName" placeholder="赛事名称，如：社区联赛 S3" maxlength="40"></div>' +
             '<div class="frow"><span class="flabel">赛制模板</span><select class="sel" id="mtTpl">' +
             TOUR_TEMPLATES.map(function (tp) {
               return '<option value="' + tp.key + '">' + tp.name + '</option>';
@@ -9492,7 +9538,8 @@ var UI = (function () {
       if (el.hasAttribute('data-uifld')) {
         var uk = el.getAttribute('data-uifld');
         var uv = el.type === 'checkbox' ? (el.checked ? 1 : 0) : parseInt(el.value, 10);
-        if (uk === 'scoreLayout') uiPrefs.scoreLayout = el.value === 'vertical' ? 'vertical' : 'horizontal';
+        if (uk === 'theme' || uk === 'bg') uiPrefs[uk] = el.value;
+        else if (uk === 'scoreLayout') uiPrefs.scoreLayout = el.value === 'vertical' ? 'vertical' : 'horizontal';
         else if (!isNaN(uv)) uiPrefs[uk] = uv;
         saveUiPrefs();
         if (uk === 'scoreLayout' && scoreDraft) refreshScore();
