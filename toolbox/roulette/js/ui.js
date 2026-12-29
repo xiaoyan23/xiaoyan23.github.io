@@ -2,7 +2,7 @@
 var UI = (function () {
   'use strict';
 
-  var VERSION = 'V0.1.5';
+  var VERSION = 'V0.1.6';
   var FONT = 'system-ui, -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif';
   var DEG = Math.PI / 180;
 
@@ -288,8 +288,13 @@ var UI = (function () {
 
       '<aside class="side-col">' +
       '<section class="panel"><h2>选项 <span class="dim">（' + n + ' 项 · 最多 ' + App.ITEM_MAX + ' 项）</span></h2>' +
-      '<div class="add-row"><input type="text" id="itemInput" maxlength="' + App.TEXT_MAX + '" placeholder="输入新选项，回车添加" autocomplete="off">' +
-      '<button class="btn primary" data-act="add-item">添加</button></div>' +
+      '<div class="add-box"><textarea id="itemInput" rows="2" maxlength="20000" spellcheck="false" placeholder="输入新选项，回车添加；也可一次粘贴多行文字（每行一个名字），点「全部导入」一次加完"></textarea>' +
+      '<div class="add-btns">' +
+      '<button class="btn primary" data-act="add-item">添加</button>' +
+      '<button class="btn accent" data-act="import-items" title="把输入框里每一行文字各作为一个选项，一次全部加进列表">⇩ 全部导入</button>' +
+      '</div>' +
+      '<div class="hint add-tip">多行也能直接粘贴：每行一个选项、空行自动跳过、每项最多 ' + App.TEXT_MAX + ' 字。</div>' +
+      '</div>' +
       '<div class="item-list">' + listHTML + '</div>' +
       '<div class="row wrap item-tools">' +
       '<button class="btn mini-btn" data-act="bulk-edit">批量编辑</button>' +
@@ -338,7 +343,7 @@ var UI = (function () {
       '<section class="panel"><h2>轮盘外观 <span class="dim">（主界面右侧也能直接调指针数 / 大小 / 轮盘配色）</span></h2>' +
       '<div class="form-grid">' +
       field('指针数', '<div class="seg tight">' + segNums + '</div>',
-        '均匀分布在圆周上：1 = 正上；2 = 正上 + 正下（一次同时抽 2 项）；4 = 上下左右。可选 1–6 个') +
+        '默认 1 个（正上）；均匀分布在圆周上：2 = 正上 + 正下（一次同时抽 2 项）；4 = 上下左右。可选 1–6 个') +
       field('标签字号', '<div class="seg">' + seg('labelSize', [['small', '小'], ['mid', '标准'], ['large', '大']], S.labelSize) + '</div>',
         '扇区里选项文字的大小；选项很多时会自动缩小到放得下') +
       '</div>' +
@@ -379,6 +384,15 @@ var UI = (function () {
   var CHANGELOG = [
     {
       v: VERSION, date: '2026-12-30', cur: true, items: [
+        '默认指针数从 2 个改为 1 个（正上方一个指针，绝大多数场景够用；想要一次抽两项仍可在「轮盘外观 / 设置」里选 2–6 个）',
+        '「选项」输入框改为多行输入，新增「⇩ 全部导入」一键导入：粘贴一大段文字，每行一个名字，点一下就把每一行各作为一个选项全部加进列表',
+        '多行不再只能点按钮：输入框里是多行文字时直接按回车或点「添加」也会按「每行一个选项」全部导入；Shift+Enter 可手动换行',
+        '导入细节：空行自动跳过、每行去掉首尾空白并最多 24 字、追加在现有选项后面、超过 40 项上限时提示已导入多少个与多少个未导入',
+        '界面配色、轮盘大小、配色、指针数、抽取规则、关于页 / 设置页与数据保存方式不变'
+      ]
+    },
+    {
+      v: 'V0.1.5', date: '2026-12-30', items: [
         '首个版本：新增「工具合集」二级入口下的轮盘，位置 toolbox/roulette/',
         '自定义设置：选项（增删 / 批量编辑 / 打乱 / 清空 / 恢复默认，2–40 项）、轮盘大小（55%–100%）、6 套轮盘配色、6 套界面配色、标签字号、旋转时长、抽取数量上限、音效',
         '指针与选中机制：指针数 1–6 均匀分布在圆周上；2 个指针时居于正上与正下，转一圈同时选中两项；停下时优先让每个指针都落在未抽中的选项上',
@@ -402,9 +416,9 @@ var UI = (function () {
     return topbar('关于', '轮盘 · 更新日志', '', true) +
       '<div class="wrap narrow">' +
       '<section class="panel"><h2>关于</h2>' +
-      '<p class="muted">一个纯本地运行的轮盘小工具：写下你的选项，转动轮盘，交给随机来决定。' +
-      '指针数、轮盘大小、轮盘配色、界面配色、标签字号、旋转时长和抽取数量都可以自己调；' +
-      '支持多个指针同时抽取，抽中的选项涂灰后还能继续抽，直到达到设定数量或全部抽完。' +
+      '<p class="muted">一个纯本地运行的轮盘小工具：写下你的选项（也可以一次粘贴多行文字、点「全部导入」让每行自动变成一个选项），转动轮盘，交给随机来决定。' +
+      '指针数、轮盘大小、轮盘配色、界面配色、标签字号、旋转时长和抽取数量都可以自己调；默认 1 个指针，也可以加到最多 6 个指针同时抽取；' +
+      '抽中的选项涂灰后还能继续抽，直到达到设定数量或全部抽完。' +
       '纯本地运行、不联网、数据只存浏览器——不上传任何数据。</p>' +
       '<div class="row wrap mt" style="gap:16px">' +
       '<span class="hint">版本 <b class="gold-t">' + VERSION + '</b></span>' +
@@ -414,7 +428,8 @@ var UI = (function () {
 
       '<section class="panel"><h2>玩法说明</h2>' +
       '<ul class="rule-list">' +
-      '<li><b>指针：</b>均匀分布在圆周上，可选 1–6 个；2 个指针时居于正上与正下，同一时刻各指一个选项，轮盘转一圈同时选中两项。</li>' +
+      '<li><b>一键全部导入：</b>在「选项」输入框里一次粘贴多行文字（每行一个名字），点「⇩ 全部导入」就把每一行各作为一个选项一次加完；空行自动跳过，每项最多 24 字，追加在现有选项后面，最多 40 项。多行文字直接按回车或点「添加」也会按同样规则导入；Shift+Enter 手动换行。</li>' +
+      '<li><b>指针：</b>默认 1 个（正上方），可选 1–6 个并均匀分布在圆周上；2 个指针时居于正上与正下，同一时刻各指一个选项，轮盘转一圈同时选中两项。</li>' +
       '<li><b>涂灰与连续抽取：</b>抽中的扇区会涂灰并描上金边，右侧「抽取记录」写明第几轮抽中了谁，选项列表标「已抽中」；接着再按轮盘就能继续抽，直到达到「抽取数量」上限或全部选项抽完。</li>' +
       '<li><b>名额不足时：</b>例如上限 3 项、2 个指针已抽 2 项，下一轮只会记 1 项，另一个指针不会多吞名额。</li>' +
       '<li><b>操作：</b>点轮盘任意位置或中央「开始」按钮都能转；「撤销上一轮」可回退最近一轮，「重置轮盘 / 重新开始」清空所有涂灰与记录。</li>' +
@@ -782,11 +797,37 @@ var UI = (function () {
     if (anim) { toast('轮盘正在转动，请稍候'); return; }
     var inp = $('itemInput');
     if (!inp) return;
-    var r = App.addItem(inp.value);
+    var raw = inp.value;
+    /* 输入框里是多行文字时：自动按「每行一个选项」全部导入（与「全部导入」按钮一致） */
+    if (/\r?\n/.test(raw.trim())) { doImport(true); return; }
+    var r = App.addItem(raw);
     if (r === 'empty') { toast('请输入选项内容'); return; }
     if (r === 'full') { toast('最多 ' + App.ITEM_MAX + ' 个选项'); return; }
     focusAdd = true;
     render();
+  }
+
+  /* 一键全部导入：输入框每一行 → 一个选项，追加到现有选项后面 */
+  function doImport(fromAddBtn) {
+    if (anim) { toast('轮盘正在转动，请稍候'); return; }
+    var inp = $('itemInput');
+    if (!inp) return;
+    var raw = inp.value;
+    if (!raw.trim()) { toast('请先输入或粘贴选项内容'); return; }
+    var lines = raw.split(/\r?\n/);
+    var r = App.addItems(lines);
+    if (r.added === 0 && r.overflow === 0) { toast('没有可导入的有效选项'); return; }
+    if (r.added === 0 && r.overflow > 0) {
+      toast('已达上限 ' + App.ITEM_MAX + ' 项，' + r.overflow + ' 个选项没有导入');
+      return;
+    }
+    focusAdd = true;
+    render();
+    if (r.overflow > 0) {
+      toast('已导入 ' + r.added + ' 个选项；已达上限 ' + App.ITEM_MAX + ' 项，另有 ' + r.overflow + ' 个未导入');
+    } else {
+      toast('已全部导入 ' + r.added + ' 个选项');
+    }
   }
 
   function delItem(id) {
@@ -866,6 +907,7 @@ var UI = (function () {
     if (act === 'reset') { resetWheel(); return; }
     if (act === 'undo-round') { undoLast(); return; }
     if (act === 'add-item') { doAdd(); return; }
+    if (act === 'import-items') { doImport(false); return; }
     if (act === 'del-item') { delItem(t.getAttribute('data-id')); return; }
     if (act === 'bulk-edit') { openBulkEdit(); return; }
     if (act === 'shuffle') {
@@ -925,6 +967,8 @@ var UI = (function () {
   function onKeydown(e) {
     if (e.key === 'Escape' && modalOpen()) { closeModal(); return; }
     if (e.key === 'Enter' && e.target && e.target.id === 'itemInput') {
+      /* Shift+Enter 换行（方便自己分行输入）；Enter 直接添加 / 多行时全部导入 */
+      if (e.shiftKey) return;
       e.preventDefault();
       doAdd();
     }
