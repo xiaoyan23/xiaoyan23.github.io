@@ -7,6 +7,9 @@ var UI = (function () {
   var hover = null;            /* 悬停点 {x,y} */
   var modalOkFn = null, modalCancelFn = null;
   var resizeTimer = null;
+  var hintPoint = null;        /* 提示推荐点 {x,y} */
+  var replay = null;           /* 棋谱回放状态 {game, idx, analysis} */
+  var lastRecordId = null;     /* 最近一局存入历史棋谱的 id */
 
   /* 棋盘几何（setupCanvas 时计算，供命中检测使用） */
   var bSize = 400, bDpr = 1, bPad = 20, bCell = 26;
@@ -21,6 +24,7 @@ var UI = (function () {
     });
   }
   function fmt(n) { return Number(n).toLocaleString('zh-CN'); }
+  function pad2(n) { return (n < 10 ? '0' : '') + n; }
   function $(id) { return document.getElementById(id); }
 
   var toastTimer = null;
@@ -93,6 +97,7 @@ var UI = (function () {
     if (h === 'settings') return 'settings';
     if (h === 'about') return 'about';
     if (h === 'game') return 'game';
+    if (/^replay\//.test(h)) return 'replay';
     return 'menu';
   }
   function nav(h) { location.hash = h; }
@@ -111,6 +116,7 @@ var UI = (function () {
     if (v === 'menu') app.innerHTML = viewMenu();
     else if (v === 'settings') app.innerHTML = viewSettings();
     else if (v === 'about') app.innerHTML = viewAbout();
+    else if (v === 'replay') { stopAI(); hover = null; hintPoint = null; app.innerHTML = viewReplay(); }
     else app.innerHTML = viewGame();
     afterRender(v);
   }
@@ -127,6 +133,8 @@ var UI = (function () {
       } else {
         ensureAI();
       }
+    } else if (v === 'replay') {
+      drawReplay();
     }
   }
 
@@ -194,6 +202,85 @@ var UI = (function () {
     } catch (e) { return fb; }
   }
 
+  /* ---------------- 残局练习（经典局面；玩家执黑先行） ---------------- */
+  var PUZZLES = [
+    {
+      id: 'p1', name: '冲四成五', level: '入门',
+      desc: '黑棋四连被白封住一头——另一端就是胜着，一手直接连五。',
+      difficulty: 'normal', turn: 1,
+      stones: [{ x: 6, y: 7, c: 1 }, { x: 7, y: 7, c: 1 }, { x: 8, y: 7, c: 1 }, { x: 9, y: 7, c: 1 }, { x: 5, y: 7, c: 2 }]
+    },
+    {
+      id: 'p2', name: '双活三', level: '进阶',
+      desc: '找一子同时形成两个「活三」的点：白棋只能堵一边，另一边下一手成五。',
+      difficulty: 'normal', turn: 1,
+      stones: [{ x: 5, y: 7, c: 1 }, { x: 6, y: 7, c: 1 }, { x: 7, y: 5, c: 1 }, { x: 7, y: 6, c: 1 },
+        { x: 11, y: 11, c: 2 }, { x: 12, y: 4, c: 2 }, { x: 4, y: 12, c: 2 }, { x: 10, y: 3, c: 2 }]
+    },
+    {
+      id: 'p3', name: '四三杀', level: '进阶',
+      desc: '找一子同时做成「四」和「三」的点：白棋顾此失彼，挡四就漏三，挡三就漏四。',
+      difficulty: 'normal', turn: 1,
+      stones: [{ x: 5, y: 8, c: 1 }, { x: 6, y: 8, c: 1 }, { x: 7, y: 8, c: 1 }, { x: 8, y: 6, c: 1 }, { x: 8, y: 7, c: 1 },
+        { x: 11, y: 5, c: 2 }, { x: 4, y: 4, c: 2 }, { x: 12, y: 11, c: 2 }, { x: 10, y: 12, c: 2 }]
+    }
+  ];
+  function findPuzzle(id) {
+    for (var i = 0; i < PUZZLES.length; i++) if (PUZZLES[i].id === id) return PUZZLES[i];
+    return null;
+  }
+
+  /* ---------------- 复盘：失误手标注（AI 启发式逐手评价） ---------------- */
+  var TAGS = {
+    good: ['好棋', 'tg-good'],
+    ok: ['可行', 'tg-ok'],
+    doubt: ['疑问手', 'tg-doubt'],
+    bad: ['失误手', 'tg-bad'],
+    win: ['制胜手', 'tg-good'],
+    misswin: ['错失胜机', 'tg-bad'],
+    missdef: ['漏防', 'tg-bad']
+  };
+  function analyzeGame(g) {
+    var b = Engine.emptyBoard();
+    (g.preset || []).forEach(function (p) { b[p.y * N + p.x] = p.c; });
+    var out = [];
+    function fiveAt(board, c, color) {
+      var b2 = board.slice();
+      b2[c.y * N + c.x] = color;
+      return !!Engine.checkWin(b2, c.x, c.y, color);
+    }
+    for (var i = 0; i < g.moves.length; i++) {
+      var m = g.moves[i], mover = m.c, opp = 3 - mover;
+      var cands = AI.genCandidates(b, 1);
+      var has = function (arr, c) { return arr.some(function (p) { return p.x === c.x && p.y === c.y; }); };
+      var winPts = [], oppWinPts = [];
+      for (var j = 0; j < cands.length; j++) {
+        if (fiveAt(b, cands[j], mover)) winPts.push(cands[j]);
+        if (fiveAt(b, cands[j], opp)) oppWinPts.push(cands[j]);
+      }
+      var tag = 'ok', best = null;
+      var score = function (c) { return AI.pointScore(b, c.x, c.y, mover) + 0.9 * AI.pointScore(b, c.x, c.y, opp); };
+      if (winPts.length) {
+        if (has(winPts, m)) tag = 'win';
+        else { tag = 'misswin'; best = winPts[0]; }
+      } else if (oppWinPts.length && !has(oppWinPts, m)) {
+        tag = 'missdef'; best = oppWinPts[0];
+      } else {
+        var bestS = -Infinity, bc = m;
+        for (var k = 0; k < cands.length; k++) { var s = score(cands[k]); if (s > bestS) { bestS = s; bc = cands[k]; } }
+        var loss = bestS - score(m);
+        if ((bc.x === m.x && bc.y === m.y) || loss <= 600) tag = 'good';
+        else if (loss <= 3000) tag = 'ok';
+        else if (loss <= 15000) tag = 'doubt';
+        else tag = 'bad';
+        if (tag === 'doubt' || tag === 'bad') best = { x: bc.x, y: bc.y };
+      }
+      out.push({ tag: tag, best: best });
+      b[m.y * N + m.x] = mover;
+    }
+    return out;
+  }
+
   /* ---------------- 首页（开始菜单） ---------------- */
   function viewMenu() {
     var S = App.S;
@@ -235,14 +322,21 @@ var UI = (function () {
         '<div class="seg">' + seg('difficulty', [['easy', '轻松'], ['normal', '普通'], ['hard', '老手']], S.difficulty) + '</div>',
         isPvp ? '双人对战没有 AI，此项暂不生效' : '轻松爱失误 · 普通会挡点 · 老手带搜索') +
       field('执子',
-        '<div class="seg">' + seg('playerColor', [['black', '执黑先手'], ['white', '执白后手'], ['random', '随机']], S.playerColor, isPvp) + '</div>',
-        isPvp ? '双人对战双方各执一色，无需选择（已置灰）' : '人机模式生效：黑先落子，白后落子') +
+        '<div class="seg">' + seg('playerColor', [['black', '执黑先手'], ['white', '执白后手'], ['random', '随机']], S.playerColor, isPvp || Number(S.handicap) > 0) + '</div>',
+        isPvp ? '双人对战双方各执一色，无需选择（已置灰）' : (Number(S.handicap) > 0 ? '选了让子：你固定执黑（已置灰），AI 执白' : '人机模式生效：黑先落子，白后落子')) +
+      field('让子（人机）',
+        '<div class="seg">' + seg('handicap', [['0', '无'], ['2', '让二子'], ['3', '让三子']], String(S.handicap), isPvp) + '</div>',
+        isPvp ? '双人对战没有让子（已置灰）' : 'AI 让你 2 或 3 颗黑子（天元 + 对角星位预置），你执黑、AI 执白先行') +
       '</div>' +
       '<div class="mt">' + resumeBtn() +
       '<button class="btn primary big" data-act="start-game">▶ 开始游戏</button></div>' +
       '</section>' +
 
+      puzzlePanel() +
+
       '<section class="panel"><h2>我的战绩 <span class="dim">（本地存档）</span></h2>' + stats + '</section>' +
+
+      recentPanel() +
 
       '<footer class="foot">数据仅保存在本机浏览器 localStorage，不会上传。' +
       ' · <a class="foot-link" href="#/about">关于与更新日志</a>' +
@@ -253,9 +347,42 @@ var UI = (function () {
   function resumeBtn() {
     var G = Engine.state();
     if (!G || G.phase !== 'playing') return '';
-    var modeName = G.mode === 'pvp' ? '双人对战' : ('人机 · ' + (DIFF_NAMES[G.difficulty] || '普通'));
+    var modeName = G.puzzle ? ('残局 · ' + G.puzzle.name) : (G.mode === 'pvp' ? '双人对战' : ('人机 · ' + (DIFF_NAMES[G.difficulty] || '普通')));
     return '<button class="btn good big" data-act="resume-game" style="margin-right:10px">' +
-      '▶ 继续对局（' + modeName + ' · 第 ' + (G.moves.length + 1) + ' 手）</button>';
+      '▶ 继续对局（' + esc(modeName) + ' · 第 ' + (G.moves.length + 1) + ' 手）</button>';
+  }
+
+  /* 残局练习入口 */
+  function puzzlePanel() {
+    var cards = PUZZLES.map(function (p) {
+      return '<div class="puzzle-card">' +
+        '<div class="pz-head"><b>' + esc(p.name) + '</b><span class="chip">' + esc(p.level) + '</span></div>' +
+        '<div class="pz-desc">' + esc(p.desc) + '</div>' +
+        '<button class="btn" data-act="start-puzzle" data-id="' + p.id + '">开始练习</button></div>';
+    }).join('');
+    return '<section class="panel"><h2>残局练习 <span class="dim">（3 个经典残局 · 你执黑先行）</span></h2>' +
+      '<div class="puzzle-grid">' + cards + '</div>' +
+      '<div class="hint mt">从预置局面直接开始，对面是普通难度 AI；练手不计入战绩，但会存进最近棋谱可复盘。</div></section>';
+  }
+
+  /* 最近棋谱（回放 + 失误手复盘） */
+  function recentPanel() {
+    var H = App.history || [];
+    if (!H.length) {
+      return '<section class="panel"><h2>最近棋谱</h2>' +
+        '<div class="hint">还没有完成的对局。下完一局后，可在这里回放并查看 AI 标出的失误手。</div></section>';
+    }
+    var rows = H.slice(0, 5).map(function (g) {
+      var res = g.overBy === 'draw' ? '和棋' : ((g.winner === 1 ? '⚫ 黑胜' : '⚪ 白胜') + (g.overBy === 'resign' ? '（认输）' : ''));
+      var kind = g.puzzle ? '残局' : (g.mode === 'pvp' ? '双人对战' : ('人机 · ' + (DIFF_NAMES[g.difficulty] || '普通')));
+      var d = new Date(g.ts);
+      var tm = d.getFullYear() + '-' + pad2(d.getMonth() + 1) + '-' + pad2(d.getDate()) + ' ' + pad2(d.getHours()) + ':' + pad2(d.getMinutes());
+      return '<div class="hist-row">' +
+        '<div class="hist-info"><b>' + res + '</b>' +
+        '<span class="dim">' + kind + ' · ' + g.moves.length + ' 手 · ' + tm + '</span></div>' +
+        '<button class="btn" data-nav="replay/' + g.id + '">回放 / 复盘</button></div>';
+    }).join('');
+    return '<section class="panel"><h2>最近棋谱 <span class="dim">（本机保存最近 ' + H.length + ' 局 · 点开可逐步回看与复盘）</span></h2>' + rows + '</section>';
   }
 
   /* ---------------- 关于页 ---------------- */
@@ -264,7 +391,13 @@ var UI = (function () {
       v: 'V0.1.8', date: '2026-12-29', cur: true, items: [
         '界面配色扩展：设置页新增「界面配色」，提供 6 套低饱和色系——暖木琥珀（默认）/ 青瓷雾蓝 / 苔绿 / 豆沙赤陶 / 藕荷紫灰 / 墨玉青灰',
         '换色不是只换按钮：主色、背景、面板、描边与棋盘底色、木纹、网格、坐标一起切换，整体协调不刺眼',
-        '点选即时生效并记在本机；「恢复默认设置」会回到暖木琥珀；黑白棋子与胜负标记保持经典配色'
+        '点选即时生效并记在本机；「恢复默认设置」会回到暖木琥珀；黑白棋子与胜负标记保持经典配色',
+        '对局存档：进行中的对局自动存本机，刷新或重开浏览器后首页可「继续对局」（残局、让子局同样支持）',
+        '最近棋谱：每局结束后存进「最近棋谱」（最多 20 局），可逐手回放：开局 / 上一步 / 下一步 / 终局',
+        '复盘标注：AI 逐手评价棋谱，标出失误手 / 疑问手 / 漏防 / 错失胜机并给出 AI 推荐落点',
+        '提示功能：对局中「💡 提示」按钮让 AI 给出推荐落点（棋盘上金色虚线圈出），每局 3 次',
+        '让子开局：人机可设「让二子 / 让三子」，你执黑、天元 + 对角星位预置黑子，AI 执白先行',
+        '残局练习：3 个经典残局（冲四成五 / 双活三 / 四三杀），从预置局面开始练手，可复盘'
       ]
     },
     {
@@ -336,8 +469,11 @@ var UI = (function () {
         '<div class="seg">' + seg('difficulty', [['easy', '轻松'], ['normal', '普通'], ['hard', '老手']], S.difficulty) + '</div>',
         isPvp ? '双人对战没有 AI，此项暂不生效' : '影响人机对战时 AI 的水平') +
       field('执子',
-        '<div class="seg">' + seg('playerColor', [['black', '执黑先手'], ['white', '执白后手'], ['random', '随机']], S.playerColor, isPvp) + '</div>',
-        isPvp ? '双人对战双方各执一色，无需选择（已置灰）' : '人机模式生效；随机在开局时决定') +
+        '<div class="seg">' + seg('playerColor', [['black', '执黑先手'], ['white', '执白后手'], ['random', '随机']], S.playerColor, isPvp || Number(S.handicap) > 0) + '</div>',
+        isPvp ? '双人对战双方各执一色，无需选择（已置灰）' : (Number(S.handicap) > 0 ? '选了让子：你固定执黑（已置灰）' : '人机模式生效；随机在开局时决定')) +
+      field('让子（人机）',
+        '<div class="seg">' + seg('handicap', [['0', '无'], ['2', '让二子'], ['3', '让三子']], String(S.handicap), isPvp) + '</div>',
+        isPvp ? '双人对战没有让子（已置灰）' : '让二子 = 天元 + (D4)；让三子再加 (L12)；AI 执白先行') +
       field('默认模式', '<div class="seg">' + seg('mode', [['ai', '人机对战'], ['pvp', '双人对战']], S.mode) + '</div>',
         '打开开始菜单时预选的模式') +
       '</div></section>' +
@@ -379,8 +515,10 @@ var UI = (function () {
 
   function statusHTML(G) {
     var chips = [];
-    if (G.mode === 'pvp') chips.push('双人对战');
+    if (G.puzzle) chips.push('残局 · ' + G.puzzle.name);
+    else if (G.mode === 'pvp') chips.push('双人对战');
     else chips.push('人机 · ' + (DIFF_NAMES[G.difficulty] || '普通'));
+    if (G.handicap) chips.push('让' + (G.handicap === 2 ? '二' : '三') + '子');
     chips.push('第 ' + (G.moves.length + 1) + ' 手');
 
     var turnTxt;
@@ -416,12 +554,15 @@ var UI = (function () {
         '<span class="mvc ' + (m.color === 1 ? 'c-b' : 'c-w') + '">' + (m.color === 1 ? '黑' : '白') + '</span>' +
         '<span class="mvc-pos">' + coordLabel(m) + '</span></div>';
     }).join('');
-    if (!moves) moves = '<div class="hint">还没有落子，黑棋先行。</div>';
+    if (!moves) moves = '<div class="hint">' + (G.preset && G.preset.length ? '已按让子 / 残局摆好预置棋子，本局从这里开始。' : '还没有落子，黑棋先行。') + '</div>';
 
     var canUndo = G.phase === 'playing' && G.moves.length > 0;
+    var hintLeft = typeof G.hintLeft === 'number' ? G.hintLeft : Engine.HINT_TOTAL;
+    var canHint = G.phase === 'playing' && canHumanPlay() && hintLeft > 0;
     var bar = '<div class="actionbar">' +
       '<div class="act-btns">' +
       '<button class="btn" data-act="undo"' + (canUndo ? '' : ' disabled') + '>悔棋</button>' +
+      '<button class="btn" data-act="hint"' + (canHint ? '' : ' disabled') + '>💡 提示' + (hintLeft > 0 ? '（' + hintLeft + '）' : '') + '</button>' +
       '<button class="btn" data-act="restart">重新开始</button>' +
       '<button class="btn danger" data-act="resign"' + (G.phase === 'playing' ? '' : ' disabled') + '>认输</button>' +
       '</div>' +
@@ -444,13 +585,16 @@ var UI = (function () {
       '<div class="llist" id="moveList">' + moves + '</div></div>' +
       '<div class="panel mini-panel"><h2>对局信息</h2>' +
       '<div class="info-rows">' +
-      '<div class="irow"><span>模式</span><b>' + (G.mode === 'pvp' ? '双人对战' : '人机对战') + '</b></div>' +
+      '<div class="irow"><span>模式</span><b>' + (G.puzzle ? ('残局练习') : (G.mode === 'pvp' ? '双人对战' : '人机对战')) + '</b></div>' +
+      (G.puzzle ? '<div class="irow"><span>残局</span><b>' + esc(G.puzzle.name) + '</b></div>' : '') +
+      (G.handicap ? '<div class="irow"><span>让子</span><b>让' + (G.handicap === 2 ? '二' : '三') + '子（预置黑子，AI 先走）</b></div>' : '') +
       (G.mode === 'ai'
         ? '<div class="irow"><span>难度</span><b>' + (DIFF_NAMES[G.difficulty] || '普通') + '</b></div>' +
-          '<div class="irow"><span>你执</span><b>' + (G.playerColor === 1 ? '⚫ 黑（先手）' : '⚪ 白（后手）') + '</b></div>'
+          '<div class="irow"><span>你执</span><b>' + (G.playerColor === 1 ? '⚫ 黑' : '⚪ 白') + ((G.handicap || G.puzzle) ? '' : (G.playerColor === 1 ? '（先手）' : '（后手）')) + '</b></div>'
         : '<div class="irow"><span>玩家1</span><b>⚫ 黑（先手）</b></div>' +
           '<div class="irow"><span>玩家2</span><b>⚪ 白（后手）</b></div>') +
-      '<div class="irow"><span>已落子</span><b>' + G.moves.length + ' / 225</b></div>' +
+      '<div class="irow"><span>已落子</span><b>' + (G.moves.length + (G.preset ? G.preset.length : 0)) + ' / 225</b></div>' +
+      '<div class="irow"><span>提示</span><b>剩 ' + hintLeft + ' 次</b></div>' +
       '</div></div>' +
       '</div>' +
       '</div>';
@@ -594,17 +738,8 @@ var UI = (function () {
     ctx.restore();
   }
 
-  function draw() {
-    var cv = $('board');
-    if (!cv || !cv.getContext) return;
-    var ctx = cv.getContext('2d');
-    if (!ctx) return;
-    var G = Engine.state();
-    if (!G) return;
-    var S = App.S;
-    var size = bSize;
-
-    ctx.setTransform(bDpr, 0, 0, bDpr, 0, 0);
+  /* 画一整块棋盘（棋盘页与棋谱回放共用）：board=225 数组，winLine=获胜连线或 null，lastMv=最后落子或 null */
+  function paintBoard(ctx, size, pad, cell, board, winLine, lastMv) {
     ctx.clearRect(0, 0, size, size);
 
     /* 木纹底（颜色跟随界面配色主题） */
@@ -634,12 +769,12 @@ var UI = (function () {
 
     /* 网格 */
     ctx.strokeStyle = cssv('--wood-line', 'rgba(74,44,18,.92)');
-    ctx.lineWidth = Math.max(1, bCell * 0.055);
+    ctx.lineWidth = Math.max(1, cell * 0.055);
     ctx.beginPath();
     for (var i = 0; i < N; i++) {
-      var p = bPad + i * bCell;
-      ctx.moveTo(bPad, p); ctx.lineTo(bPad + (N - 1) * bCell, p);
-      ctx.moveTo(p, bPad); ctx.lineTo(p, bPad + (N - 1) * bCell);
+      var p = pad + i * cell;
+      ctx.moveTo(pad, p); ctx.lineTo(pad + (N - 1) * cell, p);
+      ctx.moveTo(p, pad); ctx.lineTo(p, pad + (N - 1) * cell);
     }
     ctx.stroke();
 
@@ -648,66 +783,102 @@ var UI = (function () {
     ctx.fillStyle = cssv('--wood-star', 'rgba(70,42,16,.95)');
     for (var s = 0; s < stars.length; s++) {
       ctx.beginPath();
-      ctx.arc(bPad + stars[s][0] * bCell, bPad + stars[s][1] * bCell, Math.max(2, bCell * 0.11), 0, Math.PI * 2);
+      ctx.arc(pad + stars[s][0] * cell, pad + stars[s][1] * cell, Math.max(2, cell * 0.11), 0, Math.PI * 2);
       ctx.fill();
     }
 
     /* 坐标 */
-    if (S.showCoords) {
+    if (App.S.showCoords) {
       ctx.fillStyle = cssv('--wood-text', 'rgba(74,44,18,.95)');
-      ctx.font = '600 ' + Math.max(9, Math.round(bCell * 0.42)) + 'px ui-monospace, Consolas, monospace';
+      ctx.font = '600 ' + Math.max(9, Math.round(cell * 0.42)) + 'px ui-monospace, Consolas, monospace';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       for (var cxi = 0; cxi < N; cxi++) {
-        var px = bPad + cxi * bCell;
-        ctx.fillText(COLS.charAt(cxi), px, bPad * 0.42);
-        ctx.fillText(COLS.charAt(cxi), px, bPad + (N - 1) * bCell + bPad * 0.58);
+        var px = pad + cxi * cell;
+        ctx.fillText(COLS.charAt(cxi), px, pad * 0.42);
+        ctx.fillText(COLS.charAt(cxi), px, pad + (N - 1) * cell + pad * 0.58);
       }
       for (var ryi = 0; ryi < N; ryi++) {
-        var py = bPad + ryi * bCell;
-        ctx.fillText(String(ryi + 1), bPad * 0.45, py);
-        ctx.fillText(String(ryi + 1), bPad + (N - 1) * bCell + bPad * 0.55, py);
+        var py = pad + ryi * cell;
+        ctx.fillText(String(ryi + 1), pad * 0.45, py);
+        ctx.fillText(String(ryi + 1), pad + (N - 1) * cell + pad * 0.55, py);
       }
     }
 
     /* 棋子 */
-    var r = bCell * 0.44;
+    var r = cell * 0.44;
     for (var y = 0; y < N; y++) {
       for (var x = 0; x < N; x++) {
-        var v = G.board[y * N + x];
+        var v = board[y * N + x];
         if (!v) continue;
-        drawStone(ctx, bPad + x * bCell, bPad + y * bCell, r, v, 1);
+        drawStone(ctx, pad + x * cell, pad + y * cell, r, v, 1);
       }
     }
 
     /* 获胜连线 */
-    if (G.phase === 'over' && G.winLine && G.winLine.length >= 2) {
-      var a = G.winLine[0], z = G.winLine[G.winLine.length - 1];
+    if (winLine && winLine.length >= 2) {
+      var a = winLine[0], z = winLine[winLine.length - 1];
       ctx.save();
       ctx.strokeStyle = 'rgba(224,72,48,.9)';
-      ctx.lineWidth = Math.max(3, bCell * 0.16);
+      ctx.lineWidth = Math.max(3, cell * 0.16);
       ctx.lineCap = 'round';
       ctx.shadowColor = 'rgba(255,120,80,.8)';
-      ctx.shadowBlur = bCell * 0.3;
+      ctx.shadowBlur = cell * 0.3;
       ctx.beginPath();
-      ctx.moveTo(bPad + a.x * bCell, bPad + a.y * bCell);
-      ctx.lineTo(bPad + z.x * bCell, bPad + z.y * bCell);
+      ctx.moveTo(pad + a.x * cell, pad + a.y * cell);
+      ctx.lineTo(pad + z.x * cell, pad + z.y * cell);
       ctx.stroke();
       ctx.restore();
     }
 
     /* 最后落子红点 */
-    if (S.showLast && G.moves.length) {
-      var lm = G.moves[G.moves.length - 1];
+    if (App.S.showLast && lastMv) {
       ctx.fillStyle = '#e5484d';
       ctx.beginPath();
-      ctx.arc(bPad + lm.x * bCell, bPad + lm.y * bCell, Math.max(2, bCell * 0.13), 0, Math.PI * 2);
+      ctx.arc(pad + lastMv.x * cell, pad + lastMv.y * cell, Math.max(2, cell * 0.13), 0, Math.PI * 2);
       ctx.fill();
+    }
+  }
+
+  /* 推荐点标记：金色虚线圈 + 中心点 */
+  function drawHint(ctx, cx, cy, r) {
+    ctx.save();
+    var col = cssv('--gold-hi', '#efb978');
+    ctx.strokeStyle = col;
+    ctx.lineWidth = Math.max(2, r * 0.2);
+    ctx.setLineDash([r * 0.55, r * 0.4]);
+    ctx.beginPath();
+    ctx.arc(cx, cy, r * 1.3, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.fillStyle = col;
+    ctx.beginPath();
+    ctx.arc(cx, cy, Math.max(2, r * 0.24), 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  function draw() {
+    var cv = $('board');
+    if (!cv || !cv.getContext) return;
+    var ctx = cv.getContext('2d');
+    if (!ctx) return;
+    var G = Engine.state();
+    if (!G) return;
+    var S = App.S;
+
+    ctx.setTransform(bDpr, 0, 0, bDpr, 0, 0);
+    var lastMv = G.moves.length ? G.moves[G.moves.length - 1] : null;
+    paintBoard(ctx, bSize, bPad, bCell, G.board, (G.phase === 'over' ? G.winLine : null), lastMv);
+
+    /* 提示推荐点 */
+    if (hintPoint && G.phase === 'playing') {
+      drawHint(ctx, bPad + hintPoint.x * bCell, bPad + hintPoint.y * bCell, bCell * 0.44);
     }
 
     /* 悬停预览 */
     if (hover && canHumanPlay() && G.board[hover.y * N + hover.x] === 0 && S.showPreview) {
-      drawStone(ctx, bPad + hover.x * bCell, bPad + hover.y * bCell, r, G.turn, 0.45);
+      drawStone(ctx, bPad + hover.x * bCell, bPad + hover.y * bCell, bCell * 0.44, G.turn, 0.45);
     }
   }
 
@@ -719,12 +890,14 @@ var UI = (function () {
     var res = Engine.play(x, y);
     if (!res) { toast('这里不能落子'); return; }
     hover = null;
+    hintPoint = null;
     beep(600, 0.06, 'triangle', 0.045);
     afterMove();
   }
 
   function afterMove() {
     var G = Engine.state();
+    App.persistGame();          /* 进行中存档 / 结束后清除 */
     render();
     if (G.phase === 'over') endOfGame();
     /* AI 调度由 afterRender → ensureAI 负责 */
@@ -762,6 +935,7 @@ var UI = (function () {
       if (!mv) return;
       var res = Engine.play(mv.x, mv.y);
       if (!res) return;
+      hintPoint = null;
       beep(460, 0.06, 'triangle', 0.04);
       afterMove();
     }, speedMs());
@@ -774,18 +948,26 @@ var UI = (function () {
 
     if (!G.recorded) {
       G.recorded = true;
-      App.recordGame(G);
+      if (!G.puzzle) App.recordGame(G);
       if (G.overBy === 'draw') beep(440, 0.18, 'triangle', 0.045);
       else if (G.mode === 'ai') {
         if (G.winner === G.playerColor) winJingle();
         else loseTone();
       } else winJingle();
     }
+    /* 棋谱入历史（供回放 / 复盘） */
+    if (!G.historySaved) {
+      G.historySaved = true;
+      lastRecordId = App.pushHistory(G);
+      App.persistGame();
+    }
     if (modalOpen()) return;
 
     var title, body;
     if (G.overBy === 'draw') {
       title = '🤝 和棋';
+    } else if (G.puzzle) {
+      title = G.winner === G.playerColor ? '🎉 残局通过！' : '😵 残局失败';
     } else if (G.mode === 'ai') {
       title = G.winner === G.playerColor ? '🎉 你赢了！' : '😵 你输了';
     } else {
@@ -797,16 +979,19 @@ var UI = (function () {
       : '（连成五子）';
     body = '<div class="stat-grid" style="grid-template-columns:repeat(3,1fr)">' +
       stat(G.moves.length, '总手数') +
-      stat(G.mode === 'pvp' ? '双人' : (DIFF_NAMES[G.difficulty] || '普通'), '模式') +
+      stat(G.puzzle ? ('残局·' + G.puzzle.name) : (G.mode === 'pvp' ? '双人' : (DIFF_NAMES[G.difficulty] || '普通')), '模式') +
       stat(G.overBy === 'draw' ? '和' : (G.winner === 1 ? '黑胜' : '白胜'), '结果') +
       '</div>' +
       '<p class="hint mt">' + reason +
-      (G.mode === 'ai'
-        ? (G.winner === G.playerColor ? '，本局战绩 +1 胜。' : (G.winner === 0 ? '，记一次和棋。' : '，记一次负。'))
-        : '，双人对局已计入统计。') + '</p>';
+      (G.puzzle
+        ? '，残局练习不计入战绩；可点「复盘」看 AI 对每一手的评价。'
+        : (G.mode === 'ai'
+          ? (G.winner === G.playerColor ? '，本局战绩 +1 胜。' : (G.winner === 0 ? '，记一次和棋。' : '，记一次负。'))
+          : '，双人对局已计入统计。')) + '</p>';
 
     showModal(title, body, [
-      { label: '再来一局', cls: 'primary', fn: restartGame },
+      { label: G.puzzle ? '再试一次' : '再来一局', cls: 'primary', fn: restartGame },
+      { label: '🔍 复盘', cls: 'ghost', fn: function () { if (lastRecordId) nav('replay/' + lastRecordId); } },
       { label: '回首页', cls: 'ghost', fn: function () { nav(''); } }
     ]);
   }
@@ -814,9 +999,12 @@ var UI = (function () {
   /* ---------------- 开局 / 重开 ---------------- */
   function startGame() {
     var S = App.S;
+    var hc = (S.mode === 'ai' && (Number(S.handicap) === 2 || Number(S.handicap) === 3)) ? Number(S.handicap) : 0;
     stopAI();
     hover = null;
-    Engine.newGame({ mode: S.mode, difficulty: S.difficulty, playerColor: S.playerColor });
+    hintPoint = null;
+    Engine.newGame({ mode: S.mode, difficulty: S.difficulty, playerColor: S.playerColor, handicap: hc });
+    App.persistGame();
     if (currentView() !== 'game') nav('game');
     else render();
   }
@@ -825,9 +1013,145 @@ var UI = (function () {
     var G = Engine.state();
     stopAI();
     hover = null;
+    hintPoint = null;
     Engine.newGame(G && G.cfg ? G.cfg : { mode: App.S.mode, difficulty: App.S.difficulty, playerColor: App.S.playerColor });
+    App.persistGame();
     if (currentView() !== 'game') nav('game');
     else render();
+  }
+
+  /* 残局练习：从预置局面开局（玩家执黑） */
+  function startPuzzle(id) {
+    var p = findPuzzle(id);
+    if (!p) return;
+    stopAI();
+    hover = null;
+    hintPoint = null;
+    Engine.newGame({ mode: 'ai', difficulty: p.difficulty || 'normal', playerColor: 'black', puzzle: p });
+    App.persistGame();
+    if (currentView() !== 'game') nav('game');
+    else render();
+  }
+
+  /* ---------------- 棋谱回放 / 复盘 ---------------- */
+  function resolveReplay() {
+    var h = (location.hash || '').replace(/^#\/?/, '');
+    var m = /^replay\/(.+)$/.exec(h);
+    var id = m ? decodeURIComponent(m[1]) : '';
+    if (!id) return null;
+    if (replay && replay.game && replay.game.id === id) return replay;
+    var g = App.findHistory(id);
+    if (!g) return null;
+    replay = { game: g, idx: g.moves.length, analysis: analyzeGame(g) };
+    return replay;
+  }
+
+  function viewReplay() {
+    var r = resolveReplay();
+    if (!r) {
+      return topbar('棋谱回放', '未找到这局棋谱', '', true) +
+        '<div class="wrap narrow"><section class="panel"><h2>棋谱不存在</h2>' +
+        '<p class="hint">可能已被新的棋谱挤掉（只保留最近 ' + 20 + ' 局）。</p>' +
+        '<button class="btn primary" data-nav="">← 回首页</button></section></div>';
+    }
+    var g = r.game, total = g.moves.length, k = Math.max(0, Math.min(total, r.idx));
+    var mv = k > 0 ? g.moves[k - 1] : null;
+    var an = k > 0 && r.analysis ? r.analysis[k - 1] : null;
+    var res = g.overBy === 'draw' ? '和棋' : ((g.winner === 1 ? '⚫ 黑胜' : '⚪ 白胜') + (g.overBy === 'resign' ? '（认输）' : ''));
+    var kind = g.puzzle ? '残局' : (g.mode === 'pvp' ? '双人对战' : ('人机 · ' + (DIFF_NAMES[g.difficulty] || '普通')));
+
+    var doubtN = 0, badN = 0;
+    (r.analysis || []).forEach(function (a) {
+      if (a.tag === 'doubt') doubtN++;
+      else if (a.tag === 'bad' || a.tag === 'misswin' || a.tag === 'missdef') badN++;
+    });
+
+    var curHTML;
+    if (!mv) {
+      curHTML = '<div class="rv-analysis"><span class="dim">开局前 · 第 0 / ' + total + ' 手</span></div>';
+    } else {
+      var ti = TAGS[an && an.tag] || TAGS.ok;
+      var showBest = an && an.best && (an.tag === 'bad' || an.tag === 'doubt' || an.tag === 'misswin' || an.tag === 'missdef');
+      curHTML = '<div class="rv-analysis">' +
+        '<span class="tag ' + ti[1] + '">' + ti[0] + '</span>' +
+        '<span>第 ' + k + ' / ' + total + ' 手 · ' + (mv.c === 1 ? '黑' : '白') + ' ' + coordLabel(mv) + '</span>' +
+        (showBest ? '<span class="dim">AI 推荐：<b class="gold-t">' + coordLabel(an.best) + '</b>（盘中虚线圈）</span>' : '') +
+        '</div>';
+    }
+
+    var list = g.moves.map(function (m, i) {
+      var a = r.analysis ? r.analysis[i] : null;
+      var ti = a ? TAGS[a.tag] : null;
+      var showTag = ti && a.tag !== 'good' && a.tag !== 'ok';
+      return '<div class="mv rv-mv' + (i + 1 === k ? ' hl' : '') + '" data-act="replay-goto" data-idx="' + (i + 1) + '">' +
+        '<span class="mvn">' + (i + 1) + '.</span>' +
+        '<span class="mvc ' + (m.c === 1 ? 'c-b' : 'c-w') + '">' + (m.c === 1 ? '黑' : '白') + '</span>' +
+        '<span class="mvc-pos">' + coordLabel(m) + '</span>' +
+        (showTag ? '<span class="tag ' + ti[1] + '">' + ti[0] + '</span>' : '') +
+        '</div>';
+    }).join('') || '<div class="hint">这局没有落子记录。</div>';
+
+    return topbar('棋谱回放', esc(kind + ' · ' + res + ' · ' + total + ' 手'), '', true) +
+      '<div class="wrap narrow">' +
+      '<div class="rv-layout">' +
+      '<div class="rv-board-col">' +
+      '<div class="rv-wrap" id="replayWrap"><canvas id="replayBoard"></canvas></div>' +
+      '<div class="rv-controls">' +
+      '<button class="btn" data-act="replay-first"' + (k <= 0 ? ' disabled' : '') + '>⏮ 开局</button>' +
+      '<button class="btn" data-act="replay-prev"' + (k <= 0 ? ' disabled' : '') + '>◀ 上一步</button>' +
+      '<button class="btn" data-act="replay-next"' + (k >= total ? ' disabled' : '') + '>下一步 ▶</button>' +
+      '<button class="btn" data-act="replay-last"' + (k >= total ? ' disabled' : '') + '>终局 ⏭</button>' +
+      '</div>' +
+      curHTML +
+      '<div class="row wrap mt" style="gap:8px">' +
+      '<button class="btn ghost" data-nav="">← 首页</button>' +
+      '</div>' +
+      '</div>' +
+      '<div class="rv-side">' +
+      '<div class="logbox"><div class="lt">逐手评价（AI 复盘：失误 ' + badN + ' · 疑问 ' + doubtN + '）</div>' +
+      '<div class="llist" id="replayList">' + list + '</div></div>' +
+      '<div class="hint mt">点任意一手可跳到那一步；金色虚线圈是 AI 在当时更推荐的落点。</div>' +
+      '</div>' +
+      '</div></div>';
+  }
+
+  function drawReplay() {
+    var r = replay;
+    if (!r) return;
+    var cv = $('replayBoard'), wrap = $('replayWrap');
+    if (!cv || !cv.getContext || !wrap) return;
+    var ctx = cv.getContext('2d');
+    if (!ctx) return;
+    var availW = wrap.clientWidth || 420;
+    var size = Math.max(240, Math.min(availW, 600));
+    var dpr = window.devicePixelRatio || 1;
+    cv.style.width = size + 'px';
+    cv.style.height = size + 'px';
+    cv.width = Math.round(size * dpr);
+    cv.height = Math.round(size * dpr);
+    var pad = size * (App.S.showCoords ? 0.058 : 0.036);
+    var cell = (size - 2 * pad) / (N - 1);
+
+    var g = r.game, total = g.moves.length, k = Math.max(0, Math.min(total, r.idx));
+    var b = Engine.emptyBoard();
+    (g.preset || []).forEach(function (p) { b[p.y * N + p.x] = p.c; });
+    for (var i = 0; i < k; i++) { b[g.moves[i].y * N + g.moves[i].x] = g.moves[i].c; }
+    var last = k > 0 ? g.moves[k - 1] : null;
+    var wl = null;
+    if (k === total && g.overBy === 'win' && last) wl = Engine.checkWin(b, last.x, last.y, last.c);
+
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    paintBoard(ctx, size, pad, cell, b, wl, last);
+
+    /* 该手若是失误 / 疑问手，把 AI 当时推荐的落点也圈出来 */
+    var an = k > 0 && r.analysis ? r.analysis[k - 1] : null;
+    if (an && an.best && (an.tag === 'bad' || an.tag === 'doubt' || an.tag === 'misswin' || an.tag === 'missdef')) {
+      if (b[an.best.y * N + an.best.x] === 0) {
+        drawHint(ctx, pad + an.best.x * cell, pad + an.best.y * cell, cell * 0.44);
+      }
+    }
+    var cur = $('replayList') ? $('replayList').querySelector('.mv.hl') : null;
+    if (cur && cur.scrollIntoView) { try { cur.scrollIntoView({ block: 'nearest' }); } catch (e) {} }
   }
 
   /* ---------------- 交互分发 ---------------- */
@@ -839,7 +1163,13 @@ var UI = (function () {
     if (segEl) {
       if (segEl.disabled) return;
       var key = segEl.getAttribute('data-seg'), val = segEl.getAttribute('data-val');
-      App.S[key] = val;
+      if (key === 'handicap') {
+        val = Number(val) || 0;
+        App.S.handicap = val;
+        if (val > 0 && App.S.mode === 'ai') App.S.playerColor = 'black';   /* 让子固定执黑 */
+      } else {
+        App.S[key] = val;
+      }
       App.saveSet();
       beep(600, 0.05, 'square', 0.03);
       render();
@@ -880,11 +1210,51 @@ var UI = (function () {
         stopAI();
         if (Engine.undo()) {
           hover = null;
+          hintPoint = null;
+          App.persistGame();
           beep(360, 0.07, 'triangle', 0.04);
           render();
           toast('已悔棋');
         } else {
           toast('当前无法悔棋');
+        }
+        break;
+      }
+      case 'hint': {
+        var Gh = Engine.state();
+        if (!Gh || Gh.phase !== 'playing') break;
+        if (!canHumanPlay()) { toast('等 AI 落子后再用提示'); break; }
+        if ((Gh.hintLeft || 0) <= 0) { toast('本局提示已用完（每局 3 次）'); break; }
+        var hm = null;
+        try { hm = AI.chooseMove(Gh, 'hard'); } catch (err) { hm = null; }
+        if (!hm || Gh.board[hm.y * N + hm.x] !== 0) { toast('暂时给不出推荐点'); break; }
+        Gh.hintLeft = (Gh.hintLeft || 0) - 1;
+        hintPoint = { x: hm.x, y: hm.y };
+        App.persistGame();
+        beep(720, 0.06, 'sine', 0.035);
+        toast('推荐落点：' + coordLabel(hm) + '（剩余 ' + Gh.hintLeft + ' 次，金色虚线圈）');
+        render();
+        break;
+      }
+      case 'start-puzzle':
+        startPuzzle(actEl.getAttribute('data-id'));
+        break;
+      case 'replay-first':
+        if (replay) { replay.idx = 0; render(); }
+        break;
+      case 'replay-prev':
+        if (replay && replay.idx > 0) { replay.idx--; render(); }
+        break;
+      case 'replay-next':
+        if (replay && replay.idx < replay.game.moves.length) { replay.idx++; render(); }
+        break;
+      case 'replay-last':
+        if (replay) { replay.idx = replay.game.moves.length; render(); }
+        break;
+      case 'replay-goto': {
+        if (replay) {
+          var gi = Number(actEl.getAttribute('data-idx'));
+          if (gi >= 0 && gi <= replay.game.moves.length) { replay.idx = gi; render(); }
         }
         break;
       }
@@ -977,7 +1347,7 @@ var UI = (function () {
     if (!G || G.phase !== 'playing') return;
     var k = e.key.toLowerCase();
     if (k === 'u') { /* 悔棋快捷键 */
-      if (Engine.undo()) { hover = null; beep(360, 0.07, 'triangle', 0.04); render(); toast('已悔棋'); }
+      if (Engine.undo()) { hover = null; hintPoint = null; App.persistGame(); beep(360, 0.07, 'triangle', 0.04); render(); toast('已悔棋'); }
     }
   }
 
