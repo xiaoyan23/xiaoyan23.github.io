@@ -4,6 +4,11 @@ var Engine = (function () {
 
   var N = 15;
   var DIRS = [[1, 0], [0, 1], [1, 1], [1, -1]];
+  var HINT_TOTAL = 3;                                   /* 每局提示次数 */
+  var HANDICAP_PTS = {                                  /* 让子预置点（黑子）：天元 + 对角星位 */
+    2: [{ x: 7, y: 7 }, { x: 3, y: 3 }],
+    3: [{ x: 7, y: 7 }, { x: 3, y: 3 }, { x: 11, y: 11 }]
+  };
   var G = null;
 
   function emptyBoard() {
@@ -46,31 +51,57 @@ var Engine = (function () {
     return Math.random() < 0.5 ? 1 : 2; /* 随机 */
   }
 
-  /* 开新局：mode = 'ai'（人机）| 'pvp'（本地双人） */
+  /* 开新局：mode = 'ai'（人机）| 'pvp'（本地双人）
+   * 可选：handicap = 2|3（人机让子：玩家执黑，预置黑子，AI 执白先行）
+   *       puzzle = {id,name,stones:[{x,y,c}],turn}（残局：玩家执黑，按给定局面开始） */
   function newGame(cfg) {
     cfg = cfg || {};
     var mode = cfg.mode === 'pvp' ? 'pvp' : 'ai';
-    var pc = mode === 'ai' ? resolveColor(cfg.playerColor) : 0;
     var diff = ['easy', 'normal', 'hard'].indexOf(cfg.difficulty) >= 0 ? cfg.difficulty : 'normal';
+    var pz = (mode === 'ai' && cfg.puzzle && Array.isArray(cfg.puzzle.stones)) ? cfg.puzzle : null;
+    var hc = (!pz && mode === 'ai' && (cfg.handicap === 2 || cfg.handicap === 3)) ? cfg.handicap : 0;
+    var pc = mode === 'ai' ? ((hc || pz) ? 1 : resolveColor(cfg.playerColor)) : 0;
     G = {
       cfg: {
         mode: mode, difficulty: diff,
-        playerColor: mode === 'ai' ? pc : 0
+        playerColor: mode === 'ai' ? pc : 0,
+        handicap: hc,
+        puzzle: pz
       },
       mode: mode,
       difficulty: diff,
       playerColor: pc,           /* 人机模式：玩家执子 1=黑 2=白 */
       aiColor: mode === 'ai' ? 3 - pc : 0,
       board: emptyBoard(),
-      moves: [],                 /* [{x,y,color,n}] */
-      turn: 1,                   /* 黑先 */
+      moves: [],                 /* [{x,y,color,n}] 实际落子（不含预置子） */
+      preset: [],                /* 预置子 [{x,y,c}]：让子 / 残局 */
+      turn: 1,                   /* 当前该谁走 */
+      firstTurn: 1,              /* 本局第一手是谁（黑 1；让子时白 2 先走） */
       phase: 'playing',          /* 'playing' | 'over' */
       winner: 0,                 /* 0=和 1=黑胜 2=白胜 */
       winLine: null,             /* 获胜连线 [{x,y}] */
       overBy: '',                /* 'win' | 'draw' | 'resign' */
       resigned: 0,               /* 认输方 */
-      recorded: false            /* 战绩是否已记（防重复） */
+      recorded: false,           /* 战绩是否已记（防重复） */
+      historySaved: false,       /* 棋谱是否已存（防重复） */
+      hintLeft: HINT_TOTAL,      /* 剩余提示次数 */
+      handicap: hc,              /* 0 / 2 / 3 */
+      puzzle: pz ? { id: pz.id, name: pz.name } : null
     };
+    if (pz) {
+      pz.stones.forEach(function (s) {
+        G.board[idx(s.x, s.y)] = s.c;
+        G.preset.push({ x: s.x, y: s.y, c: s.c });
+      });
+      G.firstTurn = pz.turn === 2 ? 2 : 1;
+    } else if (hc) {
+      HANDICAP_PTS[hc].forEach(function (p) {
+        G.board[idx(p.x, p.y)] = 1;
+        G.preset.push({ x: p.x, y: p.y, c: 1 });
+      });
+      G.firstTurn = 2;
+    }
+    G.turn = G.firstTurn;
     return G;
   }
 
@@ -105,7 +136,7 @@ var Engine = (function () {
     return { x: x, y: y, color: color, over: false, winner: 0, winLine: null };
   }
 
-  function turnNow() { return (G.moves.length % 2 === 0) ? 1 : 2; }
+  function turnNow() { return (G.moves.length % 2 === 0) ? G.firstTurn : 3 - G.firstTurn; }
 
   /* 悔棋：双人撤回一手；人机撤回两手（回到玩家回合）；终局不可悔棋 */
   function undo() {
@@ -138,11 +169,37 @@ var Engine = (function () {
     return !!G && G.phase === 'playing' && inB(x, y) && G.board[idx(x, y)] === 0;
   }
 
+  /* 存档用：整份对局快照（可 JSON 序列化） */
+  function snapshot() { return G ? JSON.parse(JSON.stringify(G)) : null; }
+
+  /* 从 localStorage 恢复对局：校验关键字段，不通过返回 false（不动当前 G） */
+  function restore(obj) {
+    if (!obj || typeof obj !== 'object') return false;
+    if (!Array.isArray(obj.board) || obj.board.length !== N * N) return false;
+    if (!Array.isArray(obj.moves)) return false;
+    if (obj.turn !== 1 && obj.turn !== 2) return false;
+    if (obj.phase !== 'playing' && obj.phase !== 'over') return false;
+    for (var i = 0; i < obj.board.length; i++) {
+      if (obj.board[i] !== 0 && obj.board[i] !== 1 && obj.board[i] !== 2) return false;
+    }
+    obj.cfg = (obj.cfg && typeof obj.cfg === 'object') ? obj.cfg : {};
+    obj.preset = Array.isArray(obj.preset) ? obj.preset : [];
+    obj.firstTurn = obj.firstTurn === 2 ? 2 : 1;
+    obj.hintLeft = typeof obj.hintLeft === 'number' ? obj.hintLeft : HINT_TOTAL;
+    obj.handicap = (obj.handicap === 2 || obj.handicap === 3) ? obj.handicap : 0;
+    obj.puzzle = obj.puzzle || null;
+    obj.recorded = false;             /* 恢复的是进行中对局：打完后正常记战绩 / 棋谱 */
+    obj.historySaved = false;
+    G = obj;
+    return true;
+  }
+
   return {
-    N: N, DIRS: DIRS,
+    N: N, DIRS: DIRS, HINT_TOTAL: HINT_TOTAL,
     newGame: newGame, state: state,
     play: play, undo: undo, resign: resign,
     checkWin: checkWin, canPlay: canPlay,
-    emptyBoard: emptyBoard, idx: idx, inB: inB
+    emptyBoard: emptyBoard, idx: idx, inB: inB,
+    snapshot: snapshot, restore: restore
   };
 })();
