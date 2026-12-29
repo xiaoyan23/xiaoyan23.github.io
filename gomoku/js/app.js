@@ -24,8 +24,11 @@ var App = (function () {
     handicap: 0,           /* 人机让子：0 无 | 2 让二子 | 3 让三子 */
     multiSize: 3,          /* 多人对战人数：3 | 4 | 6 */
     multiFinal: 'bo1',     /* 4 / 6 人淘汰赛决赛：bo1 一场定胜负 | bo3 三局两胜 */
-    multiThird: true,      /* 6 人赛：是否进行季军战 */
+    multiThird: true,      /* 4 / 6 人单败赛：是否进行季军战（4 人双败赛下隐藏且强制关闭） */
     multiFifth: true,      /* 6 人赛：是否进行 5~6 名战 */
+    multiDouble: false,    /* 4 人赛：是否启用双败赛制 */
+    multiReset: true,      /* 4 人双败：总决赛重置赛（败者组冠军赢首场后双方各 1 败，再加赛一场） */
+    multiLoop: false,      /* 3 人赛：是否启用双循环（随机 1 队与另两队各交战两次） */
     clockOn: false,        /* 对局计时（包干制） */
     clockMin: 10,          /* 每方时限：5 | 10 | 15 分钟 */
     hintLimit: -1          /* 每局提示次数：-1 无限制（默认） | 3 | 5 | 10 */
@@ -55,6 +58,9 @@ var App = (function () {
     if (S.multiFinal !== 'bo3') S.multiFinal = 'bo1';
     S.multiThird = S.multiThird === undefined ? DEFAULTS.multiThird : !!S.multiThird;
     S.multiFifth = S.multiFifth === undefined ? DEFAULTS.multiFifth : !!S.multiFifth;
+    S.multiDouble = S.multiDouble === undefined ? DEFAULTS.multiDouble : !!S.multiDouble;
+    S.multiReset = S.multiReset === undefined ? DEFAULTS.multiReset : !!S.multiReset;
+    S.multiLoop = S.multiLoop === undefined ? DEFAULTS.multiLoop : !!S.multiLoop;
     S.clockOn = !!S.clockOn;
     S.clockMin = Number(S.clockMin);
     if ([5, 10, 15].indexOf(S.clockMin) < 0) S.clockMin = DEFAULTS.clockMin;
