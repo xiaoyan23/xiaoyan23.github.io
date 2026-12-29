@@ -1,10 +1,11 @@
-/* ============ 贪吃蛇 · 应用壳（存储 / 配色 / 排行榜 / 启动） ============ */
+/* ============ 贪吃蛇 · 应用壳（存储 / 配色 / 成就 / 排行榜 / 启动） ============ */
 var App = (function () {
   'use strict';
 
   var SET_KEY = 'xy23snake.settings.v1';
   var STAT_KEY = 'xy23snake.stats.v1';
   var BOARD_KEY = 'xy23snake.board.v1';
+  var ACH_KEY = 'xy23snake.ach.v1';
 
   var THEMES = [
     { id: 'amber', name: '琥珀暖木', hi: '#efb978', lo: '#e0a458' },
@@ -21,32 +22,51 @@ var App = (function () {
     { id: 'mist', name: '雾银', light: '#cfd8e3', dark: '#8e9cab' }
   ];
   var CONTRAST = { jade: 'amber', lake: 'berry', amber: 'lake', berry: 'jade', violet: 'amber', mist: 'berry' };
+  var TERRAIN_NAMES = { none: '空旷', corners: '四角石柱', cross: '十字通道', ring: '环形走廊', custom: '自定义' };
+
+  var ACHIEVEMENTS = [
+    { id: 'first_game', name: '初次上路', desc: '完成第一局' },
+    { id: 'first_win', name: '首胜 AI', desc: '在 AI 对战中获胜一次' },
+    { id: 'score_100', name: '百分达成', desc: '单局得分达到 100' },
+    { id: 'score_200', name: '两百俱乐部', desc: '单局得分达到 200' },
+    { id: 'five_apples', name: '果满为患', desc: '同屏同时存在 5 个苹果' },
+    { id: 'combo_3', name: '三连快吃', desc: '触发 ×3 连击倍率' },
+    { id: 'items_3', name: '道具收藏家', desc: '单局吃到 3 个道具苹果' },
+    { id: 'challenge_2', name: '闯关新锐', desc: '通过第 2 关' },
+    { id: 'challenge_5', name: '关卡老兵', desc: '通过第 5 关' },
+    { id: 'pvp_win', name: '同屏胜者', desc: '双人热座获胜一次' },
+    { id: 'steady_50', name: '稳健走位', desc: '单局 50 分且非撞墙/撞障碍结束' },
+    { id: 'wrap_100', name: '穿墙高手', desc: '开启穿墙单局得分达到 100' }
+  ];
 
   var DEFAULTS = {
     theme: 'amber',
     playerColor: 'jade',
-    opponentColor: 'auto',   /* auto | 色板 id */
+    opponentColor: 'auto',
     mode: 'ai',              /* solo | ai | pvp | challenge */
-    grid: 20,                /* 方格边长 10–30（偶数） */
-    appleChance: 35,         /* 吃到后额外掉落苹果的概率 0–100% */
-    difficulty: 'normal',    /* easy | normal | hard */
-    speed: 'normal',         /* slow | normal | fast */
-    wrapWall: false,         /* 边界穿行 */
-    items: true,             /* 道具苹果 */
+    grid: 20,
+    appleChance: 35,
+    difficulty: 'normal',
+    speed: 'normal',
+    wrapWall: false,
+    items: true,
+    combo: true,
+    terrain: 'none',         /* none | corners | cross | ring | custom */
+    customObstacles: [],
     sound: true,
     showGrid: true,
-    boardWide: 100,          /* 棋盘占可用宽度 40–100 */
-    challengeTarget: 50,     /* 闯关：起始目标分 */
-    challengeShrinkEvery: 30,/* 闯关：每多少分缩边一次 */
-    challengeShrinkStep: 1,  /* 闯关：每次四周各缩几格 */
-    challengeTime: 45        /* 闯关：每关时限秒，0=不限时 */
+    boardWide: 100,
+    challengeTarget: 50,
+    challengeShrinkEvery: 30,
+    challengeShrinkStep: 1,
+    challengeTime: 45
   };
   var STAT_DEF = {
-    games: 0, best: 0, wins: 0, losses: 0, draws: 0, pvp: 0,
-    apples: 0, challengeBestLevel: 0, challengeBestScore: 0
+    games: 0, best: 0, wins: 0, losses: 0, draws: 0, pvp: 0, pvpWins: 0,
+    apples: 0, itemsTotal: 0, maxCombo: 0, challengeBestLevel: 0, challengeBestScore: 0
   };
 
-  var S = {}, stats = {}, board = [];
+  var S = {}, stats = {}, board = [], ach = {};
 
   function clone(o) { return JSON.parse(JSON.stringify(o)); }
   function colorById(id) {
@@ -83,6 +103,9 @@ var App = (function () {
     S.speed = c.speed;
     S.wrapWall = !!S.wrapWall;
     S.items = !!S.items;
+    S.combo = !!S.combo;
+    S.terrain = c.terrain;
+    S.customObstacles = c.customObstacles.map(function (p) { return { x: p.x, y: p.y }; });
     S.sound = !!S.sound;
     S.showGrid = !!S.showGrid;
     var ids = THEMES.map(function (t) { return t.id; });
@@ -99,7 +122,6 @@ var App = (function () {
   }
 
   function load() {
-    /* S / stats 的引用在模块创建时就导出给 UI，这里必须原地更新，不能重新赋值 */
     var s = clone(DEFAULTS);
     try { Object.assign(s, JSON.parse(localStorage.getItem(SET_KEY) || '{}')); } catch (e) {}
     Object.keys(S).forEach(function (k) { delete S[k]; });
@@ -117,14 +139,62 @@ var App = (function () {
     board = Array.isArray(bd) ? bd.filter(function (e) {
       return e && typeof e.score === 'number' && typeof e.key === 'string';
     }) : [];
+
+    var ad = [];
+    try { ad = JSON.parse(localStorage.getItem(ACH_KEY) || '[]'); } catch (e) {}
+    ach = Object.create(null);
+    if (Array.isArray(ad)) ad.forEach(function (r) { if (r && r.id) ach[r.id] = r.date || ''; });
     applyTheme();
   }
 
   function saveSet() { try { localStorage.setItem(SET_KEY, JSON.stringify(S)); } catch (e) {} }
   function saveStats() { try { localStorage.setItem(STAT_KEY, JSON.stringify(stats)); } catch (e) {} }
   function saveBoard() { try { localStorage.setItem(BOARD_KEY, JSON.stringify(board)); } catch (e) {} }
+  function saveAch() {
+    var arr = Object.keys(ach).map(function (id) { return { id: id, date: ach[id] }; });
+    try { localStorage.setItem(ACH_KEY, JSON.stringify(arr)); } catch (e) {}
+  }
   function applyTheme() {
     if (document.body) document.body.setAttribute('data-theme', S.theme);
+  }
+
+  function achievements() {
+    return ACHIEVEMENTS.map(function (a) {
+      return { id: a.id, name: a.name, desc: a.desc, unlocked: a.id in ach, date: ach[a.id] || '' };
+    });
+  }
+  function achProgress() {
+    var n = 0;
+    ACHIEVEMENTS.forEach(function (a) { if (a.id in ach) n++; });
+    return { got: n, total: ACHIEVEMENTS.length };
+  }
+  function checkAchievements(G) {
+    if (!G) return [];
+    var pl = Engine.snakeById('player');
+    var score = currentScore(G);
+    var cond = {
+      first_game: stats.games >= 1,
+      first_win: stats.wins >= 1,
+      score_100: stats.best >= 100,
+      score_200: stats.best >= 200,
+      five_apples: G.apples && G.apples.length >= 5,
+      combo_3: G.snakes && G.snakes.some(function (sn) { return sn.multiplier >= 3; }),
+      items_3: !!(pl && pl.items >= 3),
+      challenge_2: (stats.challengeBestLevel || 0) >= 2,
+      challenge_5: (stats.challengeBestLevel || 0) >= 5,
+      pvp_win: (stats.pvpWins || 0) >= 1,
+      steady_50: score >= 50 && G.phase === 'over' && ['wall', 'obstacle', 'timeout'].indexOf(G.overBy) < 0,
+      wrap_100: !!(G.cfg.wrapWall && score >= 100)
+    };
+    var got = [];
+    ACHIEVEMENTS.forEach(function (a) {
+      if (cond[a.id] && !(a.id in ach)) {
+        ach[a.id] = dateStr();
+        got.push(a);
+      }
+    });
+    if (got.length) saveAch();
+    return got;
   }
 
   function recordBoard(G) {
@@ -136,7 +206,6 @@ var App = (function () {
       level: G.cfg.mode === 'challenge' ? G.level : 0, date: dateStr()
     };
     board.push(row);
-    /* 每组保留前 5 名 */
     var groups = Object.create(null);
     board.forEach(function (r) {
       if (!groups[r.key]) groups[r.key] = [];
@@ -170,18 +239,22 @@ var App = (function () {
     stats.games++;
     stats.best = Math.max(stats.best || 0, score);
     stats.apples = (stats.apples || 0) + (pl ? pl.apples : 0);
+    stats.itemsTotal = (stats.itemsTotal || 0) + (pl ? pl.items || 0 : 0);
+    stats.maxCombo = Math.max(stats.maxCombo || 0, pl ? pl.multiplier || 1 : 1);
     if (G.cfg.mode === 'ai') {
       if (G.winner === 'player') stats.wins++;
       else if (G.winner === 'ai') stats.losses++;
       else stats.draws++;
     } else if (G.cfg.mode === 'pvp') {
       stats.pvp++;
+      if (G.winner === 'player1' || G.winner === 'player2') stats.pvpWins++;
     } else if (G.cfg.mode === 'challenge') {
       stats.challengeBestLevel = Math.max(stats.challengeBestLevel || 0, G.level);
       stats.challengeBestScore = Math.max(stats.challengeBestScore || 0, score);
     }
     saveStats();
     recordBoard(G);
+    checkAchievements(G);
   }
 
   function clearStats() {
@@ -208,10 +281,12 @@ var App = (function () {
 
   return {
     S: S, stats: stats, DEFAULTS: DEFAULTS, THEMES: THEMES, PALETTE: PALETTE,
+    TERRAIN_NAMES: TERRAIN_NAMES, ACHIEVEMENTS: ACHIEVEMENTS,
     saveSet: saveSet, saveStats: saveStats, applyTheme: applyTheme,
     colorById: colorById, resolveColors: resolveColors, modeName: modeName,
     currentScore: currentScore, boardKey: boardKey, boardGroups: boardGroups,
-    clearBoard: clearBoard,
+    clearBoard: clearBoard, achievements: achievements, achProgress: achProgress,
+    checkAchievements: checkAchievements,
     recordGame: recordGame, clearStats: clearStats, resetSettings: resetSettings, load: load
   };
 })();
