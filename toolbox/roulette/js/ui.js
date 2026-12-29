@@ -288,7 +288,7 @@ var UI = (function () {
 
       '<aside class="side-col">' +
       '<section class="panel"><h2>选项 <span class="dim">（' + n + ' 项 · 最多 ' + App.ITEM_MAX + ' 项）</span></h2>' +
-      '<div class="add-box"><textarea id="itemInput" rows="2" maxlength="20000" spellcheck="false" placeholder="输入新选项，回车添加；也可一次粘贴多行文字（每行一个名字），点「全部导入」一次加完"></textarea>' +
+      '<div class="add-box"><textarea id="itemInput" rows="2" maxlength="20000" spellcheck="false" placeholder="输入选项，回车添加；可粘贴多行（每行一个），点「全部导入」一次加完"></textarea>' +
       '<div class="add-btns">' +
       '<button class="btn primary" data-act="add-item">添加</button>' +
       '<button class="btn accent" data-act="import-items" title="把输入框里每一行文字各作为一个选项，一次全部加进列表">⇩ 全部导入</button>' +
