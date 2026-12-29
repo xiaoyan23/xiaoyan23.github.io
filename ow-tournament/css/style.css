@@ -784,23 +784,24 @@ table.stand.career td.l { text-align: left; }
   padding: 20px;
 }
 .modal {
+  display: flex; flex-direction: column; /* 标题/内容/按钮三段，按钮永远在最底部、下方绝无内容 */
   background: var(--panel);
   background: color-mix(in srgb, var(--panel) var(--glass-pct, 68%), transparent);
   backdrop-filter: blur(var(--glass-blur, 17px)) saturate(150%);
   -webkit-backdrop-filter: blur(var(--glass-blur, 17px)) saturate(150%);
   border: 1px solid rgba(255, 255, 255, .13);
   border-radius: 14px; padding: 20px 22px 0; width: 460px; max-width: 100%;
-  max-height: calc(100vh - 40px); overflow-y: auto; /* V1.0.6.94：超屏内容内部滚动 */
+  max-height: calc(100vh - 40px); overflow: hidden;
   box-shadow: 0 20px 60px rgba(0,0,0,.5), inset 0 1px 0 rgba(255,255,255,.06);
 }
+#modalBody { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding-bottom: 6px; }
 .modal-wide { width: 780px; max-width: calc(100vw - 40px); } /* 生涯卡/奖金池等长内容（V1.0.6.94） */
-.modal h3 { font-size: 16px; margin-bottom: 14px; }
-/* 按钮栏实心 + 顶部分隔线：作为窗口干净结尾，不透出下方设置文字 */
-.modal-btns { display: flex; justify-content: flex-end; gap: 10px; margin-top: 18px;
-  position: sticky; bottom: 0; background: var(--panel);
-  border-top: 1px solid var(--line);
+.modal h3 { font-size: 16px; margin-bottom: 14px; flex: 0 0 auto; }
+/* 按钮栏实心 + 顶部分隔线：flex 末端固定，作为窗口干净结尾 */
+.modal-btns { flex: 0 0 auto; display: flex; justify-content: flex-end; gap: 10px;
+  background: var(--panel); border-top: 1px solid var(--line);
   box-shadow: 0 -10px 20px rgba(0,0,0,.2);
-  padding: 12px 0 16px; z-index: 2; } /* 按钮吸底（V1.0.6.94，V1.1.6.30 修透底） */
+  padding: 12px 0 16px; }
 .confirm-msg { color: var(--txt); line-height: 1.7; font-size: 13px; }
 .modal .frow { border-bottom: none; padding: 5px 0; }
 .modal .flabel { width: 72px; }
@@ -837,8 +838,8 @@ table.stand.career td.l { text-align: left; }
   .btn-mini { min-height: 28px; min-width: 28px; }
   /* 弹窗贴边 + 内容滚动 */
   .modal-mask { padding: 10px; }
-  .modal { padding: 16px 14px; max-height: 90vh; overflow-y: auto; }
-  .modal-btns { position: sticky; bottom: 0; background: var(--panel); padding: 10px 0 12px; }
+  .modal { padding: 16px 14px 0; max-height: 90vh; overflow: hidden; }
+  .modal-btns { flex: 0 0 auto; padding: 10px 0 12px; }
   .inp, .sel { font-size: 15px; } /* 避免 iOS 聚焦自动放大 */
   .roundhead { font-size: 13px; }
   .gvcol { min-width: 290px; }
