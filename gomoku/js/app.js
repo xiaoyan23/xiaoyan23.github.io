@@ -14,7 +14,8 @@ var App = (function () {
     showCoords: true,      /* 显示坐标 */
     showLast: true,        /* 最后落子红点标记 */
     showPreview: true,      /* 悬停落子预览 */
-    boardWide: 100         /* 棋盘大小：占可用宽度百分比 40–100，100=铺满 */
+    boardWide: 100,        /* 棋盘大小：占可用宽度百分比 40–100，100=铺满 */
+    theme: 'amber'         /* 界面配色：amber | celadon | moss | clay | mauve | slate */
   };
   var STAT_DEF = { games: 0, wins: 0, losses: 0, draws: 0, pvp: 0 };
 
@@ -33,6 +34,7 @@ var App = (function () {
     S.showPreview = !!S.showPreview;
     S.boardWide = Math.round(Number(S.boardWide));
     if (isNaN(S.boardWide) || S.boardWide < 40 || S.boardWide > 100) S.boardWide = DEFAULTS.boardWide;
+    if (['amber', 'celadon', 'moss', 'clay', 'mauve', 'slate'].indexOf(S.theme) < 0) S.theme = DEFAULTS.theme;
   }
 
   function load() {
