@@ -1118,6 +1118,7 @@ var Stage = (function () {
 
   /* 生成赛程（draft → active） */
   function start(t, st) {
+    syncFacedHistory(t, st);
     if (st.status !== 'draft') return false;
     if (st.teamIds.length < 2) throw new Error('参赛队伍至少 2 支');
     if (st.kind === 'final') st.config.groups = 1; // 最终阶段不分组
@@ -1367,7 +1368,9 @@ var Stage = (function () {
     var pair = validateScore(st, m, saRaw, sbRaw);
     var sa = pair[0], sb = pair[1];
     var oldWinner = (m.status === 'done') ? FT.winnerOf(m) : null;
+    syncFacedHistory(t, st);
     var p1S = st.type === 'crossover' && FT.isP1Match(m) ? FT.crossP1(st) : null; // 交叉淘汰赛·阶段一
+    if (p1S) syncFacedHistory(t, p1S);
     if ((st.type === 'rr' || st.type === 'swiss' || st.type === 'swissko' || p1S) && st.manualOrder) st.manualOrder = null;
 
     m.maps = null; // 直接填大分 → 清掉旧的每盘明细（明细走 submitMaps）
@@ -1569,6 +1572,25 @@ var Stage = (function () {
     return k >= 1 ? k : 2;
   }
 
+  /* 跨阶段已交手集合（不可枚举属性，不进 localStorage/导出 JSON；默认关闭=不注入） */
+  function pairKey(a, b) { return a < b ? a + '|' + b : b + '|' + a; }
+  function setFacedHistory(st, arr) {
+    Object.defineProperty(st, '_facedHistory', { value: arr, writable: true, configurable: true, enumerable: false });
+  }
+  function syncFacedHistory(t, st) {
+    if (!t || !st) return;
+    if (!(st.config && st.config.avoidCrossRematch)) { setFacedHistory(st, null); return; }
+    var set = {};
+    (t.stages || []).forEach(function (s) {
+      if (!s || !s.matches) return;
+      if (s === st && st.type !== 'crossover') return; // 本阶段历史由各生成器自带；仅交叉淘汰需补阶段一
+      s.matches.forEach(function (m) {
+        if (m.status === 'done' && m.t1 && m.t2) set[pairKey(m.t1, m.t2)] = 1;
+      });
+    });
+    setFacedHistory(st, Object.keys(set));
+  }
+
   /* 生成阶段二：出线队 → 交叉序（FT.crossField）→ 既有淘汰生成器（种子分池/轮空/入场方式照旧） */
   function genCrossPhase2(t, st) {
     if (st.type !== 'crossover') return false;
@@ -1577,6 +1599,39 @@ var Stage = (function () {
     var field = FT.crossField(st);
     if (field.length < 2) throw new Error('交叉淘汰赛出线队伍不足 2 支，无法生成第二阶段');
     st.cross = { field: field };
+    /* 跨阶段避免重逢（交叉淘汰赛重点）：保持交叉序精神，仅最小化交换签位以降低首轮重逢数 */
+    if (st.config && st.config.avoidCrossRematch) {
+      syncFacedHistory(t, st);
+      var hist = st._facedHistory || [];
+      if (hist.length) {
+        var hset = {};
+        hist.forEach(function (k) { hset[k] = 1; });
+        var p2Orig = FT.crossP2(st);
+        var gOrig = p2Orig.type === 'single' ? FT.genSingle : p2Orig.type === 'double' ? FT.genDouble
+          : p2Orig.type === 'quad' ? FT.genQuad : p2Orig.type === 'ladder' ? FT.genLadder : FT.genTriple;
+        var cfgOrig = Object.assign({}, p2Orig.config);
+        var minFaced = function (ms) {
+          var minR = Infinity;
+          ms.forEach(function (m) { if (m.stage === 'wb' && m.round < minR) minR = m.round; });
+          var bad = 0;
+          ms.forEach(function (m) {
+            if (m.stage === 'wb' && m.round === minR && m.s1.tid && m.s2.tid && hset[pairKey(m.s1.tid, m.s2.tid)]) bad++;
+          });
+          return bad;
+        };
+        var best = minFaced(gOrig(field, cfgOrig).matches), bestF = field, bestDist = 0;
+        var maxI = Math.min(field.length, 32);
+        for (var fi = 0; fi < maxI && best > 0; fi++) {
+          for (var fj = fi + 1; fj < maxI && best > 0; fj++) {
+            var cand = field.slice(); cand[fi] = field[fj]; cand[fj] = field[fi];
+            var sc = minFaced(gOrig(cand, cfgOrig).matches), d = fj - fi;
+            if (sc < best || (sc === best && (bestDist === 0 || d < bestDist))) { best = sc; bestF = cand; bestDist = d; }
+          }
+        }
+        field = bestF;
+        st.cross = { field: field };
+      }
+    }
     var p2 = FT.crossP2(st);
     var genFn = p2.type === 'single' ? FT.genSingle : p2.type === 'double' ? FT.genDouble
       : p2.type === 'quad' ? FT.genQuad : p2.type === 'ladder' ? FT.genLadder : FT.genTriple;
@@ -1619,6 +1674,7 @@ var Stage = (function () {
     if (st.type === 'crossover') {
       /* 阶段一推进（crossP1 为只读克隆，改完写回；克隆体/模拟调用同样安全，不依赖 t） */
       var p1C = FT.crossP1(st);
+      if (st._facedHistory) setFacedHistory(p1C, st._facedHistory); // 非枚举属性浅克隆不带，显式继承
       if (p1C.type === 'swiss') {
         healSwiss(p1C); // 先清掉重复轮次（V1.0.0.52 同款）
         var needC = parseInt(st.config.rounds, 10) || 5;
@@ -1679,6 +1735,7 @@ var Stage = (function () {
 
   /* 撤销结果 */
   function clearResult(t, st, mid) {
+    syncFacedHistory(t, st);
     var m = FT.findMatch(st, mid);
     if (!m) throw new Error('找不到该场比赛');
     var p1C2 = st.type === 'crossover' && FT.isP1Match(m) ? FT.crossP1(st) : null;
