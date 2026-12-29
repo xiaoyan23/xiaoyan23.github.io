@@ -466,8 +466,11 @@ details.rules summary:hover { color: var(--gold-hi); }
 
 /* ---------- 移动端 ---------- */
 @media (max-width: 720px) {
-  .topbar { padding: 8px 10px; }
+  .topbar { padding: 7px 10px; gap: 6px 10px; }
+  .brand { gap: 8px; }
   .brand h1 { font-size: 16px; }
+  .brand .sub { font-size: 11px; margin-top: 1px; }
+  .topbar .btn { padding: 6px 10px; font-size: 12.5px; }
   .wrap { padding: 14px; }
   .stat-grid { grid-template-columns: repeat(3, 1fr); }
   .theme-grid { grid-template-columns: repeat(2, 1fr); }
@@ -476,35 +479,72 @@ details.rules summary:hover { color: var(--gold-hi); }
   .name-grid, .name-grid.two { grid-template-columns: 1fr; }
   .menu-hero h1 { letter-spacing: 4px; }
 
-  .dz-wrap { padding: 8px 8px 18px; }
-  .dz-table { padding: 10px 6px; border-radius: 14px; }
-  .dz-table.n3 { grid-template-columns: minmax(92px, 1fr) minmax(112px, 1.1fr) minmax(92px, 1fr); gap: 4px; }
-  .seat-head { padding: 5px 6px; gap: 6px; }
-  .avatar { width: 26px; height: 26px; font-size: 12px; }
-  .seat-name { font-size: 12px; }
-  .seat-tags { font-size: 10.5px; gap: 4px; }
-  .dz-status { font-size: 11px; padding: 3px 9px; }
-  .card { width: 46px; height: 66px; border-radius: 7px; }
-  .card .cr { font-size: 18px; }
+  /* 对局页：手机版把牌桌放大、重排 —— 对手座位并排一行，底牌与状态整行放下面，不再三列硬挤 */
+  .dz-wrap { padding: 8px 6px 16px; }
+  .dz-info { gap: 6px; margin-bottom: 6px; }
+  .ting-banner { min-height: 40px; padding: 4px 8px; font-size: 12.5px; gap: 6px; }
+  .chip { padding: 3px 9px; font-size: 12px; }
+  .dz-table { padding: 13px 9px 12px; border-radius: 16px; }
+  .dz-table.n3 {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    grid-template-areas: "left right" "center center";
+    gap: 10px 8px;
+  }
+  .dz-table.n3 .seat-left { grid-area: left; }
+  .dz-table.n3 .seat-right { grid-area: right; }
+  .dz-table.n3 .center-col { grid-area: center; }
+  .center-col {
+    flex-direction: row; flex-wrap: wrap; justify-content: center; align-items: center;
+    gap: 6px 12px; min-height: 0; padding-top: 10px;
+    border-top: 1px dashed rgba(255, 255, 255, .10);
+  }
+  .dz-table.n2 { gap: 10px; }
+  .dz-table.n2 .center-col { padding-top: 0; border-top: 0; }
+  .bottom-row { gap: 6px 8px; }
+  .br-label { font-size: 12.5px; }
+  .br-cards { gap: 5px; }
+  .bottom-row .card.sm { width: 28px; height: 40px; }
+  .bottom-row .card.sm .cr { font-size: 12px; }
+  .bottom-row .card.sm .cs { font-size: 9px; }
+  .seat { gap: 6px; }
+  .seat-head { padding: 8px 9px; gap: 8px; border-radius: 12px; }
+  .seat-opp .seat-head { max-width: none; }
+  .avatar { width: 32px; height: 32px; font-size: 15px; }
+  .seat-name { font-size: 15px; }
+  .seat-tags { font-size: 12px; gap: 6px; margin-top: 3px; }
+  .role { font-size: 11.5px; padding: 0 7px; }
+  .cnt b { font-size: 15px; }
+  .cnt .card.back { width: 16px; height: 22px; }
+  .dz-status { font-size: 13px; padding: 5px 14px; line-height: 1.45; }
+
+  .card { width: 48px; height: 68px; border-radius: 7px; padding: 4px 0 0 5px; }
+  .card .cr { font-size: 19px; }
   .card .cs { font-size: 13px; }
-  .card.sm { width: 32px; height: 46px; }
-  .card.sm .cr { font-size: 13px; }
+  .card.sm { width: 34px; height: 48px; padding: 3px 0 0 4px; }
+  .card.sm .cr { font-size: 14px; }
   .card.sm .cs { font-size: 10px; }
-  .seat .cards-row .card.sm { width: 26px; height: 38px; }
-  .seat .cards-row .card.sm .cr { font-size: 11px; }
-  .seat .cards-row .card.sm .cs { font-size: 8px; }
-  .me-act .card.sm { width: 26px; height: 38px; }
-  .hand { padding: 14px 2px 2px; row-gap: 5px; }
+  .seat .cards-row .card.sm { width: 28px; height: 40px; }
+  .seat .cards-row .card.sm .cr { font-size: 12px; }
+  .seat .cards-row .card.sm .cs { font-size: 9px; }
+  .me-act .card.sm { width: 28px; height: 40px; }
+  .dz-me { margin-top: 8px; padding: 10px 9px 9px; }
+  .me-head { padding: 0 2px; }
+  .me-title { font-size: 14px; }
+  .me-sub { font-size: 12.5px; }
+  .hand { padding: 15px 2px 2px; row-gap: 6px; }
   .hand .card { margin-left: -22px; }
-  .dz-actions { flex-direction: column; align-items: stretch; padding: 8px 10px; gap: 8px; }
-  .act-btns .btn { flex: 1; min-width: 0; padding: 10px 8px; }
-  .act-hint { min-width: 0; }
+  .dz-actions { flex-direction: column; align-items: stretch; padding: 9px 10px; gap: 8px; margin-top: 8px; }
+  .act-btns .btn { flex: 1; min-width: 0; padding: 11px 8px; font-size: 14.5px; }
+  .act-hint { min-width: 0; font-size: 13px; }
   .ho-name { font-size: 34px; }
   .ho-btn { min-width: 180px; padding: 14px 28px; }
 }
 @media (max-width: 380px) {
-  .card { width: 42px; height: 60px; }
-  .card .cr { font-size: 16px; }
+  .card { width: 44px; height: 62px; padding: 3px 0 0 4px; }
+  .card .cr { font-size: 17px; }
+  .card .cs { font-size: 12px; }
   .hand .card { margin-left: -24px; }
-  .dz-table.n3 { grid-template-columns: minmax(84px, 1fr) minmax(96px, 1fr) minmax(84px, 1fr); }
+  .seat-name { font-size: 14px; }
+  .avatar { width: 30px; height: 30px; font-size: 14px; }
+  .dz-status { font-size: 12.5px; padding: 4px 11px; }
 }
