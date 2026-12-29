@@ -14,6 +14,9 @@ var App = (function () {
     twoRule: 'simple',     /* 2 人局：simple 简化版（17+3，默认） | no34 去 3 和 4 */
     aiLevel: 'normal',     /* easy | normal | hard */
     aiSpeed: 'normal',     /* fast | normal | slow */
+    optTriple2: true,      /* 规则选项：启用三带对（三带二） */
+    optFour2: true,        /* 规则选项：启用四带二（含四带两对） */
+    optForceCall: true,    /* 规则选项：王炸或四个2必叫地主（万能牌算一张2，超级万能牌还可算一张王） */
     sound: true,
     theme: 'amber',        /* amber | celadon | moss | clay | mauve | slate */
     hotNames: ['', '', ''] /* 同屏作战：上次填的名字 */
@@ -33,6 +36,9 @@ var App = (function () {
     if (['easy', 'normal', 'hard'].indexOf(S.aiLevel) < 0) S.aiLevel = DEFAULTS.aiLevel;
     if (['fast', 'normal', 'slow'].indexOf(S.aiSpeed) < 0) S.aiSpeed = DEFAULTS.aiSpeed;
     S.sound = !!S.sound;
+    S.optTriple2 = S.optTriple2 !== false;
+    S.optFour2 = S.optFour2 !== false;
+    S.optForceCall = S.optForceCall !== false;
     if (['amber', 'celadon', 'moss', 'clay', 'mauve', 'slate'].indexOf(S.theme) < 0) S.theme = DEFAULTS.theme;
     if (!Array.isArray(S.hotNames) || S.hotNames.length !== 3) S.hotNames = ['', '', ''];
     S.hotNames = S.hotNames.map(function (x) { return String(x || '').slice(0, 8); });
