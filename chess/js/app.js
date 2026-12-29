@@ -6,10 +6,13 @@ var App = (function () {
   var STAT_KEY = 'xy23chess.stats.v1';
   var GAMES_KEY = 'xy23chess.games.v1';
   var PUZZLE_KEY = 'xy23chess.puzzles.v1';
+  var MULTI_KEY = 'xy23chess.multi.v1';
   var MAX_GAMES = 20;
+  var MAX_MULTI = 30;
 
   var DEFAULTS = {
-    mode: 'ai',            /* ai 人机 / pvp 双人 */
+    mode: 'ai',            /* ai 人机 / pvp 双人 / multi 多人 */
+    multiSize: 3,          /* 多人对战人数：3 或 4 */
     difficulty: 'normal',  /* easy 轻松 / normal 普通 / hard 老手 */
     side: 'r',             /* r 执红先手 / b 执黑后手 / random 随机（人机生效） */
     aiSpeed: 'normal',     /* fast 快 / normal 中 / slow 慢 */
@@ -20,14 +23,15 @@ var App = (function () {
     boardWide: 100,        /* 棋盘大小：占可用宽度百分比 40–100，100=铺满 */
     theme: 'cinnabar'      /* 界面配色：cinnabar | celadon | moss | clay | mauve | slate */
   };
-  var STAT_DEF = { games: 0, wins: 0, losses: 0, draws: 0, pvp: 0 };
+  var STAT_DEF = { games: 0, wins: 0, losses: 0, draws: 0, pvp: 0, multi: 0 };
 
-  var S = {}, stats = {}, games = [], puzzleDone = {};
+  var S = {}, stats = {}, games = [], puzzleDone = {}, multiRecords = [];
 
   function clone(o) { return JSON.parse(JSON.stringify(o)); }
 
   function sanitize() {
-    if (['ai', 'pvp'].indexOf(S.mode) < 0) S.mode = DEFAULTS.mode;
+    if (['ai', 'pvp', 'multi'].indexOf(S.mode) < 0) S.mode = DEFAULTS.mode;
+    S.multiSize = Number(S.multiSize) === 4 ? 4 : 3;
     if (['easy', 'normal', 'hard'].indexOf(S.difficulty) < 0) S.difficulty = DEFAULTS.difficulty;
     if (['r', 'b', 'random'].indexOf(S.side) < 0) S.side = DEFAULTS.side;
     if (['fast', 'normal', 'slow'].indexOf(S.aiSpeed) < 0) S.aiSpeed = DEFAULTS.aiSpeed;
@@ -51,6 +55,7 @@ var App = (function () {
     var st = clone(STAT_DEF);
     try { Object.assign(st, JSON.parse(localStorage.getItem(STAT_KEY) || '{}')); } catch (e) {}
     if (typeof st.games !== 'number') st = clone(STAT_DEF);
+    if (typeof st.multi !== 'number') st.multi = 0;
     Object.keys(stats).forEach(function (k) { delete stats[k]; });
     Object.assign(stats, st);
 
@@ -66,9 +71,17 @@ var App = (function () {
     if (!pd || typeof pd !== 'object' || Array.isArray(pd)) pd = {};
     Object.keys(puzzleDone).forEach(function (k) { delete puzzleDone[k]; });
     Object.assign(puzzleDone, pd);
+
+    var mr = [];
+    try { mr = JSON.parse(localStorage.getItem(MULTI_KEY) || '[]'); } catch (e) {}
+    if (!Array.isArray(mr)) mr = [];
+    mr = mr.filter(function (r) { return r && r.id && Array.isArray(r.ranking); }).slice(0, MAX_MULTI);
+    multiRecords.length = 0;
+    Array.prototype.push.apply(multiRecords, mr);
   }
 
   function saveSet() { try { localStorage.setItem(SET_KEY, JSON.stringify(S)); } catch (e) {} }
+  function saveMulti() { try { localStorage.setItem(MULTI_KEY, JSON.stringify(multiRecords)); } catch (e) {} }
   function saveStats() { try { localStorage.setItem(STAT_KEY, JSON.stringify(stats)); } catch (e) {} }
   function saveGames() { try { localStorage.setItem(GAMES_KEY, JSON.stringify(games)); } catch (e) {} }
   function savePuzzles() { try { localStorage.setItem(PUZZLE_KEY, JSON.stringify(puzzleDone)); } catch (e) {} }
@@ -82,6 +95,15 @@ var App = (function () {
     return rec;
   }
   function clearGames() { games.length = 0; saveGames(); }
+  function addMultiRecord(rec) {
+    if (!rec || !rec.id) return null;
+    for (var i = 0; i < multiRecords.length; i++) if (multiRecords[i].id === rec.id) return multiRecords[i];
+    multiRecords.unshift(rec);
+    while (multiRecords.length > MAX_MULTI) multiRecords.pop();
+    saveMulti();
+    return rec;
+  }
+  function clearMultiRecords() { multiRecords.length = 0; saveMulti(); }
   function markPuzzle(id, steps) {
     var prev = puzzleDone[id];
     if (!prev || steps < prev) puzzleDone[id] = steps;
@@ -114,9 +136,10 @@ var App = (function () {
   else setTimeout(boot, 0);   /* 兜底：脚本非解析期加载时，等 IIFE 赋值完成 App 再启动 */
 
   return {
-    S: S, stats: stats, games: games, puzzleDone: puzzleDone, DEFAULTS: DEFAULTS,
-    saveSet: saveSet, saveStats: saveStats, saveGames: saveGames, savePuzzles: savePuzzles,
+    S: S, stats: stats, games: games, puzzleDone: puzzleDone, multiRecords: multiRecords, DEFAULTS: DEFAULTS,
+    saveSet: saveSet, saveStats: saveStats, saveGames: saveGames, savePuzzles: savePuzzles, saveMulti: saveMulti,
     addGame: addGame, clearGames: clearGames, markPuzzle: markPuzzle, resetPuzzles: resetPuzzles,
+    addMultiRecord: addMultiRecord, clearMultiRecords: clearMultiRecords,
     clearStats: clearStats, resetSettings: resetSettings, load: load
   };
 })();
