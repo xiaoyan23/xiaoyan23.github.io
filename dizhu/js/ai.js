@@ -354,6 +354,7 @@ var AI = (function () {
   function chooseBid(G, seat) {
     var b = G.bid, s = bidStrength(G, seat), lvl = G.aiLevel || 'normal';
     if (b.phase === 'call') {
+      if (E.callForce && E.callForce(G, seat)) return 'call';   /* 王炸 / 四个 2 必叫地主 */
       var th = lvl === 'easy' ? 5.4 : lvl === 'hard' ? 4.2 : 4.7;
       return s >= th ? 'call' : 'pass';
     }
