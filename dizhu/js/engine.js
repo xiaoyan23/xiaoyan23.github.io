@@ -307,6 +307,16 @@ var Engine = (function () {
     }
 
     var bottomCount = tingType === 'public' ? 4 : 3;
+    /* 公共听用牌：保证这张多出来的听用牌一定发到手上或底牌里（二人局会作废一部分牌，不能把听用牌作废掉） */
+    if (tingType === 'public') {
+      var dealt = count * 17 + bottomCount;
+      var ti = -1;
+      for (i = 0; i < deck.length; i++) if (deck[i].ting) { ti = i; break; }
+      if (ti >= dealt) {
+        var sw = Math.floor(Math.random() * dealt);
+        var tmp = deck[ti]; deck[ti] = deck[sw]; deck[sw] = tmp;
+      }
+    }
     var hands = [], idx = 0;
     for (i = 0; i < count; i++) { hands.push(sortCards(deck.slice(idx, idx + 17))); idx += 17; }
     var bottom = sortCards(deck.slice(idx, idx + bottomCount));
