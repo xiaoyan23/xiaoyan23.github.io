@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>XY23 · 工具</title>
+<style>
+  body { margin:0; font-family: system-ui, -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif;
+         background:#0e1116; color:#e6edf3; min-height:100vh;
+         display:flex; flex-direction:column; align-items:center; justify-content:center;
+         gap:20px; padding:24px; box-sizing:border-box; }
+  h1 { font-size:20px; font-weight:600; color:#9aa7b5; letter-spacing:2px; margin:0; }
+  .back { color:#8b96a5; text-decoration:none; font-size:14px; padding:8px 14px;
+          border:1px solid #262c35; border-radius:10px; }
+  .back:hover { border-color:#3d4753; color:#d8e0ea; }
+  .card { width:100%; max-width:430px; padding:26px 24px; border-radius:16px;
+          border:1px solid #262c35; background:#151a21; position:relative;
+          box-sizing:border-box; text-decoration:none; color:inherit;
+          transition: border-color .12s, transform .08s, background .12s; display:block; }
+  a.card:hover { border-color:#465061; background:#1a202a; transform:translateY(-2px); }
+  .card h2 { margin:0 0 8px; font-size:20px; font-weight:700; }
+  .card p { margin:0; color:#8b96a5; font-size:14px; line-height:1.6; }
+  .card .go { display:inline-block; margin-top:14px; font-size:13px; font-weight:600;
+              padding:6px 14px; border-radius:8px; border:1px solid #333b47; background:#1e242e; }
+  a.card:hover .go { border-color:#465061; background:#262d38; }
+  .card.roulette h2 { color:#5ad1c8; }
+  .card.roulette .go { color:#a8ebe3; border-color:#245a56; background:#0f2423; }
+  a.card.roulette:hover { border-color:#35827a; }
+  .badge { position:absolute; top:16px; right:18px; font-size:12px; font-weight:600;
+           color:#fbbf24; border:1px solid #6b5420; background:#241d0e;
+           padding:3px 10px; border-radius:999px; }
+  footer { color:#5b6673; font-size:12px; margin-top:8px; }
+</style>
+</head>
+<body>
+  <h1>XY23 · 工具</h1>
+  <a class="back" href="../">← 返回项目合集</a>
+  <a class="card roulette" href="roulette/">
+    <span class="badge">V0.1.5</span>
+    <h2>轮盘</h2>
+    <p>随机决定小工具：自定义选项、轮盘大小、配色与指针数，多个指针同时抽取，抽中即涂灰，可继续转到抽满或抽完。</p>
+    <span class="go">打开轮盘 →</span>
+  </a>
+  <footer>存档数据保存在你自己的浏览器里</footer>
+</body>
+</html>
