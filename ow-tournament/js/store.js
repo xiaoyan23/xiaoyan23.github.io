@@ -1,5 +1,5 @@
 /* ============================================================
- * OW 赛事模拟器 · store.js —— 本地存储与多开同步
+ * 赛事模拟器 · store.js —— 本地存储与多开同步
  *   - localStorage 持久化（key: ow-tournament-v1）
  *   - 多窗口：storage 事件 + BroadcastChannel + 焦点重读
  *   - JSON 导入 / 导出
@@ -202,7 +202,7 @@ var Store = (function () {
   function makeSample() {
     var names = ['龙之队', '休斯泰坦', '首尔王朝', '伦敦喷火', '旧金山震动', '费城融合',
       '达拉斯燃料', '纽约九人', '波士顿崛起', '洛杉矶角斗', '巴黎圣焰', '多伦多成像'];
-    var t = create('示例：OW12 邀请赛', names);
+    var t = create('示例：邀请赛', names);
     var s1 = {
       id: UT.uid('s'), name: '小组赛（循环）', type: 'rr', bo: 3,
       config: { groups: 3, double: false, winPts: 2 },
