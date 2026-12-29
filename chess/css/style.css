@@ -223,7 +223,7 @@ a { color: var(--blue); }
 }
 .menu-hero h1 { margin: 6px 0 4px; font-size: 26px; letter-spacing: 6px; }
 .menu-hero .sub { color: var(--dim); font-size: 13px; }
-.mode-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; }
+.mode-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
 .mode-card {
   border: 1.5px solid var(--line-2); background: var(--panel-2); border-radius: 10px;
   padding: 12px 12px 11px; cursor: pointer; transition: border-color .12s, background .12s;
@@ -260,7 +260,7 @@ a { color: var(--blue); }
 .theme-card .tn { font-size: 13px; font-weight: 600; flex: 1; white-space: nowrap; }
 .theme-card .tk { color: var(--gold); font-weight: 700; }
 
-.stat-grid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; }
+.stat-grid { display: grid; grid-template-columns: repeat(6, 1fr); gap: 8px; }
 .stat {
   background: var(--panel-2); border: 1px solid var(--line); border-radius: 10px;
   padding: 10px 8px; text-align: center;
@@ -310,6 +310,8 @@ a { color: var(--blue); }
 .mv-row.cur { background: var(--row-hl); border-radius: 6px; }
 .side-info { font-size: 12.5px; line-height: 1.9; color: var(--dim); }
 .side-info b { color: var(--text); }
+.side-info .mv-r { color: var(--mv-r); }
+.side-info .mv-b { color: var(--mv-b); }
 
 /* ---------- 弹窗 ---------- */
 .modal-mask {
@@ -402,6 +404,52 @@ a { color: var(--blue); }
 button.rv-row .rv-side.mv-r { color: var(--mv-r); }
 button.rv-row .rv-side.mv-b { color: var(--mv-b); }
 
+/* ---------- 多人对战（录名字 / 排行榜记录） ---------- */
+.name-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+.name-grid.four { grid-template-columns: repeat(2, 1fr); }
+.name-field {
+  display: flex; align-items: center; gap: 8px; min-width: 0;
+  background: var(--panel-2); border: 1px solid var(--line-2); border-radius: 10px;
+  padding: 7px 10px; transition: border-color .12s, background .12s;
+}
+.name-field:focus-within { border-color: var(--gold); background: var(--accent-soft); }
+.name-field .nf-no {
+  width: 24px; height: 24px; border-radius: 50%; flex: none;
+  display: flex; align-items: center; justify-content: center;
+  background: var(--accent-soft); color: var(--gold);
+  font-family: var(--mono); font-size: 12px; font-weight: 700;
+}
+.name-field input {
+  flex: 1; min-width: 0; width: 100%; background: transparent; border: none; outline: none;
+  color: var(--text); font-size: 14px; padding: 4px 2px; font-family: inherit;
+}
+.name-field input::placeholder { color: var(--dim); opacity: .7; }
+.multi-preview {
+  margin-top: 14px; background: var(--panel-2); border: 1px solid var(--line);
+  border-radius: 10px; padding: 12px 14px;
+}
+.multi-sched { font-size: 13px; line-height: 1.95; color: var(--text); }
+.multi-sched .ms-no { color: var(--gold); font-weight: 700; margin-right: 8px; font-family: var(--mono); font-size: 12px; }
+.rank-list { display: flex; flex-direction: column; gap: 6px; margin-top: 10px; }
+.rank-row {
+  display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+  padding: 8px 10px; background: var(--panel-2); border: 1px solid var(--line); border-radius: 8px;
+}
+.rank-row.top { border-color: var(--gold); background: var(--accent-soft); }
+.rank-no { display: flex; align-items: center; gap: 4px; min-width: 68px; font-size: 13px; color: var(--dim); }
+.rk-medal { font-size: 15px; font-weight: 700; color: var(--text); }
+.tie-tag { font-size: 10px; border: 1px solid var(--line-2); border-radius: 4px; padding: 0 4px; color: var(--dim); line-height: 1.5; }
+.rank-name { font-weight: 700; font-size: 14px; min-width: 60px; }
+.rank-detail { color: var(--dim); font-size: 12px; margin-left: auto; text-align: right; }
+.multi-rec {
+  border: 1px solid var(--line); background: var(--panel-2); border-radius: 10px;
+  padding: 10px 12px; margin-bottom: 10px;
+}
+.mr-matches { margin-top: 10px; border-top: 1px dashed var(--dash-2); padding-top: 8px; display: flex; flex-direction: column; gap: 3px; }
+.mr-match { font-size: 12px; color: var(--dim); line-height: 1.7; }
+.mr-match b { color: var(--text); font-weight: 600; }
+.mrm-tag { display: inline-block; min-width: 56px; color: var(--gold); font-size: 11px; margin-right: 4px; }
+
 /* ---------- 残局挑战 ---------- */
 .pz-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; }
 .pz-card {
@@ -420,6 +468,8 @@ button.rv-row .rv-side.mv-b { color: var(--mv-b); }
 /* ---------- 移动端 ---------- */
 @media (max-width: 900px) {
   .pz-grid { grid-template-columns: 1fr; }
+  .name-grid, .name-grid.four { grid-template-columns: 1fr; }
+  .rank-detail { margin-left: 0; width: 100%; text-align: left; padding-left: 68px; }
   .game-main { flex-direction: column; align-items: stretch; padding: 8px; }
   .side-col { width: 100%; }
   .logbox { min-height: 0; }
