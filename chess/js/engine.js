@@ -416,6 +416,16 @@ var Engine = (function () {
     pos.over = true; pos.winner = winner; pos.reason = reason;
   }
 
+  /* 终局判定：轮到走棋一方无任何合法着法即自动判负（被将军=将死，未被将军=困毙）。
+     将死 / 困毙优先于重复局面与 120 半回合判和，避免绝杀着同时触发和棋计数时误判和。 */
+  function checkTerminal(pos) {
+    if (!pos || pos.over) return false;
+    var side = pos.turn;
+    if (legalMoves(pos, side).length > 0) return false;
+    endWith(pos, enemy(side), kingAttacked(pos, side) ? 'checkmate' : 'stalemate');
+    return true;
+  }
+
   function countLast(pos) {
     var h = pos.positions[pos.positions.length - 1], n = 0;
     for (var i = 0; i < pos.positions.length; i++) if (pos.positions[i] === h) n++;
@@ -452,19 +462,14 @@ var Engine = (function () {
       ok: true, notation: note, captured: cap, check: false,
       over: false, winner: null, reason: null
     };
-    var opp = pos.turn;
-    if (countLast(pos) >= 3) {
+    if (checkTerminal(pos)) {
+      /* 将死与困毙（无子可动）均为负，且优先于和棋计数 */
+    } else if (countLast(pos) >= 3) {
       endWith(pos, null, 'repetition');                    /* 同一局面（含走棋方）三次判和 */
     } else if (pos.noCapture >= 120) {
       endWith(pos, null, 'draw120');                       /* 120 半回合无吃子且无兵卒移动判和 */
-    } else {
-      var lms = legalMoves(pos, opp);
-      if (lms.length === 0) {
-        /* 将死与困毙（无子可动）均为负 */
-        endWith(pos, side, kingAttacked(pos, opp) ? 'checkmate' : 'stalemate');
-      } else if (kingAttacked(pos, opp)) {
-        res.check = true;
-      }
+    } else if (kingAttacked(pos, pos.turn)) {
+      res.check = true;
     }
     res.over = pos.over; res.winner = pos.winner; res.reason = pos.reason;
     return res;
@@ -562,6 +567,7 @@ var Engine = (function () {
     pseudoMoves: pseudoMoves, legalMoves: legalMoves,
     make: make, unmake: unmake, kingAttacked: kingAttacked,
     move: move, undo: undo, resign: resign, timeout: timeout, declareDraw: declareDraw,
+    checkTerminal: checkTerminal,
     isCheck: isCheck, isCheckmate: isCheckmate, isStalemate: isStalemate,
     notation: notation, hashPos: hashPos, replayAt: replayAt
   };
