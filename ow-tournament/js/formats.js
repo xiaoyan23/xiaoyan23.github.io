@@ -1,5 +1,5 @@
 /* ============================================================
- * OW 赛事模拟器 · formats.js —— 赛制引擎（纯逻辑）
+ * 赛事模拟器 · formats.js —— 赛制引擎（纯逻辑）
  *   循环赛 RR / 瑞士轮 Swiss / 单败淘汰 Single / 双败淘汰 Double
  *
  * 比赛对象（match）：
@@ -1925,9 +1925,11 @@ var FT = (function () {
     var split = cfg.splitHalves === 1 || cfg.splitHalves === '1' || cfg.splitHalves === true;
     if (!split) return tids.slice(0, Math.max(0, n - 2));
     var halves = ladderSplitHalves(n);
+    var maxLen = Math.max(halves.h1.length, halves.h2.length);
     var fight = {}, any = false;
     [halves.h1, halves.h2].forEach(function (segs) {
       if (segs.length < 2) return;
+      if (maxLen - segs.length > 0) return; // 短半区整体上移对齐顶种子：首轮不作战（全员轮空）
       any = true;
       fight[tids[segs[segs.length - 2]]] = 1;
       fight[tids[segs[segs.length - 1]]] = 1;
@@ -2001,13 +2003,14 @@ var FT = (function () {
     return { matches: matches, size: n, wbRounds: n - 1, lbRounds: lbCount };
   }
 
-  /* ---------------- 分级挑战赛 · 分半区（cfg.splitHalves=1，用户定稿 2026-12-15） ----------------
+  /* ---------------- 分级挑战赛 · 分半区（cfg.splitHalves=1，用户定稿 2026-12-15；顶种子对齐 2026-12-30） ----------------
    * 半区分法：种子 1..N 逐个交替 —— 奇数号 → 半区1（顶=1号）、偶数号 → 半区2（顶=2号）；
    *   偶数 N：末两号对调（N → 半区1、N-1 → 半区2）；奇数 N：末号 N 归半区2（多出一场在 2 号半区）。
    *   三原例验证：6队 = {1,3,6}/{2,4,5}、7队 = {1,3,5}/{2,4,6,7}、8队 = {1,3,5,8}/{2,4,6,7}。
    * 半区内 = 现有阶梯口径（种子降序：底两先打 → 逐级向上 → 挑战半区顶）；
-   *   两半区同级同轮并行（level k 同 round），半区顶胜者决战 = WB 末轮（stage 'wb'）。
-   * 双败同开（ladderDouble）：WB = 两链 + 半区决战；LB 也分两半区，WB 掉落逐轮交替换半区
+   *   短半区链整体上移（offset = 长半区链长 − 本半区链长），保证 1/2 号顶种子同轮平行、
+   *   半区顶胜者决战 = WB 末轮（stage 'wb'）；偶数 N offset=0 与旧版逐字节一致。
+   * 双败同开（ladderDouble）：WB = 两链 + 半区决战；LB 也分两半区，WB 掉落按轮次升序逐轮换半区
    *   （level 偶数 = 第1/3/…轮掉的换半区、level 奇数原地），每半区每级至多 1 场级联
    *   （首两支互打、其后链顶×新支）；WB 决赛败者不入半区 —— 无掉落后合并：
    *   LB 半决赛 = 两半区头（合并半区）、LB 决赛 = 半决赛胜者 × WB 决赛败者
@@ -2026,16 +2029,18 @@ var FT = (function () {
   }
 
   /* 半区阶梯链：segs = 该半区种子下标（升序 = 强度降序，末位 = 链底）。
-   * match k（自底向上）落 round = k（两半区同级同轮并行）。
+   * match k（自底向上）落 round = k + offset；offset = 长半区链长 − 本半区链长，
+   * 使两半区顶种子（1/2 号）的「半区顶之战」恒落在同一轮 lvlF−1、平行晋级决赛。
    * 返回 { side: 半区顶 side（链顶胜者 / 半区唯一队直参）, ms: 本链全部场次（按级序） } */
-  function ladderChainSegs(tids, segs, matches) {
+  function ladderChainSegs(tids, segs, matches, offset) {
     if (segs.length <= 1) {
       return { side: segs.length ? side(tids[segs[0]]) : side(null), ms: [] };
     }
     var top = null, ms = [];
+    var off = offset || 0;
     for (var k = 0; k < segs.length - 1; k++) {
       var m = mkMatch({
-        round: k, stage: 'wb',
+        round: off + k, stage: 'wb',
         s1: side(tids[segs[segs.length - 2 - k]]),                    // 擂主（被挑战的种子）
         s2: k === 0 ? side(tids[segs[segs.length - 1]]) : side(null, top.id, 'w')
       });
@@ -2048,9 +2053,10 @@ var FT = (function () {
     var n = tids.length;
     var halves = ladderSplitHalves(n);
     var matches = [];
-    var c1 = ladderChainSegs(tids, halves.h1, matches);
-    var c2 = ladderChainSegs(tids, halves.h2, matches);
-    var lvlF = Math.max(halves.h1.length, halves.h2.length) - 1; // 半区决战级别（两链均完）
+    var maxLen = Math.max(halves.h1.length, halves.h2.length);
+    var lvlF = maxLen - 1; // 半区决战级别（两链均完）；两半区顶之战同落 lvlF−1
+    var c1 = ladderChainSegs(tids, halves.h1, matches, maxLen - halves.h1.length);
+    var c2 = ladderChainSegs(tids, halves.h2, matches, maxLen - halves.h2.length);
     var wbFinal = mkMatch({ round: lvlF, stage: 'wb', s1: c1.side, s2: c2.side });
     matches.push(wbFinal);
 
@@ -2070,14 +2076,21 @@ var FT = (function () {
       h.top = side(null, m.id, 'w'); h.pend = null;
       matches.push(m); lbCount++; return true;
     }
-    var A = c1.ms, B = c2.ms;
-    for (var L = 0; L < lvlF; L++) {
+    /* 按真实 WB 轮次升序收掉落：奇数队短半区上移后同级不再同轮，偶数 N 两半区 offset=0 → 顺序逐字节不变 */
+    var drops = [];
+    [{ hi: 0, ms: c1.ms }, { hi: 1, ms: c2.ms }].forEach(function (h) {
+      h.ms.forEach(function (m, k) { drops.push({ round: m.round, hi: h.hi, k: k, m: m }); });
+    });
+    var byRound = {};
+    drops.forEach(function (d) { (byRound[d.round] = byRound[d.round] || []).push(d); });
+    Object.keys(byRound).map(Number).sort(function (a, b) { return a - b; }).forEach(function (rnd) {
       var made = false;
-      var swap = (L % 2 === 0); // level 偶数 = 第1/3/…轮掉的换半区；level 奇数原地
-      if (A[L] && lbDrop(swap ? 1 : 0, side(null, A[L].id, 'l'), lbRound)) made = true;
-      if (B[L] && lbDrop(swap ? 0 : 1, side(null, B[L].id, 'l'), lbRound)) made = true;
+      byRound[rnd].forEach(function (d) {
+        var swap = (d.k % 2 === 0); // level 偶数 = 第1/3/…轮掉的换半区；level 奇数原地
+        if (lbDrop(swap ? (1 - d.hi) : d.hi, side(null, d.m.id, 'l'), lbRound)) made = true;
+      });
       if (made) lbRound++;
-    }
+    });
     // 合并半区：两半区头 + WB 决赛败者（最后一次掉落 → 直入合并阶段）
     var pool = [];
     if (lbH[0].top || lbH[0].pend) pool.push(lbH[0].top || lbH[0].pend);
