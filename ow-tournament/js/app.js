@@ -4,11 +4,11 @@
 (function () {
   function boot() {
     var m = location.search.match(/[?&]share=([0-9]{6})(?:&|$)/);
-    if (m && typeof Share !== 'undefined') {
+    if (m && typeof LiveShare !== 'undefined') {
       /* 只读共享观众：纯内存快照，不加载也不写入本机赛事库 */
       Store.setViewerSnapshot({ v: 1, rev: 0, tournaments: {}, order: [] });
       UI.init();
-      Share.viewerStart(m[1], function (snap) {
+      LiveShare.viewerStart(m[1], function (snap) {
         Store.setViewerSnapshot(snap.db);
         if (location.hash !== '#/t/' + snap.tId) location.hash = '#/t/' + snap.tId;
         UI.render();
