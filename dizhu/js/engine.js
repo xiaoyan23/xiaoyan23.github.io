@@ -118,7 +118,7 @@ var Engine = (function () {
   function softDesc(g) {
     if (g.rule !== 'ting' || (g.tingType !== 'rank' && g.tingType !== 'tiandi')) return '';
     var on = !(g.opts && g.opts.softBomb === false);
-    return '（软硬炸：' + (on ? '开启——4 张软炸打不过 4 张硬炸，5 张软炸可压 4 张硬炸' : '关闭——不分软硬炸，按张数与点数比较') + '）';
+    return '（软硬炸：' + (on ? '开启——4 张软炸打不过 4 张硬炸，5 张软炸可压 4 张硬炸' : '关闭——不分软硬炸，按张数与点数比较') + '；5 张及以上炸弹：' + (g.opts && g.opts.fiveBomb === false ? '关' : '开') + '）';
   }
   function tingDesc(g) {
     if (g.rule !== 'ting') return '';
@@ -200,8 +200,8 @@ var Engine = (function () {
       return out;
     }
     if (n >= 4) {
-      /* 4~8 张同点数炸弹（三人/二人仍只允许 4 张） */
-      if (uniq.length === 1 && cnt[uniq[0]] === n && (fourPlayer ? (n >= 4 && n <= 8) : n === 4)) {
+      /* 4~8 张同点数炸弹；2/3 人开启「5 张及以上炸弹」时也允许 5 张以上（需癞子补牌） */
+      if (uniq.length === 1 && cnt[uniq[0]] === n && (fourPlayer ? (n >= 4 && n <= 8) : (n === 4 || (n >= 5 && opts && opts.fiveBomb)))) {
         add('bomb', uniq[0], n, 2);
       }
       /* 四张王：最大天王炸（两副牌固定开放） */
@@ -309,7 +309,11 @@ var Engine = (function () {
     }
     normals.sort(function (a, b) { return a - b; });
     var out = [], seen = {};
-    var op = (g && g.opts) || {};
+    var op = {};
+    var rawOp = (g && g.opts) || {};
+    for (var ok in rawOp) if (Object.prototype.hasOwnProperty.call(rawOp, ok)) op[ok] = rawOp[ok];
+    /* 5 张及以上炸弹开关仅在点数癞子 / 天地癞子的 2/3 人局生效（4 人两副牌原本就允许 4~8 张） */
+    op.fiveBomb = !!(g && g.rule === 'ting' && (g.tingType === 'rank' || g.tingType === 'tiandi') && rawOp.fiveBomb !== false);
     function push(it) {
       var k = it.type + '|' + it.len + '|' + it.main + '|' + it.tier + '|' + (it.joker || 0);
       if (!seen[k]) { seen[k] = 1; out.push(it); }
@@ -449,7 +453,8 @@ var Engine = (function () {
         joker2: opts.joker2 === true,
         joker3: opts.joker3 === true,
         forceCall: !(opts.forceCall === false),
-        softBomb: !(opts.softBomb === false)
+        softBomb: !(opts.softBomb === false),
+        fiveBomb: !(opts.fiveBomb === false)
       };
     } else {
       ruleOpts = {
@@ -462,7 +467,8 @@ var Engine = (function () {
         joker2: false,
         joker3: false,
         forceCall: !(opts.forceCall === false),
-        softBomb: !(opts.softBomb === false)
+        softBomb: !(opts.softBomb === false),
+        fiveBomb: !(opts.fiveBomb === false)
       };
     }
     for (i = 0; i < count; i++) {
