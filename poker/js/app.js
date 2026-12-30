@@ -130,7 +130,7 @@ var App = (function () {
     data[SET_KEY] = clone(S);
     data[STAT_KEY] = clone(stats);
     return JSON.stringify({
-      app: 'xy23poker', format: 1, version: 'V0.2.10',
+      app: 'xy23poker', format: 1, version: 'V0.2.12',
       exportedAt: new Date().toISOString(),
       summary: {
         hands: stats.hands, wins: stats.wins,
