@@ -1,0 +1,77 @@
+/* MOBA 3D 底座 · 样式（沿用测试合集的深色柔光玻璃风格，不依赖外部资源） */
+html, body {
+  margin: 0; height: 100%; overflow: hidden;
+  background-color: #0e1116; color: #e6edf3;
+  font-family: system-ui, -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif;
+  -webkit-user-select: none; user-select: none;
+  -webkit-tap-highlight-color: transparent;
+  overscroll-behavior: none;
+}
+#scene { display: block; width: 100%; height: 100%; touch-action: none; cursor: pointer; }
+
+#hud {
+  position: fixed; left: 14px; top: 14px; max-width: min(78vw, 420px);
+  padding: 10px 12px; border-radius: 12px; box-sizing: border-box;
+  border: 1px solid rgba(255,255,255,.09);
+  background-color: rgba(22,27,35,.62);
+  background-image: linear-gradient(180deg, rgba(255,255,255,.07), rgba(255,255,255,.015) 55%, rgba(255,255,255,.01));
+  -webkit-backdrop-filter: blur(16px) saturate(140%);
+  backdrop-filter: blur(16px) saturate(140%);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.08), 0 14px 32px -18px rgba(0,0,0,.65);
+  pointer-events: none;
+}
+.hud-title { font-size: 14px; font-weight: 700; letter-spacing: 1px; color: #f1f5f9; }
+.hud-hint { margin-top: 4px; font-size: 12px; line-height: 1.6; color: #9aa7b5; }
+.hud-stats { margin-top: 6px; font-size: 12px; color: #7dd3fc; font-variant-numeric: tabular-nums; }
+
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  #hud, #back, #stickZone { background-color: rgba(21,26,33,.96); }
+}
+
+#back {
+  position: fixed; right: 14px; top: 14px; z-index: 5;
+  color: #cfd8e3; text-decoration: none; font-size: 13px; padding: 8px 12px;
+  border: 1px solid rgba(255,255,255,.12); border-radius: 10px;
+  background-color: rgba(22,27,35,.55);
+  background-image: linear-gradient(180deg, rgba(255,255,255,.06), rgba(255,255,255,.01));
+  -webkit-backdrop-filter: blur(14px) saturate(140%);
+  backdrop-filter: blur(14px) saturate(140%);
+  transition: border-color .15s, color .15s;
+}
+#back:hover { border-color: rgba(255,255,255,.26); color: #fff; }
+
+/* 虚拟摇杆（触屏 / 鼠标都能拖） */
+#stickZone {
+  position: fixed; left: max(22px, env(safe-area-inset-left)); bottom: max(26px, env(safe-area-inset-bottom));
+  width: 112px; height: 112px; border-radius: 50%; touch-action: none; z-index: 4;
+  border: 1px solid rgba(255,255,255,.12);
+  background-color: rgba(22,27,35,.42);
+  background-image: radial-gradient(circle at 50% 50%, rgba(255,255,255,.06), rgba(255,255,255,.01) 70%);
+  -webkit-backdrop-filter: blur(10px) saturate(130%);
+  backdrop-filter: blur(10px) saturate(130%);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.08), 0 10px 26px -16px rgba(0,0,0,.7);
+}
+#stickKnob {
+  position: absolute; left: 50%; top: 50%; width: 46px; height: 46px; margin: -23px 0 0 -23px;
+  border-radius: 50%; pointer-events: none;
+  border: 1px solid rgba(255,255,255,.22);
+  background-color: rgba(96,165,250,.38);
+  background-image: radial-gradient(circle at 35% 30%, rgba(255,255,255,.28), rgba(255,255,255,0) 65%);
+  box-shadow: 0 4px 14px -6px rgba(0,0,0,.7);
+  will-change: transform;
+}
+
+#fallback {
+  position: fixed; inset: 0; z-index: 9; display: flex; flex-direction: column;
+  align-items: center; justify-content: center; gap: 10px; padding: 24px; text-align: center;
+  background: #0e1116;
+}
+#fallback[hidden] { display: none; }
+#fallback h2 { margin: 0; font-size: 18px; color: #f472b6; }
+#fallback p { margin: 0; max-width: 420px; font-size: 14px; line-height: 1.7; color: #8b96a5; }
+
+@media (max-width: 520px) {
+  #hud { max-width: calc(100vw - 110px); }
+  .hud-hint { display: none; }
+  #stickZone { width: 100px; height: 100px; }
+}
