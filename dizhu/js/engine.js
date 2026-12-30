@@ -41,6 +41,13 @@ var Engine = (function () {
   function sortCards(arr) { return arr.slice().sort(sortAsc); }
   function clone(o) { return JSON.parse(JSON.stringify(o)); }
   function nextSeat(g, s) { return (s + 1) % g.count; }
+  /* 炸弹牌力：普通 4~8 张炸弹按张数 + 点数；双王炸插在 4/5 炸之间，三王炸插在 6/7 炸之间 */
+  function bombPower(it) {
+    if (!it || it.type !== 'bomb') return 0;
+    if (it.joker === 2) return 4500 + (it.main || 0);   /* 双小 1 < 大小 2 < 双大 3 */
+    if (it.joker === 3) return 6500 + (it.main || 0);   /* 两小一大 1 < 一小两大 2 */
+    return (it.len || 4) * 1000 + (it.main || 0);
+  }
 
   function addLog(g, txt) { g.log.push(txt); if (g.log.length > 200) g.log.shift(); }
 
@@ -53,7 +60,7 @@ var Engine = (function () {
       phase: g.phase, bid: g.bid, landlord: g.landlord, turn: g.turn, last: g.last, passes: g.passes,
       shown: g.shown, mult: g.mult, base: g.base, landPlays: g.landPlays, farmPlays: g.farmPlays,
       log: g.log.slice(), winner: g.winner, winSide: g.winSide,
-      spring: !!g.spring, antiSpring: !!g.antiSpring, delta: g.delta
+      spring: !!g.spring, antiSpring: !!g.antiSpring, delta: g.delta, deltas: g.deltas || []
     });
   }
   function resetReplay(g) {
@@ -82,6 +89,7 @@ var Engine = (function () {
   function rulesLabel(g) {
     var s = (g.rule === 'ting' ? '听用模式 · ' + (TING_NAME[g.tingType] || '') : '标准模式');
     if (g.count === 2) s += ' · ' + (g.twoRule === 'no34' ? '二人去 3 和 4' : '二人简化版');
+    if (g.count === 4) s += ' · 四人 1 打 3';
     return s;
   }
   function tingDesc(g) {
@@ -100,8 +108,12 @@ var Engine = (function () {
   /* opts（可选）：{ triple2:false 禁用三带对 / 三带二，four2:false 禁用四带二 / 四带两对 }，不传则全部启用 */
   function detectExact(ranks, opts) {
     var n = ranks.length, out = [];
+    var fourPlayer = !!(opts && opts.fourPlayer);
+    var allowTriple1 = !(opts && opts.triple1 === false);
     var allowTriple2 = !(opts && opts.triple2 === false);
     var allowFour2 = !(opts && opts.four2 === false);
+    var allowPlane1 = !(opts && opts.plane1 === false);
+    var allowPlane2 = !(opts && opts.plane2 === false);
     if (!n) return out;
     var cnt = {}, uniq = [], i, r;
     for (i = 0; i < n; i++) {
@@ -111,26 +123,50 @@ var Engine = (function () {
     }
     uniq.sort(function (a, b) { return a - b; });
     var maxR = uniq[uniq.length - 1], minR = uniq[0];
-    function add(type, main, len, tier) { out.push({ type: type, main: main, len: len, tier: tier || 0 }); }
+    function add(type, main, len, tier, extra) {
+      var it = { type: type, main: main, len: len, tier: tier || 0 };
+      if (extra) for (var k in extra) it[k] = extra[k];
+      out.push(it);
+    }
 
     if (n === 1) { add('single', minR, 1); return out; }
     if (n === 2) {
       if (uniq.length === 1 && cnt[uniq[0]] === 2) add('pair', uniq[0], 2);
-      if (minR === 16 && maxR === 17) add('rocket', 17, 2, 3);
+      if (minR >= 16 && maxR <= 17) {
+        if (!fourPlayer) {
+          if (minR === 16 && maxR === 17) add('rocket', 17, 2, 3);
+        } else {
+          if (opts && opts.joker2) {
+            var sub2 = (minR === maxR) ? (minR === 16 ? 1 : 3) : 2;
+            add('bomb', sub2, 2, 2, { joker: 2 });
+          }
+        }
+      }
       return out;
     }
     if (n === 3) {
       if (uniq.length === 1) add('triple', uniq[0], 3);
+      if (fourPlayer && opts && opts.joker3 && minR >= 16 && maxR <= 17 && uniq.length === 2) {
+        var sub3 = cnt[16] === 2 ? 1 : 2;
+        add('bomb', sub3, 3, 2, { joker: 3 });
+      }
       return out;
     }
-    if (n === 4) {
-      if (uniq.length === 1 && cnt[uniq[0]] === 4) add('bomb', uniq[0], 4, 2);
-      else if (uniq.length === 2) {
+    if (n >= 4) {
+      /* 4~8 张同点数炸弹（三人/二人仍只允许 4 张） */
+      if (uniq.length === 1 && cnt[uniq[0]] === n && (fourPlayer ? (n >= 4 && n <= 8) : n === 4)) {
+        add('bomb', uniq[0], n, 2);
+      }
+      /* 四张王：最大天王炸（两副牌固定开放） */
+      if (fourPlayer && n === 4 && uniq.length === 2 && cnt[16] === 2 && cnt[17] === 2) {
+        add('rocket', 17, 4, 3, { tian: true });
+      }
+      /* 三带一（仅开启时允许） */
+      if (n === 4 && allowTriple1 && uniq.length === 2) {
         var t3 = -1;
         uniq.forEach(function (x) { if (cnt[x] === 3) t3 = x; });
         if (t3 >= 0) add('triple1', t3, 4);
       }
-      return out;
     }
     if (n === 5 && allowTriple2) {
       var t3b = -1, hasPair = false;
@@ -159,7 +195,7 @@ var Engine = (function () {
       }
     }
     /* 飞机带单：k 个连续三张 + k 张单牌（单牌可由对子拆开，不含三张点数本身） */
-    if (n >= 8 && n % 4 === 0) {
+    if (allowPlane1 && n >= 8 && n % 4 === 0) {
       var k1 = n / 4;
       for (var s1 = 3; s1 + k1 - 1 <= 14; s1++) {
         var ok1 = true;
@@ -178,7 +214,7 @@ var Engine = (function () {
       }
     }
     /* 飞机带对：k 个连续三张 + k 个对子（对子点数互不相同） */
-    if (n >= 10 && n % 5 === 0) {
+    if (allowPlane2 && n >= 10 && n % 5 === 0) {
       var k2 = n / 5;
       for (var s2 = 3; s2 + k2 - 1 <= 14; s2++) {
         var ok2 = true;
@@ -228,7 +264,7 @@ var Engine = (function () {
     var out = [], seen = {};
     var op = (g && g.opts) || {};
     function push(it) {
-      var k = it.type + '|' + it.len + '|' + it.main + '|' + it.tier;
+      var k = it.type + '|' + it.len + '|' + it.main + '|' + it.tier + '|' + (it.joker || 0);
       if (!seen[k]) { seen[k] = 1; out.push(it); }
     }
     if (wilds === 0) { detectExact(normals, op).forEach(push); return out; }
@@ -275,6 +311,7 @@ var Engine = (function () {
     if (a.tier > 0) {
       if (b.tier === 0) return true;
       if (a.tier !== b.tier) return a.tier > b.tier;
+      if (a.tier === 2) return bombPower(a) > bombPower(b);
       return a.main > b.main;
     }
     if (b.tier > 0) return false;
@@ -284,18 +321,25 @@ var Engine = (function () {
   /* 在一组解读里挑出能压过 prev 的（按“最小代价”排序：先用普通牌型，再看点数） */
   function pickBeating(interps, prev) {
     var ok = interps.filter(function (it) { return beats(it, prev); });
-    ok.sort(function (x, y) { return (x.tier - y.tier) || (y.main - x.main); });
+    ok.sort(function (x, y) {
+      if (x.tier !== y.tier) return x.tier - y.tier;
+      if (x.tier === 2) return bombPower(x) - bombPower(y);
+      return y.main - x.main;
+    });
     return ok;
   }
 
   function playDesc(it) {
     if (!it) return '';
     if (it.type === 'bomb') {
+      if (it.joker === 2) return ['', '双小王炸', '大小王炸', '双大王炸'][it.main] || '双王炸';
+      if (it.joker === 3) return it.main === 2 ? '三王炸（一小两大）' : '三王炸（两小一大）';
       if (it.tier === 4) return '纯癞子炸弹';
       if (it.tier === 1) return '软炸弹 ' + rankName(it.main);
+      if (it.len > 4) return it.len + '张炸弹 ' + rankName(it.main);
       return '硬炸弹 ' + rankName(it.main);
     }
-    if (it.type === 'rocket') return '王炸';
+    if (it.type === 'rocket') return it.len >= 4 ? '天王炸' : '王炸';
     if (it.type === 'rechao') return '重炸';
     var lo = it.main - it.len + 1;
     if (it.type === 'single' || it.type === 'pair' || it.type === 'triple') return TYPE_NAME[it.type] + ' ' + rankName(it.main);
@@ -308,28 +352,53 @@ var Engine = (function () {
   /* ---------------- 发牌 ---------------- */
   function newGame(opts) {
     opts = opts || {};
-    var count = opts.count === 2 ? 2 : 3;
-    var rule = opts.rule === 'ting' ? 'ting' : 'standard';
+    var count = opts.count === 4 ? 4 : (opts.count === 2 ? 2 : 3);
+    var four = count === 4;
+    var rule = opts.rule === 'ting' && !four ? 'ting' : 'standard';   /* 四人听用/万能牌后续开放，先固定标准 */
     var tingType = rule === 'ting' ? (['rank', 'single', 'public', 'super'].indexOf(opts.tingType) >= 0 ? opts.tingType : 'rank') : 'none';
     var twoRule = (count === 2 && opts.twoRule === 'no34') ? 'no34' : 'simple';
     var mode = opts.mode === 'hotseat' ? 'hotseat' : (opts.mode === 'online' ? 'online' : 'ai');
     var names = [], i;
-    /* 规则选项（所有模式通用，默认全部开启）：triple2 三带对（三带二）；four2 四带二（含四带两对）；forceCall 王炸或四个2必叫地主 */
-    var ruleOpts = {
-      triple2: !(opts.triple2 === false),
-      four2: !(opts.four2 === false),
-      forceCall: !(opts.forceCall === false)
-    };
+    /* 规则选项：2/3 人保留原有默认全开；4 人标准默认只开三带二 / 飞机带对 / 必叫地主 */
+    var ruleOpts;
+    if (four) {
+      ruleOpts = {
+        fourPlayer: true,
+        triple1: opts.triple1 === true,
+        triple2: opts.triple2 !== false,
+        four2: opts.four2 === true,
+        plane1: opts.plane1 === true,
+        plane2: opts.plane2 !== false,
+        joker2: opts.joker2 === true,
+        joker3: opts.joker3 === true,
+        forceCall: !(opts.forceCall === false)
+      };
+    } else {
+      ruleOpts = {
+        fourPlayer: false,
+        triple1: true,
+        triple2: !(opts.triple2 === false),
+        four2: !(opts.four2 === false),
+        plane1: true,
+        plane2: true,
+        joker2: false,
+        joker3: false,
+        forceCall: !(opts.forceCall === false)
+      };
+    }
     for (i = 0; i < count; i++) {
       var nm = opts.names && opts.names[i] !== undefined ? String(opts.names[i] || '').trim() : '';
       if (!nm) nm = mode === 'ai' ? (i === 0 ? '你' : '电脑' + i) : '玩家' + (i + 1);
       names.push(nm.slice(0, 8));
     }
 
-    var deck = [], id = 0, r, s;
-    for (r = 3; r <= 15; r++) for (s = 0; s < 4; s++) deck.push({ id: id++, r: r, s: s });
-    deck.push({ id: id++, r: 16, s: 4 });
-    deck.push({ id: id++, r: 17, s: 4 });
+    var deck = [], id = four ? 1000 : 0, r, s, cp;
+    var copies = four ? 2 : 1;
+    for (cp = 0; cp < copies; cp++) {
+      for (r = 3; r <= 15; r++) for (s = 0; s < 4; s++) deck.push({ id: id++, r: r, s: s });
+      deck.push({ id: id++, r: 16, s: 4 });
+      deck.push({ id: id++, r: 17, s: 4 });
+    }
     if (twoRule === 'no34') deck = deck.filter(function (c) { return c.r !== 3 && c.r !== 4; });
     if (tingType === 'public') deck.push({ id: 100, r: 0, s: 5, ting: true });
     if (tingType === 'super') deck.push({ id: 101, r: 0, s: 5, ting: true, sup: true });
@@ -357,10 +426,12 @@ var Engine = (function () {
       var t = deck[i]; deck[i] = deck[j]; deck[j] = t;
     }
 
+    var handSize = four ? 25 : 17;
     var bottomCount = (tingType === 'public' || tingType === 'super') ? 4 : 3;
+    if (four) bottomCount = 8 + ((tingType === 'public' || tingType === 'super') ? 1 : 0);
     /* 公共听用牌 / 超级万能牌：保证这张多出来的牌一定发到手上或底牌里（二人局会作废一部分牌，不能把它作废掉） */
     if (tingType === 'public' || tingType === 'super') {
-      var dealt = count * 17 + bottomCount;
+      var dealt = count * handSize + bottomCount;
       var ti = -1;
       for (i = 0; i < deck.length; i++) if (deck[i].ting) { ti = i; break; }
       if (ti >= dealt) {
@@ -369,23 +440,27 @@ var Engine = (function () {
       }
     }
     var hands = [], idx = 0;
-    for (i = 0; i < count; i++) { hands.push(sortCards(deck.slice(idx, idx + 17))); idx += 17; }
+    for (i = 0; i < count; i++) { hands.push(sortCards(deck.slice(idx, idx + handSize))); idx += handSize; }
     var bottom = sortCards(deck.slice(idx, idx + bottomCount));
     var startSeat = Math.floor(Math.random() * count);
+    var blankShown = [];
+    for (i = 0; i < count; i++) blankShown.push(null);
 
     G = {
       v: 1, ts: Date.now(), mode: mode, count: count, names: names, aiLevel: opts.aiLevel || 'normal',
       rule: rule, tingType: tingType, twoRule: twoRule, ting: ting, opts: ruleOpts,
       hands: hands, bottom: bottom, bottomCount: bottomCount,
       phase: 'bid',
-      bid: { phase: 'call', turn: startSeat, caller: -1, lastBidder: -1, robs: 0, passes: 0 },
+      bid: four
+        ? { phase: 'score', turn: startSeat, start: startSeat, highest: 0, highestSeat: -1, acted: 0 }
+        : { phase: 'call', turn: startSeat, caller: -1, lastBidder: -1, robs: 0, passes: 0 },
       landlord: -1, turn: startSeat,
       last: null, passes: 0,
-      shown: [null, null, null],
+      shown: blankShown,
       mult: 1, base: 1,
       landPlays: 0, farmPlays: 0,
       log: [],
-      winner: -1, winSide: '', spring: false, antiSpring: false, delta: 0,
+      winner: -1, winSide: '', spring: false, antiSpring: false, delta: 0, deltas: [],
       hs: mode === 'hotseat' ? { stage: 'handoff', seat: startSeat } : null
     };
     addLog(G, '开始发牌：' + count + ' 人局 · ' + rulesLabel(G));
@@ -447,7 +522,9 @@ var Engine = (function () {
       else if (c.r === 16) small++;
       else if (c.r === 17) big++;
     }
-    var rocket = (big >= 1 && small >= 1) || (sup >= 1 && (big + small >= 1)) || sup >= 2;
+    var rocket = g.count === 4
+      ? (big >= 2 && small >= 2) || (sup >= 1 && (big + small >= 3)) || sup >= 2
+      : (big >= 1 && small >= 1) || (sup >= 1 && (big + small >= 1)) || sup >= 2;
     if (rocket) return 'rocket';
     if (twos + wilds >= 4) return 'four2';
     return '';
@@ -455,17 +532,26 @@ var Engine = (function () {
 
   function legalBids(g) {
     if (!g || g.phase !== 'bid') return [];
+    if (g.bid.phase === 'score') {
+      var acts = [], hi = g.bid.highest || 0, sc;
+      for (sc = hi + 1; sc <= 3; sc++) acts.push(String(sc));
+      if (!callForce(g, g.bid.turn)) acts.push('pass');
+      return acts;
+    }
     if (g.bid.phase === 'call') return callForce(g, g.bid.turn) ? ['call'] : ['call', 'pass'];
     return g.bid.robs >= 8 ? ['pass'] : ['rob', 'pass'];
   }
 
   function finishBid(g) {
     var b = g.bid;
-    g.landlord = b.lastBidder;
+    g.landlord = g.count === 4 ? b.highestSeat : b.lastBidder;
     g.turn = g.landlord;
     g.hands[g.landlord] = sortCards(g.hands[g.landlord].concat(g.bottom));
+    if (g.count === 4 && b.highest > 0) g.mult = b.highest;   /* 叫分即底分倍数 */
     g.phase = 'play';
-    g.last = null; g.passes = 0; g.shown = [null, null, null];
+    g.last = null; g.passes = 0;
+    g.shown = [];
+    for (var i = 0; i < g.count; i++) g.shown.push(null);
     addLog(g, g.names[g.landlord] + ' 成为地主，底牌 ' + g.bottom.map(cardLabel).join(' '));
     if (g.hs) g.hs = { stage: 'handoff', seat: g.landlord };
   }
@@ -473,15 +559,43 @@ var Engine = (function () {
   function bid(g, seat, act) {
     if (!g || g.phase !== 'bid') return { ok: false, err: '不在叫地主阶段' };
     if (seat !== g.bid.turn) return { ok: false, err: '还没轮到你' };
+    if (typeof act === 'number') act = String(act);
     var acts = legalBids(g);
     if (acts.indexOf(act) < 0) {
       if (g.bid.phase === 'call' && act === 'pass' && callForce(g, g.bid.turn)) {
         return { ok: false, err: (callForce(g, g.bid.turn) === 'rocket' ? '手牌含王炸' : '手牌含四个 2') + '，按规则必须叫地主' };
       }
+      if (g.bid.phase === 'score' && act === 'pass' && callForce(g, g.bid.turn)) {
+        return { ok: false, err: (callForce(g, g.bid.turn) === 'rocket' ? '手牌含王炸' : '手牌含四个 2') + '，按规则必须叫分' };
+      }
       return { ok: false, err: '当前不能这样叫' };
     }
     var b = g.bid, nm = g.names[seat];
     var multBefore = g.mult;
+    if (b.phase === 'score') {
+      var score = 0;
+      if (act !== 'pass') score = Number(act);
+      if (act === 'pass') {
+        addLog(g, nm + ' 不叫');
+      } else {
+        b.highest = score; b.highestSeat = seat;
+        addLog(g, nm + ' 叫 ' + score + ' 分');
+      }
+      b.acted++;
+      var scoreTxt = nm + (act === 'pass' ? ' 不叫' : (' 叫 ' + score + ' 分'));
+      if (b.highest === 3 || b.acted >= g.count) {
+        if (b.highestSeat < 0) return { ok: true, redeal: true };
+        finishBid(g);
+      } else {
+        b.turn = nextSeat(g, seat);
+        if (g.hs && g.phase === 'bid') g.hs = { stage: 'handoff', seat: b.turn };
+      }
+      pushReplay(g, {
+        kind: 'bid', seat: seat, act: act, multBefore: multBefore, multAfter: g.mult,
+        text: scoreTxt
+      });
+      return { ok: true };
+    }
     if (b.phase === 'call') {
       if (act === 'call') {
         b.phase = 'rob'; b.caller = seat; b.lastBidder = seat; b.turn = nextSeat(g, seat); b.passes = 0;
@@ -518,7 +632,7 @@ var Engine = (function () {
   }
 
   /* ---------------- 出牌 ---------------- */
-  function canPlay(g, seat, cardIds) {
+  function canPlay(g, seat, cardIds, pref) {
     if (!g || g.phase !== 'play') return { ok: false, err: '当前不能出牌' };
     if (seat !== g.turn) return { ok: false, err: '还没轮到你出牌' };
     if (!cardIds || !cardIds.length) return { ok: false, err: '请先选牌' };
@@ -536,11 +650,19 @@ var Engine = (function () {
     var prev = g.last ? g.last.interp : null;
     var cands = pickBeating(interps, prev);
     if (!cands.length) return { ok: false, err: '管不上上家的牌' };
-    return { ok: true, interp: cands[0], cards: cards };
+    var chosen = cands[0];
+    if (pref === 'pair') {
+      var pr = cands.filter(function (it) { return it.tier === 0 && it.type === 'pair'; })[0];
+      if (pr) chosen = pr;
+    } else if (pref === 'bomb') {
+      var bm = cands.filter(function (it) { return it.type === 'bomb' && it.joker === 2; })[0];
+      if (bm) chosen = bm;
+    }
+    return { ok: true, interp: chosen, interps: cands, cards: cards };
   }
 
-  function play(g, seat, cardIds) {
-    var chk = canPlay(g, seat, cardIds);
+  function play(g, seat, cardIds, pref) {
+    var chk = canPlay(g, seat, cardIds, pref);
     if (!chk.ok) return chk;
     var set = {}, i;
     for (i = 0; i < chk.cards.length; i++) set[chk.cards[i].id] = 1;
@@ -548,7 +670,8 @@ var Engine = (function () {
     var it = chk.interp, multBefore = g.mult;
     g.last = { seat: seat, cards: chk.cards, interp: it };
     g.passes = 0;
-    g.shown = [null, null, null];
+    g.shown = [];
+    for (i = 0; i < g.count; i++) g.shown.push(null);
     g.shown[seat] = { kind: 'play', cards: chk.cards, interp: it };
     var nm = g.names[seat];
     if (it.tier > 0) {
@@ -602,9 +725,22 @@ var Engine = (function () {
     if (ll && g.farmPlays === 0) { g.spring = true; g.mult *= 2; }
     if (!ll && g.landPlays <= 1) { g.antiSpring = true; g.mult *= 2; }
     var stake = g.base * g.mult;
-    var winSeat0 = (g.landlord === 0) === ll;
-    var unit0 = (g.landlord === 0 && g.count === 3) ? stake * 2 : stake;
-    g.delta = winSeat0 ? unit0 : -unit0;
+    var deltas = [], i;
+    for (i = 0; i < g.count; i++) deltas.push(0);
+    if (g.count === 2) {
+      var winSeat0 = (g.landlord === 0) === ll;
+      deltas[0] = winSeat0 ? stake : -stake;
+      deltas[1] = -deltas[0];
+    } else {
+      var llUnits = g.count === 4 ? 3 : 2;
+      deltas[g.landlord] = ll ? stake * llUnits : -stake * llUnits;
+      for (i = 0; i < g.count; i++) {
+        if (i === g.landlord) continue;
+        deltas[i] = ll ? -stake : stake;
+      }
+    }
+    g.deltas = deltas;
+    g.delta = deltas[0];
     g.phase = 'over';
     g.hs = null;
     addLog(g, '地主 ' + g.names[g.landlord] + (ll ? ' 先出完手牌 —— 地主胜！' : ' 的对手先出完手牌 —— 农民胜！'));
