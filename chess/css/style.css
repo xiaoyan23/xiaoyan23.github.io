@@ -161,8 +161,25 @@ a { color: var(--blue); }
     border-color: color-mix(in srgb, var(--text) 24%, transparent);
   }
 }
-.brand { display: flex; align-items: center; gap: 12px; min-width: 0; }
-.brand .logo { color: var(--gold); font-size: 22px; line-height: 1; font-family: "KaiTi", "STKaiti", "楷体", serif; }
+.brand { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.brand-home {
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  min-width: 38px; height: 38px; padding: 0 8px; flex: none;
+  border: 1px solid transparent; border-radius: 10px; background: transparent;
+  color: var(--gold); cursor: pointer; font-family: inherit;
+  transition: background .15s, border-color .15s, transform .05s;
+}
+.brand-home:hover {
+  background: rgba(255,255,255,.07);
+  border-color: color-mix(in srgb, var(--text) 16%, transparent);
+}
+.brand-home:active { transform: translateY(1px); }
+.brand-home:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
+.brand-home .logo { color: var(--gold); font-size: 22px; line-height: 1; font-family: "KaiTi", "STKaiti", "楷体", serif; }
+.brand-home .home-label { color: var(--dim); font-size: 12px; line-height: 1; }
+.brand-home.has-label { padding: 0 11px; }
+.brand-home:hover .home-label { color: var(--text); }
+.brand-text { min-width: 0; }
 .brand h1 { margin: 0; font-size: 18px; font-weight: 700; letter-spacing: 1px; }
 .brand .sub { color: var(--dim); font-size: 12px; margin-top: 2px; }
 .topbar-acts { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
@@ -489,6 +506,59 @@ button.rv-row .rv-side.mv-b { color: var(--mv-b); }
 .pz-badge { font-size: 11px; background: #1f7a3d; color: #eaffef; border-radius: 5px; padding: 1px 6px; }
 .pz-desc { color: var(--dim); font-size: 12px; line-height: 1.6; margin-top: 6px; flex: 1; }
 .pz-meta { color: var(--dim); font-size: 11.5px; margin-top: 6px; }
+
+/* ---------- 柔光玻璃扩展：主要面板 / 操作栏 / 记录卡片（深色半透明底，文字对比度不变） ---------- */
+@supports ((-webkit-backdrop-filter: blur(1px)) or (backdrop-filter: blur(1px))) {
+  .panel,
+  .actionbar,
+  .logbox,
+  .mode-card,
+  .stat,
+  .hist-card,
+  .multi-preview,
+  .multi-rec,
+  .rank-row,
+  .pz-card {
+    background:
+      linear-gradient(180deg, rgba(255,255,255,.045), rgba(255,255,255,0) 52%),
+      color-mix(in srgb, var(--panel) 82%, transparent);
+    -webkit-backdrop-filter: blur(14px) saturate(140%);
+    backdrop-filter: blur(14px) saturate(140%);
+    border-color: color-mix(in srgb, var(--text) 10%, transparent);
+    box-shadow: 0 8px 24px rgba(0,0,0,.16), inset 0 1px 0 rgba(255,255,255,.055);
+  }
+  .panel { border-color: color-mix(in srgb, var(--text) 9%, transparent); }
+  .board-wrap {
+    background:
+      radial-gradient(ellipse at 50% 35%, rgba(255,255,255,.045), transparent 62%),
+      color-mix(in srgb, var(--board-in) 80%, transparent);
+    -webkit-backdrop-filter: blur(12px) saturate(135%);
+    backdrop-filter: blur(12px) saturate(135%);
+    border-color: color-mix(in srgb, var(--text) 10%, transparent);
+    box-shadow: 0 10px 28px rgba(0,0,0,.22), inset 0 1px 0 rgba(255,255,255,.055);
+  }
+  .modal {
+    background:
+      linear-gradient(180deg, rgba(255,255,255,.05), rgba(255,255,255,0) 50%),
+      color-mix(in srgb, var(--panel) 90%, transparent);
+    -webkit-backdrop-filter: blur(18px) saturate(145%);
+    backdrop-filter: blur(18px) saturate(145%);
+    border-color: color-mix(in srgb, var(--text) 14%, transparent);
+    box-shadow: 0 16px 46px rgba(0,0,0,.6), inset 0 1px 0 rgba(255,255,255,.07);
+  }
+  .mode-card.on,
+  .rank-row.top {
+    background:
+      linear-gradient(180deg, rgba(255,255,255,.045), rgba(255,255,255,0) 52%),
+      color-mix(in srgb, var(--accent-soft) 84%, transparent);
+    border-color: var(--gold);
+  }
+  .mode-card:hover,
+  .pz-card:hover,
+  .hist-card:hover {
+    border-color: color-mix(in srgb, var(--text) 20%, transparent);
+  }
+}
 
 /* ---------- 移动端 ---------- */
 @media (max-width: 900px) {
