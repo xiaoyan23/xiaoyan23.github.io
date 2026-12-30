@@ -11,7 +11,9 @@ var App = (function () {
     count: 3,              /* 2 | 3 | 4 人（4 人 = 两副牌） */
     fourMode: '1v3',       /* 四人模式：1v3 1 打 3 | 2v2 2 打 2（对家一队） */
     rule: 'standard',      /* standard 标准模式 | ting 听用模式 */
-    tingType: 'rank',      /* rank 点数癞子（默认） | single 单张万能牌 | public 公共听用牌 | super 超级万能牌 */
+    tingType: 'rank',      /* rank 点数癞子（默认） | single 单张万能牌 | public 公共听用牌 | super 超级万能牌 | tiandi 天地癞子 */
+    tingPublicMode: 'card',/* 公共听用牌子选项：card 抽中的具体 1 张 | same 同花色同点数 */
+    tingSoftBomb: true,    /* 点数癞子 / 天地癞子：启用硬/软炸区分（默认开启） */
     twoRule: 'simple',     /* 2 人局：simple 简化版（17+3，默认） | no34 去 3 和 4 */
     aiLevel: 'normal',     /* easy | normal | hard */
     aiSpeed: 'normal',     /* fast | normal | slow */
@@ -43,8 +45,9 @@ var App = (function () {
     S.count = Number(S.count) === 4 ? 4 : (Number(S.count) === 2 ? 2 : 3);
     if (['standard', 'ting'].indexOf(S.rule) < 0) S.rule = DEFAULTS.rule;
     if (S.fourMode !== '2v2') S.fourMode = '1v3';
-    if (S.count === 4 && S.fourMode === '2v2') S.rule = 'standard';   /* 2 打 2 目前先开放标准模式 */
-    if (['rank', 'single', 'public', 'super'].indexOf(S.tingType) < 0) S.tingType = DEFAULTS.tingType;
+    if (['rank', 'single', 'public', 'super', 'tiandi'].indexOf(S.tingType) < 0) S.tingType = DEFAULTS.tingType;
+    S.tingPublicMode = S.tingPublicMode === 'same' ? 'same' : 'card';
+    S.tingSoftBomb = S.tingSoftBomb !== false;
     if (['simple', 'no34'].indexOf(S.twoRule) < 0) S.twoRule = DEFAULTS.twoRule;
     if (['easy', 'normal', 'hard'].indexOf(S.aiLevel) < 0) S.aiLevel = DEFAULTS.aiLevel;
     if (['fast', 'normal', 'slow'].indexOf(S.aiSpeed) < 0) S.aiSpeed = DEFAULTS.aiSpeed;
