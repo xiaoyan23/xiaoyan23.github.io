@@ -100,7 +100,14 @@ a { color: var(--blue); }
   box-shadow: inset 0 1px 0 rgba(255,255,255,.05), 0 8px 24px rgba(0,0,0,.24);
   position: sticky; top: 0; z-index: 20; flex-wrap: wrap;
 }
-.brand { display: flex; align-items: center; gap: .85rem; min-width: 0; }
+.brand {
+  display: flex; align-items: center; gap: .85rem; min-width: 0;
+  background: none; border: 0; padding: .2rem .35rem; margin: -.2rem -.35rem;
+  font: inherit; color: inherit; text-align: left; cursor: pointer;
+  border-radius: .6rem; transition: background .16s, box-shadow .16s;
+}
+.brand:hover { background: rgba(255,255,255,.055); }
+.brand:focus-visible { outline: 2px solid var(--gold); outline-offset: 1px; }
 .brand .logo {
   color: var(--gold); font-size: 1.7rem; line-height: 1; flex: none;
   font-family: "Segoe UI Symbol", "Apple Symbols", serif;
