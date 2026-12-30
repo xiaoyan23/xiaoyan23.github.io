@@ -140,6 +140,16 @@ a { color: var(--blue); }
 .stone.mini { width: 17px; height: 17px; }
 .stone.mini.w { margin-left: -4px; }
 .logo { display: inline-flex; align-items: center; line-height: 1; }
+/* 左上角棋子图标按钮：点击回到五子棋首页 */
+.logo-btn {
+  display: inline-flex; align-items: center; justify-content: center;
+  padding: 5px 7px; margin: -3px 0; border: 1px solid transparent; border-radius: 10px;
+  background: transparent; color: inherit; cursor: pointer;
+  transition: background .15s, border-color .15s, transform .08s;
+}
+.logo-btn:hover { background: var(--glass-btn); border-color: var(--glass-line); }
+.logo-btn:active { transform: translateY(1px); }
+.logo-btn:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
 
 /* ---------- 按钮 ---------- */
 .btn {
@@ -468,6 +478,61 @@ input[type="range"] { width: 100%; accent-color: var(--gold); }
 .clock-item.low { border-color: #c0392b; background: rgba(192,57,43,.16); animation: clockPulse 1s ease-in-out infinite; }
 .clock-item.low b { color: #ff8a7a; }
 @keyframes clockPulse { 50% { opacity: .62; } }
+
+/* ---------- V0.3.0.5：柔光玻璃扩展到更多界面（仅背景模糊，文字保持清晰高对比；颜色跟随 6 套主题） ---------- */
+@supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  /* 页面底色：低饱和柔光晕染，让半透明面板下有柔和透光感，不做高亮、不干扰文字 */
+  body {
+    background-color: var(--bg);
+    background-image:
+      radial-gradient(900px 520px at 10% -10%, color-mix(in srgb, var(--gold) 15%, transparent), transparent 62%),
+      radial-gradient(760px 480px at 100% 0%, color-mix(in srgb, var(--blue) 9%, transparent), transparent 58%),
+      radial-gradient(680px 420px at 50% 108%, color-mix(in srgb, var(--gold) 7%, transparent), transparent 60%);
+    background-attachment: fixed;
+    background-repeat: no-repeat;
+  }
+  /* 主要面板 / 对局操作栏 / 棋谱栏：半透明磨砂 + 顶部柔光高光 */
+  .panel, .actionbar, .logbox {
+    background: color-mix(in srgb, var(--panel) 74%, transparent);
+    background-image: linear-gradient(180deg, rgba(255, 255, 255, .05), rgba(255, 255, 255, .012) 42%, rgba(255, 255, 255, 0));
+    border-color: var(--glass-line);
+    -webkit-backdrop-filter: blur(16px) saturate(140%);
+    backdrop-filter: blur(16px) saturate(140%);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, .06), 0 12px 30px -18px rgba(0, 0, 0, .6);
+  }
+  /* 弹窗：磨砂更浓一点，保证弹窗里的文字在深色遮罩上依然清晰 */
+  .modal {
+    background: color-mix(in srgb, var(--panel) 88%, transparent);
+    background-image: linear-gradient(180deg, rgba(255, 255, 255, .055), rgba(255, 255, 255, 0) 50%);
+    border-color: var(--glass-line);
+    -webkit-backdrop-filter: blur(22px) saturate(150%);
+    backdrop-filter: blur(22px) saturate(150%);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, .07), 0 18px 50px rgba(0, 0, 0, .6);
+  }
+  /* 提示气泡 */
+  .toast {
+    background: color-mix(in srgb, var(--panel-2) 88%, transparent);
+    border-color: var(--glass-line);
+    -webkit-backdrop-filter: blur(14px) saturate(140%);
+    backdrop-filter: blur(14px) saturate(140%);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, .06), 0 10px 26px -12px rgba(0, 0, 0, .6);
+  }
+  /* 面板里的各类小卡片：轻磨砂半透明 + 细柔光描边（不再叠一层模糊，避免卡顿） */
+  .stat, .mode-card, .puzzle-card, .theme-card, .multi-rec, .rank-row,
+  .bye-pick, .multi-preview, .name-field, .chip, .clock-item {
+    background: color-mix(in srgb, var(--panel-2) 70%, transparent);
+    border-color: var(--glass-line);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, .04);
+  }
+  /* 选中 / 高亮状态保持主题色，只把底色换成半透明 */
+  .mode-card.on, .theme-card.on, .rank-row.top, .chip.turn, .clock-item.active,
+  .bye-btn.on, .name-field:focus-within {
+    background: color-mix(in srgb, var(--accent-soft) 84%, transparent);
+  }
+  .clock-item.low { background: rgba(192, 57, 43, .16); border-color: #c0392b; }
+  /* 输入框保持较实的底色，输入文字对比度不降低 */
+  input[type="number"], input[type="text"], select { background: color-mix(in srgb, var(--input-bg) 86%, transparent); }
+}
 
 @media (max-width: 900px) {
   .name-grid, .name-grid.four { grid-template-columns: 1fr; }
