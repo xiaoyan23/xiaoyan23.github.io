@@ -900,7 +900,7 @@ var Online = (function () {
     if (seat === 0) return;   /* 房主自己的选择走本地 */
     var s = R.seats[seat];
     if (!s || !s.token || s.token !== String(msg.token || '') || s.connId !== String(msg.connId || '')) return;
-    if (R.overState.choices[seat] !== null) return;
+    if (R.overState.choices[seat] !== null) { broadcastGame('overchoice'); return; }
     hostApplyChoice(seat, msg.choice === 'continue' ? 'continue' : 'leave');
   }
   function hostHandleLeaveMsg(msg) {
@@ -1129,6 +1129,7 @@ var Online = (function () {
         R.over = nextOver;
       } else {
         R.over = nextOver;
+        if (prevOver && prevOver.local === 'continue' && nextOver.choices[R.mySeat] === 'continue') R._choiceAcked = true;
       }
     } else R.over = null;
     var newTs = R.pubG.ts !== R.lastTs;
@@ -1180,7 +1181,7 @@ var Online = (function () {
   function guestChoice(ch) {
     if (!R || R.role !== 'guest') return;
     if (!Net.connected()) { toast('网络重连中，请稍候…'); return; }
-    if (R.over) { R.over.choices[R.mySeat] = ch; if (ch === 'continue') R.over.local = ch; }
+    if (R.over) { R.over.choices[R.mySeat] = ch; if (ch === 'continue') { R.over.local = ch; R._choiceAcked = false; R._lastChoiceAt = now(); } }
     if (ch === 'leave') {
       try { boardInfo = guestMakeBoard('你离开了比赛', '积分榜 · 你已离开比赛'); } catch (e) {}
       var pLv = pubMsg({ t: 'choice', seat: R.mySeat, token: R.token, connId: R.connId, choice: 'leave' });
@@ -1667,6 +1668,7 @@ var Online = (function () {
     return [G.ts, (info.choices || []).join(','), R.mySeat, (R.scores || []).join(',')].join('|');
   }
   function renderOverModal(force) {
+    if (!force && replayOpenNow()) return;   /* 正在看复盘时不要用结算弹窗覆盖它 */
     var G = null; try { G = Engine.state(); } catch (e) {}
     var info = currentOverInfo(G);
     if (!G || !info) return;
@@ -1722,12 +1724,24 @@ var Online = (function () {
     }
     var info = currentOverInfo(G);
     if (info && overModalOpen) {
+      if (replayOpenNow()) return;
       var sig = overSigOf(G, info);
       if (sig !== overSig) { renderOverModal(true); return; }
       var cd = $('overCd');
       if (cd) cd.textContent = String(Math.max(0, Math.ceil(info.remain / 1000)));
     }
+    /* 结算「继续」选择在公共信令偶发延迟 / 丢失时自动重发，直到房主确认广播回来 */
+    if (R.role === 'guest' && R.over && R.over.local === 'continue' && !R._choiceAcked && Net.connected() && now() - (R._lastChoiceAt || 0) > 1200) {
+      R._lastChoiceAt = now();
+      pubMsg({ t: 'choice', seat: R.mySeat, token: R.token, connId: R.connId, choice: 'continue' });
+    }
     if (R.netOnline === false || R.hostOffline) updateBanner();
+  }
+  function replayOpenNow() {
+    try {
+      var m = document.getElementById('modalMask');
+      return !!(m && !m.hidden && document.querySelector('.rp-wrap'));
+    } catch (e) { return false; }
   }
   function afterRender(G) {
     if (!G || G.mode !== 'online') return;
