@@ -44,15 +44,24 @@
   .empty { text-align:center; padding:30px 24px 28px; }
   .empty h2 { margin:0 0 8px; font-size:18px; font-weight:700; color:#f472b6; }
   .empty p { margin:0; color:#8b96a5; font-size:14px; line-height:1.7; }
+  .list { width:100%; max-width:430px; display:flex; flex-direction:column; gap:14px; }
+  .item { padding:20px 22px 18px; }
+  .item-head { display:flex; align-items:center; justify-content:space-between; gap:10px; margin-bottom:8px; }
+  .item h2 { margin:0; font-size:17px; font-weight:700; color:#f1f5f9; }
+  .item p { margin:0; color:#8b96a5; font-size:13px; line-height:1.7; }
+  .tag { flex:none; font-size:11px; color:#7dd3fc; padding:3px 8px; border-radius:999px;
+         border:1px solid rgba(125,211,252,.28); background:rgba(125,211,252,.08); }
   footer { color:#5b6673; font-size:12px; margin-top:8px; }
 </style>
 </head>
 <body>
   <h1>XY23 · 测试合集</h1>
   <a class="back" href="../">← 返回项目合集</a>
-  <div class="card empty">
-    <h2>暂无项目</h2>
-    <p>测试合集目前是空的，后续新增的测试项目会放在这里。</p>
+  <div class="list">
+    <a class="card item" href="moba-base/">
+      <div class="item-head"><h2>MOBA 3D 底座</h2><span class="tag">3D · three.js</span></div>
+      <p>斜俯视固定相机 + 低模地面与单位 + 点选移动 + 触屏摇杆 + 固定 30Hz 逻辑循环的底座样机。</p>
+    </a>
   </div>
   <footer>存档数据保存在你自己的浏览器里</footer>
 </body>
