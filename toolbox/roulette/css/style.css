@@ -472,3 +472,111 @@ html[data-theme="slate"] .btn.accent:hover { background: var(--btn-hover); }
   100% { opacity: 0; transform: translate3d(var(--dx, 0px), var(--fall, 360px), 0) rotate(var(--rot, 360deg)); }
 }
 @media (prefers-reduced-motion: reduce) { .confetti-layer .cf { animation: none; display: none; } }
+
+/* ============ V0.1.8.5：全站柔光玻璃扩展 + 左上角图标回首页 ============ */
+/* 各界面配色的环境柔光与玻璃底色（低透明度柔光晕只提氛围；玻璃底保持 60% 左右不透明度，文字对比度不受影响） */
+:root {
+  --glow-1: rgba(224, 164, 88, .13); --glow-2: rgba(78, 161, 255, .10); --glow-3: rgba(72, 179, 166, .08);
+  --glass-panel: rgba(23, 29, 38, .60);
+  --glass-card: rgba(255, 255, 255, .05);
+  --glass-input: rgba(11, 15, 21, .55);
+}
+html[data-theme="celadon"] {
+  --glow-1: rgba(134, 168, 184, .14); --glow-2: rgba(127, 168, 189, .10); --glow-3: rgba(163, 192, 205, .08);
+  --glass-panel: rgba(21, 28, 33, .60); --glass-input: rgba(10, 16, 19, .55);
+}
+html[data-theme="moss"] {
+  --glow-1: rgba(154, 168, 127, .14); --glow-2: rgba(131, 166, 149, .10); --glow-3: rgba(178, 190, 154, .08);
+  --glass-panel: rgba(21, 27, 20, .60); --glass-input: rgba(10, 15, 9, .55);
+}
+html[data-theme="clay"] {
+  --glow-1: rgba(192, 154, 134, .14); --glow-2: rgba(163, 160, 189, .10); --glow-3: rgba(212, 178, 160, .08);
+  --glass-panel: rgba(27, 22, 21, .60); --glass-input: rgba(14, 10, 9, .55);
+}
+html[data-theme="mauve"] {
+  --glow-1: rgba(174, 156, 184, .14); --glow-2: rgba(154, 165, 209, .10); --glow-3: rgba(197, 180, 207, .08);
+  --glass-panel: rgba(25, 21, 29, .60); --glass-input: rgba(12, 9, 15, .55);
+}
+html[data-theme="slate"] {
+  --glow-1: rgba(159, 171, 179, .14); --glow-2: rgba(138, 165, 186, .10); --glow-3: rgba(185, 196, 202, .08);
+  --glass-panel: rgba(21, 25, 30, .60); --glass-input: rgba(10, 13, 16, .55);
+}
+
+/* 页面背景的环境柔光（固定层，不随滚动；z-index:-1 位于内容之下） */
+body::before {
+  content: ""; position: fixed; inset: 0; z-index: -1; pointer-events: none;
+  background:
+    radial-gradient(60vw 46vh at 10% 4%, var(--glow-1), transparent 70%),
+    radial-gradient(54vw 42vh at 92% 12%, var(--glow-2), transparent 70%),
+    radial-gradient(58vw 48vh at 48% 100%, var(--glow-3), transparent 72%);
+}
+
+/* 左上角图标：可点击回本工具首页 */
+.brand-home {
+  display: inline-flex; align-items: center; justify-content: center; flex: none;
+  background: transparent; border: 0; padding: 0; margin: 0; cursor: pointer; border-radius: 50%;
+  transition: transform .12s;
+}
+.brand-home .logo-wheel { transition: box-shadow .18s, transform .35s; }
+.brand-home:hover .logo-wheel { box-shadow: 0 0 0 2px var(--gold), 0 2px 12px rgba(0, 0, 0, .55); transform: rotate(45deg); }
+.brand-home:active { transform: scale(.93); }
+.brand-home:focus-visible { outline: 2px solid var(--gold); outline-offset: 3px; }
+
+/* 柔光玻璃：内容面板 / 操作栏 / 轮盘舞台 */
+.panel, .actionbar, .wheel-stage {
+  background-color: var(--glass-panel);
+  border-color: var(--glass-line);
+  -webkit-backdrop-filter: blur(16px) saturate(135%);
+  backdrop-filter: blur(16px) saturate(135%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .07), 0 12px 30px -18px rgba(0, 0, 0, .62);
+}
+.panel, .actionbar {
+  background-image: linear-gradient(180deg, rgba(255, 255, 255, .058), rgba(255, 255, 255, .012) 46%, rgba(255, 255, 255, 0));
+}
+.wheel-stage {
+  background-image:
+    radial-gradient(circle at 50% 46%, rgba(255, 255, 255, .05), rgba(255, 255, 255, 0) 62%),
+    linear-gradient(180deg, rgba(255, 255, 255, .05), rgba(255, 255, 255, 0) 42%);
+}
+
+/* 柔光玻璃：状态条标签 / 统计块 / 主题卡 / 轮盘配色卡 */
+.chip {
+  background: var(--glass-card);
+  border-color: var(--glass-line);
+  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .05);
+}
+.chip.turn { background: var(--accent-soft); border-color: var(--accent-line); }
+.stat, .theme-card, .pal-btn {
+  background-color: var(--glass-card);
+  border-color: var(--glass-line);
+  -webkit-backdrop-filter: blur(8px);
+  backdrop-filter: blur(8px);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .05);
+}
+.theme-card.on, .pal-btn.on { background-color: var(--accent-soft); border-color: var(--gold); }
+
+/* 柔光玻璃：输入框 / 下拉框 / 文本框（底色偏深、文字保持亮色，保证可读） */
+input[type="number"], input[type="text"], select, textarea {
+  background-color: var(--glass-input);
+  border-color: var(--glass-line);
+  -webkit-backdrop-filter: blur(8px);
+  backdrop-filter: blur(8px);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .045);
+}
+
+/* 不支持背景模糊的旧浏览器：全部退回不透明底色 */
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .panel, .actionbar, .wheel-stage { background-color: var(--panel); border-color: var(--line); }
+  .chip, .stat, .theme-card, .pal-btn { background: var(--panel-2); border-color: var(--line); }
+  input[type="number"], input[type="text"], select, textarea { background-color: var(--input-bg); border-color: var(--line-2); }
+}
+
+/* 手机端：面板类玻璃模糊降一档，减轻渲染负担 */
+@media (max-width: 900px) {
+  .panel, .actionbar, .wheel-stage {
+    -webkit-backdrop-filter: blur(12px) saturate(130%);
+    backdrop-filter: blur(12px) saturate(130%);
+  }
+}
