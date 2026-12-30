@@ -65,7 +65,8 @@ var App = (function () {
   };
   var STAT_DEF = {
     games: 0, best: 0, wins: 0, losses: 0, draws: 0, pvp: 0, pvpWins: 0,
-    apples: 0, itemsTotal: 0, maxCombo: 0, challengeBestLevel: 0, challengeBestScore: 0
+    apples: 0, itemsTotal: 0, maxCombo: 0, challengeBestLevel: 0, challengeBestScore: 0,
+    dailyDate: '', dailyBest: 0
   };
 
   var S = {}, stats = {}, board = [], ach = {};
@@ -81,7 +82,7 @@ var App = (function () {
     return { playerColor: pc, opponentColor: oc };
   }
   function modeName(m) {
-    return { solo: '单人经典', ai: 'AI 对战', pvp: '双人热座', challenge: '闯关挑战' }[m] || 'AI 对战';
+    return { solo: '单人经典', ai: 'AI 对战', pvp: '双人热座', challenge: '闯关挑战', daily: '每日挑战' }[m] || 'AI 对战';
   }
   function currentScore(G) {
     var pl = Engine.snakeById('player');
@@ -94,6 +95,41 @@ var App = (function () {
   function dateStr() {
     var d = new Date();
     return d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2);
+  }
+
+  /* 每日挑战：按日期生成固定种子，每天一套网格 / 速度 / 地形 / 道具组合 + 同一苹果序列，当天可无限次重打 */
+  function dailyConfig() {
+    var ds = dateStr();
+    var h = 2166136261;
+    for (var i = 0; i < ds.length; i++) { h ^= ds.charCodeAt(i); h = Math.imul(h, 16777619); }
+    var seed = ((h >>> 0) ^ 0x5bd1e995) >>> 0;
+    var rng = Engine.mulberry32(seed);
+    function pick(arr) { return arr[Math.floor(rng() * arr.length)]; }
+    var grid = pick([16, 18, 20, 22, 24]);
+    var speed = pick(['slow', 'normal', 'fast']);
+    var terrain = pick(['none', 'corners', 'cross', 'ring', 'maze', 'corridor']);
+    var appleChance = pick([25, 35, 45, 55]);
+    var items = rng() < 0.85;
+    var combo = rng() < 0.7;
+    var wrapWall = rng() < 0.25;
+    if (terrain === 'none' && !items && !wrapWall && !combo) items = true;   /* 保证每天至少有一点花样 */
+    var cols = resolveColors();
+    return {
+      mode: 'daily', date: ds, seed: seed,
+      grid: grid, speed: speed, terrain: terrain, appleChance: appleChance,
+      items: items, combo: combo, wrapWall: wrapWall, difficulty: 'normal',
+      customObstacles: [],
+      playerColor: cols.playerColor, opponentColor: cols.opponentColor
+    };
+  }
+  function dailyDesc(c) {
+    c = c || dailyConfig();
+    return c.grid + '×' + c.grid + ' · ' + ({ slow: '慢速', normal: '中速', fast: '高速' }[c.speed] || '中速') +
+      ' · ' + (TERRAIN_NAMES[c.terrain] || '空旷') +
+      (c.items ? ' · 道具开' : ' · 道具关') + (c.combo ? ' · 连击' : '') + (c.wrapWall ? ' · 穿墙' : '');
+  }
+  function dailyBest() {
+    return stats.dailyDate === dateStr() ? (stats.dailyBest || 0) : 0;
   }
 
   function sanitizeSettings() {
@@ -241,7 +277,7 @@ var App = (function () {
     var pl = Engine.snakeById('player');
     var score = currentScore(G);
     stats.games++;
-    stats.best = Math.max(stats.best || 0, score);
+    if (G.cfg.mode !== 'daily') stats.best = Math.max(stats.best || 0, score);
     stats.apples = (stats.apples || 0) + (pl ? pl.apples : 0);
     stats.itemsTotal = (stats.itemsTotal || 0) + (pl ? pl.items || 0 : 0);
     stats.maxCombo = Math.max(stats.maxCombo || 0, pl ? pl.multiplier || 1 : 1);
@@ -255,9 +291,13 @@ var App = (function () {
     } else if (G.cfg.mode === 'challenge') {
       stats.challengeBestLevel = Math.max(stats.challengeBestLevel || 0, G.level);
       stats.challengeBestScore = Math.max(stats.challengeBestScore || 0, score);
+    } else if (G.cfg.mode === 'daily') {
+      var dday = G.cfg.date || dateStr();
+      if (stats.dailyDate !== dday) { stats.dailyDate = dday; stats.dailyBest = 0; }
+      stats.dailyBest = Math.max(stats.dailyBest || 0, score);
     }
     saveStats();
-    recordBoard(G);
+    if (G.cfg.mode !== 'daily') recordBoard(G);
     checkAchievements(G);
   }
 
@@ -288,6 +328,7 @@ var App = (function () {
     TERRAIN_NAMES: TERRAIN_NAMES, ACHIEVEMENTS: ACHIEVEMENTS,
     saveSet: saveSet, saveStats: saveStats, applyTheme: applyTheme,
     colorById: colorById, resolveColors: resolveColors, modeName: modeName,
+    dailyConfig: dailyConfig, dailyDesc: dailyDesc, dailyBest: dailyBest,
     currentScore: currentScore, boardKey: boardKey, boardGroups: boardGroups,
     clearBoard: clearBoard, achievements: achievements, achProgress: achProgress,
     checkAchievements: checkAchievements,
