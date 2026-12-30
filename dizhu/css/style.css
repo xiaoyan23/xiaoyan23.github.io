@@ -395,6 +395,8 @@ details.rules summary:hover { color: var(--gold-hi); }
 .role { display: inline-block; font-size: 10.5px; font-weight: 700; padding: 0 6px; border-radius: 6px; line-height: 1.6; white-space: nowrap; }
 .role.ll { background: rgba(224, 164, 88, .2); color: #ffd38a; border: 1px solid rgba(224, 164, 88, .5); }
 .role.fm { background: rgba(90, 170, 120, .18); color: #9be3b5; border: 1px solid rgba(90, 170, 120, .45); }
+.role.ally { background: rgba(90, 170, 120, .18); color: #9be3b5; border: 1px solid rgba(90, 170, 120, .45); }
+.role.foe { background: rgba(224, 164, 88, .2); color: #ffd38a; border: 1px solid rgba(224, 164, 88, .5); }
 .cnt { display: inline-flex; align-items: center; gap: 4px; }
 .cnt b { font-family: var(--mono); color: #d6e2d9; }
 .cnt .card.back { width: 15px; height: 21px; border-radius: 3px; box-shadow: none; }
