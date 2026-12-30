@@ -74,4 +74,5 @@ html, body {
   #hud { max-width: calc(100vw - 110px); }
   .hud-hint { display: none; }
   #stickZone { width: 100px; height: 100px; }
+  #back { top: auto; bottom: max(30px, env(safe-area-inset-bottom)); right: 16px; }
 }
