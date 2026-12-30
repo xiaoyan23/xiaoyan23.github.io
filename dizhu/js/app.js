@@ -17,6 +17,7 @@ var App = (function () {
     optTriple2: true,      /* 规则选项：启用三带对（三带二） */
     optFour2: true,        /* 规则选项：启用四带二（含四带两对） */
     optForceCall: true,    /* 规则选项：王炸或四个2必叫地主（万能牌算一张2，超级万能牌还可算一张王） */
+    showCounter: true,     /* 显示记牌器（按当前视角只统计除自己手牌以外的牌） */
     sound: true,
     theme: 'amber',        /* amber | celadon | moss | clay | mauve | slate */
     hotNames: ['', '', ''] /* 同屏作战：上次填的名字 */
@@ -39,6 +40,7 @@ var App = (function () {
     S.optTriple2 = S.optTriple2 !== false;
     S.optFour2 = S.optFour2 !== false;
     S.optForceCall = S.optForceCall !== false;
+    S.showCounter = S.showCounter !== false;
     if (['amber', 'celadon', 'moss', 'clay', 'mauve', 'slate'].indexOf(S.theme) < 0) S.theme = DEFAULTS.theme;
     if (!Array.isArray(S.hotNames) || S.hotNames.length !== 3) S.hotNames = ['', '', ''];
     S.hotNames = S.hotNames.map(function (x) { return String(x || '').slice(0, 8); });
