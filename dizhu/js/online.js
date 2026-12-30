@@ -368,7 +368,7 @@ var Online = (function () {
       phase: g.phase, bid: g.bid, landlord: g.landlord, turn: g.turn, last: g.last, passes: g.passes,
       shown: g.shown, mult: g.mult, base: g.base, log: g.log.slice(-30),
       winner: g.winner, winSide: g.winSide, spring: g.spring, antiSpring: g.antiSpring, delta: g.delta,
-      replay: g.phase === 'over' ? g.replay : null
+      replay: null
     });
   }
   function overPub() {
@@ -391,8 +391,11 @@ var Online = (function () {
   function broadcastGame(evt) {
     if (!R || R.role !== 'host' || !R.G) return;
     var remain = R.deadlineAt ? Math.max(0, R.deadlineAt - now()) : 0;
+    /* 复盘数据体积较大：只在结算 / 重连 / 重新上线时附带一次，普通广播不再重复携带，避免占满公共信令 */
+    var withReplay = R.G.phase === 'over' && R.G.replay && (evt === 'over' || evt === 'reauth' || evt === 'presence');
     pubMsg({
       t: 'pub', evt: evt || 'state', seq: R.seq || 0, g: buildPubG(), deadlineRemain: remain,
+      replay: withReplay ? R.G.replay : null,
       over: overPub(), seats: seatsPub(), config: R.config, hostSeat: 0, started: true,
       scores: (R.scores || [0, 0, 0]).slice(), history: (R.history || []).slice(-30)
     });
@@ -1104,6 +1107,8 @@ var Online = (function () {
     R.lastHostSeen = now();
     if (R.hostOffline) { R.hostOffline = false; updateBanner(); }
     R.pubG = msg.g; R.seq = msg.seq || 0;
+    if (msg.replay && msg.g && msg.replay.ts === msg.g.ts) R.replay = msg.replay;
+    else if (!R.replay || !msg.g || R.replay.ts !== msg.g.ts) R.replay = null;
     R.seats = msg.seats; R.config = sanitizeConfig(msg.config);
     if (Array.isArray(msg.scores)) R.scores = msg.scores.slice(0, 3);
     if (Array.isArray(msg.history)) R.history = msg.history.slice(-30);
@@ -1149,6 +1154,7 @@ var Online = (function () {
     G.bottom = (p.bottom && p.bottom.length) ? p.bottom.slice() : placeholders(p.bottomCount || 3);
     G.hs = null;
     G.mode = 'online';
+    G.replay = (p.phase === 'over' && R.replay && R.replay.ts === p.ts) ? clone(R.replay) : null;
     G.online = {
       mySeat: mySeat, ctr: usePv ? pv.ctr : null, seq: R.seq,
       deadlineAt: R.pubDeadlineAt || 0,
