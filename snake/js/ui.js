@@ -17,7 +17,7 @@ var UI = (function () {
     head: '双蛇迎头相撞', full: '棋盘已填满', timeout: '时间到',
     quit: '主动结束', resign: '主动认输'
   };
-  var VERSION = 'V0.2.4';
+  var VERSION = 'V0.2.6';
 
   /* ---------------- 工具 ---------------- */
   function esc(s) {
@@ -141,11 +141,13 @@ var UI = (function () {
 
   /* ---------------- 顶栏 / 公共片段 ---------------- */
   function logoMark() { return '<span class="logo"><span class="snake-icon mini"></span></span>'; }
+  /* 左上角图标 + 标题整体是可点的首页入口（回贪吃蛇自己的模式菜单页 #，不是合集目录） */
   function topbar(title, sub, actsHTML, homeBtn) {
     return '<header class="topbar">' +
       '<div class="brand">' +
-      (homeBtn ? '<button class="btn ghost" data-nav="">← 首页</button>' : logoMark()) +
-      '<div><h1>' + title + '</h1><div class="sub">' + sub + '</div></div></div>' +
+      '<a class="brand-home" href="#" data-nav="" title="回到贪吃蛇首页" aria-label="回到贪吃蛇首页">' +
+      logoMark() + '<span class="brand-txt"><h1>' + title + '</h1><div class="sub">' + sub + '</div></span>' +
+      '</a></div>' +
       '<div class="topbar-acts">' + (actsHTML || '') + '</div></header>';
   }
   function stat(v, k, cls) {
@@ -273,8 +275,10 @@ var UI = (function () {
     var pc = App.colorById(S.playerColor);
     var oc = App.resolveColors().opponentColor;
     var ap = App.achProgress();
+    var dcfg = App.dailyConfig();
+    var dbest = App.dailyBest();
 
-    return topbar('贪吃蛇', '小严23 · 单人 / AI / 双人 / 闯关 · ' + VERSION,
+    return topbar('贪吃蛇', '小严23 · 单人 / AI / 双人 / 闯关 / 每日 · ' + VERSION,
       '<button class="btn ghost" data-nav="achievements">🏅 成就</button>' +
       '<button class="btn ghost" data-nav="settings">⚙ 设置</button>' +
       '<button class="btn ghost" data-nav="about">ⓘ 关于</button>', false) +
@@ -282,7 +286,14 @@ var UI = (function () {
       '<div class="menu-hero"><div class="logo-big"><span class="snake-icon big"></span></div>' +
       '<h1>贪吃蛇</h1><div class="sub">纯本地运行 · 不联网 · 数据只存在你的浏览器里</div></div>' +
 
-      '<section class="panel"><h2>选择模式</h2><div class="mode-grid">' + modeCards + '</div></section>' +
+      '<section class="panel"><h2>选择模式</h2><div class="mode-grid">' + modeCards + '</div>' +
+      '<div class="daily-row">' +
+      '<div class="daily-info"><div class="dname">📅 每日挑战 <span class="mtag">每日一图</span></div>' +
+      '<div class="ddesc">今日：' + esc(App.dailyDesc(dcfg)) +
+      (dbest ? ' · 今日最佳 <b>' + fmt(dbest) + '</b> 分' : '') +
+      '<br>每天 0 点换一张新图（固定种子，苹果与道具序列一致），可重复挑战，不计入最高分榜</div></div>' +
+      '<button class="btn good" data-act="start-daily">▶ 开始今日挑战</button>' +
+      '</div></section>' +
 
       '<section class="panel"><h2>开局设置 <span class="dim">（会记住为默认值）</span></h2>' +
       startFields(S) +
@@ -382,6 +393,13 @@ var UI = (function () {
   var CHANGELOG = [
     {
       v: VERSION, date: '2026-12-30', cur: true, items: [
+        '顶栏左上角图标与标题改为可点击：任意页面点它回到贪吃蛇自己的模式菜单页（不会跳到合集目录）；对局中点击后可在菜单用「继续对局」接着玩',
+        '新增「每日挑战」：按日期生成固定种子，每天一套不同的网格 / 速度 / 地形 / 道具 / 穿墙组合与同一苹果序列，当天可无限次重打，只记录今日最佳分',
+        '回放页升级：终局帧在棋盘上高亮致命格并标出「✕」与方向箭头，状态栏与回放信息写明结束原因；回放页新增「🖼 战报图」按钮，可将当前录像终局生成 PNG 战报'
+      ]
+    },
+    {
+      v: 'V0.2.4', date: '2026-12-30', items: [
         '平滑移动与转向预输入：蛇身在格间连续插值滑动，方向键最多缓存 2 步转向，减少按早了被吞导致的误撞；触屏滑动可在一次按住内连续转向',
         '新道具苹果：护盾（抵挡一次致命撞击，原地停一拍）、沙漏（对手减速 6 拍，单人/闯关时全场节奏放慢 4 秒）、磁铁（6 步内把蛇头两格内的苹果吸近一格）',
         '新地形：随机迷宫（隔 5 格成墙、每段墙随机开门洞）与蛇形走廊（隔 4 格横墙、左右交替缺口）',
@@ -690,9 +708,10 @@ var UI = (function () {
       '<div class="side-col">' +
       '<div class="panel mini-panel"><h2>回放信息</h2><div id="replayHud">' + replayInfoHTML(f, cfg) + '</div></div>' +
       '<div class="panel mini-panel"><h2>录像管理</h2>' +
-      '<div class="row wrap"><button class="btn btn-mini" data-act="replay-export">导出录像 JSON</button>' +
+      '<div class="row wrap"><button class="btn btn-mini" data-act="replay-share">🖼 战报图</button>' +
+      '<button class="btn btn-mini" data-act="replay-export">导出录像 JSON</button>' +
       '<button class="btn btn-mini" data-act="replay-import">导入录像 JSON</button></div>' +
-      '<div class="hint mt">录像仅保留在当前页面会话中，刷新后需重新导出导入。</div></div>' +
+      '<div class="hint mt">录像仅保留在当前页面会话中，刷新后需重新导出导入。终局帧会在棋盘上高亮致命格并标明原因。</div></div>' +
       '</div></div>' +
       '<div class="wrap narrow" style="padding-top:0"><div class="row wrap">' +
       '<button class="btn" data-nav="">← 回到开始菜单</button></div></div>';
@@ -702,8 +721,10 @@ var UI = (function () {
     var side = b.hi - b.lo + 1;
     var chips = ['回放模式', '第 ' + f.tick + ' 拍', '可玩 ' + side + '×' + side, '得分 ' + f.score];
     if (f.level) chips.push('第 ' + f.level + ' 关');
-    return chips.map(function (c) { return '<span class="chip">' + esc(c) + '</span>'; }).join('') +
-      '<span class="chip turn">' + esc(f.phase === 'over' ? '本局结束' : f.phase === 'levelup' ? '过关' : '进行中') + '</span>';
+    var turn = '<span class="chip turn">' + esc(f.phase === 'over' ? '本局结束' : f.phase === 'levelup' ? '过关' : '进行中') + '</span>';
+    if (f.phase === 'over') turn += '<span class="chip turn" style="border-color:rgba(255,120,110,.55);color:#ffb4a8">✕ ' +
+      esc(OVER_NAMES[f.overBy] || '本局结束') + '</span>';
+    return chips.map(function (c) { return '<span class="chip">' + esc(c) + '</span>'; }).join('') + turn;
   }
   function replayInfoHTML(f, cfg) {
     var pl = f.snakes[0];
@@ -712,6 +733,9 @@ var UI = (function () {
       '<div class="irow"><span>方格数量</span><b>' + (cfg.grid || 20) + '×' + (cfg.grid || 20) + '</b></div>' +
       '<div class="irow"><span>地形</span><b>' + (App.TERRAIN_NAMES[cfg.terrain] || '自定义') + '</b></div>' +
       '<div class="irow"><span>当前得分</span><b>' + f.score + '</b></div>' +
+      (f.phase === 'over'
+        ? '<div class="irow"><span>结束原因</span><b style="color:#ffb4a8">' + esc(OVER_NAMES[f.overBy] || '本局结束') + '</b></div>'
+        : '') +
       '<div class="irow"><span>你的长度</span><b>' + (pl ? pl.body.length : 0) + '</b></div>' +
       '<div class="irow"><span>连击倍率</span><b>×' + (pl ? pl.multiplier || 1 : 1) + '</b></div>' +
       '<div class="irow"><span>场上苹果</span><b>' + f.apples.length + '</b></div>' +
@@ -926,18 +950,61 @@ var UI = (function () {
         }
       }
     }
-    if (!snake.alive && snake.crash && snake.crash.x >= 0 && snake.crash.y >= 0 &&
-        snake.crash.x < N && snake.crash.y < N) {
-      var cx = snake.crash.x * cell, cy = snake.crash.y * cell;
-      ctx.save();
-      ctx.strokeStyle = 'rgba(229,83,75,.9)';
-      ctx.lineWidth = Math.max(2, cell * 0.09);
-      ctx.lineCap = 'round';
-      ctx.beginPath();
-      ctx.moveTo(cx + cell * 0.3, cy + cell * 0.3); ctx.lineTo(cx + cell * 0.7, cy + cell * 0.7);
-      ctx.moveTo(cx + cell * 0.7, cy + cell * 0.3); ctx.lineTo(cx + cell * 0.3, cy + cell * 0.7);
-      ctx.stroke();
-      ctx.restore();
+    /* 终局：高亮致命格 + ✕ + 原因小标签；撞墙/出界则在边缘画红条并圈出蛇头 */
+    if (!snake.alive && snake.crash) {
+      var ccx = snake.crash.x, ccy = snake.crash.y;
+      var cpulse = 0.5 + 0.5 * Math.sin(Date.now() / 170);
+      var shortMap = { wall: '撞墙', obstacle: '撞障碍', self: '撞自己', opponent: '撞对方', head: '双蛇对撞' };
+      var clabel = shortMap[snake.crashBy] || '';
+      var ltx, lty;
+      if (ccx >= 0 && ccy >= 0 && ccx < N && ccy < N) {
+        var cpad = Math.max(1, cell * 0.03), crad = Math.max(3, cell * 0.18);
+        ctx.save();
+        ctx.fillStyle = 'rgba(229,83,75,' + (0.18 + 0.18 * cpulse).toFixed(2) + ')';
+        roundRect(ctx, ccx * cell + cpad, ccy * cell + cpad, cell - cpad * 2, cell - cpad * 2, crad);
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(255,120,110,' + (0.78 + 0.22 * cpulse).toFixed(2) + ')';
+        ctx.lineWidth = Math.max(1.5, cell * 0.085);
+        ctx.lineCap = 'round';
+        roundRect(ctx, ccx * cell + cpad, ccy * cell + cpad, cell - cpad * 2, cell - cpad * 2, crad);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.moveTo(ccx * cell + cell * 0.3, ccy * cell + cell * 0.3); ctx.lineTo(ccx * cell + cell * 0.7, ccy * cell + cell * 0.7);
+        ctx.moveTo(ccx * cell + cell * 0.7, ccy * cell + cell * 0.3); ctx.lineTo(ccx * cell + cell * 0.3, ccy * cell + cell * 0.7);
+        ctx.stroke();
+        ctx.restore();
+        ltx = ccx; lty = ccy;
+      } else if (snake.body && snake.body[0]) {
+        var chx = snake.body[0].x, chy = snake.body[0].y;
+        ctx.save();
+        ctx.strokeStyle = 'rgba(255,120,110,' + (0.78 + 0.22 * cpulse).toFixed(2) + ')';
+        ctx.lineCap = 'round';
+        ctx.lineWidth = Math.max(2.5, cell * 0.16);
+        ctx.beginPath();
+        if (ccx < 0) { ctx.moveTo(2, (chy + 0.15) * cell); ctx.lineTo(2, (chy + 0.85) * cell); }
+        else if (ccx >= N) { ctx.moveTo(N * cell - 2, (chy + 0.15) * cell); ctx.lineTo(N * cell - 2, (chy + 0.85) * cell); }
+        else if (ccy < 0) { ctx.moveTo((chx + 0.15) * cell, 2); ctx.lineTo((chx + 0.85) * cell, 2); }
+        else { ctx.moveTo((chx + 0.15) * cell, N * cell - 2); ctx.lineTo((chx + 0.85) * cell, N * cell - 2); }
+        ctx.stroke();
+        ctx.lineWidth = Math.max(1.6, cell * 0.08);
+        ctx.beginPath(); ctx.arc((chx + 0.5) * cell, (chy + 0.5) * cell, cell * 0.56, 0, Math.PI * 2); ctx.stroke();
+        ctx.restore();
+        ltx = chx; lty = chy;
+      }
+      if (clabel && ltx !== undefined) {
+        ctx.save();
+        ctx.font = '700 ' + Math.max(10, Math.round(cell * 0.44)) + 'px system-ui, "Microsoft YaHei", sans-serif';
+        var ctw = ctx.measureText(clabel).width + 12, cth = Math.max(16, cell * 0.62);
+        var cbx = (ltx + 0.5) * cell - ctw / 2, cby = lty * cell - cth - 4;
+        if (cby < 2) cby = (lty + 1) * cell + 4;
+        cbx = Math.max(2, Math.min(N * cell - ctw - 2, cbx));
+        ctx.fillStyle = 'rgba(190,52,46,.92)';
+        roundRect(ctx, cbx, cby, ctw, cth, cth / 2); ctx.fill();
+        ctx.fillStyle = '#fff3f1';
+        ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        ctx.fillText(clabel, cbx + ctw / 2, cby + cth / 2 + 0.5);
+        ctx.restore();
+      }
     }
   }
 
@@ -1257,7 +1324,7 @@ var UI = (function () {
       replayIdx = Math.max(0, (REPLAY.frames.length || 1) - 1);
       var won = (G.cfg.mode === 'ai' && G.winner === 'player') ||
         (G.cfg.mode === 'pvp' && !!G.winner) || (G.cfg.mode === 'challenge' && G.overBy !== 'resign') ||
-        (G.cfg.mode === 'solo' && G.overBy !== 'resign');
+        ((G.cfg.mode === 'solo' || G.cfg.mode === 'daily') && G.overBy !== 'resign');
       if (won) winJingle(); else loseTone();
     }
     if (modalOpen()) return;
@@ -1270,16 +1337,21 @@ var UI = (function () {
       title = G.winner === 'player1' ? '🏆 玩家1 获胜！' : G.winner === 'player2' ? '🏆 玩家2 获胜！' : '🤝 平局';
     } else if (G.cfg.mode === 'challenge') {
       title = '🏁 挑战结束 · 到达第 ' + G.level + ' 关';
+    } else if (G.cfg.mode === 'daily') {
+      title = '📅 今日挑战 · ' + fmt(App.currentScore(G)) + ' 分';
     } else title = '本局结束';
 
     var mid = G.cfg.mode === 'challenge'
       ? stat('第 ' + G.level + ' 关', '到达关卡')
-      : opp ? stat(opp.score, opp.name + ' 得分') : stat('单人', '模式');
+      : G.cfg.mode === 'daily' ? stat(fmt(App.dailyBest()), '今日最佳', 'gold-t')
+        : opp ? stat(opp.score, opp.name + ' 得分') : stat('单人', '模式');
     body = '<div class="stat-grid" style="grid-template-columns:repeat(3,1fr)">' +
       stat(fmt(App.currentScore(G)), G.cfg.mode === 'challenge' ? '累计得分' : '你的得分', 'gold-t') +
       stat(pl ? pl.body.length : 0, '最终长度') + mid + '</div>' +
       '<p class="hint mt">结束原因：' + esc(OVER_NAMES[G.overBy] || G.overBy) +
-      '，成绩已记入本地战绩与最高分榜。</p>' +
+      (G.cfg.mode === 'daily'
+        ? '，成绩已记入「今日最佳」；今日挑战可重复开打（同一张图、同一苹果序列）。</p>'
+        : '，成绩已记入本地战绩与最高分榜。</p>') +
       (unlocked.length ? '<p class="hint">🏅 新解锁成就：' +
         unlocked.map(function (a) { return esc(a.name); }).join('、') + '</p>' : '');
 
@@ -1307,8 +1379,24 @@ var UI = (function () {
     var d = new Date();
     return d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2);
   }
-  function buildShareCard(G) {
-    if (!G) return null;
+  function liveShareSrc() {
+    var G = Engine.state();
+    if (!G || G.phase !== 'over') return null;
+    return { cfg: G.cfg, snap: Engine.snapshot(), score: App.currentScore(G), overBy: G.overBy, level: G.level, tick: G.tick };
+  }
+  function replayShareSrc() {
+    if (!REPLAY || !REPLAY.frames || !REPLAY.frames.length) return null;
+    var cfg = Engine.normalizeCfg(REPLAY.cfg);
+    var f = REPLAY.frames[REPLAY.frames.length - 1];
+    return {
+      cfg: cfg, snap: f, score: typeof f.score === 'number' ? f.score : 0,
+      overBy: f.overBy || null, level: f.level || 1, tick: f.tick || 0
+    };
+  }
+  function buildShareCard(src) {
+    if (!src || !src.cfg || !src.snap) return null;
+    var cfg = src.cfg, snap = src.snap, score = src.score || 0, overBy = src.overBy || null;
+    var level = src.level || 1, tick = src.tick || 0;
     var cv = document.createElement('canvas');
     cv.width = 720; cv.height = 1000;
     var ctx = cv.getContext && cv.getContext('2d');
@@ -1321,10 +1409,10 @@ var UI = (function () {
     var dim = cssVar('--dim') || '#8b96a5';
     var bg0 = cssVar('--board-a') || '#121e1c';
     var bg1 = cssVar('--bg') || '#0e1116';
-    var light = (G.cfg.playerColor && G.cfg.playerColor.light) || '#78e396';
-    var pl = Engine.snakeById('player');
-    var opp = Engine.snakeById('ai') || Engine.snakeById('player2');
-    var score = App.currentScore(G);
+    var light = (cfg.playerColor && cfg.playerColor.light) || '#78e396';
+    var pl = (snap.snakes && snap.snakes[0]) || null;
+    var opp = null;
+    (snap.snakes || []).forEach(function (s) { if (s.id === 'ai' || s.id === 'player2') opp = s; });
 
     /* 背景 + 三处柔光光晕 */
     var bg = ctx.createLinearGradient(0, 0, W, 1000);
@@ -1358,7 +1446,7 @@ var UI = (function () {
     ctx.fillText(todayStr() + ' · ' + VERSION + ' · 小严23', lx + ls + 18, ly + 56);
 
     /* 模式胶囊 + 参数行 */
-    var modeTxt = App.modeName(G.cfg.mode);
+    var modeTxt = App.modeName(cfg.mode);
     ctx.font = '700 19px system-ui, "Microsoft YaHei", sans-serif';
     var pw = ctx.measureText(modeTxt).width + 34;
     ctx.save();
@@ -1370,19 +1458,19 @@ var UI = (function () {
     ctx.fillStyle = goldHi;
     ctx.fillText(modeTxt, 65, 158);
 
-    var params = [G.cfg.grid + '×' + G.cfg.grid + ' 方格', '速度 ' + (SPEED_NAMES[G.cfg.speed] || '中')];
-    if (G.cfg.difficulty && G.cfg.mode === 'ai') params.push('AI ' + (DIFF_NAMES[G.cfg.difficulty] || '普通'));
-    params.push('地形 ' + (App.TERRAIN_NAMES[G.cfg.terrain] || '自定义'));
-    params.push('道具' + (G.cfg.items ? '开' : '关'));
-    if (G.cfg.wrapWall) params.push('穿墙');
-    if (G.cfg.combo) params.push('连击');
+    var params = [cfg.grid + '×' + cfg.grid + ' 方格', '速度 ' + (SPEED_NAMES[cfg.speed] || '中')];
+    if (cfg.difficulty && cfg.mode === 'ai') params.push('AI ' + (DIFF_NAMES[cfg.difficulty] || '普通'));
+    params.push('地形 ' + (App.TERRAIN_NAMES[cfg.terrain] || '自定义'));
+    params.push('道具' + (cfg.items ? '开' : '关'));
+    if (cfg.wrapWall) params.push('穿墙');
+    if (cfg.combo) params.push('连击');
     ctx.fillStyle = dim; ctx.font = '17px system-ui, "Microsoft YaHei", sans-serif';
     ctx.fillText(params.join(' · '), 48, 200);
 
     /* 得分主区 */
     ctx.font = '17px system-ui, "Microsoft YaHei", sans-serif';
     ctx.fillStyle = dim;
-    ctx.fillText(G.cfg.mode === 'challenge' ? '累计得分' : '本局得分', 48, 244);
+    ctx.fillText(cfg.mode === 'challenge' ? '累计得分' : '本局得分', 48, 244);
     var sgrad = ctx.createLinearGradient(48, 270, 48, 348);
     sgrad.addColorStop(0, goldHi); sgrad.addColorStop(1, gold);
     ctx.fillStyle = sgrad;
@@ -1393,26 +1481,25 @@ var UI = (function () {
     ctx.textAlign = 'right';
     ctx.fillStyle = dim; ctx.font = '17px system-ui, "Microsoft YaHei", sans-serif';
     var rlabel, rval;
-    if (G.cfg.mode === 'challenge') { rlabel = '到达关卡'; rval = '第 ' + G.level + ' 关'; }
+    if (cfg.mode === 'challenge') { rlabel = '到达关卡'; rval = '第 ' + level + ' 关'; }
     else if (opp) { rlabel = opp.name + ' 得分'; rval = opp.score + ' 分'; }
-    else { rlabel = '结束原因'; rval = OVER_NAMES[G.overBy] || '本局结束'; }
+    else { rlabel = '结束原因'; rval = OVER_NAMES[overBy] || '本局结束'; }
     ctx.fillText(rlabel, 672, 296);
     ctx.fillStyle = text; ctx.font = '700 30px system-ui, "Microsoft YaHei", sans-serif';
     ctx.fillText(rval, 672, 336);
     ctx.fillStyle = dim; ctx.font = '16px system-ui, "Microsoft YaHei", sans-serif';
     var third;
     if (rlabel === '结束原因') {
-      var pc = App.resolveColors ? App.resolveColors().playerColor : null;
-      third = '蛇色 · ' + ((pc && pc.name) || '自定义');
-    } else third = '结束原因：' + (OVER_NAMES[G.overBy] || G.overBy);
+      third = '蛇色 · ' + ((cfg.playerColor && cfg.playerColor.name) || '自定义');
+    } else third = '结束原因：' + (OVER_NAMES[overBy] || overBy || '本局结束');
     ctx.fillText(third, 672, 372);
 
     /* 四格数据卡 */
     var stats = [
-      [String(pl ? pl.body.length : 0), '最终长度'],
-      [String(pl ? pl.apples : 0), '吃到苹果'],
+      [String(pl && pl.body ? pl.body.length : 0), '最终长度'],
+      [String(pl ? pl.apples || 0 : 0), '吃到苹果'],
       ['×' + (pl ? pl.multiplier || 1 : 1), '最高连击'],
-      [G.cfg.mode === 'challenge' ? String(G.level) : String(G.tick), G.cfg.mode === 'challenge' ? '到达关卡' : '移动步数']
+      [cfg.mode === 'challenge' ? String(level) : String(tick), cfg.mode === 'challenge' ? '到达关卡' : '移动步数']
     ];
     var gap = 14, cw = (W - 96 - gap * 3) / 4, cy = 398, chh = 92;
     stats.forEach(function (st, i) {
@@ -1430,8 +1517,7 @@ var UI = (function () {
     });
 
     /* 棋盘缩略图 */
-    var snap = Engine.snapshot();
-    var N = G.cfg.grid;
+    var N = cfg.grid;
     var bsz = 420, bx = (W - bsz) / 2, by = 516;
     ctx.save();
     roundRect(ctx, bx, by, bsz, bsz, 20); ctx.clip();
@@ -1466,11 +1552,11 @@ var UI = (function () {
     ctx.fillText('小严23 · 贪吃蛇 ' + VERSION + ' · https://xiaoyan23.github.io/snake/', W / 2, 976);
     return cv;
   }
-  function shareCardModal() {
-    var G = Engine.state();
-    if (!G || G.phase !== 'over') return;
+  function shareCardModal(src) {
+    if (!src || !src.cfg) src = liveShareSrc();
+    if (!src) return;
     var cv = null;
-    try { cv = buildShareCard(G); } catch (e) { cv = null; }
+    try { cv = buildShareCard(src); } catch (e) { cv = null; }
     if (!cv) { toast('当前环境不支持生成战报图'); return; }
     try { shareDataUrl = cv.toDataURL('image/png'); } catch (e) { shareDataUrl = null; }
     if (!shareDataUrl) { toast('战报图生成失败，请重试'); return; }
@@ -1530,6 +1616,13 @@ var UI = (function () {
     if (currentView() !== 'game') nav('game');
     else render();
   }
+  function startDaily() {
+    stopLoop();
+    if (modalOpen()) closeModal();
+    Engine.newGame(App.dailyConfig());
+    if (currentView() !== 'game') nav('game');
+    else render();
+  }
   function restartGame() {
     var G = Engine.state();
     stopLoop();
@@ -1542,7 +1635,7 @@ var UI = (function () {
   /* ---------------- 交互分发 ---------------- */
   function handleClick(e) {
     var navEl = e.target.closest('[data-nav]');
-    if (navEl) { nav(navEl.getAttribute('data-nav')); return; }
+    if (navEl) { if (navEl.tagName === 'A') e.preventDefault(); nav(navEl.getAttribute('data-nav')); return; }
 
     var modeEl = e.target.closest('[data-mode]');
     if (modeEl) {
@@ -1629,6 +1722,7 @@ var UI = (function () {
     if (!actEl) return;
     switch (actEl.getAttribute('data-act')) {
       case 'start-game': startGame(); break;
+      case 'start-daily': startDaily(); break;
       case 'go-challenge':
       case 'start-challenge':
         App.S.mode = 'challenge'; App.saveSet();
@@ -1671,6 +1765,12 @@ var UI = (function () {
           if (!dup) arr.push({ x: rx, y: ry });
         }
         App.S.customObstacles = arr; App.saveSet(); render(); toast('已随机生成 10 格石块');
+        break;
+      }
+      case 'replay-share': {
+        var rsrc = replayShareSrc();
+        if (!rsrc) { toast('暂无可生成战报的录像'); break; }
+        shareCardModal(rsrc);
         break;
       }
       case 'replay-export': {
