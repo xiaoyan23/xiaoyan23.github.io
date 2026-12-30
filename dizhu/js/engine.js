@@ -54,12 +54,12 @@ var Engine = (function () {
   /* ---------------- 对局复盘记录（逐手快照，供结算后回放） ---------------- */
   function replaySnap(g) {
     return clone({
-      v: g.v, ts: g.ts, mode: g.mode, endgame: g.endgame || null, count: g.count, names: g.names,
+      v: g.v, ts: g.ts, mode: g.mode, endgame: g.endgame || null, count: g.count, fourMode: g.fourMode, startTeam: g.startTeam, startSeat: g.startSeat, names: g.names,
       aiLevel: g.aiLevel, rule: g.rule, tingType: g.tingType, twoRule: g.twoRule, ting: g.ting, opts: g.opts,
       hands: g.hands, bottom: g.bottom, bottomCount: g.bottomCount,
       phase: g.phase, bid: g.bid, landlord: g.landlord, turn: g.turn, last: g.last, passes: g.passes,
-      shown: g.shown, mult: g.mult, base: g.base, landPlays: g.landPlays, farmPlays: g.farmPlays,
-      log: g.log.slice(), winner: g.winner, winSide: g.winSide,
+      shown: g.shown, mult: g.mult, base: g.base, landPlays: g.landPlays, farmPlays: g.farmPlays, teamPlays: g.teamPlays || [0, 0],
+      log: g.log.slice(), winner: g.winner, winSide: g.winSide, winTeam: g.winTeam,
       spring: !!g.spring, antiSpring: !!g.antiSpring, delta: g.delta, deltas: g.deltas || []
     });
   }
@@ -89,15 +89,35 @@ var Engine = (function () {
   function rulesLabel(g) {
     var s = (g.rule === 'ting' ? '听用模式 · ' + (TING_NAME[g.tingType] || '') : '标准模式');
     if (g.count === 2) s += ' · ' + (g.twoRule === 'no34' ? '二人去 3 和 4' : '二人简化版');
-    if (g.count === 4) s += ' · 四人 1 打 3';
+    if (g.count === 4) s += ' · 四人 ' + ((g.fourMode === '2v2') ? '2 打 2' : '1 打 3');
     return s;
+  }
+  function teamOf(g, seat) {
+    if (!g) return 0;
+    if (g.count === 4 && g.fourMode === '2v2') return seat % 2;   /* 对家一队：0&2 vs 1&3 */
+    if (g.count >= 3 && g.landlord >= 0) return seat === g.landlord ? 0 : 1;
+    return seat === 0 ? 0 : 1;
+  }
+  function sameTeam(g, a, b) {
+    if (!g || a < 0 || b < 0) return false;
+    if (g.count === 4 && g.fourMode === '2v2') return (a % 2) === (b % 2);
+    if (g.count >= 3 && g.landlord >= 0) return a !== g.landlord && b !== g.landlord;
+    return false;
+  }
+  function teamNames(g, team) {
+    var a = team === 0 ? 0 : 1, b = a + 2;
+    return (g.names[a] || ('玩家' + (a + 1))) + ' & ' + (g.names[b] || ('玩家' + (b + 1)));
   }
   function tingDesc(g) {
     if (g.rule !== 'ting') return '';
-    if (g.tingType === 'rank') return '点数 ' + rankName(g.ting.rank) + ' 为听用牌（4 张都是万能牌，可代替除大小王外任意牌）';
+    var wildN = g.count === 4 ? 8 : 4;
+    if (g.tingType === 'rank') return '点数 ' + rankName(g.ting.rank) + ' 为听用牌（' + wildN + ' 张都是万能牌，可代替除大小王外任意牌）';
     if (g.tingType === 'single') return '翻出 ' + cardLabel(g.ting.card) + ' 作为听用牌（放回牌堆正常发牌，拿到它的人可当万能牌用）';
-    if (g.tingType === 'public') return '额外 1 张听用牌（牌面 ' + cardLabel(g.ting.card) + '）混在牌堆里，底牌 4 张';
-    if (g.tingType === 'super') return '额外 1 张超级万能牌（牌面 ' + cardLabel(g.ting.card) + '）混在牌堆里，底牌 4 张；可当万能牌，也能与大王或小王组成王炸';
+    if (g.tingType === 'public') return '额外 1 张听用牌（牌面 ' + cardLabel(g.ting.card) + '）混在牌堆里，底牌 ' + (g.bottomCount || (g.count === 4 ? 9 : 4)) + ' 张';
+    if (g.tingType === 'super') {
+      if (g.count === 4) return '额外 1 张超级万能牌（牌面 ' + cardLabel(g.ting.card) + '）混在牌堆里，底牌 ' + (g.bottomCount || 9) + ' 张；可当万能牌，也固定当作大王，与大小王组成双王 / 三王 / 天王炸';
+      return '额外 1 张超级万能牌（牌面 ' + cardLabel(g.ting.card) + '）混在牌堆里，底牌 ' + (g.bottomCount || 4) + ' 张；可当万能牌，也能与大王或小王组成王炸';
+    }
     return '';
   }
 
@@ -272,11 +292,27 @@ var Engine = (function () {
     /* 只剩一张万能牌单出：只能按它自己的牌面算 */
     if (n === 1) return [{ type: 'single', main: cards[0].r, len: 1, tier: 0 }];
 
-    /* 超级万能牌：可当大王 / 小王用，与单张王或双王组成王炸 */
+    /* 超级万能牌：可当王；四人模式下固定当作大王，与真王组成双王 / 三王 / 天王炸 */
     if (g && g.tingType === 'super') {
-      var supCnt = 0;
-      for (i = 0; i < n; i++) if (cards[i].ting && cards[i].sup) supCnt++;
-      if (supCnt === 1) {
+      var supCnt = 0, j16 = 0, j17 = 0, otherN = 0;
+      for (i = 0; i < n; i++) {
+        if (cards[i].ting && cards[i].sup) supCnt++;
+        else if (cards[i].r === 16) j16++;
+        else if (cards[i].r === 17) j17++;
+        else otherN++;
+      }
+      if (g.count === 4 && supCnt === 1 && otherN === 0) {
+        var jb = j17 + supCnt, jt = j16 + jb;
+        if (n === 2 && jt === 2) {
+          var sub2f = (j16 >= 1 && jb >= 1) ? 2 : 3;   /* 超级牌固定当大王：配小王=大小王炸(2)，配大王=双大王炸(3) */
+          push({ type: 'bomb', main: sub2f, len: 2, tier: 2, joker: 2 });
+        }
+        if (n === 3 && jt === 3) {
+          var sub3f = j16 >= 2 ? 1 : (j16 === 1 ? 2 : 3);   /* 两小一大(1) < 一小两大(2) < 三大王(3) */
+          push({ type: 'bomb', main: sub3f, len: 3, tier: 2, joker: 3 });
+        }
+        if (n === 4 && jt === 4) push({ type: 'rocket', main: 17, len: 4, tier: 3, tian: true });
+      } else if (g.count !== 4 && supCnt === 1) {
         if (normals.length === 1 && (normals[0] === 16 || normals[0] === 17)) push({ type: 'rocket', main: 17, len: 2, tier: 3 });
         if (normals.length === 2 && normals[0] === 16 && normals[1] === 17) push({ type: 'rocket', main: 17, len: 3, tier: 3 });
       }
@@ -295,8 +331,9 @@ var Engine = (function () {
       for (var j = 0; j < its.length; j++) {
         var it = its[j];
         if (it.type === 'bomb') {
-          if (wilds === 4 && normals.length === 0) it = { type: 'bomb', main: it.main, len: 4, tier: 4 };
-          else it = { type: 'bomb', main: it.main, len: 4, tier: 1 };
+          var blen = it.len || 4;
+          if (wilds === blen && normals.length === 0) it = { type: 'bomb', main: it.main, len: blen, tier: 4 };
+          else it = { type: 'bomb', main: it.main, len: blen, tier: 1 };
         }
         push(it);
       }
@@ -311,7 +348,7 @@ var Engine = (function () {
     if (a.tier > 0) {
       if (b.tier === 0) return true;
       if (a.tier !== b.tier) return a.tier > b.tier;
-      if (a.tier === 2) return bombPower(a) > bombPower(b);
+      if (a.tier === 2 || a.tier === 4) return bombPower(a) > bombPower(b);
       return a.main > b.main;
     }
     if (b.tier > 0) return false;
@@ -333,7 +370,7 @@ var Engine = (function () {
     if (!it) return '';
     if (it.type === 'bomb') {
       if (it.joker === 2) return ['', '双小王炸', '大小王炸', '双大王炸'][it.main] || '双王炸';
-      if (it.joker === 3) return it.main === 2 ? '三王炸（一小两大）' : '三王炸（两小一大）';
+      if (it.joker === 3) return it.main === 3 ? '三王炸（三大王）' : (it.main === 2 ? '三王炸（一小两大）' : '三王炸（两小一大）');
       if (it.tier === 4) return '纯癞子炸弹';
       if (it.tier === 1) return '软炸弹 ' + rankName(it.main);
       if (it.len > 4) return it.len + '张炸弹 ' + rankName(it.main);
@@ -354,7 +391,9 @@ var Engine = (function () {
     opts = opts || {};
     var count = opts.count === 4 ? 4 : (opts.count === 2 ? 2 : 3);
     var four = count === 4;
-    var rule = opts.rule === 'ting' && !four ? 'ting' : 'standard';   /* 四人听用/万能牌后续开放，先固定标准 */
+    var fourMode = four ? (opts.fourMode === '2v2' ? '2v2' : '1v3') : '';
+    var is22 = fourMode === '2v2';
+    var rule = (opts.rule === 'ting' && !is22) ? 'ting' : 'standard';   /* 2 打 2 目前先固定标准模式 */
     var tingType = rule === 'ting' ? (['rank', 'single', 'public', 'super'].indexOf(opts.tingType) >= 0 ? opts.tingType : 'rank') : 'none';
     var twoRule = (count === 2 && opts.twoRule === 'no34') ? 'no34' : 'simple';
     var mode = opts.mode === 'hotseat' ? 'hotseat' : (opts.mode === 'online' ? 'online' : 'ai');
@@ -426,9 +465,10 @@ var Engine = (function () {
       var t = deck[i]; deck[i] = deck[j]; deck[j] = t;
     }
 
-    var handSize = four ? 25 : 17;
+    var handSize = is22 ? 27 : (four ? 25 : 17);
     var bottomCount = (tingType === 'public' || tingType === 'super') ? 4 : 3;
-    if (four) bottomCount = 8 + ((tingType === 'public' || tingType === 'super') ? 1 : 0);
+    if (is22) bottomCount = 0;
+    else if (four) bottomCount = 8 + ((tingType === 'public' || tingType === 'super') ? 1 : 0);
     /* 公共听用牌 / 超级万能牌：保证这张多出来的牌一定发到手上或底牌里（二人局会作废一部分牌，不能把它作废掉） */
     if (tingType === 'public' || tingType === 'super') {
       var dealt = count * handSize + bottomCount;
@@ -441,26 +481,33 @@ var Engine = (function () {
     }
     var hands = [], idx = 0;
     for (i = 0; i < count; i++) { hands.push(sortCards(deck.slice(idx, idx + handSize))); idx += handSize; }
-    var bottom = sortCards(deck.slice(idx, idx + bottomCount));
-    var startSeat = Math.floor(Math.random() * count);
+    var bottom = is22 ? [] : sortCards(deck.slice(idx, idx + bottomCount));
+    var startTeam = -1, startSeat = Math.floor(Math.random() * count);
+    if (is22) {
+      /* 2 打 2：随机一队先手，再从该队随机一人首出（对家一队：0&2 / 1&3） */
+      startTeam = Math.random() < 0.5 ? 0 : 1;
+      startSeat = startTeam + 2 * Math.floor(Math.random() * 2);
+    }
     var blankShown = [];
     for (i = 0; i < count; i++) blankShown.push(null);
 
     G = {
-      v: 1, ts: Date.now(), mode: mode, count: count, names: names, aiLevel: opts.aiLevel || 'normal',
+      v: 1, ts: Date.now(), mode: mode, count: count, fourMode: fourMode, startTeam: startTeam, startSeat: startSeat, names: names, aiLevel: opts.aiLevel || 'normal',
       rule: rule, tingType: tingType, twoRule: twoRule, ting: ting, opts: ruleOpts,
       hands: hands, bottom: bottom, bottomCount: bottomCount,
-      phase: 'bid',
-      bid: four
-        ? { phase: 'score', turn: startSeat, start: startSeat, highest: 0, highestSeat: -1, acted: 0 }
-        : { phase: 'call', turn: startSeat, caller: -1, lastBidder: -1, robs: 0, passes: 0 },
+      phase: is22 ? 'play' : 'bid',
+      bid: is22
+        ? { phase: 'done', turn: startSeat, start: startSeat, highest: 0, highestSeat: -1, acted: 0, caller: -1, lastBidder: -1, robs: 0, passes: 0 }
+        : (four
+          ? { phase: 'score', turn: startSeat, start: startSeat, highest: 0, highestSeat: -1, acted: 0 }
+          : { phase: 'call', turn: startSeat, caller: -1, lastBidder: -1, robs: 0, passes: 0 }),
       landlord: -1, turn: startSeat,
       last: null, passes: 0,
       shown: blankShown,
       mult: 1, base: 1,
-      landPlays: 0, farmPlays: 0,
+      landPlays: 0, farmPlays: 0, teamPlays: [0, 0],
       log: [],
-      winner: -1, winSide: '', spring: false, antiSpring: false, delta: 0, deltas: [],
+      winner: -1, winSide: '', winTeam: -1, spring: false, antiSpring: false, delta: 0, deltas: [],
       hs: mode === 'hotseat' ? { stage: 'handoff', seat: startSeat } : null
     };
     addLog(G, '开始发牌：' + count + ' 人局 · ' + rulesLabel(G));
@@ -681,6 +728,8 @@ var Engine = (function () {
       addLog(g, nm + ' 出 ' + playDesc(it));
     }
     if (seat === g.landlord) g.landPlays++; else g.farmPlays++;
+    if (!g.teamPlays) g.teamPlays = [0, 0];
+    g.teamPlays[seat % 2]++;
     if (!g.hands[seat].length) {
       settle(g, seat);
       pushReplay(g, {
@@ -719,13 +768,34 @@ var Engine = (function () {
   }
 
   function settle(g, seat) {
+    var i;
+    if (g.count === 4 && g.fourMode === '2v2') {
+      /* 2 打 2：对家一队，任意一人先出完其队伍获胜；赢队各 +stake，输队各 -stake；输队一张没出算春天 ×2 */
+      var wt = seat % 2, lt = 1 - wt;
+      g.winner = seat;
+      g.winSide = 'team';
+      g.winTeam = wt;
+      if (!g.teamPlays) g.teamPlays = [0, 0];
+      g.spring = g.teamPlays[lt] === 0;
+      if (g.spring) g.mult *= 2;
+      var stake2 = g.base * g.mult, d2 = [];
+      for (i = 0; i < g.count; i++) d2.push(i % 2 === wt ? stake2 : -stake2);
+      g.deltas = d2;
+      g.delta = d2[0];
+      g.antiSpring = false;
+      g.phase = 'over';
+      g.hs = null;
+      addLog(g, teamNames(g, wt) + ' 队（' + g.names[seat] + ' 先出完）获胜！');
+      if (g.spring) addLog(g, '春天：对方一张没出，倍数 ×2');
+      return;
+    }
     var ll = seat === g.landlord;
     g.winner = seat;
     g.winSide = ll ? 'landlord' : 'farmer';
     if (ll && g.farmPlays === 0) { g.spring = true; g.mult *= 2; }
     if (!ll && g.landPlays <= 1) { g.antiSpring = true; g.mult *= 2; }
     var stake = g.base * g.mult;
-    var deltas = [], i;
+    var deltas = [];
     for (i = 0; i < g.count; i++) deltas.push(0);
     if (g.count === 2) {
       var winSeat0 = (g.landlord === 0) === ll;
@@ -764,6 +834,7 @@ var Engine = (function () {
   return {
     SUIT: SUIT, TYPE_NAME: TYPE_NAME, TING_NAME: TING_NAME,
     rankName: rankName, cardLabel: cardLabel, playDesc: playDesc, rulesLabel: rulesLabel, tingDesc: tingDesc,
+    teamOf: teamOf, sameTeam: sameTeam, teamNames: teamNames,
     newGame: newGame, state: state, snapshot: snapshot, restore: restore, clear: clear,
     resetReplay: resetReplay,
     nextSeat: nextSeat, legalBids: legalBids, bid: bid, hotseatReady: hotseatReady,
