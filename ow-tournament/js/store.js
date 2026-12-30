@@ -20,6 +20,7 @@ var Store = (function () {
   }
 
   function load() {
+    viewer = false;
     var raw = null;
     try { raw = window.localStorage.getItem(KEY); } catch (e) { raw = null; }
     if (raw) {
@@ -92,6 +93,7 @@ var Store = (function () {
   function get(id) { return db && db.tournaments[id] ? db.tournaments[id] : null; }
 
   function create(name, teams) {
+    if (viewer) return null;
     var t = {
       id: UT.uid('t'),
       name: name || '未命名赛事',
@@ -109,12 +111,13 @@ var Store = (function () {
   }
 
   function touch(t) {
+    if (viewer) return;
     t.updatedAt = Date.now();
     save();
   }
 
   function remove(id) {
-    if (!db.tournaments[id]) return;
+    if (viewer || !db.tournaments[id]) return;
     delete db.tournaments[id];
     db.order = db.order.filter(function (x) { return x !== id; });
     save();
@@ -166,6 +169,7 @@ var Store = (function () {
   }
 
   function importText(text) {
+    if (viewer) throw new Error('只读共享模式不能导入数据');
     var o;
     try {
       o = JSON.parse(text);
