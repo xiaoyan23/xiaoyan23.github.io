@@ -1193,15 +1193,15 @@ var UI = (function () {
   function shareBanner() {
     if (typeof Store.isViewer === 'function' && Store.isViewer()) {
       try { document.body.classList.add('viewer'); } catch (e) {}
-      var sh = (typeof Share !== 'undefined' && Share.info) ? Share.info() : {};
+      var sh = (typeof LiveShare !== 'undefined' && LiveShare.info) ? LiveShare.info() : {};
       return '<div class="sharebar viewer">🔒 只读共享' + (sh.code ? ' · 共享码 ' + esc(sh.code) : '') +
         ' · 正在实时同步赛事进度，仅可查看与导出图片，无法修改数据</div>';
     }
-    if (typeof Share !== 'undefined' && Share.active && Share.active()) {
-      var s = Share.info();
+    if (typeof LiveShare !== 'undefined' && LiveShare.active && LiveShare.active()) {
+      var s = LiveShare.info();
       return '<div class="sharebar host">📡 正在共享本赛事 · 共享码 <b>' + esc(s.code) + '</b>' +
         ' · <span id="shareStatusTxt">连接中…</span>' +
-        ' <button class="btn-mini" data-act="share-stop">停止共享</button></div>';
+        ' <button class="btn-mini" data-act="live-share-stop">停止共享</button></div>';
     }
     return '';
   }
@@ -2581,7 +2581,7 @@ var UI = (function () {
       (pzSumT > 0 ? '<span class="badge ok" title="各阶段奖金池合计（只读）">💰 总奖金池 ' + fmtMoney(pzSumT) + '</span>' : '') +
       (tourMoreAvail(t) ? '<button class="btn ghost" data-act="tour-more" title="更多：战报 / 冠军之路（只读）">⋯ 更多</button>' : '') +
       '<button class="btn ghost" data-act="tour-theme" title="本赛事独立配色">🎨 配色</button>' +
-      '<button class="btn ghost" data-act="share-open" title="只读共享本赛事（局域网 / 跨网络）">📡 共享</button>' +
+      '<button class="btn ghost" data-act="live-share-open" title="只读共享本赛事（局域网 / 跨网络）">📡 共享</button>' +
       '<button class="btn ghost" data-act="app-settings" title="全局设置">⚙ 设置</button>' +
       '<button class="btn" data-act="export-t" data-id="' + t.id + '">导出本赛事</button>' +
       '<button class="btn ghost danger" data-act="del-t" data-id="' + t.id + '">删除赛事</button>' +
@@ -2641,7 +2641,7 @@ var UI = (function () {
       ' · ' + fmtLabel(st) + ' ' + statusBadge(st.status) + '</div></div></div>' +
       '<div class="topbar-acts">' +
       (repDone(st).length ? '<button class="btn ghost" data-act="stage-more" title="更多：本阶段战报（只读）">⋯ 更多</button>' : '') +
-      '<button class="btn ghost" data-act="share-open" title="只读共享本赛事（局域网 / 跨网络）">📡 共享</button>' +
+      '<button class="btn ghost" data-act="live-share-open" title="只读共享本赛事（局域网 / 跨网络）">📡 共享</button>' +
       '<button class="btn ghost" data-act="app-settings" title="全局设置">⚙ 设置</button>' +
       (snapStack.length && snapStack[snapStack.length - 1].tid === t.id && snapStack[snapStack.length - 1].sid === st.id
         ? '<button class="btn ghost" data-act="undo-score" title="回滚本阶段上一笔录分（整阶段赛程恢复）；可撤销最近10笔，连点连撤，栈空即隐藏（还可撤 ' + snapStack.length + ' 笔）">↩ 撤销上一笔</button>' : '') +
@@ -8484,17 +8484,17 @@ var UI = (function () {
         case 'app-settings':
           openModal('设置', settingsBody(), null, '完成');
           break;
-        case 'share-open':
-          openShareModal();
+        case 'live-share-open':
+          openLiveShareModal();
           break;
-        case 'share-start':
-          startShare(($('shareMode') && $('shareMode').value) || 'lan');
+        case 'live-share-start':
+          startLiveShare(($('shareMode') && $('shareMode').value) || 'lan');
           break;
-        case 'share-copy':
-          copyText(Share.viewerUrl(Share.info().mode, Share.info().code), '只读共享链接');
+        case 'live-share-copy':
+          copyText(LiveShare.viewerUrl(LiveShare.info().mode, LiveShare.info().code), '只读共享链接');
           break;
-        case 'share-stop':
-          stopShare();
+        case 'live-share-stop':
+          stopLiveShare();
           break;
         case 'tour-theme':
           if (CT) openModal('本赛事配色', tourThemeBody(CT), null, '完成');
@@ -10580,9 +10580,9 @@ var UI = (function () {
     return '正在启动…';
   }
   function shareModalHTML() {
-    var active = Share.active();
-    var info = Share.info();
-    var url = active ? Share.viewerUrl(info.mode, info.code) : '';
+    var active = LiveShare.active();
+    var info = LiveShare.info();
+    var url = active ? LiveShare.viewerUrl(info.mode, info.code) : '';
     return '<p class="hint">观众只能查看赛程、积分榜、对阵图与导出图片，<b>无法录分或修改任何设置</b>。' +
       '共享码即访问凭证，停止共享后链接失效。房主需保持本页打开，赛事变化会实时同步给观众。</p>' +
       (active ? '<div class="share-result">' +
@@ -10590,8 +10590,8 @@ var UI = (function () {
         '<div class="hint" id="shareResultMsg">' + esc(shareMsg(shareStatus)) + '</div>' +
         '<input class="inp" id="shareUrlIn" readonly value="' + esc(url) + '" style="width:100%;margin-top:8px">' +
         '<div class="row wrap" style="margin-top:10px">' +
-        '<button class="btn primary" data-act="share-copy">复制只读链接</button>' +
-        '<button class="btn ghost danger" data-act="share-stop">停止共享</button></div></div>'
+        '<button class="btn primary" data-act="live-share-copy">复制只读链接</button>' +
+        '<button class="btn ghost danger" data-act="live-share-stop">停止共享</button></div></div>'
         : '<div class="frow"><span class="flabel">共享方式</span><div class="fvalue">' +
         '<select class="sel" id="shareMode">' +
         '<option value="lan">仅局域网（本机服务，不出公网）</option>' +
@@ -10599,17 +10599,17 @@ var UI = (function () {
         '</select></div></div>' +
         '<p class="hint">局域网：先双击项目内「启动局域网共享.bat」，观众与房主连同一 Wi-Fi；' +
         '跨网络：沿用斗地主同款公共加密中转，链接含共享码，拿到即可观看。</p>' +
-        '<div class="row wrap" style="margin-top:14px"><button class="btn primary" data-act="share-start">生成共享码并开始</button></div>');
+        '<div class="row wrap" style="margin-top:14px"><button class="btn primary" data-act="live-share-start">生成共享码并开始</button></div>');
   }
-  function openShareModal() {
+  function openLiveShareModal() {
     if (!CT) return;
     openModal('📡 共享赛事 · ' + esc(CT.name), shareModalHTML(), null, '完成');
   }
-  function startShare(mode) {
-    if (!CT || Share.active()) return;
-    var code = Share.genCode();
+  function startLiveShare(mode) {
+    if (!CT || LiveShare.active()) return;
+    var code = LiveShare.genCode();
     shareStatus = 'starting';
-    Share.hostStart(mode, code, CT.id, function () { return Store.raw(); }, function (s) {
+    LiveShare.hostStart(mode, code, CT.id, function () { return Store.raw(); }, function (s) {
       shareStatus = s;
       var el = document.getElementById('shareStatusTxt');
       if (el) el.textContent = shareMsg(s);
@@ -10622,8 +10622,8 @@ var UI = (function () {
       toast('共享开启失败：' + ((err && err.message) || err), false);
     });
   }
-  function stopShare() {
-    Share.hostStop().then(function () { render(); toast('已停止共享'); });
+  function stopLiveShare() {
+    LiveShare.hostStop().then(function () { render(); toast('已停止共享'); });
   }
 
   /* ================= 初始化 ================= */
