@@ -711,12 +711,12 @@ table.stand.career td.l { text-align: left; }
 .brbox { position: absolute; left: 0; top: 26px; z-index: 1; }
 .brhead {
   position: absolute; top: -24px; left: 0;
-  width: 196px; text-align: center;
+  width: var(--br-w, 196px); text-align: center;
   font-size: 12px; color: var(--dim); white-space: nowrap; font-weight: 600;
   letter-spacing: .5px;
 }
 .mtch {
-  position: absolute; width: 196px; height: 56px;
+  position: absolute; width: var(--br-w, 196px); height: var(--br-h, 56px);
   background: linear-gradient(180deg, var(--mtch-a), var(--mtch-b));
   border: 1px solid var(--line2);
   border-radius: 8px; padding: 3px 0;
@@ -975,7 +975,9 @@ body.viewer [data-act="stage-add"], body.viewer [data-act="app-settings"],
 body.viewer [data-act="tour-theme"], body.viewer [data-act="live-share-open"],
 body.viewer [data-act="live-share-stop"], body.viewer [data-act="stage-reset"],
 body.viewer [data-act="undo-score"], body.viewer [data-act="st-start"],
-body.viewer [data-act="sample"], body.viewer [data-act="score"] { display: none !important; }
+body.viewer [data-act="sample"], body.viewer [data-act="score"],
+body.viewer [data-act="snaps-open"], body.viewer [data-act="st-team-swap"],
+body.viewer [data-act="sc-swap"], body.viewer .scfoot { display: none !important; }
 
 /* ================= 二级菜单扩展：赛事总结海报 ================= */
 .modal-poster { width: 960px; max-width: calc(100vw - 40px); }
@@ -1025,3 +1027,48 @@ body.viewer [data-act="sample"], body.viewer [data-act="score"] { display: none 
   backdrop-filter: blur(var(--glass-panel-blur, 10px)) saturate(125%);
   -webkit-backdrop-filter: blur(var(--glass-panel-blur, 10px)) saturate(125%);
 }
+
+/* ================= 对阵图布局样式（经典树状默认零变化 / 横向阶梯 / 紧凑卡片流） ================= */
+.brwrap.br-ladder .brsvg, .brwrap.br-compact .brsvg { display: none; }
+.brwrap.br-ladder .brhead {
+  color: var(--accent); border-bottom: 1px solid color-mix(in srgb, var(--accent) 40%, transparent);
+  padding-bottom: 4px; font-size: 12px;
+}
+.brwrap.br-ladder .mtch {
+  border-left: 3px solid color-mix(in srgb, var(--accent) 55%, var(--line2));
+  border-radius: 6px;
+}
+.brwrap.br-ladder .mtch .mh { height: 21px; padding: 0 7px; }
+.brwrap.br-ladder .mtch .mh .tn { font-size: 12px; }
+.brwrap.br-ladder .mok { top: 50%; transform: translateY(-50%); }
+.brwrap.br-compact .brhead {
+  font-size: 11px; color: var(--accent2); padding: 2px 6px;
+  background: var(--panel2); border: 1px solid var(--line); border-radius: 5px;
+}
+.brwrap.br-compact .mtch { border-radius: 5px; padding: 1px 0; }
+.brwrap.br-compact .mtch .mh { height: 19px; padding: 0 5px; gap: 4px; }
+.brwrap.br-compact .mtch .mh .tn { font-size: 11px; }
+.brwrap.br-compact .mtch .mh .sc { font-size: 12px; width: 18px; }
+.brwrap.br-compact .mok { top: 50%; transform: translateY(-50%); right: -30px; width: 22px; height: 22px; }
+.brwrap.br-compact .mok.edit, .brwrap.br-compact .mok.cancel { right: -30px; }
+
+/* 隐蔽小工具：比分对调 / 种子互换 / 配色码 / 快照列表 */
+.scfoot { margin-top: 10px; text-align: right; opacity: .78; }
+.scfoot:hover { opacity: 1; }
+.trow .btn-mini.swap { opacity: .45; padding: 0 5px; font-size: 10px; }
+.trow:hover .btn-mini.swap, .trow .btn-mini.swap.on { opacity: 1; border-color: var(--accent); color: var(--accent); }
+.ring-wrap { display: flex; align-items: center; gap: 24px; flex-wrap: wrap; justify-content: center; padding: 8px 0; }
+.ring-svg { width: 160px; height: 160px; }
+.ring-bg { fill: none; stroke: var(--surface2); stroke-width: 12; }
+.ring-fg { fill: none; stroke: var(--accent); stroke-width: 12; stroke-linecap: round; transform: rotate(-90deg); transform-origin: 50% 50%; transition: stroke-dashoffset .35s ease; }
+.ring-txt { fill: var(--txt); font-size: 26px; font-weight: 800; text-anchor: middle; dominant-baseline: central; }
+.ring-sub { fill: var(--dim); font-size: 11px; text-anchor: middle; }
+.ring-info { display: flex; flex-direction: column; gap: 8px; font-size: 13px; }
+.ring-info b { color: var(--accent); font-size: 16px; }
+.keytable { width: 100%; border-collapse: collapse; font-size: 13px; }
+.keytable th, .keytable td { padding: 7px 10px; border-bottom: 1px solid var(--line); text-align: left; }
+.keytable kbd { background: var(--surface2); border: 1px solid var(--line2); border-radius: 4px; padding: 1px 6px; font-size: 12px; color: var(--accent2); }
+.snaplist { display: flex; flex-direction: column; gap: 8px; max-height: 46vh; overflow-y: auto; }
+.snapitem { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 9px 12px; background: var(--panel2); border: 1px solid var(--line); border-radius: 8px; font-size: 12px; }
+.snapitem .smeta { flex: 1; color: var(--dim); }
+.snapitem b { color: var(--txt); }
