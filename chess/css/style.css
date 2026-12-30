@@ -582,3 +582,44 @@ button.rv-row .rv-side.mv-b { color: var(--mv-b); }
   .act-btns .btn { flex: 1; min-width: 0; padding: 9px 8px; }
   .menu-hero .logo-big { font-size: 32px; letter-spacing: 8px; }
 }
+/* ===== V0.3.2.6：杀棋预警 / 每日残局 / 自定义摆棋 ===== */
+.mate-warn{
+  margin-top:10px;padding:10px 12px;border-radius:10px;
+  background:rgba(180,42,42,.16);border:1px solid rgba(220,80,80,.55);
+  color:#ffd7d7;font-size:13px;line-height:1.55;font-weight:600;
+  animation:matePulse 1.6s ease-in-out infinite;
+}
+@keyframes matePulse{0%,100%{box-shadow:0 0 0 rgba(220,80,80,0)}50%{box-shadow:0 0 12px rgba(220,80,80,.32)}}
+.daily-panel{border-color:rgba(212,175,90,.45)}
+.daily-info{line-height:1.7}
+.pz-badge{display:inline-block;padding:4px 9px;border-radius:999px;background:rgba(90,180,120,.18);border:1px solid rgba(120,210,150,.45);color:#bfe9cd;font-size:12px;white-space:nowrap}
+.ed-layout{display:flex;gap:18px;flex-wrap:wrap;align-items:flex-start}
+.ed-board-wrap{flex:1 1 360px;min-width:280px;max-width:520px}
+.ed-grid{display:grid;grid-template-columns:repeat(9,1fr);gap:4px;padding:10px;border-radius:12px;
+  background:repeating-linear-gradient(0deg,rgba(255,255,255,.025) 0 1px,transparent 1px 7px),var(--board,#2b2118);
+  border:1px solid var(--line);box-shadow:inset 0 0 0 1px rgba(212,175,90,.16)}
+.ed-cell{aspect-ratio:1/1;display:flex;align-items:center;justify-content:center;padding:0;
+  border-radius:8px;border:1px solid rgba(255,255,255,.08);background:rgba(255,255,255,.04);
+  font-family:var(--serif,"Noto Serif SC",serif);font-weight:700;font-size:clamp(16px,3vw,25px);cursor:pointer;transition:background .12s,border-color .12s}
+.ed-cell:hover{background:rgba(212,175,90,.14);border-color:rgba(212,175,90,.4)}
+.ed-cell.is-r{color:#e25b4c}
+.ed-cell.is-b{color:#e9e4d8}
+.ed-side{flex:0 1 290px;min-width:240px}
+.ed-label{font-size:12px;color:var(--gold);letter-spacing:.06em;margin-bottom:8px;font-weight:700}
+.ed-palette{display:grid;grid-template-columns:repeat(5,1fr);gap:7px}
+.ed-pal{padding:8px 4px;font-size:13px;justify-content:center}
+.ed-pal.is-r{color:#e9796b}
+.ed-pal.is-b{color:#f1ede3}
+.ed-pal.on{border-color:var(--gold);background:rgba(212,175,90,.16);color:#fff}
+.custom-row{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:10px 4px;border-bottom:1px solid var(--line)}
+.custom-row:last-child{border-bottom:0}
+.custom-meta{font-size:13px;min-width:0}
+.btn-mini{padding:5px 10px;font-size:12px;border-radius:8px;border:1px solid var(--line);background:rgba(255,255,255,.06);color:var(--text);cursor:pointer}
+.btn-mini:hover{border-color:var(--gold);color:#fff}
+@media (max-width:720px){
+  .ed-layout{flex-direction:column}
+  .ed-board-wrap{width:100%;max-width:none}
+  .ed-side{width:100%;min-width:0;flex:1 1 auto}
+  .ed-palette{grid-template-columns:repeat(5,1fr)}
+  .custom-row{flex-direction:column;align-items:flex-start}
+}
