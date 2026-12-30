@@ -10,6 +10,8 @@ var UI = (function () {
   var toastTimer = null;
   var modalSticky = false;
   var actx = null;
+  var hintCycle = { key: '', idx: -1, moves: [], note: null };
+  var replayState = null;
 
   var THEMES = [
     ['amber', '暖木琥珀', '#12161d', '#d7a061', '#e0a458'],
@@ -112,6 +114,7 @@ var UI = (function () {
     if (h === 'game') return 'game';
     if (h === 'net') return 'net';
     if (h === 'room') return 'room';
+    if (h === 'endgame') return 'endgame';
     return 'menu';
   }
   function nav(h) { location.hash = h; }
@@ -229,6 +232,13 @@ var UI = (function () {
       '</div>';
   }
   function infoHTML(G) {
+    if (G.endgame) {
+      var eg = G.endgame;
+      return '<div class="dz-info"><div class="ting-banner std eg-banner"><span class="tb-t">残局挑战 · ' + esc(eg.name) + '</span>' +
+        '<span class="tb-d">' + esc(eg.desc || '') + '</span></div>' +
+        '<div class="dz-meta"><span class="chip">目标 ≤ ' + eg.par + ' 手</span><span class="chip">已出手 ' + (eg.plays || 0) + ' 手</span>' +
+        '<span class="chip">2 人 · 残局</span><span class="chip">先出完手牌者胜</span></div></div>';
+    }
     var tingHtml;
     if (G.rule === 'ting') {
       var sub = G.tingType === 'rank' ? (' 点数 ' + Engine.rankName(G.ting.rank) + '（4 张万能牌）')
@@ -250,6 +260,7 @@ var UI = (function () {
     return '<div class="dz-info">' + tingHtml + '<div class="dz-meta">' + meta + '</div></div>';
   }
   function bottomHTML(G) {
+    if (G.endgame) return '<div class="bottom-row eg-bottom"><span class="br-label">残局</span><span class="dim">无底牌 · 先出完手牌者胜</span></div>';
     var hidden = G.landlord < 0;
     var h = '<div class="bottom-row"><span class="br-label">底牌</span><div class="br-cards">';
     for (var i = 0; i < G.bottom.length; i++) {
@@ -260,6 +271,7 @@ var UI = (function () {
   }
   function statusText(G) {
     if (G.phase === 'over') {
+      if (G.endgame) return (G.winner === 0 ? '🎉 你赢了！' : '电脑先出完手牌') + ' · 出手 ' + (G.endgame.plays || 0) + ' 手';
       return (G.winSide === 'landlord' ? '地主胜！' : '农民胜！') + (G.spring ? ' · 春天' : '') + (G.antiSpring ? ' · 反春' : '') + ' · 倍数 ×' + G.mult;
     }
     if (G.phase === 'bid') {
@@ -320,7 +332,8 @@ var UI = (function () {
       var c = cards[i];
       h += cardHTML(c, { sel: sel.indexOf(c.id) >= 0, wild: Engine.isWild(G, c) });
     }
-    return '<div class="hand">' + h + '</div>';
+    var hcls = 'hand' + (cards.length > 15 ? ' many' : '') + (cards.length > 19 ? ' xmany' : '');
+    return '<div class="' + hcls + '">' + h + '</div>';
   }
   function myZoneHTML(G) {
     var viewing = viewingSeat(G);
@@ -380,6 +393,7 @@ var UI = (function () {
     var selInfo = '';
     if (sel.length) selInfo = (chk && chk.ok) ? ' · 已选「' + esc(Engine.playDesc(chk.interp)) + '」' : ' · <span class="red-t">' + esc(chk ? chk.err : '') + '</span>';
     return '<div class="dz-actions"><div class="act-hint">' + hint + '<span class="sel-info">' + selInfo + '</span></div>' +
+      hintNoteHTML(G, as) +
       '<div class="act-btns">' +
         '<button class="btn primary" data-act="play"' + (chk && chk.ok ? '' : ' disabled') + '>出牌</button>' +
         '<button class="btn ghost" data-act="hint">提示</button>' +
@@ -410,7 +424,7 @@ var UI = (function () {
   function resumeBtn() {
     var G = Engine.state();
     if (!G || G.phase === 'over') return '';
-    var kind = G.mode === 'hotseat' ? '同屏作战' : '人机对战';
+    var kind = G.endgame ? ('残局挑战 · ' + esc(G.endgame.name)) : (G.mode === 'hotseat' ? '同屏作战' : '人机对战');
     return '<button class="btn good big" data-act="resume" style="margin-right:10px">▶ 继续对局（' + kind + ' · ' + G.count + ' 人 · ' + esc(Engine.rulesLabel(G)) + '）</button>';
   }
   function viewMenu() {
@@ -453,7 +467,7 @@ var UI = (function () {
       stat(rate, '人机胜率') +
       '</div>';
 
-    return topbar('斗地主', '小严23 · 人机对战 / 同屏作战 · 标准 & 听用模式',
+    return topbar('斗地主', '小严23 · 人机对战 / 同屏作战 / 联机对战 / 残局挑战 · 标准 & 听用模式',
       '<button class="btn ghost" data-nav="settings">⚙ 我的设置</button>' +
       '<button class="btn ghost" data-nav="about">ⓘ 关于</button>', false) +
       '<div class="wrap narrow">' +
@@ -465,6 +479,10 @@ var UI = (function () {
       '<section class="panel online-entry"><h2>联机对战 <span class="dim">（跨设备 · 房间码 + 手牌加密）</span></h2>' +
       '<p class="muted">和好友各用自己的设备，在同一个房间里对战：房主创建 6 位房间码，其他人在同一页面凭房间码加入。公共信令只转发密文，手牌只单独发给本人；支持断线重连、超时托管与一局后全员「继续 / 离开」。</p>' +
       '<button class="btn good big" data-nav="net">🌐 进入联机对战</button></section>' +
+
+      '<section class="panel endgame-entry"><h2>残局挑战 <span class="dim">（内置残局 · 最少步数 · 通关评级与计时）</span></h2>' +
+      '<p class="muted">6 个固定手牌的 2 人残局：你先出牌，用尽量少的出手次数先走完手牌即可通关；结算按出手次数与用时给出 1～3 星评级，并记录每关最佳成绩。</p>' +
+      '<button class="btn good big" data-nav="endgame">🧩 进入残局挑战</button></section>' +
 
       '<section class="panel"><h2>开局设置 <span class="dim">（会记住为默认值，用于人机 / 同屏 / 新建联机房间）</span></h2>' +
       '<div class="form-grid">' +
@@ -531,6 +549,14 @@ var UI = (function () {
       '<li>发牌后屏幕不显示任何手牌（只显示牌背），进入隐藏过渡页：屏幕上方提示「下一轮的牌由 XX 看」，下方点「我已就位」。</li>' +
       '<li>就位后只亮出当前玩家的手牌，完成叫地主 / 出牌 / 不要；此时牌桌上的座位只显示另外两家（不会再重复出现正在看牌的人），记牌器也只统计除当前手牌以外的牌。</li>' +
       '<li>该玩家出完这一手后立刻回到隐藏过渡页：上方提示下一位由谁看牌，下方「我已就位」确认设备已交到对方手中。</li></ol>' +
+      '<h3>提示升级（多候选循环）</h3>' +
+      '<p>出牌阶段每点一次「提示」都会在所有可行牌型之间循环切换：第一下优先给出相对最优的牌型（能一手走完的排最前，跟牌时优先普通牌型，炸弹 / 王炸等排在后面），再点「提示」切换下一个候选。操作栏会显示「提示 1/N」、当前牌型名称以及这手牌消耗的关键牌（王炸 / 炸弹 / 大王 / 小王 / 2 / A / 万能牌）。手动选牌后会重新从最优候选开始。</p>' +
+      '<h3>残局挑战</h3>' +
+      '<p>开始菜单的「残局挑战」内置 6 个固定手牌的 2 人残局：你是 0 号位先出牌，电脑按关卡难度正常应对。用尽量少的出手次数先走完手牌即可通关；结算按出手次数与目标手数给出 1～3 星评级（≤ 目标手数 3 星，多 1 手 2 星，否则 1 星）并显示用时，每关最佳成绩保存在本机。失败可立即重试本关，通关后可进入下一关或复盘本局。</p>' +
+      '<h3>对局复盘 / 回放</h3>' +
+      '<p>每局结束后结算弹窗点「复盘回放」可逐步回看整局：用「上一手 / 下一手 / 自动播放」查看每一手叫地主、出牌、不要，观察每位玩家当时的手牌与剩余张数，并列出关键倍数变化（抢地主、炸弹、王炸、春天、反春）。联机对局在所有人看到结算弹窗后同样可以复盘（对局进行中不会下发或泄露手牌记录）。</p>' +
+      '<h3>联机房间管理</h3>' +
+      '<p>房间大厅里房主可以「移出」玩家（被移出的玩家回到联机入口，座位回收）或把「房主转让」给其他玩家（原房主变为普通玩家，新房主继承房间设置、积分与历史记录）。积分榜旁提供房主专属的「重置积分」（清零当前累计积分与最近积分榜，历史对局记录保留）。房间内显示历史对局记录：每局的胜负方、底分倍数、每位玩家的本局得分与时间。</p>' +
       '</div>';
   }
 
@@ -559,6 +585,37 @@ var UI = (function () {
       '</div>';
   }
 
+  /* ---------------- 残局挑战：关卡列表 ---------------- */
+  function viewEndgame() {
+    var defs = (typeof Endgames !== 'undefined') ? Endgames.all() : [];
+    var rec = App.S.endRecords || {};
+    var cardsHtml = defs.map(function (d, i) {
+      var b = (typeof Endgames !== 'undefined') ? Endgames.build(d.id) : null;
+      var r = rec[d.id];
+      var stars = r ? ('★'.repeat(r.stars) + '☆'.repeat(3 - r.stars)) : '未通关';
+      var handsHtml = b ? b.hands.map(function (h, si) {
+        return '<div class="eg-hand"><span class="eg-who">' + (si === 0 ? '你' : '电脑') + '</span>' +
+          h.map(function (c) { return cardHTML(c, { sm: true, noCid: true }); }).join('') + '</div>';
+      }).join('') : '';
+      return '<div class="eg-card" data-eg="' + d.id + '">' +
+        '<div class="eg-head"><div class="eg-name">第 ' + (i + 1) + ' 关 · ' + esc(d.name) + '</div>' +
+        '<div class="eg-par">目标 ≤ ' + d.par + ' 手 · AI ' + (AI_NAMES[d.ai || 'normal'] || '普通') + '</div></div>' +
+        '<div class="eg-desc">' + esc(d.desc) + '</div>' +
+        '<div class="eg-hands">' + handsHtml + '</div>' +
+        '<div class="eg-foot"><span class="eg-best">最佳：<b>' + stars + '</b>' + (r ? (' · ' + r.plays + ' 手 · ' + r.time + ' 秒') : '') + '</span>' +
+        '<button class="btn primary" data-act="start-eg" data-eg="' + d.id + '">开始挑战</button></div>' +
+        '</div>';
+    }).join('');
+    return topbar('残局挑战', '内置残局 · 最少步数 · 通关评级与计时', '', true) +
+      '<div class="wrap narrow">' +
+      '<section class="panel"><h2>选择残局 <span class="dim">（2 人残局 · 你先出牌 · 先出完手牌者胜）</span></h2>' +
+      '<p class="muted">每关手牌固定，电脑会按难度正常应对。目标是用尽量少的出手次数先走完手牌：出手次数 ≤ 目标手数得 3 星，多 1 手得 2 星，否则 1 星；结算同时显示用时。每关最佳成绩保存在本机。</p>' +
+      '<div class="eg-list">' + cardsHtml + '</div>' +
+      '<div class="row wrap mt"><button class="btn ghost" data-nav="">← 返回首页</button></div></section>' +
+      '<footer class="foot"><a class="foot-link" href="../games/">← 返回小游戏列表</a></footer>' +
+      '</div>';
+  }
+
   /* ---------------- 对局页 ---------------- */
   function viewGame() {
     var G = Engine.state();
@@ -573,7 +630,8 @@ var UI = (function () {
       var bar = (typeof Online !== 'undefined') ? Online.netBarHTML(G) : '';
       return topOn + bar + '<div class="dz-wrap">' + infoHTML(G) + tableHTML(G) + counterHTML(G) + myZoneHTML(G) + actionsHTML(G) + '</div>';
     }
-    var top = topbar('斗地主', G.count + ' 人 · ' + Engine.rulesLabel(G),
+    var subTxt = G.endgame ? ('残局挑战 · ' + G.endgame.name + ' · 目标 ≤ ' + G.endgame.par + ' 手') : (G.count + ' 人 · ' + Engine.rulesLabel(G));
+    var top = topbar('斗地主', subTxt,
       '<button class="btn ghost" data-act="rules">ⓘ 规则</button>' +
       '<button class="btn ghost" data-act="quit-game">← 退出对局</button>', false);
     return top +
@@ -634,7 +692,17 @@ var UI = (function () {
   /* ---------------- 关于 ---------------- */
   var CHANGELOG = [
     {
-      v: 'V0.5.3', date: '2026-12-30', cur: true, items: [
+      v: 'V0.6.4', date: '2026-12-30', cur: true, items: [
+        '联机积分榜升级：房主可一键「重置积分」（当前累计积分与最近积分榜清零，历史对局记录保留）；房间内新增「历史对局记录」，记录每局时间、胜负方、底分倍数、是否春天/反春、每位玩家本局得分与累计积分',
+        '联机房间管理（房主专属）：大厅可「移出」玩家（被移出者回到联机入口、座位与积分回收），也可把「房主」转让给其他玩家（双方角色、连接凭证、房间设置、积分和历史记录同步切换）',
+        '手机端布局优化：手机横屏时牌桌与记牌器 / 手牌并排分栏、操作栏独占底部，牌桌更宽敞；手牌 16 张以上自动使用紧凑单行（可横向滚动、不再折成两行），滑动选牌手势保持可用',
+        '新增「残局挑战」模式：开始菜单独立入口，内置 6 个固定手牌的 2 人残局关卡，目标用最少出手次数先走完手牌；结算给出 1～3 星评级与用时并保存每关最佳成绩，可失败重试 / 下一关',
+        '新增「对局复盘 / 回放」：人机、同屏、残局与联机（结算后）均可在结算弹窗进入复盘，逐步回看每一手（叫地主 / 出牌 / 不要 / 自动播放），查看各家当时手牌、最终手牌与关键倍数变化',
+        '提示升级：连续点「提示」可在多个可行牌型之间循环切换（首选相对最优，炸弹 / 王炸排在后面），并标注当前候选序号与这手牌消耗的关键牌（王炸 / 炸弹 / 大王 / 小王 / 2 / A / 万能牌）'
+      ]
+    },
+    {
+      v: 'V0.5.3', date: '2026-12-30', cur: false, items: [
         '底部操作栏调整：「出牌」固定在最左，「不要」固定在最右，「提示」与选中牌后才出现的「清空」居中排列',
         '滑动选牌支持反向取消：按住一张已选中的手牌横向划过，划过的牌会被放下（取消选中），不会重新智能补牌；从空选或未选中的牌开始滑仍是连续选中并按需智能补齐牌型',
         '联机房间新增「分享房间」：生成加入链接（?join=房间码），好友点开链接直接进入已创建的房间；分享弹窗提供系统分享与复制加入链接',
@@ -700,12 +768,12 @@ var UI = (function () {
     return topbar('关于', '斗地主 · 更新日志', '', true) +
       '<div class="wrap narrow">' +
       '<section class="panel"><h2>关于</h2>' +
-      '<p class="muted">一个斗地主网页：可以单机挑战三档 AI（2 人 / 3 人）、同屏轮流作战（2 人 / 3 人，同一块屏幕交接设备看牌），也可以和好友联机对战（2 人 / 3 人，房间码 + 加密信令，房主设备权威判定）。' +
+      '<p class="muted">一个斗地主网页：可以单机挑战三档 AI（2 人 / 3 人）、同屏轮流作战（2 人 / 3 人，同一块屏幕交接设备看牌），也可以和好友联机对战（2 人 / 3 人，房间码 + 加密信令，房主设备权威判定），还可以挑战内置残局关卡并回放每局复盘。' +
       '支持标准模式与听用模式（万能听用牌），二人局可选简化版或「去 3 和 4」；单机数据只存浏览器，联机手牌端到端加密、只发给本人。</p>' +
       '<div class="row wrap mt" style="gap:16px">' +
-      '<span class="hint">版本 <b class="gold-t">V0.5.3</b></span>' +
+      '<span class="hint">版本 <b class="gold-t">V0.6.4</b></span>' +
       '<span class="hint">作者 ID：<b class="about-id">小严23</b></span>' +
-      '<span class="hint">类型：单机 AI / 同屏作战 / 联机对战</span>' +
+      '<span class="hint">类型：单机 AI / 同屏作战 / 联机对战 / 残局挑战</span>' +
       '</div></section>' +
       '<section class="panel"><h2>玩法与牌型</h2><details class="rules"><summary>展开查看：牌型大小 / 听用牌 / 同屏流程</summary>' + rulesHTML() + '</details></section>' +
       '<section class="panel"><h2>联系我</h2>' +
@@ -761,6 +829,26 @@ var UI = (function () {
     App.saveSet();
     startGame(Object.assign({ mode: 'hotseat', count: S.count, rule: S.rule, tingType: S.tingType, twoRule: S.twoRule, names: names }, ruleOptsFromS()));
   }
+  function startEndgame(id) {
+    if (typeof Endgames === 'undefined') return;
+    var def = Endgames.get(id);
+    if (!def) return;
+    var b = Endgames.build(id);
+    if (!b) return;
+    sel = []; overShownTs = 0; nameErr = ''; resetHintCycle();
+    closeModal();
+    var G = Engine.newGame({ mode: 'ai', count: 2, rule: 'standard', twoRule: 'simple', aiLevel: def.ai || 'normal', names: ['你', '电脑'], triple2: true, four2: true, forceCall: true });
+    G.hands = b.hands; G.bottom = []; G.bottomCount = 0; G.phase = 'play';
+    G.bid = { phase: 'done', turn: 0, caller: 0, lastBidder: 0, robs: 0, passes: 0 };
+    G.landlord = 0; G.turn = 0; G.last = null; G.passes = 0; G.shown = [null, null, null];
+    G.mult = 1; G.base = 1; G.landPlays = 0; G.farmPlays = 0; G.log = [];
+    G.winner = -1; G.winSide = ''; G.spring = false; G.antiSpring = false; G.delta = 0; G.hs = null;
+    G.endgame = { id: def.id, name: def.name, desc: def.desc, par: def.par, ai: def.ai || 'normal', startedAt: Date.now(), plays: 0 };
+    Engine.resetReplay(G);
+    App.persistGame();
+    nav('game');
+    render();
+  }
 
   function hsReady() {
     var G = Engine.state();
@@ -772,6 +860,7 @@ var UI = (function () {
   function doBid(action) {
     var G = Engine.state();
     if (!G || G.phase !== 'bid') return;
+    resetHintCycle();
     if (G.mode === 'online') { if (typeof Online !== 'undefined') Online.action('bid', { act: action }); return; }
     var seat = G.bid.turn;
     if (viewingSeat(G) !== seat) return;
@@ -786,6 +875,38 @@ var UI = (function () {
     }
     render();
   }
+  /* ---------------- 提示升级：多候选循环 + 关键牌标注 ---------------- */
+  function hintKey(G, seat) {
+    return [G.ts, G.turn, G.passes, G.last ? (G.last.seat + ':' + G.last.cards.length + ':' + Engine.playDesc(G.last.interp)) : '', G.hands[seat] ? G.hands[seat].length : 0].join('|');
+  }
+  function resetHintCycle() {
+    hintCycle.key = ''; hintCycle.idx = -1; hintCycle.moves = []; hintCycle.note = null;
+  }
+  function hintKeyCards(G, m) {
+    var tags = [], seen = {};
+    function add(t) { if (t && !seen[t]) { seen[t] = 1; tags.push(t); } }
+    if (m.interp && m.interp.tier > 0) add(Engine.TYPE_NAME[m.interp.type] || '炸弹');
+    for (var i = 0; i < m.cards.length; i++) {
+      var c = m.cards[i];
+      if (Engine.isWild(G, c)) add(c.sup ? '超级万能牌' : '万能牌');
+      else if (c.r === 17) add('大王');
+      else if (c.r === 16) add('小王');
+      else if (c.r === 15) add('2');
+      else if (c.r === 14) add('A');
+    }
+    var pr = { '王炸': 0, '重炸': 0, '纯癞子炸弹': 0, '硬炸弹': 0, '软炸弹': 0, '超级万能牌': 1, '万能牌': 2, '大王': 3, '小王': 4, '2': 5, 'A': 6 };
+    tags.sort(function (a, b) { return (pr[a] === undefined ? 9 : pr[a]) - (pr[b] === undefined ? 9 : pr[b]); });
+    return tags;
+  }
+  function hintNoteHTML(G, seat) {
+    if (!hintCycle.note || hintCycle.key !== hintKey(G, seat)) return '';
+    var n = hintCycle.note;
+    var keys = n.keys && n.keys.length ? n.keys.join('、') : '无';
+    return '<div class="hint-cycle" data-hint-cycle="1">提示 <b>' + (n.idx + 1) + '/' + n.total + '</b>：「' + esc(n.desc) + '」' +
+      '消耗关键牌：<b>' + esc(keys) + '</b>' +
+      (n.total > 1 ? '<span class="dim">（再点「提示」切换下一个可行牌型）</span>' : '') + '</div>';
+  }
+
   function doPlay() {
     var G = Engine.state();
     if (!G || G.phase !== 'play') return;
@@ -799,6 +920,8 @@ var UI = (function () {
     if (!sel.length) { toast('请先点牌选中要出的牌'); return; }
     var r = Engine.play(G, seat, sel.slice());
     if (!r.ok) { toast(r.err); beep(200, 0.12, 'sawtooth', 0.04); return; }
+    if (G.endgame && seat === 0) G.endgame.plays = (G.endgame.plays || 0) + 1;
+    resetHintCycle();
     beep(520, 0.06, 'triangle', 0.05);
     sel = [];
     render();
@@ -806,6 +929,7 @@ var UI = (function () {
   function doPass() {
     var G = Engine.state();
     if (!G || G.phase !== 'play') return;
+    resetHintCycle();
     if (G.mode === 'online') { if (typeof Online !== 'undefined') Online.action('pass', {}); return; }
     var seat = G.turn;
     if (viewingSeat(G) !== seat) return;
@@ -820,20 +944,37 @@ var UI = (function () {
     if (!G || G.phase !== 'play') return;
     var seat = G.turn;
     if (viewingSeat(G) !== seat) return;
-    var m = AI.hint(G, seat);
-    if (!m) {
+    var moves = [];
+    try {
+      if (typeof AI !== 'undefined' && AI.hintList) moves = AI.hintList(G, seat);
+    } catch (e) {}
+    if (!moves || !moves.length) {
+      var mh = AI.hint(G, seat);
+      moves = mh ? [mh] : [];
+    }
+    if (!moves.length) {
+      resetHintCycle();
       sel = []; render();
       toast(G.last ? '没有能管上的牌，建议点「不要」' : '没有可出的牌');
       return;
     }
+    var key = hintKey(G, seat);
+    if (hintCycle.key !== key || hintCycle.idx < 0) { hintCycle.key = key; hintCycle.idx = -1; }
+    hintCycle.moves = moves;
+    hintCycle.idx = (hintCycle.idx + 1) % moves.length;
+    var m = moves[hintCycle.idx];
     sel = m.cards.map(function (c) { return c.id; });
+    var keys = hintKeyCards(G, m);
+    hintCycle.note = { idx: hintCycle.idx, total: moves.length, desc: Engine.playDesc(m.interp), keys: keys };
+    beep(600, 0.035, 'sine', 0.02);
     render();
-    toast('已为你选中「' + Engine.playDesc(m.interp) + '」，点「出牌」即可');
+    toast('提示 ' + (hintCycle.idx + 1) + '/' + moves.length + '：' + Engine.playDesc(m.interp) + (keys.length ? (' · 关键牌：' + keys.join('、')) : ''));
   }
   function doRestart() {
     var G = Engine.state();
     closeModal();
     if (!G) { nav(''); return; }
+    if (G.endgame) { startEndgame(G.endgame.id); return; }
     startGame(gameOpts(G));
   }
 
@@ -869,6 +1010,113 @@ var UI = (function () {
     render();
   }
 
+  /* ---------------- 对局复盘 / 回放 ---------------- */
+  function stopReplayTimer() {
+    if (replayState && replayState.timer) { clearInterval(replayState.timer); replayState.timer = null; }
+  }
+  function openReplay(replay, onClose) {
+    if (!replay || !replay.initial) { toast('本局暂无可回放的记录'); return; }
+    stopReplayTimer();
+    replayState = { replay: replay, idx: 0, onClose: onClose || null, timer: null, autoplay: false };
+    renderReplayModal();
+  }
+  function renderReplayModal() {
+    if (!replayState) return;
+    var replay = replayState.replay, steps = replay.steps || [];
+    var max = steps.length;
+    if (replayState.idx > max) replayState.idx = max;
+    if (replayState.idx < 0) replayState.idx = 0;
+    var idx = replayState.idx;
+    var snap = idx === 0 ? replay.initial : steps[idx - 1].snap;
+    var step = idx > 0 ? steps[idx - 1] : null;
+    var names = snap.names || [];
+    var multChanges = '';
+    for (var i = 0; i < steps.length; i++) {
+      if (steps[i].multAfter !== steps[i].multBefore) {
+        multChanges += '<div class="rp-mult-line">第 ' + (i + 1) + ' 手 · ' + esc(steps[i].text) + '：倍数 ×' + steps[i].multBefore + ' → <b>×' + steps[i].multAfter + '</b></div>';
+      }
+    }
+    var handsHtml = '';
+    for (var s = 0; s < snap.count; s++) {
+      var cards = (snap.hands[s] || []).slice().sort(function (a, b) {
+        var wa = Engine.isWild(snap, a) ? 1 : 0, wb = Engine.isWild(snap, b) ? 1 : 0;
+        if (wa !== wb) return wb - wa;
+        return (b.r - a.r) || (b.s - a.s);
+      });
+      var ch = '';
+      for (var j = 0; j < cards.length; j++) ch += cardHTML(cards[j], { sm: true, wild: Engine.isWild(snap, cards[j]), noCid: true });
+      if (!cards.length) ch = '<span class="rp-empty">（已出完）</span>';
+      var roleTxt = snap.landlord === s ? '<span class="role ll">地主</span>' : '<span class="role fm">农民</span>';
+      handsHtml += '<div class="rp-seat' + (snap.landlord === s ? ' ll' : '') + '">' +
+        '<div class="rp-seat-h">' + esc(names[s] || ('玩家' + (s + 1))) + ' ' + roleTxt + ' · 剩 ' + cards.length + ' 张</div>' +
+        '<div class="rp-cards">' + ch + '</div></div>';
+    }
+    var bottomHtml = '';
+    if (snap.bottom && snap.bottom.length) {
+      var bh = '';
+      for (var k = 0; k < snap.bottom.length; k++) bh += cardHTML(snap.bottom[k], { sm: true, wild: Engine.isWild(snap, snap.bottom[k]), noCid: true });
+      bottomHtml = '<div class="rp-bottom"><span class="dim">底牌：</span>' + bh + '</div>';
+    }
+    var phaseTxt = idx === 0 ? '开局发牌' : esc(step.text || '');
+    if (snap.phase === 'over') {
+      if (snap.endgame) phaseTxt += ' · <b>' + (snap.winner === 0 ? '你通关了' : '电脑先出完') + '</b>';
+      else phaseTxt += ' · <b>' + (snap.winSide === 'landlord' ? '地主胜' : '农民胜') + (snap.spring ? ' · 春天' : '') + (snap.antiSpring ? ' · 反春' : '') + '</b>';
+    }
+    var body =
+      '<div class="rp-wrap">' +
+        '<div class="rp-meta"><span>第 <b>' + idx + '</b> / ' + max + ' 手</span>' +
+          '<span>底分 ' + snap.base + ' · 倍数 <b>×' + snap.mult + '</b></span>' +
+          '<span>当前：' + phaseTxt + '</span></div>' +
+        '<div class="rp-ctrl">' +
+          '<button class="btn ghost" data-rp="prev"' + (idx <= 0 ? ' disabled' : '') + '>◀ 上一手</button>' +
+          '<button class="btn primary" data-rp="toggle">' + (replayState.autoplay ? '⏸ 暂停' : '▶ 自动播放') + '</button>' +
+          '<button class="btn ghost" data-rp="next"' + (idx >= max ? ' disabled' : '') + '>下一手 ▶</button>' +
+        '</div>' +
+        (multChanges ? '<div class="rp-mults"><b>关键倍数变化：</b>' + multChanges + '</div>' : '') +
+        bottomHtml +
+        '<div class="rp-hands">' + handsHtml + '</div>' +
+        '<div class="rp-tip dim">复盘会显示每位玩家的手牌与已出牌情况；用「上一手 / 下一手 / 自动播放」逐步回看每一手。</div>' +
+      '</div>';
+    showModal('🃏 对局复盘', body, [{
+      label: '关闭复盘', cls: 'primary', fn: function () {
+        stopReplayTimer();
+        var st = replayState; replayState = null;
+        if (st && st.onClose) st.onClose();
+      }
+    }], true);
+  }
+  function onReplayClick(el) {
+    if (!replayState) return;
+    var act = el.getAttribute('data-rp');
+    var max = (replayState.replay.steps || []).length;
+    if (act === 'prev') {
+      stopReplayTimer(); replayState.autoplay = false;
+      if (replayState.idx > 0) replayState.idx--;
+      renderReplayModal();
+    } else if (act === 'next') {
+      stopReplayTimer(); replayState.autoplay = false;
+      if (replayState.idx < max) replayState.idx++;
+      renderReplayModal();
+    } else if (act === 'toggle') {
+      if (replayState.autoplay) {
+        stopReplayTimer(); replayState.autoplay = false; renderReplayModal();
+      } else {
+        if (replayState.idx >= max) replayState.idx = 0;
+        replayState.autoplay = true;
+        renderReplayModal();
+        if (replayState && replayState.idx < max) {
+          replayState.timer = setInterval(function () {
+            if (!replayState) return;
+            var mx = (replayState.replay.steps || []).length;
+            if (replayState.idx >= mx) { stopReplayTimer(); replayState.autoplay = false; renderReplayModal(); return; }
+            replayState.idx++;
+            renderReplayModal();
+          }, 1100);
+        } else if (replayState) { replayState.autoplay = false; renderReplayModal(); }
+      }
+    }
+  }
+
   /* ---------------- 结算 ---------------- */
   function playEndSound(G) {
     if (G.mode === 'ai') {
@@ -877,6 +1125,33 @@ var UI = (function () {
     } else winJingle();
   }
   function showResultModal(G) {
+    if (G.endgame) {
+      var eg = G.endgame, won = G.winner === 0;
+      var stars = eg.stars || 0, si;
+      var starHtml = '';
+      for (si = 0; si < 3; si++) starHtml += '<span class="eg-star' + (si < stars ? ' on' : '') + '">★</span>';
+      var title = won ? '🎉 残局通关！' : '😵 残局失败';
+      var body = '<div class="res-row"><span>关卡：<b>' + esc(eg.name) + '</b></span>' +
+        (won ? '<span class="tag tg-good">通关</span>' : '<span class="tag tg-bad">未通关</span>') + '</div>' +
+        '<div class="eg-result-stars">' + starHtml + '</div>' +
+        '<div class="res-row"><span>出手 <b>' + (eg.plays || 0) + '</b> 手（目标 ≤ ' + eg.par + ' 手）· 用时 <b>' + (eg.elapsed || 0) + '</b> 秒</span></div>' +
+        (won ? '<div class="muted">评级：' + (stars === 3 ? '三星完美（≤ 目标手数）' : (stars === 2 ? '二星（多 1 手）' : '一星通关')) + '</div>'
+          : '<div class="muted">电脑先出完了手牌，再试一次吧。</div>');
+      var btns = [];
+      if (won) {
+        var nx = (typeof Endgames !== 'undefined') ? Endgames.nextOf(eg.id) : eg.id;
+        btns.push({ label: '下一关', cls: 'primary', fn: function () { startEndgame(nx); } });
+        btns.push({ label: '重试本关', cls: '', fn: function () { startEndgame(eg.id); } });
+      } else {
+        btns.push({ label: '重试本关', cls: 'primary', fn: function () { startEndgame(eg.id); } });
+      }
+      if (G.replay && G.replay.steps && G.replay.steps.length) {
+        btns.push({ label: '复盘回放', cls: '', fn: function () { var cur = Engine.state(); openReplay(cur.replay, function () { showResultModal(Engine.state()); }); } });
+      }
+      btns.push({ label: '返回残局列表', cls: 'ghost', fn: function () { Engine.clear(); App.clearGame(); nav('endgame'); render(); } });
+      showModal(title, body, btns);
+      return;
+    }
     var ll = G.winSide === 'landlord';
     var title = ll ? '👑 地主胜！' : '🌾 农民胜！';
     var tags = (G.spring ? '<span class="tag tg-good">春天 ×2</span>' : '') + (G.antiSpring ? '<span class="tag tg-good">反春 ×2</span>' : '');
@@ -884,11 +1159,16 @@ var UI = (function () {
       ? '你的得分 <b class="' + (G.delta >= 0 ? 'good-t' : 'red-t') + '">' + (G.delta > 0 ? '+' : '') + G.delta + '</b>'
       : (G.landlord >= 0 ? '地主：<b>' + esc(G.names[G.landlord]) + '</b> · 胜者：<b>' + esc(G.names[G.winner]) + '</b>' : '');
     var logTail = G.log.slice(-4).map(function (t) { return '<div class="res-log">· ' + esc(t) + '</div>'; }).join('');
+    var rbtns = [{ label: '再来一局', cls: 'primary', fn: doRestart }];
+    if (G.replay && G.replay.steps && G.replay.steps.length) {
+      rbtns.push({ label: '复盘回放', cls: '', fn: function () { var cur = Engine.state(); openReplay(cur.replay, function () { showResultModal(Engine.state()); }); } });
+    }
+    rbtns.push({ label: '返回首页', cls: 'ghost', fn: function () { nav(''); } });
     showModal(title,
       '<div class="res-row"><span>底分 ' + G.base + ' × 倍数 <b>' + G.mult + '</b></span>' + tags + '</div>' +
       (scoreTxt ? '<div class="res-row">' + scoreTxt + '</div>' : '') +
       '<div class="res-log-box">' + logTail + '</div>',
-      [{ label: '再来一局', cls: 'primary', fn: doRestart }, { label: '返回首页', cls: 'ghost', fn: function () { nav(''); } }]);
+      rbtns);
   }
 
   /* ---------------- 渲染 ---------------- */
@@ -903,6 +1183,7 @@ var UI = (function () {
     else if (v === 'names') app.innerHTML = viewNames();
     else if (v === 'settings') app.innerHTML = viewSettings();
     else if (v === 'about') app.innerHTML = viewAbout();
+    else if (v === 'endgame') app.innerHTML = viewEndgame();
     else if (v === 'net') app.innerHTML = (typeof Online !== 'undefined') ? Online.viewNet() : '';
     else if (v === 'room') app.innerHTML = (typeof Online !== 'undefined') ? Online.viewRoom() : '';
     else app.innerHTML = viewGame();
@@ -916,11 +1197,27 @@ var UI = (function () {
       if (typeof Online !== 'undefined') Online.afterRender(G);
       return;
     }
-    if (G.mode === 'hotseat' && G.hs && G.hs.stage === 'handoff') sel = [];
+    if (G.mode === 'hotseat' && G.hs && G.hs.stage === 'handoff') { sel = []; resetHintCycle(); }
     if (G.phase === 'over') {
       App.persistGame();   /* 结束即清掉本地进行中存档 */
       if (overShownTs !== G.ts) {
         overShownTs = G.ts;
+        if (G.endgame && G.endgame.startedAt) {
+          var eg = G.endgame;
+          eg.elapsed = Math.max(1, Math.round((Date.now() - eg.startedAt) / 1000));
+          var egWon = G.winner === 0;
+          eg.won = egWon;
+          if (egWon) {
+            var eStars = eg.plays <= eg.par ? 3 : (eg.plays <= eg.par + 1 ? 2 : 1);
+            eg.stars = eStars;
+            var recAll = App.S.endRecords || (App.S.endRecords = {});
+            var oldRec = recAll[eg.id];
+            if (!oldRec || eStars > oldRec.stars || (eStars === oldRec.stars && (eg.elapsed < oldRec.time || (eg.elapsed === oldRec.time && eg.plays < oldRec.plays)))) {
+              recAll[eg.id] = { stars: eStars, time: eg.elapsed, plays: eg.plays };
+              App.saveSet();
+            }
+          } else eg.stars = 0;
+        }
         App.recordGame(G);
         playEndSound(G);
         showResultModal(G);
@@ -938,6 +1235,7 @@ var UI = (function () {
     if (viewingSeat(G) !== G.turn) return;
     var ix = sel.indexOf(id);
     if (ix >= 0) sel.splice(ix, 1); else sel.push(id);
+    resetHintCycle();
     beep(500, 0.035, 'sine', 0.02);
     render();
   }
@@ -1057,6 +1355,7 @@ var UI = (function () {
     if (viewingSeat(G) !== G.turn) { render(); return; }
     if (d.mode === 'remove') sel = d.sel;
     else sel = smartComplete(G, G.turn, d.sel);
+    resetHintCycle();
     beep(d.mode === 'remove' ? 360 : 520, 0.04, 'sine', 0.02);
     render();
   }
@@ -1099,7 +1398,7 @@ var UI = (function () {
     if (act === 'play') { doPlay(); return; }
     if (act === 'pass') { doPass(); return; }
     if (act === 'hint') { doHint(); return; }
-    if (act === 'clear-sel') { sel = []; render(); return; }
+    if (act === 'clear-sel') { sel = []; resetHintCycle(); render(); return; }
     if (act === 'restart') { doRestart(); return; }
     if (act === 'go-menu') { closeModal(); nav(''); return; }
     if (act === 'rules') {
@@ -1140,8 +1439,14 @@ var UI = (function () {
     var t = e.target;
     if (t === $('modalMask')) { if (!modalSticky) closeModal(); return; }
     if (!t || !t.closest) return;
+    var rpEl = t.closest('[data-rp]');
+    if (rpEl) { if (!rpEl.disabled) onReplayClick(rpEl); return; }
     var el = t.closest('[data-cid],[data-act],[data-nav],[data-bid],[data-seg],[data-mode],[data-toggle]');
     if (!el) return;
+    if (el.hasAttribute('data-act')) {
+      var act0 = el.getAttribute('data-act');
+      if (act0 === 'start-eg') { startEndgame(el.getAttribute('data-eg')); return; }
+    }
     if (el.hasAttribute('data-cid')) {
       if (suppressCardClick) { suppressCardClick = false; return; }
       toggleCard(Number(el.getAttribute('data-cid'))); return;
@@ -1168,6 +1473,6 @@ var UI = (function () {
 
   return {
     bind: bind, render: render, toast: toast, closeModal: closeModal, modalOpen: modalOpen,
-    showModal: showModal, resetSel: function () { sel = []; }
+    showModal: showModal, resetSel: function () { sel = []; }, openReplay: openReplay
   };
 })();
