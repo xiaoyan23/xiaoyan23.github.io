@@ -369,15 +369,21 @@ var Engine = (function () {
 
   /* ---------------- 记牌器：场上还剩的牌（已打出的不计） ----------------
      统计范围 = 所有玩家当前手牌 + 叫地主阶段尚未翻开的底牌（此时底牌还没并入地主手牌）。
+     传 excludeSeat（当前看牌的玩家座位）时，扣掉该玩家的手牌，只统计「其他人手里 + 未亮底牌」的牌：
+     记牌器按当前视角计算，只看除自己以外的牌。
      2 人简化版 / 去 3 和 4 的作废牌本来就不在场上，自然不计入。
      公共听用牌 / 超级万能牌是额外多出来的牌（带 ting 标记），单独作为一项计数，不混进它的牌面点数。 */
-  function counter(g) {
+  function counter(g, excludeSeat) {
     if (!g || !g.hands) return null;
+    var skip = (typeof excludeSeat === 'number' && excludeSeat >= 0 && excludeSeat < g.count) ? excludeSeat : -1;
     var ranks = [3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17];
     var cnt = {}, i;
     for (i = 0; i < ranks.length; i++) cnt[ranks[i]] = 0;
     var pub = 0, sup = 0, pool = [];
-    for (i = 0; i < g.count; i++) pool = pool.concat(g.hands[i] || []);
+    for (i = 0; i < g.count; i++) {
+      if (i === skip) continue;
+      pool = pool.concat(g.hands[i] || []);
+    }
     if (g.phase === 'bid' && g.bottom) pool = pool.concat(g.bottom);
     for (i = 0; i < pool.length; i++) {
       var c = pool[i];
@@ -393,7 +399,7 @@ var Engine = (function () {
     }
     if (g.tingType === 'public') { items.push({ key: 'ting', kind: 'ting', label: '听用', count: pub }); total += pub; }
     else if (g.tingType === 'super') { items.push({ key: 'ting', kind: 'ting', label: '超级', count: sup }); total += sup; }
-    return { total: total, items: items };
+    return { total: total, items: items, excluded: skip };
   }
 
   /* ---------------- 叫地主 / 抢地主 ----------------
