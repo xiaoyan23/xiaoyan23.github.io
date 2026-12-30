@@ -186,7 +186,7 @@ var UI = (function () {
 
     var sngNote = S.mode === 'cash' ? '仅锦标赛 / Sit & Go 生效' : '本赛制生效';
 
-    return topbar('德州扑克', '小严23 · 单机 AI 对战 · V0.2.10',
+    return topbar('德州扑克', '小严23 · 单机 AI 对战 · V0.2.12',
       '<button class="btn ghost" data-nav="odds">🂠 牌型概率</button>' +
       '<button class="btn ghost" data-nav="settings">⚙ 设置</button>' +
       '<button class="btn ghost" data-nav="about">ⓘ 关于</button>', false) +
@@ -310,7 +310,13 @@ var UI = (function () {
   /* ---------------- 关于页 ---------------- */
   var CHANGELOG = [
     {
-      v: 'V0.2.10', date: '2026-12-29', cur: true, items: [
+      v: 'V0.2.12', date: '2026-12-30', cur: true, items: [
+        '柔光玻璃适配：顶部栏改为半透明磨砂玻璃 + 底部柔光渐变线，随 4 套主题自动联动',
+        '其他适配：面板、操作栏、日志栏、弹窗、座位标签、底池与提示条统一柔光玻璃质感，背景加入低饱和柔光光晕'
+      ]
+    },
+    {
+      v: 'V0.2.10', date: '2026-12-29', items: [
         '新增完整存档导出 / 导入：一键下载 JSON 存档、复制存档文本、选择文件或粘贴文本导入，覆盖全部自定义设置与本地战绩',
         '设置页「数据」补充胜率、锦标赛参加次数与最大赢池展示，方便核对存档内容'
       ]
@@ -370,14 +376,14 @@ var UI = (function () {
       '<p class="muted">一个纯本地运行的单机德州扑克网页：小时候玩过的那种，长大后自己做一个过瘾。' +
       '所有对手都是本地 AI，不联网、不上传、不涉及任何真实货币——欢乐豆只是游戏道具。</p>' +
       '<div class="row wrap mt" style="gap:16px">' +
-      '<span class="hint">版本 <b class="gold-t">V0.2.10</b></span>' +
+      '<span class="hint">版本 <b class="gold-t">V0.2.12</b></span>' +
       '<span class="hint">作者 ID：<b class="about-id">小严23</b></span>' +
       '<span class="hint">类型：单机 · 纯本地存档</span>' +
       '</div></section>' +
       '<section class="panel"><h2>联系我</h2>' +
       '<a class="about-link" href="https://b23.tv/B35VmGK" target="_blank" rel="noopener">【小严23的个人空间-哔哩哔哩】 https://b23.tv/B35VmGK</a>' +
       '</section>' +
-      '<section class="panel"><h2>更新日志 <span class="dim">当前版本 V0.2.10（0.x 为公测阶段）</span></h2>' +
+      '<section class="panel"><h2>更新日志 <span class="dim">当前版本 V0.2.12（0.x 为公测阶段）</span></h2>' +
       '<div class="log">' + log + '</div></section>' +
       '<footer class="foot"><a class="foot-link" href="#/">← 回到开始菜单</a></footer>' +
       '</div>';
