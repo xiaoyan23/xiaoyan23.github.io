@@ -695,3 +695,135 @@ body.about-open { overflow: hidden; }
 }
 
 
+
+/* ---------------- V3.11.7 玩法配置样式 + 柔光玻璃全面扩展 ---------------- */
+/* 次级文字整体提亮一档：半透明玻璃底上保证可读性 */
+:root { --dim: #93a1b4; --dim-2: #748195; }
+
+/* 设置页「玩法配置」行 */
+.setting-row {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  padding: 9px 11px; margin-bottom: 8px;
+  border: 1px solid var(--line); border-radius: 10px; background: var(--panel-2);
+}
+.setting-row > div:first-child { display: grid; gap: 2px; min-width: 0; }
+.setting-row b { font-weight: 600; font-size: 13px; }
+.setting-row .hint { display: block; line-height: 1.55; }
+.setting-row > .row, .setting-row > .btn { flex: 0 0 auto; }
+
+/* 柔光玻璃扩展：只对支持 backdrop-filter 的浏览器生效，不支持的自动回退原实色 */
+@supports ((-webkit-backdrop-filter: blur(1px)) or (backdrop-filter: blur(1px))) {
+  /* 主面板 / KPI / 产品卡 / 区域卡 / 目标卡 / 玩法配置行 / 参数对比条 / AI 气泡 */
+  .panel, .kpi, .product, .region:not(.in), .goal-card, .setting-row, .d-delta, .bubble.ai {
+    background-color: var(--glass-panel);
+    background-image: linear-gradient(180deg, rgba(255,255,255,.055), rgba(255,255,255,.012) 48%, rgba(255,255,255,0));
+    border-color: var(--glass-line);
+    -webkit-backdrop-filter: blur(16px) saturate(140%);
+    backdrop-filter: blur(16px) saturate(140%);
+    box-shadow: inset 0 1px 0 rgba(255,255,255,.06), 0 12px 26px -18px rgba(0,0,0,.55);
+  }
+  /* 提醒条：保留左侧彩色竖条，只把其余三边和底色玻璃化 */
+  .alert {
+    background-color: rgba(15, 20, 29, .6);
+    background-image: linear-gradient(180deg, rgba(255,255,255,.055), rgba(255,255,255,0));
+    border-top-color: var(--glass-line);
+    border-right-color: var(--glass-line);
+    border-bottom-color: var(--glass-line);
+    -webkit-backdrop-filter: blur(16px) saturate(140%);
+    backdrop-filter: blur(16px) saturate(140%);
+    box-shadow: inset 0 1px 0 rgba(255,255,255,.06), 0 10px 22px -16px rgba(0,0,0,.5);
+  }
+  .alert.bad { background-color: rgba(40, 16, 22, .62); background-image: linear-gradient(180deg, rgba(255,120,120,.08), rgba(255,120,120,0)); border-left-color: var(--bad); }
+  .alert.warn { background-color: rgba(38, 30, 12, .62); background-image: linear-gradient(180deg, rgba(255,180,84,.09), rgba(255,180,84,0)); border-left-color: var(--warn); }
+
+  /* 立项选项 / 卡片（未选中）：磨砂玻璃；选中态保留蓝色高亮 */
+  .opt:not(.selected), .card:not(.selected) {
+    background-color: rgba(255,255,255,.045);
+    background-image: linear-gradient(180deg, rgba(255,255,255,.05), rgba(255,255,255,.01));
+    border-color: var(--glass-line);
+    -webkit-backdrop-filter: blur(12px) saturate(135%);
+    backdrop-filter: blur(12px) saturate(135%);
+  }
+  .opt:not(.selected):hover, .card:not(.selected):hover {
+    background-color: rgba(255,255,255,.09);
+    border-color: rgba(255,255,255,.22);
+  }
+  .opt.selected, .card.selected { -webkit-backdrop-filter: blur(12px) saturate(140%); backdrop-filter: blur(12px) saturate(140%); }
+
+  /* 左侧导航栏 / 底部快讯条 */
+  .rail, .ticker {
+    background-color: rgba(9, 13, 19, .6);
+    background-image: linear-gradient(180deg, rgba(255,255,255,.045), rgba(255,255,255,0));
+    border-color: var(--glass-line);
+    -webkit-backdrop-filter: blur(18px) saturate(140%);
+    backdrop-filter: blur(18px) saturate(140%);
+  }
+  .rail-item:hover { background: rgba(255,255,255,.06); }
+  .rail-item.active { background: rgba(78,161,255,.14); border-color: rgba(78,161,255,.34); }
+
+  /* 普通按钮：半透明磨砂 */
+  .btn:not(.primary):not(.good):not(.danger):not(.ghost) {
+    background: var(--glass-btn);
+    border-color: var(--glass-line);
+  }
+  .btn:not(.primary):not(.good):not(.danger):not(.ghost):hover {
+    background: rgba(255,255,255,.10); border-color: rgba(255,255,255,.22); color: #fff;
+  }
+
+  /* 表单控件：磨砂半透明 */
+  input[type="text"], input:not([type]), input[type="number"], input[type="password"], select, textarea {
+    background-color: rgba(255, 255, 255, .055);
+    border-color: var(--glass-line);
+    -webkit-backdrop-filter: blur(10px);
+    backdrop-filter: blur(10px);
+  }
+  input:focus, select:focus, textarea:focus { background-color: rgba(255,255,255,.08); }
+
+  /* 首页开局表单：一档更厚的玻璃 */
+  .start-form {
+    background-color: rgba(13, 18, 26, .56);
+    background-image: linear-gradient(180deg, rgba(255,255,255,.07), rgba(255,255,255,.015) 50%, rgba(255,255,255,0));
+    border-color: var(--glass-line);
+    -webkit-backdrop-filter: blur(24px) saturate(150%);
+    backdrop-filter: blur(24px) saturate(150%);
+    box-shadow: inset 0 1px 0 rgba(255,255,255,.08), 0 24px 60px -28px rgba(0,0,0,.7);
+  }
+
+  /* 弹窗：遮罩轻模糊 + 本体厚玻璃 */
+  .modal-mask {
+    background: rgba(3, 6, 10, .56);
+    -webkit-backdrop-filter: blur(6px) saturate(120%);
+    backdrop-filter: blur(6px) saturate(120%);
+  }
+  .modal {
+    background-color: rgba(14, 19, 28, .74);
+    background-image: linear-gradient(180deg, rgba(255,255,255,.08), rgba(255,255,255,.015) 45%, rgba(255,255,255,0));
+    border-color: rgba(255,255,255,.14);
+    -webkit-backdrop-filter: blur(24px) saturate(150%);
+    backdrop-filter: blur(24px) saturate(150%);
+    box-shadow: inset 0 1px 0 rgba(255,255,255,.09), 0 30px 80px rgba(0,0,0,.62);
+  }
+  .toast {
+    background-color: rgba(24, 32, 46, .72);
+    border-color: rgba(255,255,255,.14);
+    -webkit-backdrop-filter: blur(20px) saturate(150%);
+    backdrop-filter: blur(20px) saturate(150%);
+  }
+  /* 关于页（游戏内 / 首页浮层）统一加厚一档 */
+  .about-page .panel, .about-screen .panel {
+    -webkit-backdrop-filter: blur(22px) saturate(150%);
+    backdrop-filter: blur(22px) saturate(150%);
+  }
+}
+
+/* 移动端：降低模糊半径，滚动更顺、更省电 */
+@media (max-width: 720px) {
+  .setting-row { flex-direction: column; align-items: stretch; }
+  .setting-row > .row { flex-wrap: wrap; }
+  @supports ((-webkit-backdrop-filter: blur(1px)) or (backdrop-filter: blur(1px))) {
+    .panel, .kpi, .product, .region:not(.in), .goal-card, .setting-row, .d-delta, .bubble.ai, .alert { -webkit-backdrop-filter: blur(11px) saturate(130%); backdrop-filter: blur(11px) saturate(130%); }
+    .rail, .ticker { -webkit-backdrop-filter: blur(12px) saturate(130%); backdrop-filter: blur(12px) saturate(130%); }
+    .start-form, .modal, .toast { -webkit-backdrop-filter: blur(14px) saturate(140%); backdrop-filter: blur(14px) saturate(140%); }
+    .opt:not(.selected), .card:not(.selected) { -webkit-backdrop-filter: blur(9px) saturate(130%); backdrop-filter: blur(9px) saturate(130%); }
+  }
+}
