@@ -17,9 +17,9 @@ var LiveShare = (function () {
   var S = {
     role: '', mode: '', code: '', tId: '', seq: 0,
     mqtt: null, key: null, es: null, timer: null, watch: null,
-    lastSnap: '', lastAt: 0, lanIps: [], localBase: LOCAL, localPort: 8765
+    lastSnap: '', lastAt: 0, lanIps: [], localBase: LOCAL, localPort: 8765, guesses: []
   };
-  var statusFn = null, snapFn = null;
+  var statusFn = null, snapFn = null, guessFn = null;
 
   function enc(s) { return new TextEncoder().encode(String(s)); }
   function dec(b) { return new TextDecoder().decode(b); }
@@ -87,6 +87,16 @@ var LiveShare = (function () {
     S.lastAt = Date.now();
     if (snapFn) { try { snapFn(snap); } catch (e) {} }
   }
+  function emitGuess(list) {
+    if (!Array.isArray(list)) return;
+    S.guesses = list.slice(-500);
+    if (guessFn) { try { guessFn(S.guesses); } catch (e) {} }
+  }
+  function broadcastGuesses() {
+    if (S.mode !== 'net' || !S.key) return;
+    encrypt(S.key, { kind: 'guess', code: S.code, guesses: S.guesses })
+      .then(function (e) { mqttPub(e); }).catch(function () {});
+  }
   function snapOf(getDb, tId) {
     var db = getDb();
     var t = db && db.tournaments && db.tournaments[tId];
@@ -141,9 +151,24 @@ var LiveShare = (function () {
         emitStatus('online');
       });
       c.on('message', function (topic, payload) {
-        if (topic !== TOP + S.code + '/pub') return;
+        if (topic !== TOP + S.code + '/pub' && topic !== TOP + S.code + '/guess') return;
         var str = ''; try { str = payload.toString(); } catch (e) { return; }
-        decrypt(S.key, str).then(function (obj) { if (obj) emitSnap(obj); });
+        decrypt(S.key, str).then(function (obj) {
+          if (!obj || (obj.code && S.code && obj.code !== S.code)) return;
+          if (obj.kind === 'guess') {
+            if (Array.isArray(obj.guesses)) emitGuess(obj.guesses);
+            return;
+          }
+          if (topic === TOP + S.code + '/pub') emitSnap(obj);
+          else if (S.role === 'host' && obj.t === 'guess' && obj.guess) {
+            if (!S.guesses.some(function (g) { return g && g.id === obj.guess.id; })) {
+              S.guesses.push(obj.guess);
+              S.guesses = S.guesses.slice(-500);
+              emitGuess(S.guesses);
+              broadcastGuesses();
+            }
+          }
+        });
       });
       c.on('reconnect', function () { emitStatus('reconnecting'); });
       c.on('offline', function () { emitStatus('offline'); });
@@ -181,7 +206,7 @@ var LiveShare = (function () {
   function hostStart(mode, code, tId, getDb, onStatus) {
     closeConn();
     S.role = 'host'; S.mode = mode; S.code = code; S.tId = tId; S.seq = 0;
-    statusFn = onStatus || null; snapFn = null;
+    statusFn = onStatus || null; snapFn = null; S.guesses = [];
     S.lastSnap = '';
     if (mode === 'lan') {
       return lanPing().then(function (p) {
@@ -198,6 +223,7 @@ var LiveShare = (function () {
       S.key = k; return mqttConnect();
     }).then(function () {
       S.mqtt.subscribe(TOP + code + '/pub', { qos: 1 });
+      S.mqtt.subscribe(TOP + code + '/guess', { qos: 1 });
       hostBeat(getDb);
       S.timer = setInterval(function () { hostBeat(getDb); }, BEAT_MS);
       return true;
@@ -230,7 +256,7 @@ var LiveShare = (function () {
   function viewerStart(code, onSnap, onStatus) {
     closeConn();
     S.role = 'viewer'; S.mode = 'net'; S.code = code; S.seq = 0;
-    statusFn = onStatus || null; snapFn = onSnap || null;
+    statusFn = onStatus || null; snapFn = onSnap || null; S.guesses = [];
     S.lastAt = Date.now();
     var tryLan = (typeof fetch === 'function')
       ? fetch('/api/ping').then(function (r) { return r.ok ? r.json() : null; }).catch(function () { return null; })
@@ -241,10 +267,15 @@ var LiveShare = (function () {
         emitStatus('online');
         return fetch('/api/share?code=' + encodeURIComponent(code)).then(function (r) { return r.json(); }).then(function (o) {
           if (o && o.snap) emitSnap(o.snap);
+          if (o && o.guesses) emitGuess(o.guesses);
           var es = new EventSource('/api/share/stream?code=' + encodeURIComponent(code));
           S.es = es;
           es.onmessage = function (ev) {
-            try { emitSnap(JSON.parse(ev.data)); } catch (e) {}
+            try {
+              var o2 = JSON.parse(ev.data);
+              if (o2 && o2.kind === 'guess') emitGuess(o2.guesses);
+              else emitSnap(o2);
+            } catch (e) {}
           };
           es.onerror = function () { emitStatus('reconnecting'); };
           return true;
@@ -255,6 +286,7 @@ var LiveShare = (function () {
         S.key = k; return mqttConnect();
       }).then(function () {
         S.mqtt.subscribe(TOP + code + '/pub', { qos: 1 });
+        S.mqtt.subscribe(TOP + code + '/guess', { qos: 1 });
         S.watch = setInterval(function () {
           emitStatus(Date.now() - S.lastAt > OFFLINE_MS ? 'offline' : 'online');
         }, 3000);
@@ -272,12 +304,21 @@ var LiveShare = (function () {
   }
   function active() { return !!S.role; }
   function info() { return { role: S.role, mode: S.mode, code: S.code, tId: S.tId }; }
+  function guesses() { return S.guesses.slice(); }
+  function sendGuess(g) {
+    if (!S.role || !S.code || !g) return Promise.resolve(false);
+    if (S.mode === 'lan') return apiPost('/api/share/guess', { code: S.code, guess: g }).then(function (r) { return !!(r && r.ok); });
+    if (!S.key) return Promise.resolve(false);
+    return encrypt(S.key, { t: 'guess', code: S.code, guess: g })
+      .then(function (e) { return mqttPub(e); }).catch(function () { return false; });
+  }
 
   return {
     genCode: genCode, deriveKey: deriveKey, encrypt: encrypt, decrypt: decrypt,
     hostStart: hostStart, hostStop: hostStop, viewerStart: viewerStart,
-    viewerUrl: viewerUrl, active: active, info: info,
+    viewerUrl: viewerUrl, active: active, info: info, guesses: guesses, sendGuess: sendGuess,
     _status: function (fn) { statusFn = fn; }, _snap: function (fn) { snapFn = fn; },
+    _guess: function (fn) { guessFn = fn; }, _emitGuess: emitGuess,
     _close: closeConn, _MAX_MQTT: MAX_MQTT
   };
 })();
