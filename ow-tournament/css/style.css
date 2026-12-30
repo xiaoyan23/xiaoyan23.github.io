@@ -947,3 +947,23 @@ table.stand.career td.l { text-align: left; }
 .king-qchip.next { border-color: var(--accent); color: var(--win); background: color-mix(in srgb, var(--accent) 12%, var(--panel2)); }
 .king-qchip em { font-style: normal; font-size: 10px; color: var(--accent); }
 @media (max-width: 900px) { .king-cols { grid-template-columns: 1fr; } }
+
+/* ================= 赛事共享（只读观众横幅 + 隐藏编辑入口） ================= */
+.sharebar {
+  display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+  padding: 9px 22px; font-size: 13px; line-height: 1.5;
+  border-bottom: 1px solid var(--line2); color: var(--txt);
+}
+.sharebar.viewer { background: color-mix(in srgb, var(--accent) 12%, var(--panel)); }
+.sharebar.host { background: color-mix(in srgb, var(--win) 10%, var(--panel)); }
+.sharebar b { color: var(--accent); }
+body.viewer .row-acts, body.viewer .tcard-acts, body.viewer .mact,
+body.viewer [data-act="new-t"], body.viewer [data-act="import-open"],
+body.viewer [data-act="export-all"], body.viewer [data-act="clear-all"],
+body.viewer [data-act="del-t"], body.viewer [data-act="export-t"],
+body.viewer [data-act="team-add"], body.viewer [data-act="team-bulk-add"],
+body.viewer [data-act="stage-add"], body.viewer [data-act="app-settings"],
+body.viewer [data-act="tour-theme"], body.viewer [data-act="share-open"],
+body.viewer [data-act="share-stop"], body.viewer [data-act="stage-reset"],
+body.viewer [data-act="undo-score"], body.viewer [data-act="st-start"],
+body.viewer [data-act="sample"], body.viewer [data-act="score"] { display: none !important; }
