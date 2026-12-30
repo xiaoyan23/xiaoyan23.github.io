@@ -343,6 +343,36 @@ var AI = (function () {
   function choosePlay(G, seat) { return pick(G, seat, G.aiLevel || 'normal'); }
   function hint(G, seat) { return pick(G, seat, 'normal'); }
 
+  /* ---------- 提示升级：返回全部可行牌型（按“相对最优”排序，供循环切换） ---------- */
+  function hintList(G, seat) {
+    var hand = G.hands[seat];
+    var prev = G.last ? G.last.interp : null;
+    var moves = genMoves(G, seat, prev);
+    if (!moves.length) return [];
+    var base = handInfo(G, hand);
+    var scored = [];
+    for (var i = 0; i < moves.length; i++) {
+      var m = moves[i];
+      var rest = cloneSt(base); removeCards(G, rest, m.cards);
+      var tr = turnsOf(rest), wu = 0, j;
+      for (j = 0; j < m.cards.length; j++) if (E.isWild(G, m.cards[j])) wu++;
+      var sc = tr * 10 + m.interp.main * 0.35 + wu * 6 + (m.interp.tier > 0 ? 24 : 0) + m.cards.length * 0.05;
+      /* 能一手走完：永远排第一 */
+      if (m.cards.length === hand.length) sc -= 1000;
+      /* 跟普通牌时：优先普通牌型，把炸弹 / 王炸等放到后面循环 */
+      if (prev && prev.tier === 0 && m.interp.tier > 0) sc += 60 + m.interp.tier * 8;
+      /* 先出小牌 / 少拆牌：同分时牌型点数小的优先（已含 main*0.35） */
+      scored.push({ m: m, sc: sc });
+    }
+    scored.sort(function (a, b) {
+      if (a.sc !== b.sc) return a.sc - b.sc;
+      var la = a.m.cards.length, lb = b.m.cards.length;
+      if (la !== lb) return lb - la;
+      return b.m.interp.main - a.m.interp.main;
+    });
+    return scored.map(function (x) { return x.m; });
+  }
+
   /* ---------- 叫地主评估 ---------- */
   function bidStrength(G, seat) {
     var st = handInfo(G, G.hands[seat]);
@@ -365,7 +395,7 @@ var AI = (function () {
 
   return {
     handInfo: handInfo, genMoves: genMoves, turnsOf: turnsOf,
-    chooseBid: chooseBid, choosePlay: choosePlay, hint: hint, bidStrength: bidStrength
+    chooseBid: chooseBid, choosePlay: choosePlay, hint: hint, hintList: hintList, bidStrength: bidStrength
   };
 })();
 if (typeof module !== 'undefined' && module.exports) module.exports = AI;
