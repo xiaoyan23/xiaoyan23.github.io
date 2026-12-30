@@ -1814,8 +1814,8 @@
     '</div>';
   }
 
-  /* ---------------- 关于 ---------------- */
-  function viewAbout() {
+  /* ---------------- 关于（V3.10.4：游戏内「关于」与首页右上角「关于」共用同一份内容） ---------------- */
+  function aboutHTML() {
     var log = D.CHANGELOG.map(function (c, i) {
       return '<div style="border-left:2px solid ' + (i === 0 ? 'var(--accent)' : 'var(--line-2)') + ';padding:2px 0 2px 12px;margin-bottom:16px">' +
         '<div class="row" style="gap:8px;align-items:baseline"><b>' + c.v + '</b>' +
@@ -1825,20 +1825,42 @@
         '</ul></div>';
     }).join('');
 
-    return '<div class="grid g-2" style="align-items:start">' +
-      '<div class="panel"><div class="panel-title"><span class="t">关于</span><span class="hint">' + D.VERSION + '</span></div>' +
-        '<p class="muted">《手机时代》是一款关于亚洲手机行业的单机模拟经营游戏。从 2010 年的一间办公室开始，设计、定价、量产、铺渠道，每一步都会被真实的市场模型检验。</p>' +
-        '<div class="stat-list" style="margin-top:12px">' +
-          statLine('版本', D.VERSION, 'good') +
-          statLine('作者', D.AUTHOR, '') +
-          statLine('当前存档种子', String(st.seed), '') +
+    return '<div class="grid g-2 about-page" style="align-items:start">' +
+      '<div class="about-col">' +
+        '<div class="panel"><div class="panel-title"><span class="t">关于</span><span class="hint">' + D.VERSION + '</span></div>' +
+          '<p class="muted">《手机时代》是一款关于亚洲手机行业的单机模拟经营游戏。从 2010 年的一间办公室开始，设计、定价、量产、铺渠道，每一步都会被真实的市场模型检验。</p>' +
+          '<div class="stat-list" style="margin-top:12px">' +
+            statLine('版本', D.VERSION, 'good') +
+            statLine('作者', D.AUTHOR, '') +
+            statLine('当前存档种子', st ? String(st.seed) : '—', '') +
+          '</div>' +
+          '<div class="divider" style="margin:14px 0"></div>' +
+          '<p class="muted">全网账号：<b>xy / 小严23</b></p>' +
+          '<p class="hint">游戏内所有厂商与事件均为游戏化演绎，不是市场预测。</p>' +
         '</div>' +
-        '<div class="divider" style="margin:14px 0"></div>' +
-        '<p class="muted">全网账号：<b>xy / 小严23</b></p>' +
-        '<p class="hint">游戏内所有厂商与事件均为游戏化演绎，不是市场预测。</p>' +
+        '<div class="panel"><div class="panel-title"><span class="t">联系我</span><span class="hint">B 站 · 小严23</span></div>' +
+          '<a class="about-link" href="https://b23.tv/B35VmGK" target="_blank" rel="noopener">【小严23的个人空间-哔哩哔哩】 https://b23.tv/B35VmGK</a>' +
+        '</div>' +
       '</div>' +
       '<div class="panel"><div class="panel-title"><span class="t">更新日志</span><span class="hint">最新在上</span></div>' + log + '</div>' +
     '</div>';
+  }
+  function viewAbout() { return aboutHTML(); }
+
+  /* 首页右上角「关于」：全屏玻璃浮层，内容直接复用 aboutHTML() */
+  function openHomeAbout() {
+    var ov = $('aboutScreen'), v = $('aboutView');
+    if (!ov || !v) return;
+    v.innerHTML = aboutHTML();
+    ov.hidden = false;
+    ov.scrollTop = 0;
+    document.body.classList.add('about-open');
+  }
+  function closeHomeAbout() {
+    var ov = $('aboutScreen');
+    if (!ov || ov.hidden) return;
+    ov.hidden = true;
+    document.body.classList.remove('about-open');
   }
 
   /* ---------------- 品牌 ---------------- */
@@ -4489,6 +4511,8 @@
     var el = e.target.closest('[data-action]');
     if (!el) return;
     var a = el.dataset.action;
+    if (a === 'open-about') { openHomeAbout(); return; }
+    if (a === 'about-back') { closeHomeAbout(); return; }
     if (a === 'launch-confirm') { launchConfirm(); return; }
     if (a === 'copy-code') {
       var ta = $('codeOut');
@@ -4693,7 +4717,9 @@
   });
   document.addEventListener('keydown', function (e) {
     if (e.key === 'Enter' && e.target.id === 'chatInput') { sendChat(); }
-    if (e.key === 'Escape') {                               // Esc 关闭弹窗（V3.10.0）
+    if (e.key === 'Escape') {                               // Esc 关闭弹窗（V3.10.0）；首页「关于」浮层同理（V3.10.4）
+      var as = $('aboutScreen');
+      if (as && !as.hidden) { closeHomeAbout(); return; }
       var mr = $('modalRoot');
       if (mr && mr.innerHTML) { closeModal(); return; }
     }
