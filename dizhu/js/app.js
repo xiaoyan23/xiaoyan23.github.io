@@ -8,7 +8,8 @@ var App = (function () {
 
   var DEFAULTS = {
     mode: 'ai',            /* ai 人机对战 | hotseat 同屏作战 */
-    count: 3,              /* 2 | 3 | 4 人（4 人 = 两副牌 1 打 3） */
+    count: 3,              /* 2 | 3 | 4 人（4 人 = 两副牌） */
+    fourMode: '1v3',       /* 四人模式：1v3 1 打 3 | 2v2 2 打 2（对家一队） */
     rule: 'standard',      /* standard 标准模式 | ting 听用模式 */
     tingType: 'rank',      /* rank 点数癞子（默认） | single 单张万能牌 | public 公共听用牌 | super 超级万能牌 */
     twoRule: 'simple',     /* 2 人局：simple 简化版（17+3，默认） | no34 去 3 和 4 */
@@ -41,7 +42,8 @@ var App = (function () {
     if (['ai', 'hotseat'].indexOf(S.mode) < 0) S.mode = DEFAULTS.mode;
     S.count = Number(S.count) === 4 ? 4 : (Number(S.count) === 2 ? 2 : 3);
     if (['standard', 'ting'].indexOf(S.rule) < 0) S.rule = DEFAULTS.rule;
-    if (S.count === 4 && S.rule === 'ting') S.rule = 'standard';   /* 四人听用/万能牌后续开放 */
+    if (S.fourMode !== '2v2') S.fourMode = '1v3';
+    if (S.count === 4 && S.fourMode === '2v2') S.rule = 'standard';   /* 2 打 2 目前先开放标准模式 */
     if (['rank', 'single', 'public', 'super'].indexOf(S.tingType) < 0) S.tingType = DEFAULTS.tingType;
     if (['simple', 'no34'].indexOf(S.twoRule) < 0) S.twoRule = DEFAULTS.twoRule;
     if (['easy', 'normal', 'hard'].indexOf(S.aiLevel) < 0) S.aiLevel = DEFAULTS.aiLevel;
@@ -110,7 +112,7 @@ var App = (function () {
       if (G.winner === 0) stats.endClears = (stats.endClears || 0) + 1;
     } else if (G.mode === 'hotseat') stats.hotGames = (stats.hotGames || 0) + 1;
     else {
-      var win0 = (G.landlord === 0) === (G.winner === G.landlord);
+      var win0 = (G.count === 4 && G.fourMode === '2v2') ? (G.winner % 2 === 0) : ((G.landlord === 0) === (G.winner === G.landlord));
       if (win0) stats.aiWins++; else stats.aiLosses++;
     }
     if (G.mult > (stats.bestMult || 1)) stats.bestMult = G.mult;
