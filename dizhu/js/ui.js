@@ -267,9 +267,11 @@ var UI = (function () {
     else s += ' · 本轮首出（自由出牌）';
     return s;
   }
-  /* 记牌器：场上还剩的牌（点数 3~2 / 小王 / 大王，听用模式额外多出的牌单独一项） */
+  /* 记牌器：按当前看牌视角统计「除当前手牌以外」场上还剩的牌（点数 3~2 / 小王 / 大王；听用额外牌单独一项） */
   function counterHTML(G) {
-    var ct = Engine.counter(G);
+    if (App.S.showCounter === false) return '';
+    var v = viewingSeat(G);
+    var ct = Engine.counter(G, v >= 0 ? v : -1);
     if (!ct) return '';
     var items = '';
     for (var i = 0; i < ct.items.length; i++) {
@@ -278,22 +280,31 @@ var UI = (function () {
       items += '<div class="' + cls + '" data-ctr="' + it.key + '">' +
         '<span class="ctr-r">' + esc(it.label) + '</span><span class="ctr-n">' + it.count + '</span></div>';
     }
+    var sumTxt = ct.excluded >= 0 ? ('其他家还剩 <b>' + ct.total + '</b> 张') : ('场上还剩 <b>' + ct.total + '</b> 张');
+    var tipTxt = ct.excluded >= 0 ? '不含当前手牌与已出牌' : '不含已打出的牌';
     return '<div class="dz-counter">' +
       '<div class="ctr-head"><span class="ctr-title">记牌器</span>' +
-      '<span class="ctr-sum">场上还剩 <b>' + ct.total + '</b> 张</span>' +
-      '<span class="ctr-tip">已打出的牌不计</span></div>' +
+      '<span class="ctr-sum">' + sumTxt + '</span>' +
+      '<span class="ctr-tip">' + tipTxt + '</span></div>' +
       '<div class="ctr-grid">' + items + '</div></div>';
   }
   function tableHTML(G) {
+    var v = viewingSeat(G);
+    var me = v >= 0 ? v : 0;   /* 同屏看牌时按当前视角排座位：只显示「其他玩家」，不重复出现正在看牌的人 */
     var mid = '<div class="center-col">' + bottomHTML(G) + '<div class="dz-status">' + statusText(G) + '</div></div>';
     if (G.count === 3) {
-      var rightSeat = Engine.nextSeat(G, 0), leftSeat = Engine.nextSeat(G, rightSeat);
+      var rightSeat = Engine.nextSeat(G, me), leftSeat = Engine.nextSeat(G, rightSeat);
       return '<div class="dz-table n3">' + seatHTML(G, leftSeat, 'seat-left') + mid + seatHTML(G, rightSeat, 'seat-right') + '</div>';
     }
-    return '<div class="dz-table n2">' + seatHTML(G, 1, 'seat-opp') + mid + '</div>';
+    return '<div class="dz-table n2">' + seatHTML(G, Engine.nextSeat(G, me), 'seat-opp') + mid + '</div>';
   }
   function handHTML(G, seat) {
-    var cards = G.hands[seat].slice().sort(function (a, b) { return (b.r - a.r) || (b.s - a.s); });
+    /* 万能牌（含听用牌 / 超级万能牌）统一排在手牌最左边，其余按点数从大到小 */
+    var cards = G.hands[seat].slice().sort(function (a, b) {
+      var wa = Engine.isWild(G, a) ? 1 : 0, wb = Engine.isWild(G, b) ? 1 : 0;
+      if (wa !== wb) return wb - wa;
+      return (b.r - a.r) || (b.s - a.s);
+    });
     var h = '';
     for (var i = 0; i < cards.length; i++) {
       var c = cards[i];
@@ -450,6 +461,9 @@ var UI = (function () {
           '<div class="seg">' + seg('aiLevel', [['easy', '轻松'], ['normal', '普通'], ['hard', '老手']], S.aiLevel) + '</div>',
           '轻松会随机失误 · 普通会算手数 · 老手更会顶炸弹') : '') +
       '</div>' + tingSub + ruleOptsHTML() +
+      '<div class="aux-opts"><h3 class="ro-h">辅助显示</h3>' +
+        switchRow('showCounter', '显示记牌器', '牌桌下方显示记牌器：按当前看牌视角只统计「除自己手牌以外」的牌（其他家手牌 + 未亮底牌，已打出的不计）', S.showCounter !== false) +
+      '</div>' +
       '<div class="mt">' + resumeBtn() +
       '<button class="btn primary big" data-act="start">' + (isHot ? '▶ 填写名字，开始发牌' : '▶ 开始游戏') + '</button></div>' +
       (isHot ? '<div class="hint mt">同屏流程：提交名字 → 发牌（先不亮牌）→ 点到名字的人点「我已就位」后单独看牌 → 出完一手后进入隐藏过渡，屏幕上方提示下一位由谁看牌。</div>' : '') +
@@ -481,7 +495,9 @@ var UI = (function () {
       '</ul>' +
       '<p>炸弹大小：<b>重炸 ＞ 纯癞子炸弹 ＞ 王炸 ＞ 硬炸弹 ＞ 软炸弹</b>。硬炸弹 = 4 张同点数真牌；软炸弹 = 用万能牌凑成的炸弹（比所代表的点数）；纯癞子炸弹 = 4 张全是万能牌；重炸 = 万能牌与硬炸弹或王炸一起打出（5 张 / 3 张）。每出一个炸弹 / 王炸 / 重炸，倍数 ×2。</p>' +
       '<h3>记牌器</h3>' +
-      '<p>牌桌下方实时显示<b>场上还剩的牌</b>：按点数 3～2、小王、大王逐项列出剩余张数（已打出的牌不计），合计为场上剩余总数；二人局的作废牌不计入；公共听用牌 / 超级万能牌这类额外多出的牌单独列为「听用 / 超级」一项。剩余 0 张的牌会变灰。</p>' +
+      '<p>牌桌下方实时显示<b>按当前看牌视角统计的牌</b>：按点数 3～2、小王、大王逐项列出剩余张数并显示合计。<b>只统计除当前手牌以外的牌</b>（其他玩家手牌 + 未翻开的底牌，已打出的牌不计）；二人局的作废牌不计入；公共听用牌 / 超级万能牌这类额外多出的牌单独列为「听用 / 超级」一项；剩余 0 张的牌会变灰。记牌器可在开始菜单 / 我的设置 → 辅助显示 / 对局体验里关闭。</p>' +
+      '<h3>滑动选牌与手牌顺序</h3>' +
+      '<p><b>万能牌 / 听用牌 / 超级万能牌</b>始终排在手牌最左边（其余手牌从大到小）。<b>滑动选牌</b>：手机手指按住手牌横向划过、或电脑鼠标按住拖动，即可连续选中划过的牌；松手时如果划中的牌还不是完整牌型，会自动补成包含它们的最小可出牌型（最多补 2 张，如补成顺子、三带一、三带对等），一步选中；单击仍然是逐张点选。</p>' +
       '<h3>叫地主与结算</h3>' +
       '<p>依次叫地主（叫 / 不叫），有人叫后其余人可抢地主（抢一次倍数 ×2），最后叫或抢的人当地主并拿底牌，先出完手牌者一方获胜。春天（农民一张没出）或反春（地主只出了第一手）再 ×2。</p>' +
       '<h3>规则选项（所有模式通用 · 默认全部开启）</h3>' +
@@ -495,7 +511,7 @@ var UI = (function () {
       '<h3>同屏作战流程</h3>' +
       '<ol><li>先提交每位玩家的名字。</li>' +
       '<li>发牌后屏幕不显示任何手牌（只显示牌背），进入隐藏过渡页：屏幕上方提示「下一轮的牌由 XX 看」，下方点「我已就位」。</li>' +
-      '<li>就位后只亮出当前玩家的手牌，完成叫地主 / 出牌 / 不要。</li>' +
+      '<li>就位后只亮出当前玩家的手牌，完成叫地主 / 出牌 / 不要；此时牌桌上的座位只显示另外两家（不会再重复出现正在看牌的人），记牌器也只统计除当前手牌以外的牌。</li>' +
       '<li>该玩家出完这一手后立刻回到隐藏过渡页：上方提示下一位由谁看牌，下方「我已就位」确认设备已交到对方手中。</li></ol>' +
       '</div>';
   }
@@ -564,6 +580,7 @@ var UI = (function () {
       '</div>' + ruleOptsHTML() + '</section>' +
 
       '<section class="panel"><h2>对局体验</h2>' +
+      switchRow('showCounter', '显示记牌器', '牌桌下方显示记牌器：按当前看牌视角只统计除自己手牌以外的牌（已打出的不计）', S.showCounter !== false) +
       switchRow('sound', '音效', '叫地主 / 出牌 / 不要 提示音与胜负小旋律', S.sound) +
       '<div class="switch-row"><div><div class="sr-t">AI 思考节奏</div><div class="sr-d">电脑玩家出牌前的停顿：快约 0.3 秒 / 中约 0.6 秒 / 慢约 1 秒</div></div>' +
       '<div class="seg">' + seg('aiSpeed', [['fast', '快'], ['normal', '中'], ['slow', '慢']], S.aiSpeed) + '</div></div>' +
@@ -589,7 +606,15 @@ var UI = (function () {
   /* ---------------- 关于 ---------------- */
   var CHANGELOG = [
     {
-      v: 'V0.3.3', date: '2026-12-30', cur: true, items: [
+      v: 'V0.3.7', date: '2026-12-30', cur: true, items: [
+        '万能牌排序：万能牌 / 听用牌 / 超级万能牌统一排在手牌最左边，其余手牌按点数从大到小',
+        '同屏视角修正：同屏作战轮到谁看牌，牌桌上就只显示另外两家（不再重复出现正在看牌的人，底牌上方只留其他玩家）；记牌器同步按当前视角统计，只显示除当前手牌以外的牌（其他家手牌 + 未亮底牌）',
+        '记牌器加开关：开始菜单「辅助显示」与 我的设置 → 对局体验 里可以开关记牌器（默认开启）',
+        '滑动选牌：手机手指横向划过 / 电脑鼠标按住拖动，可连续选中划过的牌；松手时若还不是合法牌型，自动补成包含已划中牌的最小可出牌型（最多补 2 张，如顺子、三带一、三带对），一步选中；单击仍为逐张点选'
+      ]
+    },
+    {
+      v: 'V0.3.3', date: '2026-12-30', cur: false, items: [
         '新增「记牌器」：牌桌下方实时显示场上还剩的牌，按点数 3～2、小王、大王逐项列出剩余张数并显示合计（已打出的牌不计）；剩余 0 张的牌自动变灰；公共听用牌 / 超级万能牌单独列为「听用 / 超级」一项；二人局的作废牌不计入',
         '新增 3 个规则选项（所有模式通用，默认全部开启，可在开始菜单 / 我的设置里关闭）：① 启用三带对（三带二）；② 启用四带二（含四带两对）；③ 王炸或四个二必叫地主（万能牌都算一张 2，超级万能牌还可算一张王；满足时叫地主阶段不能选「不叫」，AI 同样遵守）',
         '玩法说明里补充记牌器与规则选项说明'
@@ -629,7 +654,7 @@ var UI = (function () {
       '<p class="muted">一个纯本地运行的斗地主网页：可以单机挑战三档 AI（2 人 / 3 人），也可以同屏轮流作战（2 人 / 3 人，同一块屏幕交接设备看牌）。' +
       '支持标准模式与听用模式（万能听用牌），二人局可选简化版或「去 3 和 4」。纯本地运行、不联网，数据只存浏览器。</p>' +
       '<div class="row wrap mt" style="gap:16px">' +
-      '<span class="hint">版本 <b class="gold-t">V0.3.3</b></span>' +
+      '<span class="hint">版本 <b class="gold-t">V0.3.7</b></span>' +
       '<span class="hint">作者 ID：<b class="about-id">小严23</b></span>' +
       '<span class="hint">类型：单机 AI / 同屏作战 · 纯本地存档</span>' +
       '</div></section>' +
@@ -855,6 +880,112 @@ var UI = (function () {
     render();
   }
 
+  /* ---------------- 滑动选牌（手机手指滑动 / 电脑鼠标拖动） ----------------
+     按住一张手牌横向划过：按划过范围连续选中；松手时如果这个范围还不是合法牌型，
+     会智能补成「包含已划中牌的最小可出牌型」（最多自动补 2 张，例如补成顺子 / 三带一 / 三带对），
+     一步选中整手牌。单击仍然是原来的逐张点选。 */
+  var dragState = null;
+  var suppressCardClick = false;
+  var suppressTimer = null;
+
+  function handCardEls() {
+    return Array.prototype.slice.call(document.querySelectorAll('.dz-me .hand .card[data-cid]'));
+  }
+  function applyDragSel() {
+    if (!dragState) return;
+    var a = Math.min(dragState.anchor, dragState.cur), b = Math.max(dragState.anchor, dragState.cur);
+    dragState.sel = [];
+    for (var i = 0; i < dragState.els.length; i++) {
+      var on = i >= a && i <= b;
+      dragState.els[i].classList.toggle('sel', on);
+      if (on) dragState.sel.push(Number(dragState.els[i].getAttribute('data-cid')));
+    }
+  }
+  function smartComplete(G, seat, ids) {
+    if (!ids || !ids.length) return ids;
+    var prev = G.last ? G.last.interp : null;
+    if (Engine.canPlay(G, seat, ids).ok) return ids;
+    try {
+      if (typeof AI === 'undefined' || !AI.genMoves) return ids;
+      var moves = AI.genMoves(G, seat, prev);
+      var want = {}, i, j;
+      for (i = 0; i < ids.length; i++) want[ids[i]] = 1;
+      var best = null, bestExtra = 99, bestMain = 99;
+      for (i = 0; i < moves.length; i++) {
+        var m = moves[i], has = 0;
+        for (j = 0; j < m.cards.length; j++) if (want[m.cards[j].id] !== undefined) has++;
+        if (has !== ids.length) continue;          /* 必须完整包含划中的牌 */
+        var extra = m.cards.length - ids.length;
+        if (extra <= 0 || extra > 2) continue;      /* 只补 1~2 张，避免乱补 */
+        if (extra < bestExtra || (extra === bestExtra && m.interp.main < bestMain)) {
+          best = m; bestExtra = extra; bestMain = m.interp.main;
+        }
+      }
+      if (best) return best.cards.map(function (c) { return c.id; });
+    } catch (e) {}
+    return ids;
+  }
+  function onPointerDown(e) {
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    var t = e.target;
+    var el = t && t.closest ? t.closest('.dz-me .hand .card[data-cid]') : null;
+    if (!el) return;
+    var G = Engine.state();
+    if (!G || G.phase !== 'play' || viewingSeat(G) !== G.turn) return;
+    var els = handCardEls();
+    var idx = els.indexOf(el);
+    if (idx < 0) return;
+    suppressCardClick = false;
+    dragState = {
+      pid: e.pointerId, els: els, anchor: idx, cur: idx,
+      x: e.clientX || 0, y: e.clientY || 0, moved: false, sel: [Number(el.getAttribute('data-cid'))]
+    };
+  }
+  function onPointerMove(e) {
+    if (!dragState) return;
+    if (e.pointerId !== dragState.pid) return;
+    var dx = (e.clientX || 0) - dragState.x, dy = (e.clientY || 0) - dragState.y;
+    if (!dragState.moved) {
+      if (dx * dx + dy * dy < 49) return;   /* 7px 以内算点击 */
+      dragState.moved = true;
+    }
+    var cardEl = null;
+    if (document.elementFromPoint) {
+      var under = document.elementFromPoint(e.clientX, e.clientY);
+      cardEl = under && under.closest ? under.closest('.dz-me .hand .card[data-cid]') : null;
+    }
+    if (cardEl) {
+      var i = dragState.els.indexOf(cardEl);
+      if (i >= 0) dragState.cur = i;
+    } else if (dragState.els.length) {
+      /* 滑出手牌区域：按横向位置夹到最左 / 最右一张 */
+      var r0 = dragState.els[0].getBoundingClientRect(), r1 = dragState.els[dragState.els.length - 1].getBoundingClientRect();
+      if (e.clientX <= r0.left) dragState.cur = 0;
+      else if (e.clientX >= r1.right) dragState.cur = dragState.els.length - 1;
+    }
+    applyDragSel();
+    if (e.cancelable) e.preventDefault();
+  }
+  function endDrag(e, cancelled) {
+    if (!dragState) return;
+    if (e && e.pointerId !== undefined && e.pointerId !== dragState.pid) return;
+    var d = dragState;
+    dragState = null;
+    if (cancelled) { render(); return; }
+    if (!d.moved) return;   /* 单击：交给 click 事件逐张点选 */
+    suppressCardClick = true;
+    if (suppressTimer) clearTimeout(suppressTimer);
+    suppressTimer = setTimeout(function () { suppressCardClick = false; }, 350);
+    var G = Engine.state();
+    if (!G) return;
+    if (viewingSeat(G) !== G.turn) { render(); return; }
+    sel = smartComplete(G, G.turn, d.sel);
+    beep(520, 0.04, 'sine', 0.02);
+    render();
+  }
+  function onPointerUp(e) { endDrag(e, false); }
+  function onPointerCancel(e) { endDrag(e, true); }
+
   function onSeg(el) {
     var S = App.S;
     var k = el.getAttribute('data-seg'), v = el.getAttribute('data-val');
@@ -868,6 +999,7 @@ var UI = (function () {
   }
   function toggleSwitch(key) {
     if (key === 'sound') App.S.sound = !App.S.sound;
+    else if (key === 'showCounter') App.S.showCounter = (App.S.showCounter === false);
     else if (['optTriple2', 'optFour2', 'optForceCall'].indexOf(key) >= 0) App.S[key] = (App.S[key] === false);
     App.saveSet();
     render();
@@ -932,7 +1064,10 @@ var UI = (function () {
     if (!t || !t.closest) return;
     var el = t.closest('[data-cid],[data-act],[data-nav],[data-bid],[data-seg],[data-mode],[data-toggle]');
     if (!el) return;
-    if (el.hasAttribute('data-cid')) { toggleCard(Number(el.getAttribute('data-cid'))); return; }
+    if (el.hasAttribute('data-cid')) {
+      if (suppressCardClick) { suppressCardClick = false; return; }
+      toggleCard(Number(el.getAttribute('data-cid'))); return;
+    }
     if (el.disabled) return;
     if (el.hasAttribute('data-nav')) { closeModal(); nav(el.getAttribute('data-nav')); return; }
     if (el.hasAttribute('data-mode')) {
@@ -947,6 +1082,10 @@ var UI = (function () {
   function bind() {
     document.addEventListener('click', onClick);
     document.addEventListener('input', onInput);
+    document.addEventListener('pointerdown', onPointerDown);
+    document.addEventListener('pointermove', onPointerMove);
+    document.addEventListener('pointerup', onPointerUp);
+    document.addEventListener('pointercancel', onPointerCancel);
   }
 
   return { bind: bind, render: render, toast: toast, closeModal: closeModal, modalOpen: modalOpen };
