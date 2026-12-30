@@ -534,6 +534,28 @@ input[type="range"] { width: 100%; accent-color: var(--gold); }
   input[type="number"], input[type="text"], select { background: color-mix(in srgb, var(--input-bg) 86%, transparent); }
 }
 
+/* V0.3.1.5 棋谱分享二维码 / 链接 */
+.share-qr {
+  background: #ffffff;
+  border-radius: 14px;
+  padding: 12px;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  max-width: 264px;
+  margin: 10px auto 8px;
+  box-shadow: 0 8px 24px -12px rgba(0, 0, 0, .55), inset 0 0 0 1px rgba(0, 0, 0, .06);
+}
+.qr-svg { width: 100%; height: auto; max-width: 232px; display: block; background: #fff; }
+.share-link {
+  width: 100%;
+  margin-top: 10px;
+  font-size: 12px !important;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  letter-spacing: 0;
+  word-break: break-all;
+}
+
 @media (max-width: 900px) {
   .name-grid, .name-grid.four { grid-template-columns: 1fr; }
   .rank-detail { margin-left: 0; width: 100%; text-align: left; padding-left: 68px; }
