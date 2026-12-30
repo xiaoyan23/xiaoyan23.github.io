@@ -110,6 +110,8 @@ var UI = (function () {
     if (h === 'about') return 'about';
     if (h === 'names') return 'names';
     if (h === 'game') return 'game';
+    if (h === 'net') return 'net';
+    if (h === 'room') return 'room';
     return 'menu';
   }
   function nav(h) { location.hash = h; }
@@ -193,6 +195,7 @@ var UI = (function () {
 
   /* ---------------- 对局视图助手 ---------------- */
   function viewingSeat(G) {
+    if (G.mode === 'online') return (G.online && typeof G.online.mySeat === 'number') ? G.online.mySeat : 0;
     if (G.mode !== 'hotseat') return 0;
     return (G.hs && G.hs.stage === 'look') ? G.hs.seat : -1;
   }
@@ -271,7 +274,14 @@ var UI = (function () {
   function counterHTML(G) {
     if (App.S.showCounter === false) return '';
     var v = viewingSeat(G);
-    var ct = Engine.counter(G, v >= 0 ? v : -1);
+    var ct;
+    if (G.mode === 'online') {
+      /* 联机：只使用房主单独发给本人的记牌器数据（不含其他玩家手牌，客户端也拿不到别人的牌） */
+      ct = (G.online && G.online.ctr) ? G.online.ctr : null;
+      if (!ct) return '';
+    } else {
+      ct = Engine.counter(G, v >= 0 ? v : -1);
+    }
     if (!ct) return '';
     var items = '';
     for (var i = 0; i < ct.items.length; i++) {
@@ -336,6 +346,9 @@ var UI = (function () {
   function actionsHTML(G) {
     var v = viewingSeat(G);
     if (G.phase === 'over') {
+      if (G.mode === 'online') {
+        return '<div class="dz-actions"><div class="act-hint">本局结束 · 请在弹窗中选择「继续」或「离开」</div><div class="act-btns"></div></div>';
+      }
       return '<div class="dz-actions"><div class="act-hint">本局结束</div><div class="act-btns">' +
         '<button class="btn primary" data-act="restart">再来一局</button>' +
         '<button class="btn ghost" data-act="go-menu">返回首页</button></div></div>';
@@ -344,6 +357,7 @@ var UI = (function () {
     if (v !== as) {
       var waitTxt = G.mode === 'hotseat' ? '等待交接…'
         : (isAI && as !== 0 ? '电脑「' + esc(G.names[as]) + '」思考中…' : '等待 ' + esc(G.names[as]) + ' …');
+      if (G.mode === 'online' && G.online && G.online.hostOffline) waitTxt = '房主暂时离线，等待重连…';
       return '<div class="dz-actions"><div class="act-hint">' + waitTxt + '</div><div class="act-btns"></div></div>';
     }
     if (G.phase === 'bid') {
@@ -448,7 +462,11 @@ var UI = (function () {
 
       '<section class="panel"><h2>选择模式</h2><div class="mode-grid two">' + modeCards + '</div></section>' +
 
-      '<section class="panel"><h2>开局设置 <span class="dim">（会记住为默认值）</span></h2>' +
+      '<section class="panel online-entry"><h2>联机对战 <span class="dim">（跨设备 · 房间码 + 手牌加密）</span></h2>' +
+      '<p class="muted">和好友各用自己的设备，在同一个房间里对战：房主创建 6 位房间码，其他人在同一页面凭房间码加入。公共信令只转发密文，手牌只单独发给本人；支持断线重连、超时托管与一局后全员「继续 / 离开」。</p>' +
+      '<button class="btn good big" data-nav="net">🌐 进入联机对战</button></section>' +
+
+      '<section class="panel"><h2>开局设置 <span class="dim">（会记住为默认值，用于人机 / 同屏 / 新建联机房间）</span></h2>' +
       '<div class="form-grid">' +
         field('对战人数',
           '<div class="seg">' + seg('count', [[2, '2 人'], [3, '3 人']], S.count) + '</div>',
@@ -545,6 +563,16 @@ var UI = (function () {
   function viewGame() {
     var G = Engine.state();
     if (!G) return '';
+    if (G.mode === 'online') {
+      var on = (typeof Online !== 'undefined') ? Online.state() : null;
+      var roomTxt = on ? ('房间 ' + on.code + ' · ') : '联机 · ';
+      var topOn = topbar('斗地主', roomTxt + G.count + ' 人 · ' + Engine.rulesLabel(G),
+        '<button class="btn ghost" data-act="rules">ⓘ 规则</button>' +
+        '<button class="btn ghost" data-oact="' + (on && on.role === 'host' ? 'room-settings' : 'view-settings') + '">⚙ 房间设置</button>' +
+        '<button class="btn ghost" data-act="quit-game">' + (on && on.role === 'host' ? '← 解散房间' : '← 离开房间') + '</button>', false);
+      var bar = (typeof Online !== 'undefined') ? Online.netBarHTML(G) : '';
+      return topOn + bar + '<div class="dz-wrap">' + infoHTML(G) + tableHTML(G) + counterHTML(G) + myZoneHTML(G) + actionsHTML(G) + '</div>';
+    }
     var top = topbar('斗地主', G.count + ' 人 · ' + Engine.rulesLabel(G),
       '<button class="btn ghost" data-act="rules">ⓘ 规则</button>' +
       '<button class="btn ghost" data-act="quit-game">← 退出对局</button>', false);
@@ -606,7 +634,19 @@ var UI = (function () {
   /* ---------------- 关于 ---------------- */
   var CHANGELOG = [
     {
-      v: 'V0.3.7', date: '2026-12-30', cur: true, items: [
+      v: 'V0.5.1', date: '2026-12-30', cur: true, items: [
+        '新增「联机对战」模式（开始菜单独立入口）：创建房间生成 6 位房间码并复制分享，好友凭房间码 + 昵称加入，支持 2 人 / 3 人完整联机对局',
+        '纯静态页 + 公共 MQTT 信令（wss://broker.emqx.io:8084/mqtt，主题 xy23dizhu/<房间码>/…）：房主浏览器运行权威判定，其他玩家只上送「叫地主 / 出牌 / 不要」意图，由房主校验后广播公共事件；传输层独立封装为 Net 模块，以后可整体替换服务器',
+        '安全与隐私：消息体 AES-GCM 256 加密（密钥由房间码 / 座位 token 派生），公共服务器上只有密文；手牌只单独下发给本人，不广播；每个座位独立随机 token（本地保存用于刷新 / 断线重连），同一 token 新连接会替换旧连接；伪造 / 非法 / 过期指令一律忽略并回发权威状态；房间已满或已开局时拒绝新玩家',
+        '断线重连：掉线或刷新后自动凭座位 token 回到原座位，并拉取完整状态快照（手牌、轮到谁、已出的牌、倍数、倒计时剩余）',
+        '超时与托管（房主设置）：超时时长默认 30 秒可调（15/30/45/60 秒）；超时后可选 AI 托管代打（难度取房间设置）或自动过牌 / 自动不叫，两者都关则一直等待；玩家掉线后是否由 AI 接管也可开关',
+        '房间设置由房主独占：人数（2/3）、标准 / 听用（含听用子类型）、二人规则、三带对、四带二、必叫地主、AI 难度、超时 AI / 自动过牌 / 超时时长 / 断线 AI；非房主只能查看；对局中修改只对下一局生效，并同步刷新所有玩家界面',
+        '结算流程：所有玩家同时弹出「继续 / 离开」+ 各自状态 + 30 秒倒计时（到期未选视为离开，房主未选则解散）；全员继续则沿用当前全部设置、座位与凭证直接开下一局；有人离开则回收座位；房主点离开或解散 / 长时间失联时房间自动解散并通知所有人',
+        '联机模式同样支持「记牌器」（按自己的视角统计其他家的牌）、滑动选牌与全部规则选项'
+      ]
+    },
+    {
+      v: 'V0.3.7', date: '2026-12-30', cur: false, items: [
         '万能牌排序：万能牌 / 听用牌 / 超级万能牌统一排在手牌最左边，其余手牌按点数从大到小',
         '同屏视角修正：同屏作战轮到谁看牌，牌桌上就只显示另外两家（不再重复出现正在看牌的人，底牌上方只留其他玩家）；记牌器同步按当前视角统计，只显示除当前手牌以外的牌（其他家手牌 + 未亮底牌）',
         '记牌器加开关：开始菜单「辅助显示」与 我的设置 → 对局体验 里可以开关记牌器（默认开启）',
@@ -651,12 +691,12 @@ var UI = (function () {
     return topbar('关于', '斗地主 · 更新日志', '', true) +
       '<div class="wrap narrow">' +
       '<section class="panel"><h2>关于</h2>' +
-      '<p class="muted">一个纯本地运行的斗地主网页：可以单机挑战三档 AI（2 人 / 3 人），也可以同屏轮流作战（2 人 / 3 人，同一块屏幕交接设备看牌）。' +
-      '支持标准模式与听用模式（万能听用牌），二人局可选简化版或「去 3 和 4」。纯本地运行、不联网，数据只存浏览器。</p>' +
+      '<p class="muted">一个斗地主网页：可以单机挑战三档 AI（2 人 / 3 人）、同屏轮流作战（2 人 / 3 人，同一块屏幕交接设备看牌），也可以和好友联机对战（2 人 / 3 人，房间码 + 加密信令，房主设备权威判定）。' +
+      '支持标准模式与听用模式（万能听用牌），二人局可选简化版或「去 3 和 4」；单机数据只存浏览器，联机手牌端到端加密、只发给本人。</p>' +
       '<div class="row wrap mt" style="gap:16px">' +
-      '<span class="hint">版本 <b class="gold-t">V0.3.7</b></span>' +
+      '<span class="hint">版本 <b class="gold-t">V0.5.1</b></span>' +
       '<span class="hint">作者 ID：<b class="about-id">小严23</b></span>' +
-      '<span class="hint">类型：单机 AI / 同屏作战 · 纯本地存档</span>' +
+      '<span class="hint">类型：单机 AI / 同屏作战 / 联机对战</span>' +
       '</div></section>' +
       '<section class="panel"><h2>玩法与牌型</h2><details class="rules"><summary>展开查看：牌型大小 / 听用牌 / 同屏流程</summary>' + rulesHTML() + '</details></section>' +
       '<section class="panel"><h2>联系我</h2>' +
@@ -723,6 +763,7 @@ var UI = (function () {
   function doBid(action) {
     var G = Engine.state();
     if (!G || G.phase !== 'bid') return;
+    if (G.mode === 'online') { if (typeof Online !== 'undefined') Online.action('bid', { act: action }); return; }
     var seat = G.bid.turn;
     if (viewingSeat(G) !== seat) return;
     var r = Engine.bid(G, seat, action);
@@ -739,6 +780,11 @@ var UI = (function () {
   function doPlay() {
     var G = Engine.state();
     if (!G || G.phase !== 'play') return;
+    if (G.mode === 'online') {
+      if (!sel.length) { toast('请先点牌选中要出的牌'); return; }
+      if (typeof Online !== 'undefined') Online.action('play', { ids: sel.slice() });
+      return;
+    }
     var seat = G.turn;
     if (viewingSeat(G) !== seat) return;
     if (!sel.length) { toast('请先点牌选中要出的牌'); return; }
@@ -751,6 +797,7 @@ var UI = (function () {
   function doPass() {
     var G = Engine.state();
     if (!G || G.phase !== 'play') return;
+    if (G.mode === 'online') { if (typeof Online !== 'undefined') Online.action('pass', {}); return; }
     var seat = G.turn;
     if (viewingSeat(G) !== seat) return;
     var r = Engine.pass(G, seat);
@@ -847,6 +894,8 @@ var UI = (function () {
     else if (v === 'names') app.innerHTML = viewNames();
     else if (v === 'settings') app.innerHTML = viewSettings();
     else if (v === 'about') app.innerHTML = viewAbout();
+    else if (v === 'net') app.innerHTML = (typeof Online !== 'undefined') ? Online.viewNet() : '';
+    else if (v === 'room') app.innerHTML = (typeof Online !== 'undefined') ? Online.viewRoom() : '';
     else app.innerHTML = viewGame();
     afterRender(v);
   }
@@ -854,6 +903,10 @@ var UI = (function () {
     if (v !== 'game') return;
     var G = Engine.state();
     if (!G) return;
+    if (G.mode === 'online') {
+      if (typeof Online !== 'undefined') Online.afterRender(G);
+      return;
+    }
     if (G.mode === 'hotseat' && G.hs && G.hs.stage === 'handoff') sel = [];
     if (G.phase === 'over') {
       App.persistGame();   /* 结束即清掉本地进行中存档 */
@@ -1030,6 +1083,7 @@ var UI = (function () {
       return;
     }
     if (act === 'quit-game') {
+      if (G && G.mode === 'online') { if (typeof Online !== 'undefined') Online.confirmLeave(); return; }
       if (!G || G.phase === 'over') { Engine.clear(); App.clearGame(); nav(''); return; }
       showModal('退出对局？', '<p class="muted">退出后本局进度会清空（人机 / 同屏都一样），确定回到首页吗？</p>',
         [{ label: '退出对局', cls: 'danger', fn: function () { sel = []; Engine.clear(); App.clearGame(); nav(''); render(); } },
@@ -1088,5 +1142,8 @@ var UI = (function () {
     document.addEventListener('pointercancel', onPointerCancel);
   }
 
-  return { bind: bind, render: render, toast: toast, closeModal: closeModal, modalOpen: modalOpen };
+  return {
+    bind: bind, render: render, toast: toast, closeModal: closeModal, modalOpen: modalOpen,
+    showModal: showModal, resetSel: function () { sel = []; }
+  };
 })();
