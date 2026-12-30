@@ -21,9 +21,10 @@ var App = (function () {
     sound: true,
     theme: 'amber',        /* amber | celadon | moss | clay | mauve | slate */
     hotNames: ['', '', ''], /* 同屏作战：上次填的名字 */
-    onlineName: ''          /* 联机对战：上次填的昵称 */
+    onlineName: '',         /* 联机对战：上次填的昵称 */
+    endRecords: {}          /* 残局挑战最佳记录：{ 关卡id: { stars, time, plays } } */
   };
-  var STAT_DEF = { games: 0, aiWins: 0, aiLosses: 0, hotGames: 0, bestMult: 1 };
+  var STAT_DEF = { games: 0, aiWins: 0, aiLosses: 0, hotGames: 0, bestMult: 1, endGames: 0, endClears: 0 };
 
   var S = {}, stats = {};
 
@@ -46,6 +47,7 @@ var App = (function () {
     if (!Array.isArray(S.hotNames) || S.hotNames.length !== 3) S.hotNames = ['', '', ''];
     S.hotNames = S.hotNames.map(function (x) { return String(x || '').slice(0, 8); });
     S.onlineName = String(S.onlineName || '').replace(/[<>]/g, '').trim().slice(0, 8);
+    if (!S.endRecords || typeof S.endRecords !== 'object' || Array.isArray(S.endRecords)) S.endRecords = {};
   }
 
   function load() {
@@ -86,7 +88,10 @@ var App = (function () {
   function recordGame(G) {
     if (!G) return;
     stats.games++;
-    if (G.mode === 'hotseat') stats.hotGames = (stats.hotGames || 0) + 1;
+    if (G.endgame) {
+      stats.endGames = (stats.endGames || 0) + 1;
+      if (G.winner === 0) stats.endClears = (stats.endClears || 0) + 1;
+    } else if (G.mode === 'hotseat') stats.hotGames = (stats.hotGames || 0) + 1;
     else {
       var win0 = (G.landlord === 0) === (G.winner === G.landlord);
       if (win0) stats.aiWins++; else stats.aiLosses++;
