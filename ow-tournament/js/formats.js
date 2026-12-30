@@ -2161,6 +2161,9 @@ var FT = (function () {
   function kingExactOn(cfg) {
     return cfg && (cfg.kingExact === 1 || cfg.kingExact === '1' || cfg.kingExact === true);
   }
+  function kingLBOn(cfg) {
+    return cfg && (cfg.kingLB === 1 || cfg.kingLB === '1' || cfg.kingLB === true);
+  }
   function kingTarget(cfg, n) {
     var e = parseInt(cfg && cfg.kingExactTo, 10);
     return kingExactOn(cfg) ? (e > 0 ? Math.min(e, n) : n) : 1;
@@ -2222,7 +2225,7 @@ var FT = (function () {
     if (B.smallPts !== A.smallPts) return B.smallPts - A.smallPts;
     return (seedIdx[x] || 0) - (seedIdx[y] || 0);
   }
-  function kingState(tids, cfg, matches) {
+  function kingStateClassic(tids, cfg, matches) {
     cfg = cfg || {};
     var n = tids.length, stats = {}, seedIdx = {};
     tids.forEach(function (tid, i) {
@@ -2308,9 +2311,205 @@ var FT = (function () {
       done: ranked.length >= target || !refreshThrone()
     };
   }
+  /* 擂台赛·败者组复活（kingLB=1）：WB 坐擂 → 首败进 LB → LB 冠军单场挑战 GF。
+     纯函数回放：遇首个非 done 即 break，末尾 deriveNext() 给出唯一 next 场次。 */
+  function kingStateLB(tids, cfg, matches) {
+    cfg = cfg || {};
+    var n = tids.length, stats = {}, seedIdx = {};
+    tids.forEach(function (tid, i) {
+      seedIdx[tid] = i;
+      stats[tid] = { wins: 0, losses: 0, streak: 0, defend: 0, mapPts: 0, bigPts: 0, smallPts: 0, beaten: {}, beatenCnt: 0, alive: true };
+    });
+    var defender = tids[0] || null, wbQueue = tids.slice(1);
+    var lbQueue = [], lbHolder = null, lbChamp = null;
+    var ranked = [], reason = null, elimSeq = 0;
+    var lossLimit = parseInt(cfg.kingLossLimit, 10) || 0;
+    var elimLimit = lossLimit > 0 ? lossLimit : 2;
+    var seedMode = cfg.kingLBMode === 'seed';
+    var exact = kingExactOn(cfg), target = kingTarget(cfg, n);
+    function rankedOf(tid) { return ranked.some(function (r) { return r.tid === tid; }); }
+    function cands() { return tids.filter(function (tid) { return stats[tid].alive && !rankedOf(tid); }); }
+    function orderAll() {
+      // 已锁定名次恒在前且完全固定；未淘汰按战绩；已淘汰锁定末尾，越晚淘汰越靠前
+      var alive = tids.filter(function (tid) { return !rankedOf(tid) && stats[tid].alive; })
+        .sort(function (x, y) { return kingCmp(x, y, stats, seedIdx); });
+      var dead = tids.filter(function (tid) { return !rankedOf(tid) && !stats[tid].alive; })
+        .sort(function (x, y) {
+          if ((stats[y].elimSeq || 0) !== (stats[x].elimSeq || 0)) return (stats[y].elimSeq || 0) - (stats[x].elimSeq || 0);
+          return kingCmp(x, y, stats, seedIdx);
+        });
+      return ranked.map(function (r) { return r.tid; }).concat(alive, dead);
+    }
+    function checkElim(tid, idx) {
+      var s = stats[tid];
+      if (s.losses >= elimLimit) {
+        s.alive = false; s.elimSeq = ++elimSeq; s.elimAt = idx;
+        return true;
+      }
+      return false;
+    }
+    function lockNext(force) {
+      var cs = cands().sort(function (x, y) { return kingCmp(x, y, stats, seedIdx); });
+      for (var ci = 0; ci < cs.length; ci++) {
+        var rsn = force ? 'lastAlive' : kingCheck(cs[ci], stats, tids, cfg);
+        if (rsn) { ranked.push({ tid: cs[ci], reason: rsn }); return true; }
+      }
+      return false;
+    }
+    function refreshThroneLB() {
+      var cs = cands().sort(function (x, y) { return kingCmp(x, y, stats, seedIdx); });
+      if (!cs.length) return false;
+      defender = cs[0];
+      wbQueue = cs.slice(1).sort(function (x, y) { return (seedIdx[x] || 0) - (seedIdx[y] || 0); });
+      lbHolder = null; lbQueue = []; lbChamp = null;
+      return true;
+    }
+    function fillElim() {
+      while (ranked.length < target) {
+        var rest = tids.filter(function (tid) { return !rankedOf(tid) && !stats[tid].alive; })
+          .sort(function (x, y) {
+            if ((stats[y].elimSeq || 0) !== (stats[x].elimSeq || 0)) return (stats[y].elimSeq || 0) - (stats[x].elimSeq || 0);
+            return kingCmp(x, y, stats, seedIdx);
+          });
+        if (!rest.length) break;
+        ranked.push({ tid: rest[0], reason: 'lastAlive' });
+      }
+    }
+    function lockExact() {
+      var guard = 0;
+      while (ranked.length < target && guard++ < n + 2 && lockNext(false)) {
+        if (ranked.length < target && !refreshThroneLB()) break;
+      }
+      if (ranked.length < target && cands().length <= 1) lockNext(true);
+    }
+    function maybeLastAlive() {
+      var cs = cands();
+      if (cs.length === 1) { ranked.push({ tid: cs[0], reason: 'lastAlive' }); reason = 'lastAlive'; return true; }
+      return false;
+    }
+    function enterLB() {
+      if (lbHolder != null || !lbQueue.length) return;
+      if (seedMode) lbQueue.sort(function (x, y) { return (seedIdx[x] || 0) - (seedIdx[y] || 0); });
+      lbHolder = lbQueue.shift();
+    }
+    function phase() {
+      if (exact && ranked.length >= target) return 'done';
+      if (defender != null && wbQueue.length) return 'wb';
+      enterLB();
+      if (lbChamp == null && lbHolder != null && lbQueue.length) return 'lb';
+      if (lbChamp == null && lbHolder != null) lbChamp = lbHolder;
+      if (lbChamp != null && defender != null && defender !== lbChamp &&
+          stats[defender].alive && !rankedOf(defender)) return 'gf';
+      return 'done';
+    }
+    function nextOf(ph) {
+      if (ph === 'wb') return defender != null && wbQueue.length ? { stage: 'wb', s1: defender, s2: wbQueue[0] } : null;
+      if (ph === 'lb') return lbHolder != null && lbQueue.length ? { stage: 'lb', s1: lbHolder, s2: lbQueue[0] } : null;
+      if (ph === 'gf') return defender != null && lbChamp != null ? { stage: 'gf', s1: defender, s2: lbChamp } : null;
+      return null;
+    }
+    function applyStats(m, a, w, l) {
+      var W = stats[w], L = stats[l];
+      W.wins++; W.streak++; W.beaten[l] = 1; W.beatenCnt = Object.keys(W.beaten).length;
+      var mrs = roundScores(m);
+      W.mapPts += kingMapScore(m, w);
+      W.bigPts += (w === a ? m.sa : m.sb) || 0;
+      W.smallPts += (w === a ? mrs[0] : mrs[1]);
+      L.bigPts += (l === a ? m.sa : m.sb) || 0;
+      L.smallPts += (l === a ? mrs[0] : mrs[1]);
+      L.losses++; L.streak = 0; L.defend = 0;
+    }
+    for (var i = 0; i < (matches || []).length; i++) {
+      var m = matches[i];
+      if (m.status !== 'done') break;
+      var a = m.s1.tid, b = m.s2.tid;
+      if (a == null || b == null || !stats[a] || !stats[b]) break;
+      var ph = phase(), exp = nextOf(ph);
+      if (!exp || exp.s1 !== a || exp.s2 !== b) break;
+      var w = winnerOf(m), l = (w === a ? b : a);
+      if (!w || !stats[w] || !stats[l]) break;
+      applyStats(m, a, w, l);
+      if (ph === 'wb') {
+        wbQueue.shift();
+        stats[w].defend = (w === defender) ? (stats[w].defend + 1) : 1;
+        if (!checkElim(l, i)) lbQueue.push(l); // 首败掉入败者组；达上限则淘汰
+        defender = w;
+        if (exact) {
+          lockExact();
+        } else {
+          var rsn = kingCheck(w, stats, tids, cfg);
+          if (rsn) { ranked.push({ tid: w, reason: rsn }); reason = rsn; break; }
+          if (maybeLastAlive()) break;
+        }
+      } else if (ph === 'lb') {
+        lbQueue.shift(); // 消费队首挑战者
+        if (!checkElim(l, i)) lbQueue.push(l);
+        lbHolder = w; // 胜者留任守擂者，defend 不增；LB 不做 kingCheck
+        if (!lbQueue.length) lbChamp = lbHolder;
+        if (exact && ranked.length < target && cands().length <= 1) lockExact();
+      } else if (ph === 'gf') {
+        var gfc = lbChamp;
+        lbChamp = null;
+        var rsn2;
+        if (w === defender) {
+          stats[w].defend++; // 卫冕
+          checkElim(l, i);
+          rsn2 = kingCheck(w, stats, tids, cfg) || 'lastAlive';
+        } else {
+          defender = gfc; // LB 冠军新登顶，streak 仅输球归零后自然延续
+          lbHolder = null;
+          stats[w].defend = 1;
+          rsn2 = kingCheck(w, stats, tids, cfg) || 'lbRevive';
+        }
+        ranked.push({ tid: w, reason: rsn2 }); reason = rsn2;
+        if (exact) lockExact();
+      }
+    }
+    var next = nextOf(phase());
+    if (!next) {
+      if (!ranked.length) maybeLastAlive();
+      if (ranked.length < target && cands().length <= 1) lockNext(true);
+      if (ranked.length < target) fillElim();
+    }
+    var groups = {};
+    tids.forEach(function (tid) {
+      if (!stats[tid].alive) groups[tid] = '已淘汰';
+      else if (tid === lbChamp) groups[tid] = '败者组冠军';
+      else if (tid === defender || wbQueue.indexOf(tid) >= 0) groups[tid] = '胜者组';
+      else groups[tid] = '败者组';
+    });
+    var nd = defender != null ? kingNeed(defender, stats, tids, cfg) : [];
+    var minLeft = nd.length ? Math.min.apply(null, nd.map(function (x) { return x.left; })) : 0;
+    return {
+      stats: stats, seedIdx: seedIdx, defender: defender, queue: wbQueue,
+      lbHolder: lbHolder, lbQueue: lbQueue, lbChamp: lbChamp,
+      ranked: ranked, order: orderAll(), target: target,
+      done: ranked.length >= target || !next,
+      champion: ranked.length ? ranked[0].tid : null,
+      reason: ranked.length ? ranked[0].reason : reason,
+      phase: next ? next.stage : 'done', next: next,
+      elimSeq: elimSeq, groups: groups, need: nd, minLeft: minLeft
+    };
+  }
+  function kingState(tids, cfg, matches) {
+    return kingLBOn(cfg) ? kingStateLB(tids, cfg, matches) : kingStateClassic(tids, cfg, matches);
+  }
   /* 渐进补下一场；返回当前状态（含 champion/ranked/order），供 Stage.start/submit/clearResult 调用 */
+  function genKingLB(stage) {
+    var tids = stage.teamIds || [], cfg = stage.config || {}, matches = stage.matches || [];
+    var done = [];
+    for (var i = 0; i < matches.length; i++) { if (matches[i].status === 'done') done.push(matches[i]); else break; }
+    var state = kingStateLB(tids, cfg, done);
+    if (state.done || matches.length > done.length) return state;
+    var next = state.next;
+    if (!next || done.length >= Math.max(300, tids.length * 30)) return state;
+    matches.push(mkMatch({ round: done.length, stage: next.stage, s1: side(next.s1), s2: side(next.s2) }));
+    resolve(matches, null);
+    return state;
+  }
   function genKing(stage) {
     var tids = stage.teamIds || [], cfg = stage.config || {};
+    if (kingLBOn(cfg)) return genKingLB(stage);
     var matches = stage.matches || [];
     var done = [];
     for (var i = 0; i < matches.length; i++) { if (matches[i].status === 'done') done.push(matches[i]); else break; }
@@ -5880,6 +6079,7 @@ var FT = (function () {
     gfAxes: gfAxes, lfAxes: lfAxes, qfAxes: qfAxes, // 双轴读取（reset+让分，含旧键回退）
     genSingle: genSingle, genDouble: genDouble, genTriple: genTriple, genQuad: genQuad, genLadder: genLadder,
     genKing: genKing, kingState: kingState, kingPlacements: kingPlacements, kingProgress: kingProgress,
+    kingLBOn: kingLBOn, kingStateLB: kingStateLB, genKingLB: genKingLB,
     KING_CONDS: KING_CONDS, kingOrder: kingOrder, kingConds: kingConds,
     kingExactOn: kingExactOn, kingTarget: kingTarget, kingNeed: kingNeed,
     ladderByeTids: ladderByeTids, // 分级挑战赛轮空席位（首轮不作战的种子；供上游着色/标注共用）
