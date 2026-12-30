@@ -10,7 +10,7 @@ var Engine = (function () {
 
   var DIRS = { up: { x: 0, y: -1 }, down: { x: 0, y: 1 }, left: { x: -1, y: 0 }, right: { x: 1, y: 0 } };
   var MODES = ['solo', 'ai', 'pvp', 'challenge'];
-  var TERRAINS = ['none', 'corners', 'cross', 'ring', 'custom'];
+  var TERRAINS = ['none', 'corners', 'cross', 'ring', 'maze', 'corridor', 'custom'];
   var DEFAULT_COLOR = { name: '竹青', light: '#78e396', dark: '#34a853' };
   var ALT_COLOR = { name: '琥珀', light: '#f0c078', dark: '#c28336' };
 
@@ -96,6 +96,45 @@ var Engine = (function () {
       for (var ry = o; ry <= N - 1 - o; ry++) {
         if (Math.abs(ry - c) > 1) { add(o, ry); add(N - 1 - o, ry); }
       }
+    } else if (terrain === 'maze' && N >= 14) {
+      /* 随机迷宫：每隔 5 格一道墙，分割成小房间，每段墙随机开 1–2 格门洞保证连通 */
+      var wallRows = [], wallCols = [], q;
+      for (q = 4; q <= N - 4; q += 5) { wallRows.push(q); wallCols.push(q); }
+      var cellSet = Object.create(null);
+      wallRows.forEach(function (wy) { for (var x = 1; x <= N - 2; x++) cellSet[x + ',' + wy] = true; });
+      wallCols.forEach(function (wx) { for (var y = 1; y <= N - 2; y++) cellSet[wx + ',' + y] = true; });
+      function carveSpan(fixed, lo, hi, horizontal) {
+        if (hi - lo < 1) return;
+        var door = lo + Math.floor(Math.random() * (hi - lo + 1));
+        var len = (Math.random() < 0.45 && hi - lo >= 2) ? 2 : 1;
+        for (var k = 0; k < len; k++) {
+          var pos = Math.min(hi, door + k);
+          if (horizontal) delete cellSet[pos + ',' + fixed];
+          else delete cellSet[fixed + ',' + pos];
+        }
+      }
+      wallRows.forEach(function (wy) {
+        var segs = [1].concat(wallCols, [N - 1]);
+        for (var i = 0; i < segs.length - 1; i++) carveSpan(wy, segs[i] + 1, segs[i + 1] - 1, true);
+      });
+      wallCols.forEach(function (wx) {
+        var segs = [1].concat(wallRows, [N - 1]);
+        for (var i = 0; i < segs.length - 1; i++) carveSpan(wx, segs[i] + 1, segs[i + 1] - 1, false);
+      });
+      Object.keys(cellSet).forEach(function (kk) {
+        var xy = kk.split(',');
+        add(Number(xy[0]), Number(xy[1]));
+      });
+    } else if (terrain === 'corridor' && N >= 12) {
+      /* 蛇形走廊：每隔 4 格一道横向长墙，左右交替留一个缺口，逼蛇走之字路线 */
+      var spawnA = Math.max(2, Math.round(N * 0.35)), spawnB = Math.min(N - 3, Math.round(N * 0.65));
+      var rowIdx = 0;
+      for (var wy = 2; wy <= N - 3; wy += 4) {
+        if (wy === spawnA || wy === spawnB) continue;
+        var gapX = (rowIdx % 2 === 0) ? 1 : N - 2;
+        for (var wx = 1; wx <= N - 2; wx++) if (wx !== gapX) add(wx, wy);
+        rowIdx++;
+      }
     } else if (terrain === 'custom') {
       (custom || []).forEach(function (p) { if (p.x < N && p.y < N) add(p.x, p.y); });
     }
@@ -113,9 +152,10 @@ var Engine = (function () {
   }
 
   function pickKind(G) {
-    if (!G.cfg.items || Math.random() >= 0.20) return 'normal';
+    if (!G.cfg.items || Math.random() >= 0.24) return 'normal';
     var r = Math.random();
-    return r < 0.45 ? 'gold' : r < 0.75 ? 'ice' : 'shrink';
+    return r < 0.34 ? 'gold' : r < 0.52 ? 'ice' : r < 0.66 ? 'shrink'
+      : r < 0.80 ? 'shield' : r < 0.91 ? 'slow' : 'magnet';
   }
 
   function spawnApple(G, canItem) {
@@ -141,7 +181,9 @@ var Engine = (function () {
     return {
       id: id, name: name, color: color,
       body: body, dir: { x: dir.x, y: dir.y }, queued: { x: dir.x, y: dir.y },
+      queue: [],                      /* 转向预输入队列（最多 2 步） */
       alive: true, frozen: 0, score: 0, apples: 0, items: 0,
+      shield: 0, magnet: 0, slow: 0,  /* 护盾层数 / 磁铁剩余步数 / 沙漏减速剩余拍 */
       combo: 0, comboUntil: 0, multiplier: 1, crash: null
     };
   }
@@ -190,6 +232,7 @@ var Engine = (function () {
           id: s.id, name: s.name, color: s.color,
           body: s.body.map(function (p) { return { x: p.x, y: p.y }; }),
           dir: { x: s.dir.x, y: s.dir.y }, alive: s.alive, frozen: s.frozen,
+          shield: s.shield || 0, magnet: s.magnet || 0, slow: s.slow || 0,
           crash: s.crash ? { x: s.crash.x, y: s.crash.y } : null,
           score: s.score, combo: s.combo, multiplier: s.multiplier
         };
@@ -226,7 +269,9 @@ var Engine = (function () {
         ? Date.now() + cfg.challenge.timeLimit * 1000 : null,
       overBy: null,
       winner: null,
-      recorded: false
+      recorded: false,
+      slowUntil: 0,
+      shieldUsed: false
     };
     resetSnakes(G);
 
@@ -261,12 +306,17 @@ var Engine = (function () {
     return null;
   }
 
+  /* 转向预输入：最多缓存 2 个转向，逐拍消费；禁止 180° 掉头与重复同向 */
   function setDir(id, dx, dy) {
     if (!G || G.phase !== 'playing') return false;
     var s = snakeById(id);
     if (!s || !s.alive || s.frozen > 0) return false;
-    if (dx === -s.queued.x && dy === -s.queued.y) return false;
-    if (dx === s.queued.x && dy === s.queued.y) return false;
+    var q = s.queue || (s.queue = []);
+    var last = q.length ? q[q.length - 1] : s.dir;
+    if (dx === -last.x && dy === -last.y) return false;
+    if (dx === last.x && dy === last.y) return false;
+    if (q.length >= 2) return false;
+    q.push({ x: dx, y: dy });
     s.queued = { x: dx, y: dy };
     return true;
   }
@@ -357,9 +407,26 @@ var Engine = (function () {
         G.snakes.forEach(function (o) {
           if (o !== s && o.alive) { o.frozen = 6; log(G, o.name + ' 被冰苹果冻住 6 步', true); }
         });
+      } else if (kind === 'shield') {
+        s.shield = Math.min(2, (s.shield || 0) + 1);
+        log(G, s.name + ' 吃到护盾苹果（+' + pts + ' 分' + suffix + '，护盾 ' + s.shield + ' 层）', true);
+      } else if (kind === 'slow') {
+        var others = G.snakes.filter(function (o) { return o !== s && o.alive; });
+        if (others.length) {
+          others.forEach(function (o) { o.slow = Math.max(o.slow || 0, 6); });
+          log(G, s.name + ' 吃到沙漏苹果（+' + pts + ' 分' + suffix + '，对手减速 6 拍）', true);
+        } else {
+          G.slowUntil = Date.now() + 4000;
+          log(G, s.name + ' 吃到沙漏苹果（+' + pts + ' 分' + suffix + '，节奏放慢 4 秒）', true);
+        }
+      } else if (kind === 'magnet') {
+        s.magnet = 6;
+        log(G, s.name + ' 吃到磁铁苹果（+' + pts + ' 分' + suffix + '，磁力 6 步）', true);
       }
-      log(G, s.name + ' 吃到' + (kind === 'gold' ? '金苹果' : kind === 'ice' ? '冰苹果' : '苹果') +
-        '（+' + pts + ' 分' + suffix + '）', kind !== 'normal' || s.id === 'player' || mult > 1);
+      if (kind === 'gold' || kind === 'ice' || kind === 'normal') {
+        log(G, s.name + ' 吃到' + (kind === 'gold' ? '金苹果' : kind === 'ice' ? '冰苹果' : '苹果') +
+          '（+' + pts + ' 分' + suffix + '）', kind !== 'normal' || s.id === 'player' || mult > 1);
+      }
     }
     return pts;
   }
@@ -401,14 +468,28 @@ var Engine = (function () {
       recordFrame();
       return { eaten: false, deaths: deaths };
     }
+    b = bounds(G);
 
-    var moving = G.snakes.filter(function (s) { return s.alive && s.frozen <= 0; });
+    /* 沙漏减速：剩余拍数递减，奇数拍原地不动（半速） */
+    G.snakes.forEach(function (sn) {
+      sn.slowSkip = false;
+      if (sn.alive && sn.frozen <= 0 && sn.slow > 0) {
+        sn.slow--;
+        sn.slowSkip = (sn.slow % 2 === 1);
+      }
+    });
+    var moving = G.snakes.filter(function (s) { return s.alive && s.frozen <= 0 && !s.slowSkip; });
     var plans = [], i, s;
 
-    /* 1) 计算目标格与撞墙/撞障碍 */
+    /* 1) 消费转向队列、计算目标格与撞墙/撞障碍 */
     for (i = 0; i < moving.length; i++) {
       s = moving[i];
-      s.dir = { x: s.queued.x, y: s.queued.y };
+      var dq = s.queue || (s.queue = []);
+      var nd = dq.length ? dq.shift() : null;
+      /* 兼容直接修改 s.queued 的调用方（旧接口/测试） */
+      if (!nd && s.queued && (s.queued.x !== s.dir.x || s.queued.y !== s.dir.y)) nd = s.queued;
+      if (nd && !(nd.x === -s.dir.x && nd.y === -s.dir.y)) s.dir = { x: nd.x, y: nd.y };
+      s.queued = dq.length ? { x: dq[dq.length - 1].x, y: dq[dq.length - 1].y } : { x: s.dir.x, y: s.dir.y };
       var nx = s.body[0].x + s.dir.x, ny = s.body[0].y + s.dir.y;
       if (G.cfg.wrapWall) {
         nx = (nx + G.cfg.grid) % G.cfg.grid;
@@ -472,6 +553,28 @@ var Engine = (function () {
       }
     }
 
+    /* 3.5) 护盾抵挡：有护盾的蛇取消本次死亡，原地停一拍并消耗 1 层 */
+    plans.forEach(function (p) {
+      if (!p.die || !(p.snake.shield > 0)) return;
+      p.snake.shield--;
+      p.die = false;
+      p.rescued = true;
+      p.ate = null;
+      p.predicted = p.snake.body.map(function (pt) { return { x: pt.x, y: pt.y }; });
+      G.shieldUsed = true;
+      log(G, p.snake.name + ' 的护盾抵挡了撞击（剩 ' + p.snake.shield + ' 层）', true);
+    });
+    /* 被护盾留下的蛇仍占据原位：其他要撞进来的蛇改判撞到对方蛇身 */
+    plans.forEach(function (p) {
+      if (!p.rescued) return;
+      var occ = Object.create(null);
+      p.predicted.forEach(function (pt) { occ[key(pt.x, pt.y)] = true; });
+      plans.forEach(function (o) {
+        if (o === p || o.die || o.rescued) return;
+        if (occ[key(o.next.x, o.next.y)]) { o.die = true; o.reason = 'opponent'; }
+      });
+    });
+
     /* 4) 应用移动与吃苹果 */
     var eatenAny = false, itemEaten = false;
     plans.forEach(function (p) {
@@ -496,6 +599,29 @@ var Engine = (function () {
     });
     /* 冻结倒计时 */
     G.snakes.forEach(function (sn) { if (sn.alive && sn.frozen > 0) sn.frozen--; });
+
+    /* 4.5) 磁铁：把蛇头 2 格内的苹果向蛇头方向吸一格（目标格必须为空） */
+    G.snakes.forEach(function (sn) {
+      if (sn.alive && sn.magnet > 0) {
+        var hd = sn.body[0];
+        G.apples.forEach(function (a) {
+          var mdx = hd.x - a.x, mdy = hd.y - a.y;
+          var md = Math.abs(mdx) + Math.abs(mdy);
+          if (md < 1 || md > 2) return;
+          var tx = a.x + (mdx > 0 ? 1 : mdx < 0 ? -1 : 0);
+          var ty = a.y + (mdy > 0 ? 1 : mdy < 0 ? -1 : 0);
+          if (!inPlay(tx, ty, b) || G.obsSet[key(tx, ty)]) return;
+          for (var mi = 0; mi < G.apples.length; mi++) {
+            if (G.apples[mi] !== a && G.apples[mi].x === tx && G.apples[mi].y === ty) return;
+          }
+          for (var si = 0; si < G.snakes.length; si++) {
+            if (hasXY(G.snakes[si].body, tx, ty)) return;
+          }
+          a.x = tx; a.y = ty;
+        });
+      }
+      if (sn.magnet > 0) sn.magnet--;
+    });
 
     /* 5) 补苹果：保底 1 个；每次吃到后按概率额外掉落，上限 MAX_APPLES */
     if (eatenAny) {
@@ -548,6 +674,7 @@ var Engine = (function () {
     var si = order.indexOf(G.cfg.speed);
     if (si < order.length - 1) G.cfg.speed = order[si + 1];
     G.deadline = G.cfg.challenge.timeLimit > 0 ? Date.now() + G.cfg.challenge.timeLimit * 1000 : null;
+    G.slowUntil = 0;
     resetSnakes(G);
     G.snakes[0].name = '你';
     G.phase = 'playing';
