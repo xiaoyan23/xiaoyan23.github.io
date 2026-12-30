@@ -1,0 +1,34 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<title>MOBA 3D 底座 · 测试合集</title>
+<link rel="stylesheet" href="styles.css">
+<script type="importmap">
+{ "imports": { "three": "./js/vendor/three.module.min.js" } }
+</script>
+</head>
+<body>
+  <canvas id="scene" aria-label="3D 场景"></canvas>
+
+  <div id="hud">
+    <div class="hud-title">MOBA 3D 底座</div>
+    <div class="hud-hint" id="hint">点击地面移动蓝色单位 · 左下摇杆也可操控</div>
+    <div class="hud-stats" id="stats">FPS -- · tick -- · 位置 --</div>
+  </div>
+
+  <a id="back" href="../">← 测试合集</a>
+
+  <div id="stickZone" aria-label="移动摇杆">
+    <div id="stickKnob"></div>
+  </div>
+
+  <div id="fallback" hidden>
+    <h2>此设备不支持 WebGL</h2>
+    <p>3D 场景需要浏览器开启 WebGL（WebGL2）。请换用 Chrome / Edge / 支持 WebGL 的浏览器，或在设置中打开硬件加速后重试。</p>
+  </div>
+
+  <script type="module" src="./js/main.js"></script>
+</body>
+</html>
