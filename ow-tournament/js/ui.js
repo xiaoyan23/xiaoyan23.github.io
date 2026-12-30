@@ -8487,6 +8487,13 @@ var UI = (function () {
         case 'live-share-open':
           openLiveShareModal();
           break;
+        case 'live-share-dl':
+          if (typeof ShareLauncher !== 'undefined') {
+            ShareLauncher.downloadPackage().then(function (k) {
+              toast(k === 'zip' ? '已下载局域网启动包，解压后双击 bat 即可开共享' : '已下载启动器（需配合项目静态文件使用）');
+            });
+          }
+          break;
         case 'live-share-start':
           startLiveShare(($('shareMode') && $('shareMode').value) || 'lan');
           break;
@@ -10576,7 +10583,7 @@ var UI = (function () {
     if (s === 'online') return '已连接 · 观众实时同步中';
     if (s === 'reconnecting') return '正在重连…';
     if (s === 'offline') return '连接中断，正在重试…';
-    if (s === 'tooLarge') return '赛事数据超过跨网单条上限（380KB），请改用局域网共享';
+    if (s === 'tooLarge') return '赛事数据超过跨网单条上限（约 700KB），请改用局域网共享';
     return '正在启动…';
   }
   function shareModalHTML() {
@@ -10597,9 +10604,12 @@ var UI = (function () {
         '<option value="lan">仅局域网（本机服务，不出公网）</option>' +
         '<option value="net">跨网络（加密链接，房主需在线）</option>' +
         '</select></div></div>' +
-        '<p class="hint">局域网：先双击项目内「启动局域网共享.bat」，观众与房主连同一 Wi-Fi；' +
-        '跨网络：沿用斗地主同款公共加密中转，链接含共享码，拿到即可观看。</p>' +
-        '<div class="row wrap" style="margin-top:14px"><button class="btn primary" data-act="live-share-start">生成共享码并开始</button></div>');
+        '<p class="hint">局域网：<b>每个用户都能自己开</b>——先下载启动包、解压后双击「启动局域网共享.bat」，' +
+        '同一网络下任意设备打开链接即可观看；数据不出本机所在网络。' +
+        '跨网络：沿用斗地主同款公共加密中转，链接含共享码，拿到即可观看（房主需在线）。</p>' +
+        '<div class="row wrap" style="margin-top:14px">' +
+        '<button class="btn ghost" data-act="live-share-dl">⬇ 下载局域网启动包</button>' +
+        '<button class="btn primary" data-act="live-share-start">生成共享码并开始</button></div>');
   }
   function openLiveShareModal() {
     if (!CT) return;
