@@ -24,6 +24,8 @@ var Online = (function () {
   var lastBanner = '';
   var netNotice = '';             /* 联机入口页的提示（如加入被拒绝的原因），重新发起时清空 */
   var pubChain = Promise.resolve();   /* 广播串行队列：保证同一房间的广播按调用顺序发出，不因加密异步而乱序 */
+  var boardInfo = null;           /* 最近一次积分榜（房主结束比赛 / 有玩家退出比赛时展示） */
+  var inviteCode = '';            /* 分享链接带来的房间码（?join=123456） */
 
   function clone(o) { return JSON.parse(JSON.stringify(o)); }
   function esc(s) {
@@ -38,6 +40,80 @@ var Online = (function () {
     return s;
   }
   function toast(m) { try { UI.toast(m); } catch (e) {} }
+
+  /* ---------------- 积分与积分榜 ---------------- */
+  /* 单局某座位的积分变化：底分 × 倍数；3 人局地主输赢为农民的 2 倍，2 人局 1 倍；零和 */
+  function roundDelta(G, seat) {
+    if (!G) return 0;
+    var stake = (G.base || 1) * (G.mult || 1);
+    var llWin = G.winSide === 'landlord';
+    var isLL = seat === G.landlord;
+    if (G.count === 2) return (isLL === llWin) ? stake : -stake;
+    return isLL ? (llWin ? stake * 2 : -stake * 2) : (llWin ? -stake : stake);
+  }
+  function roundDeltas(G) {
+    var a = [], n = G ? G.count : 0;
+    for (var i = 0; i < n; i++) a.push(roundDelta(G, i));
+    return a;
+  }
+  function makeBoard(names, scores, reason, title) {
+    var rows = [], i;
+    for (i = 0; i < names.length; i++) {
+      if (!names[i]) continue;
+      rows.push({ seat: i, name: names[i], score: Number(scores && scores[i]) || 0 });
+    }
+    rows.sort(function (a, b) { return b.score - a.score || a.seat - b.seat; });
+    for (i = 0; i < rows.length; i++) rows[i].rank = i + 1;
+    return { title: title || '积分榜', reason: reason || '', rows: rows, at: now() };
+  }
+  function boardHTML(board) {
+    if (!board || !board.rows || !board.rows.length) return '';
+    var rows = board.rows.map(function (r, i) {
+      var medal = i === 0 ? '🥇' : (i === 1 ? '🥈' : (i === 2 ? '🥉' : (i + 1) + '.'));
+      var txt = r.score > 0 ? ('+' + r.score) : String(r.score);
+      var cls = r.score > 0 ? 'plus' : (r.score < 0 ? 'minus' : '');
+      return '<div class="bd-row' + (R && r.seat === R.mySeat ? ' me' : '') + '">' +
+        '<span class="bd-rank">' + medal + '</span>' +
+        '<span class="bd-name">' + esc(r.name) + '</span>' +
+        '<span class="bd-score ' + cls + '">' + txt + '</span></div>';
+    }).join('');
+    return '<div class="board-box">' +
+      (board.title ? '<div class="bd-title">' + esc(board.title) + '</div>' : '') +
+      (board.reason ? '<div class="fhint">' + esc(board.reason) + '</div>' : '') +
+      '<div class="bd-list">' + rows + '</div></div>';
+  }
+  function showBoardModal(board, title) {
+    if (!board) return;
+    var body = boardHTML(board) + '<div class="fhint">按累计积分从高到低排列；正数为赢分，负数为输分，默认从 0 分开始累计。</div>';
+    try { UI.showModal(title || board.title || '积分榜', body, [{ label: '知道了', cls: 'primary' }], true); } catch (e) {}
+  }
+  function hostNames() {
+    var a = [];
+    for (var i = 0; i < 3; i++) a.push(R && R.seats[i] && R.seats[i].token ? (R.seats[i].name || ('玩家' + (i + 1))) : '');
+    return a;
+  }
+  function hostMakeBoard(reason, title) {
+    return makeBoard(hostNames(), (R && R.scores) || [0, 0, 0], reason, title);
+  }
+  function guestNames() {
+    var a = [];
+    for (var i = 0; i < 3; i++) {
+      var s = R && R.seats && R.seats[i];
+      var occ = s && (s.occupied !== undefined ? s.occupied : !!s.token);
+      a.push(occ ? (s.name || ('玩家' + (i + 1))) : '');
+    }
+    return a;
+  }
+  function guestMakeBoard(reason, title) {
+    return makeBoard(guestNames(), (R && R.scores) || [0, 0, 0], reason, title);
+  }
+  function roomScoresHTML() {
+    if (!R || !R.config) return '';
+    var names = R.role === 'host' ? hostNames() : guestNames();
+    var b = makeBoard(names, R.scores || [0, 0, 0], '', '');
+    if (!b.rows.length) return '<div class="fhint">暂无玩家积分</div>';
+    return boardHTML(b) + '<div class="fhint">每局按「底分 × 倍数」增减：3 人局地主输赢为农民的 2 倍；选择「继续」会沿用并累加当前积分。</div>';
+  }
   function nav(h) { location.hash = h; }
   function curView() {
     var h = (location.hash || '').replace(/^#\/?/, '');
@@ -109,7 +185,8 @@ var Online = (function () {
       localStorage.setItem(LS_HOST, JSON.stringify({
         v: 1, code: R.code, token: R.token, name: R.name, seats: R.seats, config: R.config,
         G: R.G ? Engine.snapshot() : null, overState: R.overState || null, seq: R.seq || 0,
-        deadlineAt: R.deadlineAt || 0, offlineActAt: R.offlineActAt || 0
+        deadlineAt: R.deadlineAt || 0, offlineActAt: R.offlineActAt || 0,
+        scores: R.scores || [0, 0, 0], scoredTs: R.scoredTs || 0, lastBoard: R.lastBoard || null
       }));
     } catch (e) {}
   }
@@ -246,7 +323,7 @@ var Online = (function () {
   }
   function broadcastLobby() {
     if (!R || R.role !== 'host') return;
-    pubMsg({ t: 'lobby', seats: seatsPub(), config: R.config, hostSeat: 0, started: false });
+    pubMsg({ t: 'lobby', seats: seatsPub(), config: R.config, hostSeat: 0, started: false, scores: (R.scores || [0, 0, 0]).slice(), board: R.lastBoard || null });
   }
   function buildPubG() {
     var g = R.G;
@@ -275,7 +352,7 @@ var Online = (function () {
     sendSeat(seat, {
       t: 'priv', ts: R.G.ts, seq: R.seq || 0,
       hand: clone(R.G.hands[seat]), ctr: Engine.counter(R.G, seat),
-      deadlineRemain: remain, over: overPub()
+      deadlineRemain: remain, over: overPub(), scores: (R.scores || [0, 0, 0]).slice()
     });
   }
   function broadcastGame(evt) {
@@ -283,7 +360,8 @@ var Online = (function () {
     var remain = R.deadlineAt ? Math.max(0, R.deadlineAt - now()) : 0;
     pubMsg({
       t: 'pub', evt: evt || 'state', seq: R.seq || 0, g: buildPubG(), deadlineRemain: remain,
-      over: overPub(), seats: seatsPub(), config: R.config, hostSeat: 0, started: true
+      over: overPub(), seats: seatsPub(), config: R.config, hostSeat: 0, started: true,
+      scores: (R.scores || [0, 0, 0]).slice()
     });
     for (var i = 1; i < R.config.count; i++) if (R.seats[i].token) sendPrivTo(i);
     /* 房主自己的视图也带上在线信息（含自己的记牌器 / 超时倒计时） */
@@ -291,7 +369,7 @@ var Online = (function () {
   }
   function broadcastConfig() {
     if (!R || R.role !== 'host') return;
-    pubMsg({ t: 'config', config: R.config, seats: seatsPub(), hostSeat: 0, started: !!R.G });
+    pubMsg({ t: 'config', config: R.config, seats: seatsPub(), hostSeat: 0, started: !!R.G, scores: (R.scores || [0, 0, 0]).slice(), board: R.lastBoard || null });
   }
   function hostPublishJoined(reqId, seat) {
     pubMsg({ t: 'joined', reqId: reqId, seat: seat, name: R.seats[seat].name });
@@ -305,7 +383,8 @@ var Online = (function () {
       role: 'host', code: code, mySeat: 0, token: token, name: seats[0].name, connId: Net.genConnId(),
       seats: seats, seatKeys: {}, config: defaultConfig(), G: null, overState: null,
       seq: 0, deadlineAt: 0, offlineActAt: 0, netOnline: true, pending: null, error: '',
-      roomKey: null, lastHostSeen: 0, hostOffline: false
+      roomKey: null, lastHostSeen: 0, hostOffline: false,
+      scores: [0, 0, 0], scoredTs: 0, lastBoard: null
     };
     R.seats[0].connId = R.connId;
     return Net.deriveRoomKey(code).then(function (k) {
@@ -396,6 +475,7 @@ var Online = (function () {
     if (!hostCanStart()) return;
     R.G = null;
     R.overState = null;
+    R.lastBoard = null;
     hostNewGame('');
     saveHost();
     try { UI.closeModal(); } catch (e) {}
@@ -416,6 +496,11 @@ var Online = (function () {
   }
   function hostEnterOver() {
     R.deadlineAt = 0; R.offlineActAt = 0;
+    if (!R.scores) R.scores = [0, 0, 0];
+    if (R.G && R.scoredTs !== R.G.ts) {
+      for (var si = 0; si < R.config.count; si++) R.scores[si] = (R.scores[si] || 0) + roundDelta(R.G, si);
+      R.scoredTs = R.G.ts;
+    }
     R.overState = { ts: R.G.ts, rev: 0, choices: [null, null, null], deadlineAt: now() + OVER_SEC * 1000 };
     saveHost();
     broadcastGame('over');
@@ -480,6 +565,10 @@ var Online = (function () {
   function hostDissolve(reason) {
     if (!R || R.role !== 'host' || R.dissolving) return;
     R.dissolving = true;
+    var board = null;
+    try { board = hostMakeBoard(reason || '房主结束了比赛', '积分榜 · 房主结束了比赛'); } catch (e) {}
+    if (board) { R.lastBoard = board; boardInfo = board; }
+    var p0 = board ? pubMsg({ t: 'final', board: board, reason: reason || '' }) : Promise.resolve(false);
     var p = pubMsg({ t: 'dissolve', reason: reason || '房主解散了房间' });
     var finish = function () {
       if (!R || !R.dissolving) return;
@@ -495,9 +584,36 @@ var Online = (function () {
       nav('net'); try { UI.render(); } catch (e) {}
       toast(reason || '房间已解散');
     };
-    /* 先等「解散」通知真正发出去，再断开自己的连接 */
-    Promise.resolve(p).then(function () { setTimeout(finish, 120); }, function () { setTimeout(finish, 120); });
+    /* 先等「积分榜 + 解散」通知真正发出去，再断开自己的连接 */
+    Promise.all([Promise.resolve(p0), Promise.resolve(p)]).then(function () { setTimeout(finish, 120); }, function () { setTimeout(finish, 120); });
     setTimeout(function () { if (R && R.dissolving) finish(); }, 800);
+  }
+  function hostRename(name) {
+    if (!R || R.role !== 'host') return;
+    if (R.G || R.overState) { toast('对局进行中暂不能改名，回到房间大厅后可改'); return; }
+    var nm = cleanName(name);
+    if (!nm) { toast('名字不能为空（最多 8 个字）'); return; }
+    R.name = nm;
+    if (R.seats[0]) R.seats[0].name = nm;
+    if (window.App && App.S) { App.S.onlineName = nm; try { App.saveSet(); } catch (e) {} }
+    saveHost();
+    broadcastLobby();
+    try { UI.render(); } catch (e) {}
+    toast('已改名为：' + nm);
+  }
+  function hostHandleRename(msg) {
+    if (!R || R.role !== 'host') return;
+    var seat = Number(msg.seat);
+    if (!(seat >= 1 && seat < 3)) return;
+    var s = R.seats[seat];
+    if (!s || !s.token || s.token !== String(msg.token || '') || s.connId !== String(msg.connId || '')) return;
+    if (R.G || R.overState) return;   /* 只允许在房间大厅改名 */
+    var nm = cleanName(msg.name);
+    if (!nm) return;
+    s.name = nm;
+    saveHost();
+    broadcastLobby();
+    try { UI.render(); } catch (e) {}
   }
 
   /* ---- 房主：处理加入 / 重连 / 指令 / 选择 ---- */
@@ -525,6 +641,8 @@ var Online = (function () {
     for (var i = 1; i < 3; i++) if (!R.seats[i].token) { seat = i; break; }
     if (seat < 0) { pubMsg({ t: 'reject', reqId: reqId, reason: '房间已满' }); return; }
     R.seats[seat] = { seat: seat, name: name || ('玩家' + (seat + 1)), token: tok, connId: connId, ready: false, online: true, lastSeen: now() };
+    if (!R.scores) R.scores = [0, 0, 0];
+    R.scores[seat] = 0;   /* 新入座玩家默认 0 分 */
     saveHost();
     hostPublishJoined(reqId, seat);
     broadcastLobby();
@@ -626,6 +744,7 @@ var Online = (function () {
     if (!s || !s.token || s.token !== String(msg.token || '') || s.connId !== String(msg.connId || '')) return;
     if (R.G && R.G.phase !== 'over') return;   /* 对局中不能直接离开，只能断线 */
     R.seats[seat] = emptySeat(seat);
+    if (R.scores) R.scores[seat] = 0;
     saveHost();
     if (R.overState) { R.overState.choices[seat] = null; }
     broadcastLobby();
@@ -636,15 +755,23 @@ var Online = (function () {
     R.overState.choices[seat] = ch;
     R.overState.rev = (R.overState.rev || 0) + 1;
     if (ch === 'leave') {
-      if (seat === 0) { hostDissolve('房主解散了房间'); return; }
+      if (seat === 0) { hostDissolve('房主结束了比赛，房间已解散'); return; }
+      var names = hostNames();
+      var nm = names[seat] || ('玩家' + (seat + 1));
+      var board = makeBoard(names, R.scores || [0, 0, 0], '玩家「' + nm + '」离开了比赛', '积分榜 · 玩家退出');
+      R.lastBoard = board;
+      boardInfo = board;
       R.seats[seat] = emptySeat(seat);
+      if (R.scores) R.scores[seat] = 0;
       R.G = null; R.overState = null; R.seq = 0; R.deadlineAt = 0; R.offlineActAt = 0;
       try { Engine.clear(); } catch (e) {}
       saveHost();
       try { UI.closeModal(); } catch (e) {}
       overModalOpen = false; overSig = '';
       broadcastLobby();
+      pubMsg({ t: 'board', board: board });
       nav('room'); try { UI.render(); } catch (e) {}
+      showBoardModal(board, board.title);
       return;
     }
     var allC = true;
@@ -656,22 +783,31 @@ var Online = (function () {
   }
   function hostOverTimeout() {
     if (!R || !R.overState) return;
-    var anyLeft = false;
-    for (var i = 0; i < R.config.count; i++) {
+    var removed = [], i;
+    for (i = 0; i < R.config.count; i++) {
       if (R.seats[i] && R.seats[i].token && R.overState.choices[i] === null) {
         if (i === 0) { hostDissolve('房主未选择，房间自动解散'); return; }
-        R.seats[i] = emptySeat(i);
-        anyLeft = true;
+        removed.push(i);
       }
     }
-    if (anyLeft) {
+    if (removed.length) {
+      var names = hostNames();
+      var board = makeBoard(names, R.scores || [0, 0, 0], '有玩家超时未选择，视为离开比赛', '积分榜 · 玩家退出');
+      R.lastBoard = board;
+      boardInfo = board;
+      for (i = 0; i < removed.length; i++) {
+        R.seats[removed[i]] = emptySeat(removed[i]);
+        if (R.scores) R.scores[removed[i]] = 0;
+      }
       R.G = null; R.overState = null; R.seq = 0; R.deadlineAt = 0;
       try { Engine.clear(); } catch (e) {}
       saveHost();
       try { UI.closeModal(); } catch (e) {}
       overModalOpen = false; overSig = '';
       broadcastLobby();
+      pubMsg({ t: 'board', board: board });
       nav('room'); try { UI.render(); } catch (e) {}
+      showBoardModal(board, board.title);
     }
   }
   function hostChangeConfig(key, val) {
@@ -706,7 +842,8 @@ var Online = (function () {
       seats: null, config: null, G: null, overState: null, over: null, seq: 0,
       roomKey: null, seatKey: null, priv: null, pubG: null, pubDeadlineAt: 0,
       netOnline: true, error: '', pending: null, reauthing: !!isReauth,
-      lastHostSeen: now(), hostOffline: false, lastTs: 0, lastHandSig: ''
+      lastHostSeen: now(), hostOffline: false, lastTs: 0, lastHandSig: '',
+      scores: [0, 0, 0], lastBoard: null
     };
     return Net.deriveRoomKey(code).then(function (k) {
       R.roomKey = k;
@@ -781,8 +918,14 @@ var Online = (function () {
   function guestApplyLobby(msg) {
     if (!R || R.role !== 'guest') return;
     R.seats = msg.seats; R.config = sanitizeConfig(msg.config);
+    R.scores = Array.isArray(msg.scores) ? msg.scores.slice(0, 3) : [0, 0, 0];
+    R.lastBoard = msg.board || null;
     R.pubG = null; R.priv = null; R.overState = null; R.over = null;
     R.G = null;
+    if (R.mySeat >= 0 && R.seats && R.seats[R.mySeat] && R.seats[R.mySeat].name) {
+      var nmNow = R.seats[R.mySeat].name;
+      if (nmNow !== R.name) { R.name = nmNow; saveGuestSession(); }
+    }
     var g = null; try { g = Engine.state(); } catch (e) {}
     if (g && g.mode === 'online') { try { Engine.clear(); } catch (e) {} }
     try { UI.closeModal(); } catch (e) {}
@@ -797,6 +940,7 @@ var Online = (function () {
     if (R.hostOffline) { R.hostOffline = false; updateBanner(); }
     R.pubG = msg.g; R.seq = msg.seq || 0;
     R.seats = msg.seats; R.config = sanitizeConfig(msg.config);
+    if (Array.isArray(msg.scores)) R.scores = msg.scores.slice(0, 3);
     R.pubDeadlineAt = msg.deadlineRemain ? now() + msg.deadlineRemain : 0;
     if (msg.over) {
       var prevOver = R.over;
@@ -866,6 +1010,7 @@ var Online = (function () {
     if (!Net.connected()) { toast('网络重连中，请稍候…'); return; }
     if (R.over) { R.over.choices[R.mySeat] = ch; if (ch === 'continue') R.over.local = ch; }
     if (ch === 'leave') {
+      try { boardInfo = guestMakeBoard('你离开了比赛', '积分榜 · 你已离开比赛'); } catch (e) {}
       var pLv = pubMsg({ t: 'choice', seat: R.mySeat, token: R.token, connId: R.connId, choice: 'leave' });
       var finishLeave = function () {
         if (R && R.role === 'guest') {
@@ -905,6 +1050,14 @@ var Online = (function () {
   function guestReady(flag) {
     if (!R || R.role !== 'guest' || R.mySeat < 0) return;
     pubMsg({ t: 'ready', seat: R.mySeat, token: R.token, connId: R.connId, ready: !!flag });
+  }
+  function guestRename(name) {
+    if (!R || R.role !== 'guest') return;
+    if (R.G || R.over) { toast('对局进行中暂不能改名，回到房间大厅后可改'); return; }
+    var nm = cleanName(name);
+    if (!nm) { toast('名字不能为空（最多 8 个字）'); return; }
+    pubMsg({ t: 'rename', seat: R.mySeat, token: R.token, connId: R.connId, name: nm });
+    toast('正在改名…');
   }
 
   /* ---- 房主收到 ready（走 pub） ---- */
@@ -974,12 +1127,14 @@ var Online = (function () {
       else if (msg.t === 'ready') hostHandleReady(msg);
       else if (msg.t === 'choice') hostHandleChoice(msg);
       else if (msg.t === 'leave') hostHandleLeaveMsg(msg);
+      else if (msg.t === 'rename') hostHandleRename(msg);
       return;
     }
     /* guest */
     if (msg.t === 'joined') {
       if (R.pending && msg.reqId === R.pending.reqId) {
         R.mySeat = Number(msg.seat); R.pending = null;
+        inviteCode = '';
         if (R.joinTimer) { clearInterval(R.joinTimer); R.joinTimer = null; }
         if (msg.name) R.name = msg.name;
         if (window.App && App.S) { App.S.onlineName = R.name; try { App.saveSet(); } catch (e) {} }
@@ -1010,8 +1165,24 @@ var Online = (function () {
     if (msg.t === 'config') {
       if (msg.config) R.config = sanitizeConfig(msg.config);
       if (msg.seats) R.seats = msg.seats;
+      if (Array.isArray(msg.scores)) R.scores = msg.scores.slice(0, 3);
+      if (msg.board !== undefined) R.lastBoard = msg.board || null;
       if (settingsModalOpen) renderSettingsModal();
       if (curView() === 'room') { try { UI.render(); } catch (e) {} }
+      return;
+    }
+    if (msg.t === 'final') {
+      boardInfo = msg.board || boardInfo;
+      if (R && msg.board) R.lastBoard = msg.board;
+      return;
+    }
+    if (msg.t === 'board') {
+      boardInfo = msg.board || boardInfo;
+      if (R) {
+        R.lastBoard = msg.board || R.lastBoard;
+        if (curView() === 'room') { try { UI.render(); } catch (e) {} }
+        showBoardModal(msg.board, msg.board && msg.board.title);
+      }
       return;
     }
     if (msg.t === 'hping') {
@@ -1037,6 +1208,7 @@ var Online = (function () {
     }
     if (msg.t === 'priv') {
       R.priv = msg;
+      if (Array.isArray(msg.scores)) R.scores = msg.scores.slice(0, 3);
       if (R.pubG && msg.ts === R.pubG.ts) {
         rebuildGv();
         if (curView() === 'game') { try { UI.render(); } catch (e) {} }
@@ -1082,15 +1254,17 @@ var Online = (function () {
     else if (!R && netNotice) status = netNotice;
     return header('联机对战', '房间码 + 公共信令（EMQX）· 手牌端到端加密', '<button class="btn ghost" data-nav="settings">⚙ 我的设置</button>', true) +
       '<div class="wrap narrow">' +
+      (boardInfo ? '<section class="panel board-panel"><h2>🏆 积分榜 <span class="dim">（' + esc(boardInfo.reason || boardInfo.title || '') + '）</span></h2>' + boardHTML(boardInfo) + '</section>' : '') +
       '<section class="panel"><h2>你的昵称</h2>' +
       '<input class="net-input" type="text" maxlength="8" data-oname placeholder="最多 8 个字，房间内可见" value="' + esc(nm) + '">' +
-      '<div class="fhint">昵称只在房间内可见，不收集其他信息。</div></section>' +
+      '<div class="fhint">昵称只在房间内可见，不收集其他信息；进入房间后还可以在房间里改名。</div></section>' +
       '<section class="panel"><h2>创建房间 <span class="dim">（你成为房主 · 房间号 6 位）</span></h2>' +
-      '<p class="muted">点「创建房间」后自动成为房主：你的手机会负责整局的权威判定（发牌、校验叫地主 / 出牌、超时与托管）。把生成的 6 位房间码发给好友，他们凭房间码加入。</p>' +
+      '<p class="muted">点「创建房间」后自动成为房主：你的手机会负责整局的权威判定（发牌、校验叫地主 / 出牌、超时与托管）。创建后房间内有「分享房间」按钮，好友点开分享链接可直接进入房间。</p>' +
       '<button class="btn good big" data-oact="create"' + (busy ? ' disabled' : '') + '>＋ 创建房间</button></section>' +
       '<section class="panel"><h2>加入房间</h2>' +
-      '<div class="row wrap"><input class="net-input code" type="tel" inputmode="numeric" maxlength="6" data-ocode placeholder="输入 6 位房间码" value="' + esc(R && R.code && !R.reauthing ? R.code : '') + '">' +
-      '<button class="btn primary big" data-oact="join"' + (busy ? ' disabled' : '') + '>加入房间</button></div></section>' +
+      '<div class="row wrap"><input class="net-input code" type="tel" inputmode="numeric" maxlength="6" data-ocode placeholder="输入 6 位房间码" value="' + esc(R && R.code && !R.reauthing ? R.code : (inviteCode || '')) + '">' +
+      '<button class="btn primary big" data-oact="join"' + (busy ? ' disabled' : '') + '>加入房间</button></div>' +
+      (inviteCode && !R && !netNotice ? '<div class="fhint">已从分享链接填入房间号 ' + esc(inviteCode) + '；如果没有自动进入，点「加入房间」重试。</div>' : '') + '</section>' +
       (status ? '<div class="net-status">' + esc(status) + '</div>' : '') +
       '<section class="panel"><h2>联机说明</h2>' +
       '<ul class="net-tips">' +
@@ -1210,21 +1384,30 @@ var Online = (function () {
     }
     var actions = isHost
       ? '<div class="row wrap mt"><button class="btn primary big" data-oact="start-room"' + (canStart ? '' : ' disabled') + '>▶ 开始对局</button>' +
+        '<button class="btn good" data-oact="share-room">分享房间</button>' +
         '<button class="btn ghost" data-oact="copy-code">复制房间码</button>' +
         '<button class="btn danger" data-oact="room-leave">解散房间</button></div>'
-      : '<div class="row wrap mt"><button class="btn ghost" data-oact="copy-code">复制房间码</button>' +
+      : '<div class="row wrap mt"><button class="btn good" data-oact="share-room">分享房间</button>' +
+        '<button class="btn ghost" data-oact="copy-code">复制房间码</button>' +
         '<button class="btn danger" data-oact="room-leave">离开房间</button></div>';
     return header('联机房间', (isHost ? '你是房主 · ' : '') + '房间号 ' + R.code,
+      '<button class="btn ghost" data-oact="share-room">分享房间</button>' +
       '<button class="btn ghost" data-oact="copy-code">复制房间码</button>' +
       '<button class="btn ghost" data-oact="room-leave">' + (isHost ? '解散房间' : '离开房间') + '</button>', false) +
       '<div class="wrap narrow">' +
       '<div id="netBanner" class="net-banner">' + bannerText() + '</div>' +
       '<section class="panel room-code-panel"><h2>房间号</h2>' +
       '<div class="room-code">' + esc(R.code) + '</div>' +
-      '<p class="muted">把 6 位房间码发给好友，让他们打开「斗地主 → 联机对战 → 加入房间」输入房间码。</p></section>' +
+      '<p class="muted">点「分享房间」可把加入链接发给好友：对方点开链接会直接进入这个房间（进入后可在下方改名字）。也可以把 6 位房间码发给好友手动加入。</p></section>' +
+      '<section class="panel"><h2>我的名字 <span class="dim">（房间内可见 · 最多 8 个字）</span></h2>' +
+      '<div class="row wrap"><input class="net-input" type="text" maxlength="8" data-rname placeholder="输入新名字" value="' + esc(R.name || '') + '">' +
+      '<button class="btn primary" data-oact="rename-me">改名</button></div>' +
+      '<div class="fhint">房间大厅内（含结算后回到房间时）可随时改名；对局进行中暂不能改名。</div></section>' +
       '<section class="panel"><h2>玩家座位 <span class="dim">（' + cfg.count + ' 人局）</span></h2>' +
       '<div class="rs-grid' + (cfg.count === 2 ? ' two' : '') + '">' + seatCards + '</div>' +
       '<div class="hint mt">' + esc(statusLine) + '</div>' + actions + '</section>' +
+      '<section class="panel"><h2>🏆 积分榜 <span class="dim">（累计积分 · 默认 0 分，继续比赛时沿用）</span></h2>' +
+      roomScoresHTML() + '</section>' +
       '<section class="panel"><h2>房间设置 <span class="dim">' + (isHost ? '（房主拥有唯一决定权，修改后所有玩家同步刷新）' : '（仅房主可修改，你只能查看）') + '</span></h2>' +
       roomSettingsHTML(isHost) + '</section>' +
       '<footer class="foot"><a class="foot-link" href="../games/">← 返回小游戏列表</a></footer>' +
@@ -1258,6 +1441,7 @@ var Online = (function () {
     var seat = R.mySeat;
     var role = seat === 0 ? '房主' : '玩家';
     var s = '房间 <b>' + esc(R.code) + '</b> · ' + role + '（座位 ' + (seat + 1) + ' · ' + esc(G.names[seat] || '') + '）';
+    if (R.scores && R.scores[seat] != null) s += ' · 积分 <b>' + R.scores[seat] + '</b>';
     if (G.phase === 'over') s += ' · 本局结束';
     else {
       var actor = G.phase === 'bid' ? G.bid.turn : G.turn;
@@ -1287,7 +1471,7 @@ var Online = (function () {
     return { choices: R.over.choices.slice(0, R.config.count), remain: Math.max(0, R.over.deadlineAt - now()), sec: R.over.sec || OVER_SEC };
   }
   function overSigOf(G, info) {
-    return [G.ts, (info.choices || []).join(','), R.mySeat].join('|');
+    return [G.ts, (info.choices || []).join(','), R.mySeat, (R.scores || []).join(',')].join('|');
   }
   function renderOverModal(force) {
     var G = null; try { G = Engine.state(); } catch (e) {}
@@ -1302,11 +1486,16 @@ var Online = (function () {
     var tags = (G.spring ? '<span class="tag tg-good">春天 ×2</span>' : '') + (G.antiSpring ? '<span class="tag tg-good">反春 ×2</span>' : '');
     var logTail = G.log.slice(-4).map(function (t) { return '<div class="res-log">· ' + esc(t) + '</div>'; }).join('');
     var rows = '';
+    var deltas = roundDeltas(G);
     for (var i = 0; i < G.count; i++) {
       var ch = info.choices[i];
       var nm = G.names[i] || ('玩家' + (i + 1));
       var st = ch === 'continue' ? '<span class="tag tg-good">已选继续</span>' : (ch === 'leave' ? '<span class="tag tg-off">已选离开</span>' : '<span class="tag">等待选择…</span>');
-      rows += '<div class="ov-row' + (i === R.mySeat ? ' me' : '') + '"><span class="ov-name">' + esc(nm) + (i === R.mySeat ? '（你）' : '') + (i === 0 ? ' · 房主' : '') + '</span>' + st + '</div>';
+      var d = deltas[i] || 0;
+      var dTxt = d > 0 ? ('+' + d) : String(d);
+      var total = (R.scores && R.scores[i] != null) ? R.scores[i] : 0;
+      rows += '<div class="ov-row' + (i === R.mySeat ? ' me' : '') + '"><span class="ov-name">' + esc(nm) + (i === R.mySeat ? '（你）' : '') + (i === 0 ? ' · 房主' : '') +
+        '<span class="ov-score">本局 ' + dTxt + ' · 累计 ' + total + ' 分</span></span>' + st + '</div>';
     }
     var my = info.choices[R.mySeat];
     var btns = '';
@@ -1320,7 +1509,7 @@ var Online = (function () {
       '<div class="res-log-box">' + logTail + '</div>' +
       '<div class="ov-list">' + rows + '</div>' +
       '<div class="ov-cd">距离自动处理还剩 <b id="overCd">' + Math.ceil(info.remain / 1000) + '</b> 秒：倒计时结束后未选择的玩家视为「离开」（房主未选择则房间自动解散）</div>' +
-      '<div class="fhint">全员点「继续」后，房间沿用当前全部设置自动开始下一局（座位与凭证保留）；任何人点「离开」则该玩家离开房间、座位回收，房主点「离开」则房间解散。</div>' +
+      '<div class="fhint">全员点「继续」后，房间沿用当前全部设置自动开始下一局（座位、凭证和当前积分保留并继续累加）；任何人点「离开」则该玩家离开房间、座位回收并展示积分榜，房主点「离开」则结束比赛、房间解散并展示积分榜。</div>' +
       btns;
     try { UI.showModal(title, body, [], true); } catch (e) {}
   }
@@ -1377,7 +1566,7 @@ var Online = (function () {
     var isHost = R.role === 'host';
     var inGame = G && G.mode === 'online' && G.phase !== 'over';
     var msg = isHost
-      ? (inGame ? '解散房间后对局立即结束，所有玩家都会收到通知并返回联机入口。' : '解散后所有玩家会被移出房间。')
+      ? (inGame ? '解散房间后对局立即结束，所有玩家都会收到通知并查看本场积分榜，然后返回联机入口。' : '解散后所有玩家会被移出房间，并展示本场累计积分榜。')
       : (inGame ? '对局进行中离开：座位会保留到房间结束或房主解散？' : '离开后当前座位会被回收。');
     if (!isHost && inGame) msg = '对局进行中暂时不能主动离开：可以直接关闭页面（断线后由房主按「断线 AI 托管」设置处理）。';
     var btns = [];
@@ -1404,6 +1593,60 @@ var Online = (function () {
     void isHost;
   }
 
+  /* ---------------- 分享房间 / 邀请链接 ---------------- */
+  function inviteUrl() {
+    var base = location.href.split('#')[0].split('?')[0];
+    return base + '?join=' + encodeURIComponent(R ? R.code : '');
+  }
+  function copyPlain(txt, okMsg) {
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        return navigator.clipboard.writeText(txt).then(function () { toast(okMsg); return true; }, function () { fallbackCopy(txt, okMsg); return false; });
+      }
+    } catch (e) {}
+    fallbackCopy(txt, okMsg);
+    return Promise.resolve(false);
+  }
+  function fallbackCopy(txt, okMsg) {
+    try {
+      var ta = document.createElement('textarea');
+      ta.value = txt; ta.style.position = 'fixed'; ta.style.opacity = '0';
+      document.body.appendChild(ta); ta.focus(); ta.select();
+      var ok = document.execCommand && document.execCommand('copy');
+      document.body.removeChild(ta);
+      toast(ok ? okMsg : ('请手动复制链接：' + txt));
+    } catch (e) { toast('请手动复制链接：' + txt); }
+  }
+  function shareModalHTML() {
+    var url = inviteUrl();
+    var canSys = !!(navigator.share);
+    return '<p class="muted">把下面的加入链接发给好友：对方点开链接后会直接进入这个房间；进入后可以在房间里改名字。</p>' +
+      '<input class="net-input share-link" type="text" readonly value="' + esc(url) + '" data-share-url>' +
+      '<div class="row wrap mt">' +
+      (canSys ? '<button class="btn primary" data-oact="share-system">系统分享</button>' : '') +
+      '<button class="btn primary" data-oact="copy-invite">复制加入链接</button>' +
+      '<button class="btn ghost" data-oact="close-share">关闭</button></div>' +
+      '<div class="fhint">链接格式：本页面地址 + ?join=' + esc(R ? R.code : '') + '（只包含房间码，不含昵称等其他信息）。</div>';
+  }
+  function openShareModal() {
+    if (!R) return;
+    try { UI.showModal('分享房间 ' + R.code, shareModalHTML(), [], true); } catch (e) {}
+  }
+  function doSystemShare() {
+    if (!R) return;
+    var url = inviteUrl();
+    var payload = { title: '斗地主联机对战 · 房间 ' + R.code, text: '点开直接进入我的斗地主房间（房间号 ' + R.code + '）', url: url };
+    if (navigator.share) {
+      try { navigator.share(payload).catch(function () {}); } catch (e) {}
+      return;
+    }
+    copyPlain(url, '已复制加入链接：好友点开可直接进入房间');
+  }
+  function onShareClick() {
+    if (!R) return;
+    openShareModal();
+  }
+
   function onOact(act, el) {
     function cleanupPrev() {
       if (!R) return;
@@ -1414,13 +1657,15 @@ var Online = (function () {
     if (act === 'create') {
       if (R && (R.pending || R.reauthing)) return;
       netNotice = '';
+      boardInfo = null;
+      inviteCode = '';
       cleanupPrev();
       var nameInput = document.querySelector('[data-oname]');
       var nm = cleanName(nameInput ? nameInput.value : (App.S.onlineName || '')) || '房主';
       App.S.onlineName = nm; try { App.saveSet(); } catch (e) {}
       if (R) { R.name = nm; }
       /* 先进入临时状态（连接中） */
-      R = { role: 'host', code: '', mySeat: 0, token: '', name: nm, connId: Net.genConnId(), seats: null, config: defaultConfig(), G: null, overState: null, seq: 0, deadlineAt: 0, offlineActAt: 0, netOnline: true, pending: { reqId: 'create' }, error: '', roomKey: null, hostOffline: false, lastHostSeen: 0 };
+      R = { role: 'host', code: '', mySeat: 0, token: '', name: nm, connId: Net.genConnId(), seats: null, config: defaultConfig(), G: null, overState: null, seq: 0, deadlineAt: 0, offlineActAt: 0, netOnline: true, pending: { reqId: 'create' }, error: '', roomKey: null, hostOffline: false, lastHostSeen: 0, scores: [0, 0, 0], scoredTs: 0, lastBoard: null };
       nav('net'); UI.render();
       hostCreate(nm).catch(function (e) {
         var msg = (e && e.message) || '创建房间失败（请检查网络）';
@@ -1433,6 +1678,8 @@ var Online = (function () {
     if (act === 'join') {
       if (R && (R.pending || R.reauthing)) return;
       netNotice = '';
+      boardInfo = null;
+      inviteCode = '';
       cleanupPrev();
       var nameEl = document.querySelector('[data-oname]');
       var codeEl = document.querySelector('[data-ocode]');
@@ -1440,7 +1687,7 @@ var Online = (function () {
       var code = String(codeEl ? codeEl.value : '').replace(/\D/g, '').slice(0, 6);
       if (!/^\d{6}$/.test(code)) { toast('请输入 6 位数字房间码'); return; }
       App.S.onlineName = nm2; try { App.saveSet(); } catch (e) {}
-      R = { role: 'guest', code: code, mySeat: -1, token: Net.genToken(), name: nm2, connId: Net.genConnId(), seats: null, config: null, G: null, overState: null, over: null, seq: 0, roomKey: null, seatKey: null, priv: null, pubG: null, pubDeadlineAt: 0, netOnline: true, error: '', pending: { reqId: Net.genConnId(), name: nm2 }, reauthing: false, lastHostSeen: now(), hostOffline: false, lastTs: 0, lastHandSig: '' };
+      R = { role: 'guest', code: code, mySeat: -1, token: Net.genToken(), name: nm2, connId: Net.genConnId(), seats: null, config: null, G: null, overState: null, over: null, seq: 0, roomKey: null, seatKey: null, priv: null, pubG: null, pubDeadlineAt: 0, netOnline: true, error: '', pending: { reqId: Net.genConnId(), name: nm2 }, reauthing: false, lastHostSeen: now(), hostOffline: false, lastTs: 0, lastHandSig: '', scores: [0, 0, 0], lastBoard: null };
       nav('net'); UI.render();
       startGuestJoinFlow().catch(function (e) {
         var msg = (e && e.message) || '加入房间失败（请检查网络）';
@@ -1469,6 +1716,15 @@ var Online = (function () {
       return;
     }
     if (act === 'room-leave') { confirmLeave(); return; }
+    if (act === 'share-room') { onShareClick(); return; }
+    if (act === 'copy-invite') { copyPlain(inviteUrl(), '已复制加入链接：好友点开可直接进入房间'); return; }
+    if (act === 'share-system') { doSystemShare(); return; }
+    if (act === 'close-share') { try { UI.closeModal(); } catch (e) {} return; }
+    if (act === 'rename-me') {
+      var rn = document.querySelector('[data-rname]');
+      if (R.role === 'host') hostRename(rn ? rn.value : ''); else guestRename(rn ? rn.value : '');
+      return;
+    }
     if (act === 'room-settings' || act === 'view-settings') { renderSettingsModal(); return; }
     if (act === 'close-settings') { settingsModalOpen = false; try { UI.closeModal(); } catch (e) {} return; }
     if (act === 'over-continue') { onOverChoice('continue'); return; }
@@ -1511,6 +1767,16 @@ var Online = (function () {
     Net.onStatus(onNetStatus);
     document.addEventListener('click', onDocumentClick);
     document.addEventListener('input', onDocumentInput);
+    document.addEventListener('keydown', function (e) {
+      var t = e.target;
+      if (e.key === 'Enter' && t && t.hasAttribute && t.hasAttribute('data-rname')) {
+        e.preventDefault();
+        var btn = document.querySelector('[data-oact="rename-me"]');
+        if (btn && R) {
+          if (R.role === 'host') hostRename(t.value); else guestRename(t.value);
+        }
+      }
+    });
   }
   function resumeHost(saved) {
     R = {
@@ -1519,7 +1785,10 @@ var Online = (function () {
       seatKeys: {}, config: sanitizeConfig(saved.config), G: null, overState: saved.overState || null,
       seq: saved.seq || 0, deadlineAt: saved.deadlineAt || 0, offlineActAt: 0,
       netOnline: Net.connected(), pending: { reqId: 'resume' }, error: '', roomKey: null,
-      lastHostSeen: 0, hostOffline: false
+      lastHostSeen: 0, hostOffline: false,
+      scores: Array.isArray(saved.scores) ? saved.scores.slice(0, 3) : [0, 0, 0],
+      scoredTs: saved.scoredTs || 0, lastBoard: saved.lastBoard || null,
+      dissolving: false
     };
     if (!R.seats[0] || R.seats[0].token !== R.token) {
       R.seats[0] = { seat: 0, name: R.name, token: R.token, connId: R.connId, ready: true, online: true, lastSeen: now() };
@@ -1556,7 +1825,8 @@ var Online = (function () {
       connId: Net.genConnId(), seats: null, config: null, G: null, overState: null, over: null, seq: 0,
       roomKey: null, seatKey: null, priv: null, pubG: null, pubDeadlineAt: 0,
       netOnline: Net.connected(), error: '', pending: null, reauthing: true,
-      lastHostSeen: now(), hostOffline: false, lastTs: 0, lastHandSig: ''
+      lastHostSeen: now(), hostOffline: false, lastTs: 0, lastHandSig: '',
+      scores: [0, 0, 0], lastBoard: null
     };
     return Net.deriveRoomKey(R.code).then(function (k) {
       R.roomKey = k;
@@ -1571,12 +1841,55 @@ var Online = (function () {
       try { UI.render(); } catch (e2) {}
     });
   }
+  function parseInviteCode() {
+    try {
+      var q = new URLSearchParams(location.search || '');
+      var c = String(q.get('join') || '').replace(/\D/g, '').slice(0, 6);
+      return /^\d{6}$/.test(c) ? c : '';
+    } catch (e) { return ''; }
+  }
+  function stripInviteUrl() {
+    try { if (window.history && history.replaceState) history.replaceState(null, '', location.pathname + (location.hash || '')); } catch (e) {}
+  }
+  function joinFromInvite(code) {
+    netNotice = ''; boardInfo = null; inviteCode = code;
+    var nm = cleanName((window.App && App.S && App.S.onlineName) || '') || '玩家';
+    R = {
+      role: 'guest', code: code, mySeat: -1, token: Net.genToken(), name: nm, connId: Net.genConnId(),
+      seats: null, config: null, G: null, overState: null, over: null, seq: 0,
+      roomKey: null, seatKey: null, priv: null, pubG: null, pubDeadlineAt: 0,
+      netOnline: true, error: '', pending: { reqId: Net.genConnId(), name: nm }, reauthing: false,
+      lastHostSeen: now(), hostOffline: false, lastTs: 0, lastHandSig: '',
+      scores: [0, 0, 0], lastBoard: null
+    };
+    nav('net'); try { UI.render(); } catch (e) {}
+    startGuestJoinFlow().catch(function (e) {
+      var msg = (e && e.message) || '加入房间失败（请检查网络）';
+      if (R) { R.pending = null; R.error = msg; }
+      try { UI.render(); } catch (e2) {}
+      toast(msg);
+    });
+  }
   function onBoot() {
     init();
     /* 已有联机会话（刷新恢复）则自动重连并回到原座位 */
     var hostSaved = null, guestSaved = null;
     try { hostSaved = JSON.parse(localStorage.getItem(LS_HOST) || 'null'); } catch (e) {}
     try { guestSaved = JSON.parse(localStorage.getItem(LS_SESSION) || 'null'); } catch (e) {}
+    var inv = parseInviteCode();
+    if (inv) {
+      /* 分享链接：同一房间已有本地座位凭证则直接恢复；否则自动以访客身份加入并直接进房 */
+      if (hostSaved && hostSaved.code === inv && hostSaved.token) {
+        stripInviteUrl(); resumeHost(hostSaved); return;
+      }
+      if (guestSaved && guestSaved.code === inv && Number(guestSaved.seat) >= 0 && guestSaved.token) {
+        stripInviteUrl(); resumeGuest(guestSaved); return;
+      }
+      try { clearHostSave(); clearGuestSession(); } catch (e) {}
+      joinFromInvite(inv);
+      stripInviteUrl();
+      return;
+    }
     if (hostSaved && hostSaved.code && hostSaved.token) {
       resumeHost(hostSaved);
       return;
@@ -1591,7 +1904,8 @@ var Online = (function () {
   return {
     onBoot: onBoot, viewNet: viewNet, viewRoom: viewRoom, netBarHTML: netBarHTML,
     afterRender: afterRender, action: action, confirmLeave: confirmLeave,
-    state: function () { return R ? { role: R.role, code: R.code, mySeat: R.mySeat, name: R.name, config: R.config, seats: R.seats, seq: R.seq, over: R.over || R.overState || null, pubG: R.pubG || null } : null },
+    shareInviteUrl: inviteUrl,
+    state: function () { return R ? { role: R.role, code: R.code, mySeat: R.mySeat, name: R.name, config: R.config, seats: R.seats, seq: R.seq, over: R.over || R.overState || null, pubG: R.pubG || null, scores: R.scores || [0, 0, 0], lastBoard: R.lastBoard || null, boardInfo: boardInfo } : null },
     _isHost: function () { return !!(R && R.role === 'host'); }
   };
 })();
