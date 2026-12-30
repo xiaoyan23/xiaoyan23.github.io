@@ -35,6 +35,14 @@
   S.rand = rand;
   S.newSeed = function () { return (Math.random() * 0xffffffff) >>> 0; };
 
+  /* 确定性哈希噪声（V3.11.7）：同一存档同一天结果一致，且不消耗 rand(state) 随机流，
+   * 用于需求波动与友商消息抽取，避免打乱老存档原有的随机序列。返回 0~1。 */
+  function hashNoise(state, salt) {
+    var x = Math.sin((state.seed || 1) * 12.9898 + (state.day || 0) * 78.233 + (salt || 0) * 37.719) * 43758.5453;
+    return x - Math.floor(x);
+  }
+  S.hashNoise = hashNoise;
+
   S.dateOf = function (day) {
     var d = new Date(START_TS + day * DAY);
     return { year: d.getUTCFullYear(), month: d.getUTCMonth() + 1, dom: d.getUTCDate() };
@@ -338,6 +346,11 @@
       productionTarget: 3000,
       autoProduction: true,
       autoPrice: false,
+      autoCapacity: true,           // 自动扩产开关（V3.11.7）：排产超产能时按缺口自动买产能
+      demandMode: 'normal',         // 需求波动档（V3.11.7）：calm / normal / wild
+      rivalNews: 'std',             // 友商消息频率（V3.11.7）：off / low / std / high
+      rivalNewsLog: [],             // 最近友商消息（市场页行业情报展示）
+      rivalNewsDay: -999,
       marketing: { daily: 0, brandShare: 0.5 },
       mktEffect: 0,
       regions: D.REGIONS.map(function (r) {
@@ -501,6 +514,55 @@
       launchDay: state.day - (ageDays || 0), band: S.bandOf(price, state.year).id
     });
     if (c.phones.length > 3) c.phones.shift();
+    // V3.11.7 友商消息：竞品日常发新机也播报一条（开局铺货 seedMarket 传了 ageDays，不播）
+    if (ageDays === undefined && c.phones.length) {
+      pushRivalNews(state, '【友商消息】' + c.name + ' 发布 ' + name + '，定价 ¥' + price + '，主打' + S.bandOf(price, state.year).name + '价位。', 'info');
+    }
+  };
+
+  /* ---------------- 友商消息（V3.11.7） ----------------
+   * 频率由 state.rivalNews 控制：off 关闭 / low 约 12 天一条 / std 约 6 天一条 / high 约 3 天一条。
+   * 日常是行业动态（D.RIVAL_NEWS 模板），竞品发新机另外播报；同时汇总到市场页「行业情报」。 */
+  S.rivalNewsMode = function (state) {
+    var id = (state && state.rivalNews) || 'std';
+    var list = D.RIVAL_NEWS_MODES || [];
+    for (var i = 0; i < list.length; i++) if (list[i].id === id) return list[i];
+    return list[2] || { id: 'std', name: '标准', days: 6 };
+  };
+
+  function pushRivalNews(state, text, kind) {
+    var mode = S.rivalNewsMode(state);
+    if (!mode || mode.id === 'off') return;
+    S.pushNews(state, text, kind || 'info');
+    if (!state.rivalNewsLog) state.rivalNewsLog = [];
+    state.rivalNewsLog.unshift({ day: state.day, text: text, kind: kind || 'info' });
+    if (state.rivalNewsLog.length > 24) state.rivalNewsLog.length = 24;
+  }
+  S.pushRivalNews = pushRivalNews;
+
+  S.rivalNewsTick = function (state) {
+    var mode = S.rivalNewsMode(state);
+    if (!mode || !mode.days) return;
+    var last = state.rivalNewsDay === undefined ? -999 : state.rivalNewsDay;
+    if (state.day - last < Math.max(1, Math.floor(mode.days / 2))) return;
+    if (hashNoise(state, 7) > 1 / mode.days) return;
+    var act = state.competitors.filter(function (c) { return c.active; });
+    if (!act.length) return;
+    var tpls = D.RIVAL_NEWS || [];
+    if (!tpls.length) return;
+    var c = act[Math.floor(hashNoise(state, 8) * act.length) % act.length];
+    var t = tpls[Math.floor(hashNoise(state, 9) * tpls.length) % tpls.length];
+    var ph = c.phones && c.phones.length ? c.phones[c.phones.length - 1] : null;
+    var series = (c.series && c.series[0]) || '新机';
+    var txt = t.t
+      .replace(/\{name\}/g, c.name)
+      .replace(/\{series\}/g, series)
+      .replace(/\{phone\}/g, ph ? ph.name : series)
+      .replace(/\{price\}/g, ph ? String(ph.price) : '')
+      .replace(/\{country\}/g, c.country || '');
+    if (state.news && state.news[0] && state.news[0].text === txt) return;
+    state.rivalNewsDay = state.day;
+    pushRivalNews(state, txt, t.k || 'info');
   };
 
   S.seedMarket = function (state) {
@@ -981,6 +1043,8 @@
       S.rivalMindsTick(state);
       S.directorTick(state);
     }
+    // 友商消息：按设置频率推送行业动态（V3.11.7）
+    S.rivalNewsTick(state);
 
     // 自动定价：每 7 天把价格拉回同价位中位数附近
     if (state.autoPrice && state.day % 7 === 0) {
@@ -1008,40 +1072,54 @@
     var active = state.products.filter(function (p) { return p.active && !p.discontinued; });
     var eraMax = S.eraMaxRaw(state.year);
 
-    /* --- 生产：按「目标库存天数」自动排产 --- */
+    /* --- 生产：按「目标库存天数」自动补货（V3.11.7 重做） ---
+     * ① 计划 = 日需求 + (目标库存 − 当前库存) / 补货天数：双向调节，库存多了主动放慢生产把多余库存消化掉，不再长期「库存很满」；
+     * ② 补货天数随可售天数自适应：断货 1.5 天补齐、告急 2~4 天、健康 7 天；
+     * ③ 产能不够时按各机型「计划量」等比缩放：库存薄、要补货的机型天然分到更多，库存厚的先被压产，不再全体一起被砍到断货；
+     * ④ 开自动生产且排产超产能时，按「自动扩产」开关自动买产能（现金留够安全垫才买）；
+     * ⑤ SKU 排产按「需求权重」而不是「昨日销量」：热销档不会卖空、冷门档不会越压越多。 */
     var bomSpend = 0, produced = 0;
+    state.capShort = 0;
     if (active.length) {
       var costMult = (state.flags.costUp > 0 ? 1.10 : 1.0) * (state.flags.costDown > 0 ? 0.94 : 1.0) * (state.shock ? state.shock.cost : 1);
       var plans = [];
-      var sumBase = 0, sumRefill = 0;
+      var sumPlan = 0;
       active.forEach(function (p) {
         var want = Math.max(p.lastWant || 0, p.lastSales || 0);
         var days = Math.max(3, Math.min(90, (p.stockDays === undefined || p.stockDays === null) ? 18 : p.stockDays));
         var stock = Math.max(0, p.stock || 0);
-        var gap = Math.max(0, want * days - stock);
         var share = (p.prodShare === undefined ? 1 : p.prodShare);
-        // 保命量：先保证每台机型能按日需求出货
-        var base = want * share;
-        // 补库存量：完全断货 2 天补齐，库存告急 4 天，正常 8 天
-        var refillDays = stock < 1 ? 2 : (stock < want * 3 ? 4 : 8);
-        var refill = Math.min(gap / refillDays, want * 2 + 1000) * share;
+        var target = want * days;
+        var cover = want > 1 ? stock / want : (stock > 0 ? days : 0);   // 现有库存可售天数
+        var refillDays = cover <= 0 ? 1.5 : cover < 2 ? 2 : cover < 5 ? 4 : 7;
+        var corr = (target - stock) / refillDays;                        // 正 = 补库存，负 = 库存过多要放慢生产
+        corr = Math.max(-want * 0.45, Math.min(corr, want * 2 + 1000));
+        var plan = Math.max(0, (want + corr) * share);
         if (state.autoProduction === false && state.productionTarget) {
           var k = state.productionTarget / Math.max(1, S.forecastProduction(state));
-          base *= k; refill *= k;
+          plan *= k;
         }
-        if (base + refill > 0) {
-          plans.push({ p: p, base: base, refill: refill });
-          sumBase += base; sumRefill += refill;
+        plans.push({ p: p, plan: plan });
+        sumPlan += plan;
+      });
+
+      // 自动扩产（V3.11.7）：排产超过产能时按缺口买产能，现金要留够安全垫（≥ 50% 且至少 2000 万）
+      if (sumPlan > state.capacity && state.autoCapacity !== false && state.autoProduction !== false) {
+        var gapCap = Math.ceil((sumPlan - state.capacity) * 1.08 / 100) * 100;
+        var capCost = gapCap * 1500;
+        var lastCapDay = state.lastAutoCapDay === undefined ? -999 : state.lastAutoCapDay;
+        if (gapCap >= 100 && state.day - lastCapDay >= 3 && state.cash - capCost >= Math.max(2e7, state.cash * 0.5)) {
+          state.cash -= capCost;
+          state.capacity += gapCap;
+          state.lastAutoCapDay = state.day;
+          state.lastAutoCap = { day: state.day, units: gapCap, cost: capCost };
+          S.pushNews(state, '🏭 自动扩产：产能 +' + gapCap.toLocaleString() + ' 台/天（花费 ' + fmtMoney(capCost) + '），补上排产缺口。', 'info');
         }
-      });
-      // 两段分配：先满足日需求，剩余产能再按缺口比例补给缺货的机型
-      var capLeft = state.capacity;
-      var baseScale = sumBase > capLeft ? capLeft / sumBase : 1;
-      capLeft -= Math.min(sumBase, capLeft);
-      var refillScale = sumRefill > capLeft ? capLeft / sumRefill : 1;
-      plans.forEach(function (it) {
-        it.plan = it.base * baseScale + it.refill * refillScale;
-      });
+      }
+      var kAll = sumPlan > state.capacity ? state.capacity / sumPlan : 1;
+      if (sumPlan > state.capacity) state.capShort = Math.round(sumPlan - state.capacity);
+      plans.forEach(function (it) { it.plan *= kAll; });
+
       plans.forEach(function (it) {
         var p = it.p;
         var alloc = Math.round(it.plan);
@@ -1049,12 +1127,25 @@
         p.lastProduced = alloc;
         if (alloc <= 0) return;
         if (p.skus && p.skus.length) {
-          var ws = p.skus.map(function (s) { return Math.max(1, s.lastSales || 1) * Math.max(1, s.price ? 1 : 1); });
-          var ssum = ws.reduce(function (a, b) { return a + b; }, 0);
+          // 需求权重排产：s.lastWant 是 S.sellInto 按价格需求占比累积的每档需求（含没卖出去的订单）
+          var ws = p.skus.map(function (s) {
+            var d = s.lastWant || 0;
+            if (!(d > 0)) d = s.lastSales || 0;
+            return Math.max(1, d);
+          });
+          var wsum = ws.reduce(function (a, b) { return a + b; }, 0);
+          var eff = ws.map(function (w) { return Math.max(w, wsum * 0.06); });   // 每档至少保底 6%
+          var esum = eff.reduce(function (a, b) { return a + b; }, 0);
+          var shares = eff.map(function (e) { return alloc * e / esum; });
+          var amts = shares.map(function (v) { return Math.floor(v); });
+          var restAmt = alloc - amts.reduce(function (a, b) { return a + b; }, 0);
+          var byFrac = shares.map(function (v, i) { return { i: i, f: v - Math.floor(v) }; })
+            .sort(function (a, b) { return b.f - a.f; });
+          for (var bi = 0; bi < restAmt && bi < byFrac.length; bi++) amts[byFrac[bi].i]++;
           p.skus.forEach(function (s, i) {
-            var a = Math.max(0, Math.round(alloc * ws[i] / ssum));
+            var a = amts[i];
             if (!a) return;
-            s.stock += a;
+            s.stock = (s.stock || 0) + a;
             bomSpend += a * s.unitCost * costMult;
             produced += a;
           });
@@ -1116,10 +1207,16 @@
     var temp = 2.6;
     active.forEach(function (p) { p.dayShort = false; });
 
+    // 需求波动（V3.11.7 设置项）：按档位给全市场一个每日情绪噪声，均值 1，用哈希噪声不消耗 rand 序列
+    var dmodeDef = null;
+    (D.DEMAND_MODES || []).forEach(function (m) { if (m.id === (state.demandMode || 'normal')) dmodeDef = m; });
+    if (!dmodeDef) dmodeDef = (D.DEMAND_MODES || [])[1] || { noise: 0.06 };
+    var dayNoise = 1 + (hashNoise(state, 2) * 2 - 1) * dmodeDef.noise;
+
     state.regions.forEach(function (reg) {
       if (!reg.entered) return;
       var rdef = D.REGIONS.filter(function (r) { return r.id === reg.id; })[0];
-      var daily = S.marketUnits(rdef, state.year) / 365 * S.seasonFactor(rdef, state.month) * state.difficulty.demand;
+      var daily = S.marketUnits(rdef, state.year) / 365 * S.seasonFactor(rdef, state.month) * state.difficulty.demand * dayNoise;
       if (state.shock) daily *= state.shock.demand;
       reg.ramp = Math.min(1, reg.ramp + 1 / 120);
       daily *= 0.15 + 0.85 * reg.ramp;
@@ -1167,7 +1264,14 @@
       p.salesLog = p.salesLog || [];
       p.salesLog.push(Math.round(p.daySales || 0));
       if (p.salesLog.length > 180) p.salesLog.shift();
-      if (p.skus && p.skus.length) p.stock = p.skus.reduce(function (a, s) { return a + (s.stock || 0); }, 0);
+      if (p.skus && p.skus.length) {
+        // V3.11.7：每档 SKU 的需求 EMA（按价格需求占比累计，售罄的档也照常算需求），排产按它分配
+        p.skus.forEach(function (s) {
+          s.lastWant = (s.lastWant || 0) * 0.72 + (s.dayWant || 0) * 0.28;
+          s.dayWant = 0;
+        });
+        p.stock = p.skus.reduce(function (a, s) { return a + (s.stock || 0); }, 0);
+      }
     });
 
     /* --- 财务 --- */
@@ -1235,7 +1339,7 @@
 
     /* --- 份额 --- */
     var cn = state.regions[0];
-    var cnDaily = S.marketUnits(D.REGIONS[0], state.year) / 365 * S.seasonFactor(D.REGIONS[0], state.month);
+    var cnDaily = S.marketUnits(D.REGIONS[0], state.year) / 365 * S.seasonFactor(D.REGIONS[0], state.month) * dayNoise;
     var cnShare = cnDaily > 0 ? totalSales / cnDaily : 0;
     cn.share = cnShare;
     state.stats.bestShare = Math.max(state.stats.bestShare, cnShare);
@@ -1923,10 +2027,18 @@
       return { units: sold, revenue: sold * (p.price || 0) * ch, lost: Math.max(0, want - sold) };
     }
     var minP = Math.min.apply(null, p.skus.map(function (s) { return s.price; }));
+    var sigma = Math.max(150, minP * 0.4);
     function w(s) {
       if (s.stock <= 0) return 0;
-      return Math.exp(-(s.price - minP) / Math.max(150, minP * 0.4));
+      return Math.exp(-(s.price - minP) / sigma);
     }
+    // 需求权重（V3.11.7）：按价格算每档需求占比并累计到 s.dayWant（含没卖出去的订单），供次日排产分摊
+    var wAll = 0;
+    p.skus.forEach(function (s) { wAll += Math.exp(-(s.price - minP) / sigma); });
+    p.skus.forEach(function (s) {
+      var shareD = wAll > 0 ? Math.exp(-(s.price - minP) / sigma) / wAll : 1 / p.skus.length;
+      s.dayWant = (s.dayWant || 0) + want * shareD;
+    });
     var units = 0, revenue = 0, left = want;
     for (var pass = 0; pass < 3 && left > 0.5; pass++) {
       var avail = p.skus.filter(function (s) { return s.stock > 0; });
