@@ -114,6 +114,37 @@ var Online = (function () {
     if (!b.rows.length) return '<div class="fhint">暂无玩家积分</div>';
     return boardHTML(b) + '<div class="fhint">每局按「底分 × 倍数」增减：3 人局地主输赢为农民的 2 倍；选择「继续」会沿用并累加当前积分。</div>';
   }
+  function fmtClock(ts) {
+    try {
+      var d = new Date(ts || now());
+      function p(n) { return n < 10 ? '0' + n : String(n); }
+      return p(d.getHours()) + ':' + p(d.getMinutes());
+    } catch (e) { return ''; }
+  }
+  function historyHTML() {
+    var list = (R && Array.isArray(R.history)) ? R.history.slice(-30).reverse() : [];
+    if (!list.length) return '<div class="hist-empty">还没有历史对局记录；每打完一局会在这里记下胜负、倍数和每位玩家的得分。</div>';
+    var h = '';
+    for (var i = 0; i < list.length; i++) {
+      var r = list[i] || {};
+      var winTxt = r.winSide === 'landlord' ? '地主胜' : '农民胜';
+      var tags = (r.spring ? ' · 春天' : '') + (r.antiSpring ? ' · 反春' : '');
+      var names = r.names || [];
+      var deltas = r.deltas || [];
+      var scores = r.scores || [];
+      var parts = [];
+      for (var s = 0; s < names.length; s++) {
+        var d = Number(deltas[s]) || 0;
+        var dTxt = d > 0 ? ('+' + d) : String(d);
+        parts.push(esc(names[s] || ('玩家' + (s + 1))) + ' <b class="' + (d > 0 ? 'pos' : (d < 0 ? 'neg' : '')) + '">' + dTxt + '</b>' +
+          '（累计 ' + (Number(scores[s]) || 0) + '）');
+      }
+      h += '<div class="hist-row"><div class="hist-top"><span>' + winTxt + ' · 底分 ' + (r.base || 1) + ' × 倍数 ' + (r.mult || 1) + tags + '</span>' +
+        '<span class="dim">' + fmtClock(r.at || r.ts) + '</span></div>' +
+        '<div class="hist-detail">' + parts.join(' · ') + '</div></div>';
+    }
+    return '<div class="hist-list">' + h + '</div>';
+  }
   function nav(h) { location.hash = h; }
   function curView() {
     var h = (location.hash || '').replace(/^#\/?/, '');
@@ -186,7 +217,8 @@ var Online = (function () {
         v: 1, code: R.code, token: R.token, name: R.name, seats: R.seats, config: R.config,
         G: R.G ? Engine.snapshot() : null, overState: R.overState || null, seq: R.seq || 0,
         deadlineAt: R.deadlineAt || 0, offlineActAt: R.offlineActAt || 0,
-        scores: R.scores || [0, 0, 0], scoredTs: R.scoredTs || 0, lastBoard: R.lastBoard || null
+        scores: R.scores || [0, 0, 0], scoredTs: R.scoredTs || 0, lastBoard: R.lastBoard || null,
+        history: (R.history || []).slice(-50)
       }));
     } catch (e) {}
   }
@@ -323,7 +355,7 @@ var Online = (function () {
   }
   function broadcastLobby() {
     if (!R || R.role !== 'host') return;
-    pubMsg({ t: 'lobby', seats: seatsPub(), config: R.config, hostSeat: 0, started: false, scores: (R.scores || [0, 0, 0]).slice(), board: R.lastBoard || null });
+    pubMsg({ t: 'lobby', seats: seatsPub(), config: R.config, hostSeat: 0, started: false, scores: (R.scores || [0, 0, 0]).slice(), board: R.lastBoard || null, history: (R.history || []).slice(-30) });
   }
   function buildPubG() {
     var g = R.G;
@@ -335,7 +367,8 @@ var Online = (function () {
       bottom: g.landlord >= 0 ? g.bottom : [], bottomCount: g.bottomCount,
       phase: g.phase, bid: g.bid, landlord: g.landlord, turn: g.turn, last: g.last, passes: g.passes,
       shown: g.shown, mult: g.mult, base: g.base, log: g.log.slice(-30),
-      winner: g.winner, winSide: g.winSide, spring: g.spring, antiSpring: g.antiSpring, delta: g.delta
+      winner: g.winner, winSide: g.winSide, spring: g.spring, antiSpring: g.antiSpring, delta: g.delta,
+      replay: g.phase === 'over' ? g.replay : null
     });
   }
   function overPub() {
@@ -352,7 +385,7 @@ var Online = (function () {
     sendSeat(seat, {
       t: 'priv', ts: R.G.ts, seq: R.seq || 0,
       hand: clone(R.G.hands[seat]), ctr: Engine.counter(R.G, seat),
-      deadlineRemain: remain, over: overPub(), scores: (R.scores || [0, 0, 0]).slice()
+      deadlineRemain: remain, over: overPub(), scores: (R.scores || [0, 0, 0]).slice(), history: (R.history || []).slice(-30)
     });
   }
   function broadcastGame(evt) {
@@ -361,7 +394,7 @@ var Online = (function () {
     pubMsg({
       t: 'pub', evt: evt || 'state', seq: R.seq || 0, g: buildPubG(), deadlineRemain: remain,
       over: overPub(), seats: seatsPub(), config: R.config, hostSeat: 0, started: true,
-      scores: (R.scores || [0, 0, 0]).slice()
+      scores: (R.scores || [0, 0, 0]).slice(), history: (R.history || []).slice(-30)
     });
     for (var i = 1; i < R.config.count; i++) if (R.seats[i].token) sendPrivTo(i);
     /* 房主自己的视图也带上在线信息（含自己的记牌器 / 超时倒计时） */
@@ -369,7 +402,7 @@ var Online = (function () {
   }
   function broadcastConfig() {
     if (!R || R.role !== 'host') return;
-    pubMsg({ t: 'config', config: R.config, seats: seatsPub(), hostSeat: 0, started: !!R.G, scores: (R.scores || [0, 0, 0]).slice(), board: R.lastBoard || null });
+    pubMsg({ t: 'config', config: R.config, seats: seatsPub(), hostSeat: 0, started: !!R.G, scores: (R.scores || [0, 0, 0]).slice(), board: R.lastBoard || null, history: (R.history || []).slice(-30) });
   }
   function hostPublishJoined(reqId, seat) {
     pubMsg({ t: 'joined', reqId: reqId, seat: seat, name: R.seats[seat].name });
@@ -384,7 +417,7 @@ var Online = (function () {
       seats: seats, seatKeys: {}, config: defaultConfig(), G: null, overState: null,
       seq: 0, deadlineAt: 0, offlineActAt: 0, netOnline: true, pending: null, error: '',
       roomKey: null, lastHostSeen: 0, hostOffline: false,
-      scores: [0, 0, 0], scoredTs: 0, lastBoard: null
+      scores: [0, 0, 0], scoredTs: 0, lastBoard: null, history: []
     };
     R.seats[0].connId = R.connId;
     return Net.deriveRoomKey(code).then(function (k) {
@@ -498,8 +531,18 @@ var Online = (function () {
     R.deadlineAt = 0; R.offlineActAt = 0;
     if (!R.scores) R.scores = [0, 0, 0];
     if (R.G && R.scoredTs !== R.G.ts) {
+      var deltas = roundDeltas(R.G);
       for (var si = 0; si < R.config.count; si++) R.scores[si] = (R.scores[si] || 0) + roundDelta(R.G, si);
       R.scoredTs = R.G.ts;
+      if (!Array.isArray(R.history)) R.history = [];
+      R.history.push({
+        ts: R.G.ts, at: now(), count: R.config.count,
+        base: R.G.base || 1, mult: R.G.mult || 1, landlord: R.G.landlord,
+        winSide: R.G.winSide, spring: !!R.G.spring, antiSpring: !!R.G.antiSpring,
+        names: R.G.names.slice(0, R.config.count), deltas: deltas,
+        scores: R.scores.slice(0, R.config.count)
+      });
+      if (R.history.length > 50) R.history = R.history.slice(-50);
     }
     R.overState = { ts: R.G.ts, rev: 0, choices: [null, null, null], deadlineAt: now() + OVER_SEC * 1000 };
     saveHost();
@@ -614,6 +657,127 @@ var Online = (function () {
     saveHost();
     broadcastLobby();
     try { UI.render(); } catch (e) {}
+  }
+
+  /* ---- 房主房间管理：重置积分 / 移出玩家 / 转让房主 ---- */
+  function hostResetScores() {
+    if (!R || R.role !== 'host') return;
+    if (R.G || R.overState) { toast('对局进行中暂不能重置积分，请等本局结束回到房间后操作'); return; }
+    R.scores = [0, 0, 0];
+    R.scoredTs = 0;
+    R.lastBoard = null;
+    boardInfo = null;
+    saveHost();
+    broadcastLobby();
+    try { UI.render(); } catch (e) {}
+    toast('累计积分已重置为 0（历史对局记录保留）');
+  }
+  function hostKickSeat(seat) {
+    if (!R || R.role !== 'host') return;
+    seat = Number(seat);
+    if (!(seat >= 1 && seat < 3)) return;
+    if (R.G || R.overState) { toast('对局进行中暂不能移出玩家，请等本局结束回到房间后操作'); return; }
+    var s = R.seats[seat];
+    if (!s || !s.token) return;
+    var nm = s.name || ('玩家' + (seat + 1));
+    sendSeat(seat, { t: 'kicked', reason: '你已被房主移出房间' });
+    R.seats[seat] = emptySeat(seat);
+    if (R.scores) R.scores[seat] = 0;
+    saveHost();
+    broadcastLobby();
+    try { UI.render(); } catch (e) {}
+    toast('已移出玩家：' + nm);
+  }
+  function hostTransfer(seat) {
+    if (!R || R.role !== 'host') return;
+    seat = Number(seat);
+    if (!(seat >= 1 && seat < 3)) return;
+    if (R.G || R.overState) { toast('对局进行中暂不能转让房主，请等本局结束回到房间后操作'); return; }
+    var oldT = R.seats[seat];
+    if (!oldT || !oldT.token) return;
+    var old0 = R.seats[0];
+    var oldCfg = clone(R.config);
+    var oldName0 = old0.name || R.name || '房主';
+    var oldCode = R.code, oldRoomKey = R.roomKey;
+    var guestConnId = old0.connId || R.connId;
+    var oldHistory = (R.history || []).slice(-50);
+    var oldBoard = R.lastBoard || null;
+    var newSeats = [];
+    for (var i = 0; i < 3; i++) newSeats.push(R.seats[i] ? Object.assign({}, R.seats[i]) : emptySeat(i));
+    /* 交换 0 号位与目标座位：新房主(原玩家)占 0 号位，原房主落到目标座位 */
+    newSeats[0] = {
+      seat: 0, name: oldT.name || ('玩家' + (seat + 1)), token: oldT.token, connId: oldT.connId || ('g' + seat),
+      ready: true, online: true, lastSeen: now()
+    };
+    newSeats[seat] = {
+      seat: seat, name: oldName0, token: old0.token, connId: guestConnId,
+      ready: true, online: true, lastSeen: now()
+    };
+    var newScores = (R.scores || [0, 0, 0]).slice();
+    while (newScores.length < 3) newScores.push(0);
+    var tmp = newScores[0]; newScores[0] = newScores[seat] || 0; newScores[seat] = tmp || 0;
+    /* 先把完整房主状态通过目标座位的加密主题发给新房主 */
+    sendSeat(seat, {
+      t: 'becomeHost', code: oldCode, name: newSeats[0].name, hostToken: newSeats[0].token,
+      seats: newSeats, config: oldCfg, scores: newScores.slice(0, 3), history: oldHistory, lastBoard: oldBoard,
+      guestSeat: seat, guestConnId: guestConnId
+    });
+    /* 旧房主切换为普通玩家（原 0 号位凭证/token 落到目标座位） */
+    var oldHostToken = old0.token;
+    var pubSeats = newSeats.map(function (x) {
+      return { seat: x.seat, name: x.name || '', ready: !!x.ready, online: !!x.online, occupied: !!x.token };
+    });
+    stopTimers();
+    clearHostSave();
+    try { localStorage.setItem(LS_SESSION, JSON.stringify({ v: 1, code: oldCode, seat: seat, token: oldHostToken, name: oldName0 })); } catch (e) {}
+    R = {
+      role: 'guest', code: oldCode, mySeat: seat, token: oldHostToken, name: oldName0, connId: guestConnId,
+      seats: pubSeats, config: sanitizeConfig(oldCfg), G: null, overState: null, over: null, seq: 0,
+      roomKey: oldRoomKey, seatKey: null, priv: null, pubG: null, pubDeadlineAt: 0,
+      netOnline: true, error: '', pending: null, reauthing: false,
+      lastHostSeen: now(), hostOffline: false, lastTs: 0, lastHandSig: '',
+      scores: newScores.slice(0, 3), lastBoard: oldBoard, history: oldHistory
+    };
+    subscribeAll();
+    startGuestTimers();
+    overModalOpen = false; settingsModalOpen = false; overSig = '';
+    try { UI.closeModal(); } catch (e) {}
+    nav('room');
+    try { UI.render(); } catch (e) {}
+    pubMsg({ t: 'reauth', seat: seat, token: oldHostToken, name: oldName0, connId: guestConnId });
+    toast('已把房主转让给 ' + newSeats[0].name + '，你成为普通玩家');
+  }
+  function guestBecomeHost(msg) {
+    if (!R || R.role !== 'guest') return;
+    if (!msg || !msg.seats || !msg.seats[0]) return;
+    if (String(msg.hostToken || '') !== R.token || String(msg.seats[0].token || '') !== R.token) return;
+    if (msg.code && R.code && msg.code !== R.code) return;
+    var code = R.code, roomKey = R.roomKey, connId = R.connId;
+    var seats = clone(msg.seats);
+    if (!Array.isArray(seats) || seats.length < 3) return;
+    stopTimers();
+    clearGuestSession();
+    try { localStorage.removeItem(LS_HOST); } catch (e) {}
+    var nm = cleanName(msg.name) || seats[0].name || '房主';
+    R = {
+      role: 'host', code: code, mySeat: 0, token: seats[0].token, name: nm, connId: connId,
+      seats: seats, seatKeys: {}, config: sanitizeConfig(msg.config), G: null, overState: null,
+      seq: 0, deadlineAt: 0, offlineActAt: 0, netOnline: true, pending: null, error: '',
+      roomKey: roomKey || null, lastHostSeen: 0, hostOffline: false,
+      scores: Array.isArray(msg.scores) ? msg.scores.slice(0, 3) : [0, 0, 0],
+      history: Array.isArray(msg.history) ? msg.history.slice(-50) : [],
+      lastBoard: msg.lastBoard || null, scoredTs: 0, dissolving: false
+    };
+    R.seats[0].connId = R.connId; R.seats[0].online = true; R.seats[0].ready = true; R.seats[0].seat = 0; R.seats[0].name = nm;
+    saveHost();
+    subscribeAll();
+    startHostTimers();
+    broadcastLobby();
+    overModalOpen = false; settingsModalOpen = false; overSig = '';
+    try { UI.closeModal(); } catch (e) {}
+    nav('room');
+    try { UI.render(); } catch (e) {}
+    toast('你已成为新房主');
   }
 
   /* ---- 房主：处理加入 / 重连 / 指令 / 选择 ---- */
@@ -843,7 +1007,7 @@ var Online = (function () {
       roomKey: null, seatKey: null, priv: null, pubG: null, pubDeadlineAt: 0,
       netOnline: true, error: '', pending: null, reauthing: !!isReauth,
       lastHostSeen: now(), hostOffline: false, lastTs: 0, lastHandSig: '',
-      scores: [0, 0, 0], lastBoard: null
+      scores: [0, 0, 0], lastBoard: null, history: []
     };
     return Net.deriveRoomKey(code).then(function (k) {
       R.roomKey = k;
@@ -920,6 +1084,7 @@ var Online = (function () {
     R.seats = msg.seats; R.config = sanitizeConfig(msg.config);
     R.scores = Array.isArray(msg.scores) ? msg.scores.slice(0, 3) : [0, 0, 0];
     R.lastBoard = msg.board || null;
+    if (Array.isArray(msg.history)) R.history = msg.history.slice(-30);
     R.pubG = null; R.priv = null; R.overState = null; R.over = null;
     R.G = null;
     if (R.mySeat >= 0 && R.seats && R.seats[R.mySeat] && R.seats[R.mySeat].name) {
@@ -941,6 +1106,7 @@ var Online = (function () {
     R.pubG = msg.g; R.seq = msg.seq || 0;
     R.seats = msg.seats; R.config = sanitizeConfig(msg.config);
     if (Array.isArray(msg.scores)) R.scores = msg.scores.slice(0, 3);
+    if (Array.isArray(msg.history)) R.history = msg.history.slice(-30);
     R.pubDeadlineAt = msg.deadlineRemain ? now() + msg.deadlineRemain : 0;
     if (msg.over) {
       var prevOver = R.over;
@@ -1167,6 +1333,7 @@ var Online = (function () {
       if (msg.seats) R.seats = msg.seats;
       if (Array.isArray(msg.scores)) R.scores = msg.scores.slice(0, 3);
       if (msg.board !== undefined) R.lastBoard = msg.board || null;
+      if (Array.isArray(msg.history)) R.history = msg.history.slice(-30);
       if (settingsModalOpen) renderSettingsModal();
       if (curView() === 'room') { try { UI.render(); } catch (e) {} }
       return;
@@ -1206,9 +1373,18 @@ var Online = (function () {
       if (msg.connId && msg.connId !== R.connId) kickLocal('你的座位已在其他设备重新连接');
       return;
     }
+    if (msg.t === 'kicked') {
+      kickLocal(msg.reason || '你已被房主移出房间');
+      return;
+    }
+    if (msg.t === 'becomeHost') {
+      guestBecomeHost(msg);
+      return;
+    }
     if (msg.t === 'priv') {
       R.priv = msg;
       if (Array.isArray(msg.scores)) R.scores = msg.scores.slice(0, 3);
+      if (Array.isArray(msg.history)) R.history = msg.history.slice(-30);
       if (R.pubG && msg.ts === R.pubG.ts) {
         rebuildGv();
         if (curView() === 'game') { try { UI.render(); } catch (e) {} }
@@ -1366,6 +1542,12 @@ var Online = (function () {
       else {
         ctrl = '<div class="rs-tags">' + tags + '</div>';
         if (!isHost && isMe) ctrl += '<button class="btn ' + (s.ready ? '' : 'primary') + '" data-oact="toggle-ready">' + (s.ready ? '取消准备' : '准备') + '</button>';
+        if (isHost && i > 0) {
+          var busyRoom = !!(R.G || R.overState);
+          ctrl += '<div class="rs-admin">' +
+            '<button class="btn ghost" data-oact="kick-seat" data-seat="' + i + '"' + (busyRoom ? ' disabled' : '') + '>移出</button>' +
+            '<button class="btn ghost" data-oact="transfer-host" data-seat="' + i + '"' + (busyRoom ? ' disabled' : '') + '>转让房主</button></div>';
+        }
       }
       seatCards += '<div class="rs-card' + (isMe ? ' me' : '') + '">' +
         '<div class="rs-head"><span class="rs-no">座位 ' + (i + 1) + '</span>' +
@@ -1407,7 +1589,12 @@ var Online = (function () {
       '<div class="rs-grid' + (cfg.count === 2 ? ' two' : '') + '">' + seatCards + '</div>' +
       '<div class="hint mt">' + esc(statusLine) + '</div>' + actions + '</section>' +
       '<section class="panel"><h2>🏆 积分榜 <span class="dim">（累计积分 · 默认 0 分，继续比赛时沿用）</span></h2>' +
-      roomScoresHTML() + '</section>' +
+      roomScoresHTML() +
+      (isHost ? '<div class="score-actions"><button class="btn danger" data-oact="reset-scores"' + ((R.G || R.overState) ? ' disabled' : '') + '>重置积分</button></div>' +
+        '<div class="fhint">重置后当前累计积分与最近积分榜清零，历史对局记录保留；仅房主可操作。</div>' : '') +
+      '</section>' +
+      '<section class="panel"><h2>历史对局记录 <span class="dim">（最近 30 局 · 房主重置积分不会删除）</span></h2>' +
+      historyHTML() + '</section>' +
       '<section class="panel"><h2>房间设置 <span class="dim">' + (isHost ? '（房主拥有唯一决定权，修改后所有玩家同步刷新）' : '（仅房主可修改，你只能查看）') + '</span></h2>' +
       roomSettingsHTML(isHost) + '</section>' +
       '<footer class="foot"><a class="foot-link" href="../games/">← 返回小游戏列表</a></footer>' +
@@ -1510,6 +1697,7 @@ var Online = (function () {
       '<div class="ov-list">' + rows + '</div>' +
       '<div class="ov-cd">距离自动处理还剩 <b id="overCd">' + Math.ceil(info.remain / 1000) + '</b> 秒：倒计时结束后未选择的玩家视为「离开」（房主未选择则房间自动解散）</div>' +
       '<div class="fhint">全员点「继续」后，房间沿用当前全部设置自动开始下一局（座位、凭证和当前积分保留并继续累加）；任何人点「离开」则该玩家离开房间、座位回收并展示积分榜，房主点「离开」则结束比赛、房间解散并展示积分榜。</div>' +
+      ((G.replay && G.replay.steps && G.replay.steps.length) ? '<div class="ov-btns"><button class="btn ghost" data-oact="over-replay">🃏 复盘回放</button></div>' : '') +
       btns;
     try { UI.showModal(title, body, [], true); } catch (e) {}
   }
@@ -1665,7 +1853,7 @@ var Online = (function () {
       App.S.onlineName = nm; try { App.saveSet(); } catch (e) {}
       if (R) { R.name = nm; }
       /* 先进入临时状态（连接中） */
-      R = { role: 'host', code: '', mySeat: 0, token: '', name: nm, connId: Net.genConnId(), seats: null, config: defaultConfig(), G: null, overState: null, seq: 0, deadlineAt: 0, offlineActAt: 0, netOnline: true, pending: { reqId: 'create' }, error: '', roomKey: null, hostOffline: false, lastHostSeen: 0, scores: [0, 0, 0], scoredTs: 0, lastBoard: null };
+      R = { role: 'host', code: '', mySeat: 0, token: '', name: nm, connId: Net.genConnId(), seats: null, config: defaultConfig(), G: null, overState: null, seq: 0, deadlineAt: 0, offlineActAt: 0, netOnline: true, pending: { reqId: 'create' }, error: '', roomKey: null, hostOffline: false, lastHostSeen: 0, scores: [0, 0, 0], scoredTs: 0, lastBoard: null, history: [] };
       nav('net'); UI.render();
       hostCreate(nm).catch(function (e) {
         var msg = (e && e.message) || '创建房间失败（请检查网络）';
@@ -1687,7 +1875,7 @@ var Online = (function () {
       var code = String(codeEl ? codeEl.value : '').replace(/\D/g, '').slice(0, 6);
       if (!/^\d{6}$/.test(code)) { toast('请输入 6 位数字房间码'); return; }
       App.S.onlineName = nm2; try { App.saveSet(); } catch (e) {}
-      R = { role: 'guest', code: code, mySeat: -1, token: Net.genToken(), name: nm2, connId: Net.genConnId(), seats: null, config: null, G: null, overState: null, over: null, seq: 0, roomKey: null, seatKey: null, priv: null, pubG: null, pubDeadlineAt: 0, netOnline: true, error: '', pending: { reqId: Net.genConnId(), name: nm2 }, reauthing: false, lastHostSeen: now(), hostOffline: false, lastTs: 0, lastHandSig: '', scores: [0, 0, 0], lastBoard: null };
+      R = { role: 'guest', code: code, mySeat: -1, token: Net.genToken(), name: nm2, connId: Net.genConnId(), seats: null, config: null, G: null, overState: null, over: null, seq: 0, roomKey: null, seatKey: null, priv: null, pubG: null, pubDeadlineAt: 0, netOnline: true, error: '', pending: { reqId: Net.genConnId(), name: nm2 }, reauthing: false, lastHostSeen: now(), hostOffline: false, lastTs: 0, lastHandSig: '', scores: [0, 0, 0], lastBoard: null, history: [] };
       nav('net'); UI.render();
       startGuestJoinFlow().catch(function (e) {
         var msg = (e && e.message) || '加入房间失败（请检查网络）';
@@ -1729,6 +1917,54 @@ var Online = (function () {
     if (act === 'close-settings') { settingsModalOpen = false; try { UI.closeModal(); } catch (e) {} return; }
     if (act === 'over-continue') { onOverChoice('continue'); return; }
     if (act === 'over-leave') { onOverChoice('leave'); return; }
+    if (act === 'over-replay') {
+      var gr = null; try { gr = Engine.state(); } catch (e) {}
+      if (gr && gr.replay && gr.replay.steps && gr.replay.steps.length) {
+        try {
+          UI.openReplay(gr.replay, function () {
+            overModalOpen = false; overSig = '';
+            try { renderOverModal(true); } catch (e) {}
+          });
+        } catch (e) {}
+      } else toast('本局暂无可回放的记录');
+      return;
+    }
+    if (act === 'reset-scores') {
+      if (R.role !== 'host') return;
+      if (R.G || R.overState) { toast('对局进行中暂不能重置积分'); return; }
+      try {
+        UI.showModal('重置积分？',
+          '<p class="muted">会把当前所有玩家的累计积分清零，并清掉「最近积分榜」；历史对局记录会保留，不会删除。</p>',
+          [{ label: '重置积分', cls: 'danger', fn: function () { hostResetScores(); } }, { label: '取消', cls: 'ghost' }], true);
+      } catch (e) {}
+      return;
+    }
+    if (act === 'kick-seat') {
+      if (R.role !== 'host') return;
+      var ks = Number(el && el.getAttribute('data-seat'));
+      if (!(ks >= 1 && ks < 3) || !R.seats[ks] || !R.seats[ks].token) return;
+      if (R.G || R.overState) { toast('对局进行中暂不能移出玩家'); return; }
+      var knm = R.seats[ks].name || ('玩家' + (ks + 1));
+      try {
+        UI.showModal('移出玩家？',
+          '<p class="muted">把 <b>' + esc(knm) + '</b> 移出房间：对方会立即回到联机入口，座位回收，该玩家当前积分清零。</p>',
+          [{ label: '移出房间', cls: 'danger', fn: function () { hostKickSeat(ks); } }, { label: '取消', cls: 'ghost' }], true);
+      } catch (e) {}
+      return;
+    }
+    if (act === 'transfer-host') {
+      if (R.role !== 'host') return;
+      var ts = Number(el && el.getAttribute('data-seat'));
+      if (!(ts >= 1 && ts < 3) || !R.seats[ts] || !R.seats[ts].token) return;
+      if (R.G || R.overState) { toast('对局进行中暂不能转让房主'); return; }
+      var tnm = R.seats[ts].name || ('玩家' + (ts + 1));
+      try {
+        UI.showModal('转让房主？',
+          '<p class="muted">把房主转让给 <b>' + esc(tnm) + '</b>：对方成为新房主并接管房间设置、积分与历史记录；你成为普通玩家（座位 ' + ts + '），连接不会断开。</p>',
+          [{ label: '确认转让', cls: 'primary', fn: function () { hostTransfer(ts); } }, { label: '取消', cls: 'ghost' }], true);
+      } catch (e) {}
+      return;
+    }
   }
   function onRseg(key, val) {
     if (!R || R.role !== 'host') return;
@@ -1788,6 +2024,7 @@ var Online = (function () {
       lastHostSeen: 0, hostOffline: false,
       scores: Array.isArray(saved.scores) ? saved.scores.slice(0, 3) : [0, 0, 0],
       scoredTs: saved.scoredTs || 0, lastBoard: saved.lastBoard || null,
+      history: Array.isArray(saved.history) ? saved.history.slice(-50) : [],
       dissolving: false
     };
     if (!R.seats[0] || R.seats[0].token !== R.token) {
@@ -1826,7 +2063,7 @@ var Online = (function () {
       roomKey: null, seatKey: null, priv: null, pubG: null, pubDeadlineAt: 0,
       netOnline: Net.connected(), error: '', pending: null, reauthing: true,
       lastHostSeen: now(), hostOffline: false, lastTs: 0, lastHandSig: '',
-      scores: [0, 0, 0], lastBoard: null
+      scores: [0, 0, 0], lastBoard: null, history: []
     };
     return Net.deriveRoomKey(R.code).then(function (k) {
       R.roomKey = k;
@@ -1860,7 +2097,7 @@ var Online = (function () {
       roomKey: null, seatKey: null, priv: null, pubG: null, pubDeadlineAt: 0,
       netOnline: true, error: '', pending: { reqId: Net.genConnId(), name: nm }, reauthing: false,
       lastHostSeen: now(), hostOffline: false, lastTs: 0, lastHandSig: '',
-      scores: [0, 0, 0], lastBoard: null
+      scores: [0, 0, 0], lastBoard: null, history: []
     };
     nav('net'); try { UI.render(); } catch (e) {}
     startGuestJoinFlow().catch(function (e) {
