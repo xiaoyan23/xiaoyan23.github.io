@@ -154,8 +154,9 @@ var UI = (function () {
   function topbar(title, sub, actsHTML, homeBtn) {
     return '<header class="topbar">' +
       '<div class="brand">' +
-      (homeBtn ? '<button class="btn ghost" data-nav="">← 首页</button>' : '<span class="logo">棋</span>') +
-      '<div><h1>' + title + '</h1><div class="sub">' + sub + '</div></div></div>' +
+      '<button type="button" class="brand-home' + (homeBtn ? ' has-label' : '') + '" data-nav="" title="回到中国象棋首页" aria-label="回到中国象棋首页">' +
+      '<span class="logo">棋</span>' + (homeBtn ? '<span class="home-label">首页</span>' : '') + '</button>' +
+      '<div class="brand-text"><h1>' + title + '</h1><div class="sub">' + sub + '</div></div></div>' +
       '<div class="topbar-acts">' + (actsHTML || '') + '</div></header>';
   }
 
@@ -346,7 +347,7 @@ var UI = (function () {
       '<div class="seg">' + seg('hintLimit', [[0, '不限'], [3, '3 次'], [5, '5 次'], [10, '10 次']], Number(S.hintLimit)) + '</div>',
       '每局可点「提示」看 AI 推荐着法；默认不限次数，开赛前可改为每局限 3 / 5 / 10 次') + '</div>';
 
-    return topbar('中国象棋', '小严23 · 楚河汉界 · V0.3.0',
+    return topbar('中国象棋', '小严23 · 楚河汉界 · V0.3.0.5',
       '<button class="btn ghost" data-nav="settings">⚙ 设置</button>' +
       '<button class="btn ghost" data-nav="about">ⓘ 关于</button>', false) +
       '<div class="wrap narrow">' +
@@ -454,7 +455,14 @@ var UI = (function () {
   /* ---------------- 关于页 ---------------- */
   var CHANGELOG = [
     {
-      v: 'V0.3.0', date: '2026-12-30', cur: true, items: [
+      v: 'V0.3.0.5', date: '2026-12-30', cur: true, items: [
+        '左上角「棋」图标改为可点击按钮：任意页面点击图标即可直接回到中国象棋默认首页（不跳转项目合集目录），子页面图标旁附「首页」提示',
+        '柔光玻璃样式扩展到更多界面：主要面板、对局操作栏、棋谱栏、棋盘外框、弹窗、首页模式卡、统计与记录卡片、残局 / 多人卡片统一改为半透明底 + 背景模糊 + 细高光描边',
+        '6 套界面配色同步适配玻璃色调，保持深色半透明底与原有高对比文字，主题只调整色调与描边，不影响文字可读性；不支持毛玻璃的浏览器自动退回纯色'
+      ]
+    },
+    {
+      v: 'V0.3.0', date: '2026-12-30', cur: false, items: [
         '4 人多人对战新增「双败淘汰」可选赛制（默认关闭）：胜者组半决赛 2 场 → 败者组首轮 → 胜者组决赛 → 败者组决赛 → 总决赛；开启双败时不设季军赛，自动隐藏并强制关闭季军赛开关',
         '双败新增「总决赛重置赛」可选开关（默认开启）：败者组冠军赢下首场总决赛时，追加「总决赛・重置赛」并交换黑白；关闭时首场总决赛胜者即冠军；三局两胜仅用于总决赛 / 重置赛',
         '3 人多人对战新增「双循环」可选开关（默认关闭）：开赛随机选 1 队与另外两队各加赛 1 场并交换黑白，共 5 场；排名仍按积分 → 胜场，相互胜负改为按多场交手胜场合计比较',
@@ -537,14 +545,14 @@ var UI = (function () {
       '<p class="muted">一个纯本地运行的中国象棋网页：楚河汉界、红黑对决，规则完整、AI 三档可选。' +
       '所有对局都在你的浏览器里进行——不联网、不上传、不依赖任何外部资源，数据只保存在本机浏览器的 localStorage 中。</p>' +
       '<div class="row wrap mt" style="gap:16px">' +
-      '<span class="hint">版本 <b class="gold-t">V0.3.0</b></span>' +
+      '<span class="hint">版本 <b class="gold-t">V0.3.0.5</b></span>' +
       '<span class="hint">作者 ID：<b class="about-id">小严23</b></span>' +
       '<span class="hint">类型：单机 · 纯本地存档</span>' +
       '</div></section>' +
       '<section class="panel"><h2>联系我</h2>' +
       '<a class="about-link" href="https://b23.tv/B35VmGK" target="_blank" rel="noopener">【小严23的个人空间-哔哩哔哩】 https://b23.tv/B35VmGK</a>' +
       '</section>' +
-      '<section class="panel"><h2>更新日志 <span class="dim">当前版本 V0.3.0（0.x 为公测阶段）</span></h2>' +
+      '<section class="panel"><h2>更新日志 <span class="dim">当前版本 V0.3.0.5（0.x 为公测阶段）</span></h2>' +
       '<div class="log">' + log + '</div></section>' +
       '<footer class="foot"><a class="foot-link" href="#/">← 回到开始菜单</a></footer>' +
       '</div>';
