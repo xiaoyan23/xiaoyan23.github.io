@@ -915,13 +915,29 @@ input[type="text"], select, .net-input {
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, .06);
 }
 .seat.turn .seat-head { border-color: var(--gold); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .08), 0 0 0 1px var(--gold), 0 0 16px rgba(224, 164, 88, .28); }
-.panel .btn:not(.primary):not(.good):not(.danger), .modal .btn:not(.primary):not(.good):not(.danger) {
+.panel .btn:not(.primary):not(.good):not(.danger):not(.on), .modal .btn:not(.primary):not(.good):not(.danger):not(.on) {
   background-color: var(--glass-btn);
   background-color: color-mix(in srgb, var(--glass-btn) 86%, transparent);
   border-color: var(--glass-line);
 }
-.panel .btn:not(.primary):not(.good):not(.danger):hover, .modal .btn:not(.primary):not(.good):not(.danger):hover {
+.panel .btn:not(.primary):not(.good):not(.danger):not(.on):hover, .modal .btn:not(.primary):not(.good):not(.danger):not(.on):hover {
   background-color: var(--btn-hover);
+}
+/* 选中态按钮：保留原来的主题高亮黄，只叠加半透明柔光玻璃，不能变灰 */
+.seg .btn.on {
+  background-color: var(--gold);
+  background-color: color-mix(in srgb, var(--gold) 84%, transparent);
+  background-image: linear-gradient(180deg, rgba(255, 255, 255, .22), rgba(255, 255, 255, 0) 56%);
+  border-color: var(--gold);
+  color: var(--on-ink);
+  -webkit-backdrop-filter: blur(12px) saturate(140%);
+  backdrop-filter: blur(12px) saturate(140%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .30), 0 6px 16px -10px color-mix(in srgb, var(--gold) 70%, transparent);
+}
+.seg .btn.on:hover {
+  background-color: var(--gold-hi);
+  background-color: color-mix(in srgb, var(--gold-hi) 88%, transparent);
+  border-color: var(--gold-hi);
 }
 
 /* 不支持 backdrop-filter / color-mix 的旧浏览器：退回不透明底色，保证文字可读 */
@@ -937,6 +953,7 @@ input[type="text"], select, .net-input {
     background: var(--panel-2);
   }
   .mode-card.on, .theme-card.on { background: var(--accent-soft); }
+  .seg .btn.on { background: var(--gold); background-image: none; }
   .modal-mask { background: rgba(0, 0, 0, .72); }
   .seat-head { background: rgba(13, 19, 16, .84); }
 }
