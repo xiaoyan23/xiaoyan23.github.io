@@ -16,6 +16,7 @@ var App = (function () {
     labelSize: 'mid',      /* 标签字号：small | mid | large */
     spinSpeed: 'normal',   /* 旋转时长：fast | normal | slow */
     drawLimit: 0,          /* 抽取数量上限：0 = 抽完为止；N = 累计抽满 N 项后本轮结束 */
+    drawMode: 'gray',      /* 抽中处理：gray = 涂灰保留；remove = 抽中即移除（从轮盘/列表拿掉，剩余扇区重新均分） */
     sound: true,
     vibrate: true          /* 抽中振动（手机 / APK 支持时） */
   };
@@ -31,6 +32,12 @@ var App = (function () {
   function cleanName(t) { return String(t == null ? '' : t).replace(/\s+/g, ' ').trim().slice(0, NAME_MAX); }
   function normW(w) { w = Math.round(Number(w)); if (isNaN(w)) w = W_MIN; return Math.max(W_MIN, Math.min(W_MAX, w)); }
 
+  /* 智能拆分：换行、英文/中文逗号、顿号、英文/中文分号、制表符、半角/全角空格都当作分隔符 */
+  var SPLIT_RE = /[\r\n,，、;；\t \u3000]+/;
+  function smartSplit(raw) {
+    return String(raw == null ? '' : raw).split(SPLIT_RE).map(cleanText).filter(function (t) { return !!t; });
+  }
+
   function sanitizeSettings() {
     if (['amber', 'celadon', 'moss', 'clay', 'mauve', 'slate'].indexOf(S.theme) < 0) S.theme = DEFAULTS.theme;
     if (['vivid', 'cool', 'warm', 'morandi', 'neon', 'mono'].indexOf(S.palette) < 0) S.palette = DEFAULTS.palette;
@@ -42,6 +49,7 @@ var App = (function () {
     if (isNaN(S.pointers) || S.pointers < 1 || S.pointers > 6) S.pointers = DEFAULTS.pointers;
     S.drawLimit = Math.round(Number(S.drawLimit));
     if (isNaN(S.drawLimit) || S.drawLimit < 0) S.drawLimit = DEFAULTS.drawLimit;
+    if (S.drawMode !== 'gray' && S.drawMode !== 'remove') S.drawMode = DEFAULTS.drawMode;
     S.sound = !!S.sound;
     if (S.vibrate === undefined) S.vibrate = DEFAULTS.vibrate;
     S.vibrate = !!S.vibrate;
@@ -201,15 +209,21 @@ var App = (function () {
     save();
     return 'ok';
   }
-  /* 一键全部导入：每行文字各作为一个选项，追加到现有选项后面（空行跳过，超过上限的丢弃）
-     返回 { added, blank, overflow, valid } */
-  function addItems(lines) {
-    var res = { added: 0, blank: 0, overflow: 0, valid: 0 };
-    (lines || []).forEach(function (raw) {
+  /* 智能拆分导入：支持传原始文本（按换行 / 逗号 / 顿号 / 分号 / 空格混排拆开）或已拆好的数组；
+     与现有选项或同一批里重名的自动跳过，空项跳过，超过 40 项上限的丢弃；追加在现有选项后面
+     返回 { added, blank, dup, overflow, valid } */
+  function addItems(rawOrLines) {
+    var res = { added: 0, blank: 0, dup: 0, overflow: 0, valid: 0 };
+    var seen = {};
+    items.forEach(function (it) { seen[it.text] = 1; });
+    var parts = Array.isArray(rawOrLines) ? rawOrLines : smartSplit(rawOrLines);
+    parts.forEach(function (raw) {
       var t = cleanText(raw);
       if (!t) { res.blank++; return; }
+      if (seen[t]) { res.dup++; return; }
       res.valid++;
       if (items.length >= ITEM_MAX) { res.overflow++; return; }
+      seen[t] = 1;
       items.push({ id: nowId(), text: t, w: W_MIN, picked: false });
       res.added++;
     });
@@ -323,6 +337,11 @@ var App = (function () {
     for (var i = 0; i < items.length; i++) if (items[i].id === id) return items[i];
     return null;
   }
+  /* 当前还在轮盘上的选项：涂灰保留模式 = 全部选项；抽中即移除模式 = 未抽中的选项 */
+  function activeItems() {
+    if (S.drawMode !== 'remove') return items;
+    return items.filter(function (it) { return !it.picked; });
+  }
 
   function resetSettings() {
     Object.keys(S).forEach(function (k) { delete S[k]; });
@@ -337,7 +356,8 @@ var App = (function () {
     load: load, save: save, saveSet: saveSet, resetSettings: resetSettings,
     activePreset: activePreset, switchPreset: switchPreset, addPreset: addPreset,
     renamePreset: renamePreset, deletePreset: deletePreset,
-    addItem: addItem, addItems: addItems, removeItem: removeItem, cycleWeight: cycleWeight, hasWeights: hasWeights,
+    addItem: addItem, addItems: addItems, smartSplit: smartSplit, activeItems: activeItems,
+    removeItem: removeItem, cycleWeight: cycleWeight, hasWeights: hasWeights,
     bulkSet: bulkSet, shuffle: shuffle,
     clearItems: clearItems, resetItems: resetItems, findItem: findItem,
     pickedCount: pickedCount, effectiveLimit: effectiveLimit, isDone: isDone,
