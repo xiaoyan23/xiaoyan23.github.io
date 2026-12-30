@@ -2431,7 +2431,8 @@ var UI = (function () {
     var h = (location.hash || '').replace(/^#\/?/, '');
     var sm = /^share\/(.+)$/.exec(h);
     if (sm) {
-      var payload = decodeURIComponent(sm[1]);
+      var payload = '';
+      try { payload = decodeURIComponent(sm[1]); } catch (e) { return null; }
       if (replay && replay.shareToken === payload) return replay;
       var sg = decodeShare(payload);
       if (!sg) return null;
