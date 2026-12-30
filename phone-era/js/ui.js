@@ -367,8 +367,9 @@
           '<button class="btn small" data-action="loan">贷款 / 还款</button>' +
         '</div>' +
         '<div class="row wrap" style="gap:8px;margin-top:8px">' +
-          '<button class="btn small ' + (st.autoProduction ? 'good' : '') + '" data-action="toggle-auto" data-key="autoProduction">自动生产 ' + (st.autoProduction ? '开' : '关') + '</button>' +
+          '<button class="btn small ' + (st.autoProduction !== false ? 'good' : '') + '" data-action="toggle-auto" data-key="autoProduction">自动生产 ' + (st.autoProduction !== false ? '开' : '关') + '</button>' +
           '<button class="btn small ' + (st.autoPrice ? 'good' : '') + '" data-action="toggle-auto" data-key="autoPrice">自动定价 ' + (st.autoPrice ? '开' : '关') + '</button>' +
+          '<button class="btn small ' + (st.autoCapacity !== false ? 'good' : '') + '" data-action="toggle-auto" data-key="autoCapacity">自动扩产 ' + (st.autoCapacity !== false ? '开' : '关') + '</button>' +
         '</div>' +
       '</div>' +
       '<div class="panel">' +
@@ -444,6 +445,8 @@
     var margin = netUnitPrice(p) - p.unitCost;
     var ratingCls = p.rating >= 80 ? 'good' : p.rating >= 68 ? '' : 'bad';
     var stockDays = p.lastSales > 0 ? Math.round(p.stock / Math.max(1, p.lastSales)) : 0;
+    // V3.11.7：按需求 EMA 算可售天数，库存告急给「仅够 X 天」提示
+    var coverDays = (p.lastWant || p.lastSales) > 0 ? Math.round(p.stock / Math.max(1, p.lastWant || p.lastSales)) : 0;
     return '<div class="product">' +
       '<div class="product-top">' +
         '<div><div class="product-name">' + esc(p.name) + '</div>' +
@@ -462,6 +465,7 @@
         '<span class="tag">日销 ' + comma(p.lastSales || 0) + '</span>' +
         '<span class="tag">库存 ' + comma(p.stock) + '</span>' +
         (stockDays > 40 ? '<span class="tag warn">库存偏高</span>' : '') +
+        (p.stockoutDays <= 2 && coverDays >= 1 && coverDays <= 5 ? '<span class="tag warn">仅够 ' + coverDays + ' 天</span>' : '') +
         (p.stockoutDays > 2 ? '<span class="tag bad">缺货</span>' : '') +
       '</div>' +
       '<div class="row" style="gap:6px;margin-top:2px">' +
@@ -1641,9 +1645,17 @@
           (c.lastCounter && cpOn ? '（上次出手：' + (st.day - c.lastCounter) + ' 天前）' : '') + '</div>' +
       '</div>';
     }).join('');
+    // 最近友商消息（V3.11.7）
+    var rlog = (st.rivalNewsLog || []).slice(0, 6);
+    var rnews = rlog.length ? '<div class="divider" style="margin:12px 0 10px"></div>' +
+      '<div class="panel-title" style="margin:0 0 8px"><span class="t" style="font-size:13px">最近友商消息</span>' +
+      '<span class="hint">频率可在设置页「玩法配置」调整</span></div>' +
+      '<div>' + rlog.map(function (x) {
+        return '<div class="news-item ' + (x.kind || x.k || '') + '"><span class="news-day">' + S.dateString(x.day).replace(/ 年 | 月 /g, '.').replace(' 日', '') + '</span>' + esc(x.text) + '</div>';
+      }).join('') + '</div>' : '';
     return '<div class="panel" id="intelPanel"><div class="panel-title"><span class="t">行业情报</span>' +
       '<span class="hint">' + (cpOn ? '对手的性格与动向 · 每 30 天更新' : '对手反制已关闭 · 只显示基本动向') + '</span></div>' +
-      (rows || '<div class="hint">暂无活跃对手。</div>') + '</div>';
+      (rows || '<div class="hint">暂无活跃对手。</div>') + rnews + '</div>';
   }
 
   /* ---------------- 研发 ---------------- */
@@ -2595,6 +2607,19 @@
       if (p.stockoutDays > 2 && (!so || p.stockoutDays > so.stockoutDays)) so = p;
     });
     if (so) push(95, 'stock:' + so.id, '「' + so.name + '」缺货 ' + so.stockoutDays + ' 天，产能跟不上', { act: 'capacity' });
+    // V3.11.7：库存告急 / 产能缺口
+    var lowSt = null;
+    live.forEach(function (p) {
+      var w = Math.max(p.lastWant || 0, p.lastSales || 0);
+      if (w <= 1) return;
+      var cov = (p.stock || 0) / w;
+      if (cov < 5 && (!lowSt || cov < lowSt.cov)) lowSt = { p: p, cov: cov };
+    });
+    if (lowSt) push(93, 'lowstock:' + lowSt.p.id, '「' + lowSt.p.name + '」库存只够 ' + (Math.round(lowSt.cov * 10) / 10) + ' 天，注意补货或扩产', { act: 'capacity' });
+    if (st.capShort > 1) {
+      push(94, 'capshort', '排产超过产能 ' + comma(st.capShort) + ' 台/天，库存会被慢慢吃光' +
+        (st.autoCapacity === false ? '（自动扩产已关）' : '（现金不够自动扩产）'), { view: 'dash' });
+    }
     if (st.pendingResearch) {
       var pr = st.pendingResearch;
       var pp = (st.customParts[pr.kind] || []).filter(function (x) { return x.id === pr.id; })[0];
@@ -2664,6 +2689,7 @@
     out.sort(function (a, b) { return b.w - a.w; });
     return out;
   }
+  ui.reminders = reminderCandidates;   // 供测试 / 调试读取当前提醒候选
 
   /* 推进后的自动提醒：每次最多 2 条，同条件 30 天内不重复，返回要 toast 的文案 */
   function aiAdvanceChecks() {
@@ -3361,6 +3387,36 @@
         '</div>' +
         '<p class="hint" style="margin-top:12px">存档保存在浏览器 localStorage，每天推进时自动保存。换设备用「存档码」复制粘贴，或导出 JSON 文件。</p>' +
       '</div>' +
+      // 玩法配置（V3.11.7）：自动生产 / 自动扩产 / 自动定价 / 需求波动 / 友商消息
+      '<div class="panel" id="settingsPlay"><div class="panel-title"><span class="t">玩法配置</span><span class="hint">随时可改 · 自动保存</span></div>' +
+        (function () {
+          var dmId = st.demandMode || 'normal';
+          var dmDef = (D.DEMAND_MODES || []).filter(function (x) { return x.id === dmId; })[0] || { desc: '' };
+          var rnId = st.rivalNews || 'std';
+          var rnDef = (D.RIVAL_NEWS_MODES || []).filter(function (x) { return x.id === rnId; })[0] || { desc: '' };
+          var lastRival = (st.rivalNewsLog || [])[0];
+          var autoOn = st.autoProduction !== false;
+          var capOn = st.autoCapacity !== false;
+          return '' +
+            '<div class="setting-row"><div><b>自动生产</b><span class="hint">按各机型「库存策略天数」自动排产：库存低了加速补，库存高了放慢生产主动消化。</span></div>' +
+              '<button class="btn small' + (autoOn ? ' good' : '') + '" data-action="toggle-auto" data-key="autoProduction">' + (autoOn ? '开' : '关') + '</button></div>' +
+            '<div class="setting-row"><div><b>自动扩产</b><span class="hint">自动生产时排产超过产能，按缺口自动买产能：每 100 台/天 花 ¥15 万，3 天最多买一次；现金买完仍留一半且不少于 ¥2000 万。' +
+              (autoOn ? '' : '<b style="color:var(--warn)">（自动生产关着，此项不生效）</b>') + '</span></div>' +
+              '<button class="btn small' + (capOn ? ' good' : '') + '" data-action="toggle-auto" data-key="autoCapacity"' + (autoOn ? '' : ' disabled') + '>' + (capOn ? '开' : '关') + '</button></div>' +
+            '<div class="setting-row"><div><b>自动定价</b><span class="hint">每 7 天按库存与竞品自动微调售价。</span></div>' +
+              '<button class="btn small' + (st.autoPrice ? ' good' : '') + '" data-action="toggle-auto" data-key="autoPrice">' + (st.autoPrice ? '开' : '关') + '</button></div>' +
+            '<div class="setting-row"><div><b>需求波动</b><span class="hint">' + esc(dmDef.desc) + '</span></div>' +
+              '<div class="row" style="gap:6px">' + (D.DEMAND_MODES || []).map(function (x) {
+                return '<button class="btn small' + (x.id === dmId ? ' primary' : '') + '" data-action="set-demand" data-v="' + x.id + '">' + esc(x.name) + '</button>';
+              }).join('') + '</div></div>' +
+            '<div class="setting-row"><div><b>友商消息</b><span class="hint">' + esc(rnDef.desc) + ' · 在「市场 → 行业情报」查看' +
+              (lastRival ? '<br>最近一条：' + esc(lastRival.text) : '') + '</span></div>' +
+              '<div class="row" style="gap:6px">' + (D.RIVAL_NEWS_MODES || []).map(function (x) {
+                return '<button class="btn small' + (x.id === rnId ? ' primary' : '') + '" data-action="set-rivalnews" data-v="' + x.id + '">' + esc(x.name) + '</button>';
+              }).join('') + '</div></div>' +
+            '<p class="hint" style="margin-top:2px">当前产能上限 <b>' + comma(st.capacity) + '</b> 台/天' + (st.capShort > 1 ? ' · <b style="color:var(--warn)">排产超出 ' + comma(st.capShort) + ' 台/天</b>' : '') + '，可在仪表盘「调整产能」里手动追加。</p>';
+        })() +
+      '</div>' +
       '<div class="panel"><div class="panel-title"><span class="t">对手策略</span><span class="hint">开局后也能随时改</span></div>' +
         '<label class="row" style="gap:10px;align-items:flex-start;cursor:pointer;padding:8px 10px;border:1px solid var(--line);border-radius:10px;background:var(--panel-2)">' +
           '<input type="checkbox" id="counterOn"' + (st.rivalCounterplay === false ? '' : ' checked') +
@@ -3870,9 +3926,26 @@
     }
     if (a === 'toggle-auto') {
       var key = el.dataset.key;
-      st[key] = !st[key];
+      st[key] = key === 'autoPrice' ? !st[key] : (st[key] === false);
       save(); renderAll();
-      toast((key === 'autoProduction' ? '自动生产' : '自动定价') + '：' + (st[key] ? '开' : '关'));
+      var autoNames = { autoProduction: '自动生产', autoPrice: '自动定价', autoCapacity: '自动扩产' };
+      toast((autoNames[key] || key) + '：' + (st[key] ? '开' : '关'));
+      return;
+    }
+    if (a === 'set-demand') {
+      var dm = (D.DEMAND_MODES || []).filter(function (x) { return x.id === el.dataset.v; })[0];
+      if (!dm) return;
+      st.demandMode = dm.id;
+      save(); renderAll();
+      toast('需求波动：' + dm.name + '（' + dm.desc + '）');
+      return;
+    }
+    if (a === 'set-rivalnews') {
+      var rm = (D.RIVAL_NEWS_MODES || []).filter(function (x) { return x.id === el.dataset.v; })[0];
+      if (!rm) return;
+      st.rivalNews = rm.id;
+      save(); renderAll();
+      toast('友商消息：' + rm.name + (rm.days ? '（约 ' + rm.days + ' 天一条）' : '（关闭）'));
       return;
     }
     if (a === 'launch') { doLaunch(); return; }
@@ -4198,22 +4271,27 @@
     var planQty = Math.round(p.lastPlanned || 0);
     var realQty = Math.round(p.lastProduced || 0);
     var shortBy = planQty > realQty + 1;
+    var wantRef = Math.max(p.lastWant || 0, p.lastSales || 0);
+    var coverTxt = p.stock > 0 && wantRef > 1 ? (Math.round(p.stock / wantRef * 10) / 10) + ' 天' : (p.stock > 0 ? '—' : '0 天');
+    var tgtDays = p.stockDays === undefined ? 18 : p.stockDays;
     var opts = [0, 0.5, 1, 1.5, 2, 3].map(function (v) {
       return '<button class="btn small' + (Math.abs(cur - v) < 0.01 ? ' primary' : '') + '" data-action="prod-set" data-id="' + pid + '" data-val="' + v + '">' +
         (v === 0 ? '暂停生产' : '×' + v) + '</button>';
     }).join('');
     openModal('<h3>产量权重</h3>' +
-      '<p>总产能是 ' + comma(st.capacity) + ' 台/天，按各机型的近期销量和这个权重分配。「' + esc(p.name) + '」当前权重 ×' + cur + '。</p>' +
+      '<p>总产能是 ' + comma(st.capacity) + ' 台/天。自动生产时每条产线按「缺多少补多少」的计划量排产，再按这个权重在机型间分配；各档配置（SKU）按最近 30 天的需求占比分配产量。「' + esc(p.name) + '」当前权重 ×' + cur + '。</p>' +
       '<div class="stat-list" style="margin-bottom:10px">' +
         '<div class="stat-line"><span class="lab">昨日计划</span><span class="val">' + comma(planQty) + ' 台</span></div>' +
         '<div class="stat-line"><span class="lab">昨日实际</span><span class="val ' + (shortBy ? 'warn' : '') + '">' + comma(realQty) + ' 台</span></div>' +
-        (shortBy ? '<div class="hint">产能不够，计划和实际对不上。权重只是「想要多少」，总产能才是硬上限——上面点「加产能」或者关掉低效机型。</div>' : '') +
+        '<div class="stat-line"><span class="lab">库存可售</span><span class="val ' + (p.stock > 0 && wantRef > 1 && p.stock / wantRef < 5 ? 'warn' : '') + '">' + coverTxt + ' · 库存 ' + comma(p.stock || 0) + ' 台</span></div>' +
+        '<div class="stat-line"><span class="lab">目标库存</span><span class="val">备 ' + tgtDays + ' 天</span></div>' +
+        (shortBy ? '<div class="hint">产能不够，计划和实际对不上。权重只是「想要多少」，总产能才是硬上限——下面点「加产能」、在设置页打开「自动扩产」，或者关掉低效机型。</div>' : '') +
       '</div>' +
       '<div class="row" style="gap:8px;margin-bottom:10px"><button class="btn small good" data-action="prod-cap" data-id="' + pid + '" data-n="2000">加产能 +2000 台/天</button>' +
       '<button class="btn small" data-action="prod-cap" data-id="' + pid + '" data-n="8000">+8000 台/天</button></div>' +
       '<div class="modal-options" style="grid-template-columns:1fr 1fr">' + opts + '</div>' +
       '<div class="divider" style="margin:10px 0"></div>' +
-      '<div class="field-label">库存策略 <em>产线会按这个天数自动备货</em></div>' +
+      '<div class="field-label">库存策略 <em>目标库存天数：库存少了加速补，库存多了主动放慢消化</em></div>' +
       '<div class="modal-options" style="grid-template-columns:1fr 1fr">' +
       [['保守 10 天', '10'], ['标准 18 天', '18'], ['充足 30 天', '30'], ['压货 50 天', '50']].map(function (x) {
         var on = (p.stockDays === undefined ? 18 : p.stockDays) === Number(x[1]);
@@ -4901,6 +4979,12 @@
     if (st.debt === undefined) st.debt = 0;
     if (!st.debtRate) st.debtRate = 0.11;
     if (st.startCapital === undefined) st.startCapital = st.cash;
+    // V3.11.7 玩法配置（旧存档补默认值）
+    if (st.autoCapacity === undefined) st.autoCapacity = true;
+    if (!st.demandMode) st.demandMode = 'normal';
+    if (!st.rivalNews) st.rivalNews = 'std';
+    if (!st.rivalNewsLog) st.rivalNewsLog = [];
+    if (st.capShort === undefined) st.capShort = 0;
   }
 
   /* ---------------- 挑战码开局 ---------------- */
