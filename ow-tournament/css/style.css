@@ -967,3 +967,36 @@ body.viewer [data-act="tour-theme"], body.viewer [data-act="live-share-open"],
 body.viewer [data-act="live-share-stop"], body.viewer [data-act="stage-reset"],
 body.viewer [data-act="undo-score"], body.viewer [data-act="st-start"],
 body.viewer [data-act="sample"], body.viewer [data-act="score"] { display: none !important; }
+
+/* ================= 二级菜单扩展：赛事总结海报 ================= */
+.modal-poster { width: 960px; max-width: calc(100vw - 40px); }
+.poster {
+  box-sizing: border-box; padding: 36px 44px; border-radius: 18px;
+  background: linear-gradient(150deg, color-mix(in srgb, var(--accent) 16%, var(--panel2)), var(--panel) 62%);
+  border: 1px solid color-mix(in srgb, var(--accent) 40%, var(--line2));
+  color: var(--txt); display: flex; flex-direction: column; justify-content: space-between;
+  font-family: 'Segoe UI','Microsoft YaHei',sans-serif;
+}
+.poster-kicker { font-size: 12px; letter-spacing: 2px; color: var(--accent); font-weight: 700; }
+.poster-top h1 { font-size: 36px; margin: 10px 0 8px; font-weight: 900; color: var(--txt); }
+.poster-sub { font-size: 14px; color: var(--dim); }
+.poster-mid { display: flex; align-items: center; gap: 36px; margin: 20px 0; }
+.poster-champ {
+  flex: 0 0 300px; padding: 22px; border-radius: 14px; text-align: center;
+  background: color-mix(in srgb, var(--accent) 12%, var(--panel2));
+  border: 1px solid color-mix(in srgb, var(--accent) 50%, var(--line2));
+}
+.pcrown { font-size: 40px; line-height: 1; }
+.plabel { font-size: 13px; color: var(--accent); font-weight: 700; margin-top: 6px; }
+.pname { font-size: 28px; font-weight: 900; color: var(--win); margin-top: 6px; word-break: break-all; }
+.poster-podium { flex: 1; display: flex; flex-direction: column; gap: 10px; }
+.poster-medal {
+  display: flex; align-items: center; gap: 12px; padding: 10px 16px; border-radius: 10px;
+  background: var(--panel2); border: 1px solid var(--line2); font-size: 15px;
+}
+.poster-medal .pm { font-size: 20px; }
+.poster-medal .pn { font-weight: 700; flex: 1; }
+.poster-medal .pr { font-size: 12px; color: var(--dim); }
+.poster-foot { display: flex; justify-content: space-between; gap: 14px; border-top: 1px solid var(--line2); padding-top: 16px; }
+.poster-foot div { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--dim); }
+.poster-foot b { font-size: 17px; color: var(--txt); }
