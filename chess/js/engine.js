@@ -380,7 +380,8 @@ var Engine = (function () {
       started: true, recorded: false, hintLeft: hintLimit, puzzle: puzzle,
       /* 顶层与 cfg 双份暴露，UI 直接读取 */
       mode: mode, humanSide: humanSide, difficulty: difficulty,
-      cfg: { mode: mode, difficulty: difficulty, humanSide: humanSide, board: board.slice(), turn: turn, puzzle: puzzle, hintLimit: hintLimit }
+      longCheckRule: cfg.longCheckRule === true,
+      cfg: { mode: mode, difficulty: difficulty, humanSide: humanSide, board: board.slice(), turn: turn, puzzle: puzzle, hintLimit: hintLimit, longCheckRule: cfg.longCheckRule === true }
     };
     G.positions.push(hashPos(G));
     return G;
@@ -399,6 +400,7 @@ var Engine = (function () {
       history: [], positions: [], lastMove: null, noCapture: 0,
       started: true, recorded: false,
       mode: cfg.mode, humanSide: cfg.humanSide, difficulty: cfg.difficulty,
+      longCheckRule: cfg.longCheckRule === true,
       cfg: cfg
     };
     G.positions.push(hashPos(G));
@@ -420,10 +422,37 @@ var Engine = (function () {
      将死 / 困毙优先于重复局面与 120 半回合判和，避免绝杀着同时触发和棋计数时误判和。 */
   function checkTerminal(pos) {
     if (!pos || pos.over) return false;
+    pos.kings = findKings(pos.board);   /* 复核王位，避免缓存异常导致误判终局 */
     var side = pos.turn;
     if (legalMoves(pos, side).length > 0) return false;
     endWith(pos, enemy(side), kingAttacked(pos, side) ? 'checkmate' : 'stalemate');
     return true;
+  }
+
+  /* 长将 / 长捉（简化规则）：三次重复时检查最近一个循环内双方的着法性质。
+     若恰好一方每步都将军 → 该方长将判负；若恰好一方每步都捉子（非将军） → 该方长捉判负；
+     其余情况（未开启规则 / 双方均犯 / 均不犯）仍按重复局面判和。 */
+  function resolveRepetition(pos) {
+    if (!pos.longCheckRule) { endWith(pos, null, 'repetition'); return; }
+    var cur = pos.positions[pos.positions.length - 1];
+    var prev = -1;
+    for (var i = pos.positions.length - 2; i >= 0; i--) {
+      if (pos.positions[i] === cur) { prev = i; break; }
+    }
+    if (prev < 0) { endWith(pos, null, 'repetition'); return; }
+    var cycle = pos.history.slice(prev);
+    var checkOff = [], chaseOff = [];
+    ['r', 'b'].forEach(function (sd) {
+      var ms = cycle.filter(function (m) { return m.side === sd; });
+      if (!ms.length) return;
+      var allCheck = ms.every(function (m) { return m.gaveCheck === true; });
+      var allChase = ms.every(function (m) { return m.gaveCheck !== true && m.gaveChase >= 0; });
+      if (allCheck) checkOff.push(sd);
+      else if (allChase) chaseOff.push(sd);
+    });
+    if (checkOff.length === 1) { endWith(pos, enemy(checkOff[0]), 'longCheck'); return; }
+    if (checkOff.length === 0 && chaseOff.length === 1) { endWith(pos, enemy(chaseOff[0]), 'longChase'); return; }
+    endWith(pos, null, 'repetition');
   }
 
   function countLast(pos) {
@@ -450,10 +479,12 @@ var Engine = (function () {
     var noCapBefore = pos.noCapture;
     make(pos, mv);
     pos.turn = enemy(side);
-    pos.history.push({
+    var hist = {
       from: from, to: to, side: side, piece: piece,
-      captured: cap, notation: note, noCaptureBefore: noCapBefore
-    });
+      captured: cap, notation: note, noCaptureBefore: noCapBefore,
+      gaveCheck: false, gaveChase: -1
+    };
+    pos.history.push(hist);
     pos.lastMove = { from: from, to: to };
     pos.noCapture = (cap || typeOf(piece) === 'p') ? 0 : (noCapBefore + 1);
     pos.positions.push(hashPos(pos));
@@ -462,13 +493,27 @@ var Engine = (function () {
       ok: true, notation: note, captured: cap, check: false,
       over: false, winner: null, reason: null
     };
+    var opp = pos.turn;
+    var gaveCheck = kingAttacked(pos, opp);
+    var chaseTo = -1;
+    if (!gaveCheck) {
+      var pm = pseudoMoves(pos, side);
+      for (var k = 0; k < pm.length; k++) {
+        if (pm[k].from === to) {
+          var target = pos.board[pm[k].to];
+          if (target && sideOf(target) === opp && typeOf(target) !== 'k') { chaseTo = pm[k].to; break; }
+        }
+      }
+    }
+    hist.gaveCheck = gaveCheck;
+    hist.gaveChase = chaseTo;
     if (checkTerminal(pos)) {
       /* 将死与困毙（无子可动）均为负，且优先于和棋计数 */
     } else if (countLast(pos) >= 3) {
-      endWith(pos, null, 'repetition');                    /* 同一局面（含走棋方）三次判和 */
+      resolveRepetition(pos);                              /* 重复局面：和棋或长将 / 长捉判负 */
     } else if (pos.noCapture >= 120) {
       endWith(pos, null, 'draw120');                       /* 120 半回合无吃子且无兵卒移动判和 */
-    } else if (kingAttacked(pos, pos.turn)) {
+    } else if (gaveCheck) {
       res.check = true;
     }
     res.over = pos.over; res.winner = pos.winner; res.reason = pos.reason;
