@@ -7,17 +7,17 @@
 var LiveShare = (function () {
   'use strict';
 
-  var MQTT_URL = 'wss://broker.emqx.io:8084/mqtt';
+  var MQTT_URLS = ['wss://broker-cn.emqx.io:8084/mqtt', 'wss://broker.emqx.io:8084/mqtt'];
   var TOP = 'xy23sim/share/';
   var LOCAL = 'http://127.0.0.1:8765';
   var BEAT_MS = 4000;
   var OFFLINE_MS = 12000;
-  var MAX_MQTT = 380000; // 公共 broker 单条消息保守上限（字节）
+  var MAX_MQTT = 700000; // EMQX 默认单条 MQTT 报文上限 1MB，AES-GCM+base64 约 1.34 倍，700KB 明文 ≈ 940KB 密文留足余量
 
   var S = {
     role: '', mode: '', code: '', tId: '', seq: 0,
     mqtt: null, key: null, es: null, timer: null, watch: null,
-    lastSnap: '', lastAt: 0, lanIps: []
+    lastSnap: '', lastAt: 0, lanIps: [], localBase: LOCAL, localPort: 8765
   };
   var statusFn = null, snapFn = null;
 
@@ -104,42 +104,64 @@ var LiveShare = (function () {
     return snap;
   }
   function apiPost(path, obj) {
-    return fetch(LOCAL + path, {
+    return fetch(S.localBase + path, {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(obj || {})
     }).then(function (r) { return r.json(); });
   }
   function lanPing() {
     if (typeof fetch !== 'function') throw new Error('当前浏览器不支持 fetch，无法使用局域网共享');
-    return fetch(LOCAL + '/api/ping').then(function (r) { return r.json(); }).catch(function () { return null; });
+    return fetch(LOCAL + '/api/ping').then(function (r) { return r.json(); }).then(function (p) {
+      if (p && p.ok && p.port) {
+        S.localPort = p.port;
+        S.localBase = 'http://127.0.0.1:' + p.port;
+        S.lanIps = p.lanIps || [];
+      }
+      return p;
+    }).catch(function () { return null; });
+  }
+  function mqttOnce(lib, url) {
+    return new Promise(function (resolve, reject) {
+      var done = false;
+      var c;
+      try {
+        c = lib.connect(url, {
+          clientId: 'sim_' + Math.random().toString(16).slice(2, 10),
+          clean: true, keepalive: 30, reconnectPeriod: 2000, connectTimeout: 6000, protocolVersion: 4
+        });
+      } catch (e) { reject(e); return; }
+      S.mqtt = c;
+      var timer = setTimeout(function () {
+        if (done) return;
+        done = true; reject(new Error('连接共享服务超时'));
+        try { c.end(true); } catch (e) {}
+        if (S.mqtt === c) S.mqtt = null;
+      }, 9000);
+      c.on('connect', function () {
+        if (!done) { done = true; clearTimeout(timer); resolve(true); }
+        emitStatus('online');
+      });
+      c.on('message', function (topic, payload) {
+        if (topic !== TOP + S.code + '/pub') return;
+        var str = ''; try { str = payload.toString(); } catch (e) { return; }
+        decrypt(S.key, str).then(function (obj) { if (obj) emitSnap(obj); });
+      });
+      c.on('reconnect', function () { emitStatus('reconnecting'); });
+      c.on('offline', function () { emitStatus('offline'); });
+      c.on('close', function () { emitStatus('offline'); });
+      c.on('error', function () { if (!done && !c.connected) { /* 等待超时或切换备用节点 */ } });
+    });
   }
   function mqttConnect() {
     return loadMqtt().then(function (lib) {
-      return new Promise(function (resolve, reject) {
-        var done = false;
-        var c = lib.connect(MQTT_URL, {
-          clientId: 'sim_' + Math.random().toString(16).slice(2, 10),
-          clean: true, keepalive: 30, reconnectPeriod: 2000, connectTimeout: 7000, protocolVersion: 4
+      var i = 0;
+      function attempt() {
+        return mqttOnce(lib, MQTT_URLS[i]).catch(function (e) {
+          i++;
+          if (i < MQTT_URLS.length) return attempt();
+          throw new Error('连接共享服务超时（国内/海外节点均不可用）');
         });
-        S.mqtt = c;
-        var timer = setTimeout(function () {
-          if (done) return;
-          done = true; reject(new Error('连接共享服务超时'));
-          try { c.end(true); } catch (e) {}
-        }, 9500);
-        c.on('connect', function () {
-          if (!done) { done = true; clearTimeout(timer); resolve(true); }
-          emitStatus('online');
-        });
-        c.on('message', function (topic, payload) {
-          if (topic !== TOP + S.code + '/pub') return;
-          var str = ''; try { str = payload.toString(); } catch (e) { return; }
-          decrypt(S.key, str).then(function (obj) { if (obj) emitSnap(obj); });
-        });
-        c.on('reconnect', function () { emitStatus('reconnecting'); });
-        c.on('offline', function () { emitStatus('offline'); });
-        c.on('close', function () { emitStatus('offline'); });
-        c.on('error', function () { if (!done && !S.mqtt) reject(new Error('共享连接失败')); });
-      });
+      }
+      return attempt();
     });
   }
   function mqttPub(str) {
@@ -163,8 +185,7 @@ var LiveShare = (function () {
     S.lastSnap = '';
     if (mode === 'lan') {
       return lanPing().then(function (p) {
-        if (!p || !p.ok) throw new Error('未启动局域网服务：请先双击项目内的「启动局域网共享.bat」');
-        S.lanIps = p.lanIps || [];
+        if (!p || !p.ok) throw new Error('未启动局域网服务：请先下载并双击「赛事模拟器-局域网启动器.bat」');
         return apiPost('/api/share/open', { code: code });
       }).then(function () {
         hostBeat(getDb);
@@ -245,7 +266,7 @@ var LiveShare = (function () {
   function viewerUrl(mode, code) {
     if (mode === 'lan') {
       var ip = S.lanIps[0] || '127.0.0.1';
-      return LOCAL.replace('127.0.0.1', ip) + '/?share=' + code;
+      return 'http://' + ip + ':' + (S.localPort || 8765) + '/?share=' + code;
     }
     return location.origin + location.pathname + '?share=' + code;
   }
