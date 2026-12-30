@@ -286,7 +286,7 @@ var Engine = (function () {
     var rule = opts.rule === 'ting' ? 'ting' : 'standard';
     var tingType = rule === 'ting' ? (['rank', 'single', 'public', 'super'].indexOf(opts.tingType) >= 0 ? opts.tingType : 'rank') : 'none';
     var twoRule = (count === 2 && opts.twoRule === 'no34') ? 'no34' : 'simple';
-    var mode = opts.mode === 'hotseat' ? 'hotseat' : 'ai';
+    var mode = opts.mode === 'hotseat' ? 'hotseat' : (opts.mode === 'online' ? 'online' : 'ai');
     var names = [], i;
     /* 规则选项（所有模式通用，默认全部开启）：triple2 三带对（三带二）；four2 四带二（含四带两对）；forceCall 王炸或四个2必叫地主 */
     var ruleOpts = {
