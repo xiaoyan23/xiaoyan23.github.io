@@ -620,7 +620,7 @@ var UI = (function () {
       '<button class="btn ghost" data-nav="about">ⓘ</button>';
     var hint = G.cfg.mode === 'pvp'
       ? '玩家1：方向键 · 玩家2：WASD · 空格暂停（双人热座建议用键盘）'
-      : '方向键 / WASD 转向，空格暂停；手机滑动或按下方方向键。' +
+      : '方向键 / WASD 转向（可提前按，最多缓存 2 步），空格暂停；手机滑动或按下方方向键。' +
         (G.cfg.combo ? ' 6 秒内连吃可叠 ×3 倍率。' : '');
 
     var bar = '<div class="actionbar">' +
@@ -780,10 +780,18 @@ var UI = (function () {
       cv._bound = true;
       var sx = 0, sy = 0;
       cv.addEventListener('touchstart', function (e) {
-        if (e.touches && e.touches.length) {
-          sx = e.touches[0].clientX; sy = e.touches[0].clientY;
-        }
+        if (e.touches && e.touches.length) { sx = e.touches[0].clientX; sy = e.touches[0].clientY; }
       }, { passive: true });
+      /* 滑动中途即可转向，并在触发后重新定锚：一次按住可以连续转两次弯 */
+      cv.addEventListener('touchmove', function (e) {
+        if (!e.touches || !e.touches.length) return;
+        var t = e.touches[0], dx = t.clientX - sx, dy = t.clientY - sy;
+        if (Math.max(Math.abs(dx), Math.abs(dy)) < 20) return;
+        e.preventDefault();
+        if (Math.abs(dx) > Math.abs(dy)) setSnakeDir('player', dx > 0 ? 1 : -1, 0);
+        else setSnakeDir('player', 0, dy > 0 ? 1 : -1);
+        sx = t.clientX; sy = t.clientY;
+      }, { passive: false });
       cv.addEventListener('touchend', function (e) {
         var t = e.changedTouches && e.changedTouches[0];
         if (!t) return;
@@ -1035,8 +1043,24 @@ var UI = (function () {
     ctx.strokeRect(0.75, 0.75, size - 1.5, size - 1.5);
 
     (snap.obstacles || []).forEach(function (o) { drawObstacle(ctx, o, cell); });
-    (snap.apples || []).forEach(function (a) { drawApple(ctx, a, cell); });
-    (snap.snakes || []).forEach(function (s) { drawSnake(ctx, s, cell, N); });
+    (snap.apples || []).forEach(function (a) {
+      var sc = 1;
+      if (fx && fx.appleBirth) {
+        var bt = fx.appleBirth[a.x + ',' + a.y];
+        if (bt) {
+          var age = fx.now - bt;
+          if (age >= 0 && age < 170) sc = 0.4 + 0.6 * easeBack(age / 170);
+        }
+      }
+      drawApple(ctx, a, cell, sc);
+    });
+    var prevMap = Object.create(null);
+    var canInterp = !!(prevSnap && prevSnap.phase === 'playing' && snap.phase === 'playing' &&
+      snap.tick === prevSnap.tick + 1 && prevSnap.snakes);
+    if (canInterp) prevSnap.snakes.forEach(function (s) { prevMap[s.id] = s; });
+    (snap.snakes || []).forEach(function (s) {
+      drawSnake(ctx, s, cell, N, canInterp ? prevMap[s.id] : null, canInterp ? alpha : 1);
+    });
 
     if (snap.phase === 'paused' || snap.phase === 'over' || snap.phase === 'levelup') {
       ctx.fillStyle = 'rgba(8,12,16,.45)';
@@ -1261,9 +1285,227 @@ var UI = (function () {
 
     showModal(title, body, [
       { label: '再来一局', cls: 'primary', fn: restartGame },
+      { label: '🖼 战报图', cls: 'good', fn: shareCardModal },
       { label: '观看回放', cls: 'good', fn: function () { nav('replay'); } },
       { label: '回首页', cls: 'ghost', fn: function () { nav(''); } }
     ]);
+  }
+
+  /* ---------------- 本局战报图（Canvas → PNG，可保存 / 复制） ---------------- */
+  var shareDataUrl = null, shareFileName = '';
+  function tint(hex, a) {
+    var h = String(hex || '').trim();
+    if (h[0] === '#') {
+      h = h.slice(1);
+      if (h.length === 3) h = h[0] + h[0] + h[1] + h[1] + h[2] + h[2];
+      var n = parseInt(h, 16);
+      if (!isNaN(n)) return 'rgba(' + ((n >> 16) & 255) + ',' + ((n >> 8) & 255) + ',' + (n & 255) + ',' + a + ')';
+    }
+    return 'rgba(255,255,255,' + a + ')';
+  }
+  function todayStr() {
+    var d = new Date();
+    return d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2);
+  }
+  function buildShareCard(G) {
+    if (!G) return null;
+    var cv = document.createElement('canvas');
+    cv.width = 720; cv.height = 1000;
+    var ctx = cv.getContext && cv.getContext('2d');
+    if (!ctx) return null;
+    var W = 720;
+    var gold = cssVar('--gold') || '#e0a458';
+    var goldHi = cssVar('--gold-hi') || '#efb978';
+    var goldDeep = cssVar('--gold-deep') || '#6b5424';
+    var text = cssVar('--text') || '#e6edf3';
+    var dim = cssVar('--dim') || '#8b96a5';
+    var bg0 = cssVar('--board-a') || '#121e1c';
+    var bg1 = cssVar('--bg') || '#0e1116';
+    var light = (G.cfg.playerColor && G.cfg.playerColor.light) || '#78e396';
+    var pl = Engine.snakeById('player');
+    var opp = Engine.snakeById('ai') || Engine.snakeById('player2');
+    var score = App.currentScore(G);
+
+    /* 背景 + 三处柔光光晕 */
+    var bg = ctx.createLinearGradient(0, 0, W, 1000);
+    bg.addColorStop(0, bg0); bg.addColorStop(1, bg1);
+    ctx.fillStyle = bg; ctx.fillRect(0, 0, W, 1000);
+    function blob(x, y, r, color) {
+      var rg = ctx.createRadialGradient(x, y, 0, x, y, r);
+      rg.addColorStop(0, color); rg.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.fillStyle = rg; ctx.fillRect(x - r, y - r, r * 2, r * 2);
+    }
+    blob(110, 60, 340, tint(gold, 0.16));
+    blob(640, 240, 300, tint(light, 0.12));
+    blob(360, 990, 380, tint('#6fa3d9', 0.10));
+
+    /* 顶部：标志 + 标题 + 日期 */
+    var lx = 48, ly = 44, ls = 62;
+    var lgd = ctx.createLinearGradient(lx, ly, lx + ls, ly + ls);
+    lgd.addColorStop(0, goldHi); lgd.addColorStop(0.65, gold); lgd.addColorStop(1, goldDeep);
+    ctx.save();
+    ctx.shadowColor = 'rgba(0,0,0,.45)'; ctx.shadowBlur = 16; ctx.shadowOffsetY = 4;
+    ctx.fillStyle = lgd; roundRect(ctx, lx, ly, ls, ls, 15); ctx.fill();
+    ctx.restore();
+    ctx.fillStyle = '#102016';
+    ctx.beginPath(); ctx.arc(lx + ls * 0.66, ly + ls * 0.35, ls * 0.085, 0, Math.PI * 2); ctx.fill();
+    ctx.beginPath(); ctx.arc(lx + ls * 0.31, ly + ls * 0.35, ls * 0.085, 0, Math.PI * 2); ctx.fill();
+
+    ctx.fillStyle = text; ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
+    ctx.font = '700 34px system-ui, "Microsoft YaHei", sans-serif';
+    ctx.fillText('贪吃蛇 · 本局战报', lx + ls + 18, ly + 30);
+    ctx.fillStyle = dim; ctx.font = '18px system-ui, "Microsoft YaHei", sans-serif';
+    ctx.fillText(todayStr() + ' · ' + VERSION + ' · 小严23', lx + ls + 18, ly + 56);
+
+    /* 模式胶囊 + 参数行 */
+    var modeTxt = App.modeName(G.cfg.mode);
+    ctx.font = '700 19px system-ui, "Microsoft YaHei", sans-serif';
+    var pw = ctx.measureText(modeTxt).width + 34;
+    ctx.save();
+    ctx.fillStyle = tint(gold, 0.16);
+    ctx.strokeStyle = tint(gold, 0.55); ctx.lineWidth = 1.5;
+    roundRect(ctx, 48, 134, pw, 36, 18);
+    ctx.fill(); ctx.stroke();
+    ctx.restore();
+    ctx.fillStyle = goldHi;
+    ctx.fillText(modeTxt, 65, 158);
+
+    var params = [G.cfg.grid + '×' + G.cfg.grid + ' 方格', '速度 ' + (SPEED_NAMES[G.cfg.speed] || '中')];
+    if (G.cfg.difficulty && G.cfg.mode === 'ai') params.push('AI ' + (DIFF_NAMES[G.cfg.difficulty] || '普通'));
+    params.push('地形 ' + (App.TERRAIN_NAMES[G.cfg.terrain] || '自定义'));
+    params.push('道具' + (G.cfg.items ? '开' : '关'));
+    if (G.cfg.wrapWall) params.push('穿墙');
+    if (G.cfg.combo) params.push('连击');
+    ctx.fillStyle = dim; ctx.font = '17px system-ui, "Microsoft YaHei", sans-serif';
+    ctx.fillText(params.join(' · '), 48, 200);
+
+    /* 得分主区 */
+    ctx.font = '17px system-ui, "Microsoft YaHei", sans-serif';
+    ctx.fillStyle = dim;
+    ctx.fillText(G.cfg.mode === 'challenge' ? '累计得分' : '本局得分', 48, 244);
+    var sgrad = ctx.createLinearGradient(48, 270, 48, 348);
+    sgrad.addColorStop(0, goldHi); sgrad.addColorStop(1, gold);
+    ctx.fillStyle = sgrad;
+    ctx.font = '800 104px system-ui, "Microsoft YaHei", sans-serif';
+    ctx.fillText(fmt(score), 48, 344);
+
+    /* 右侧摘要 */
+    ctx.textAlign = 'right';
+    ctx.fillStyle = dim; ctx.font = '17px system-ui, "Microsoft YaHei", sans-serif';
+    var rlabel, rval;
+    if (G.cfg.mode === 'challenge') { rlabel = '到达关卡'; rval = '第 ' + G.level + ' 关'; }
+    else if (opp) { rlabel = opp.name + ' 得分'; rval = opp.score + ' 分'; }
+    else { rlabel = '结束原因'; rval = OVER_NAMES[G.overBy] || '本局结束'; }
+    ctx.fillText(rlabel, 672, 296);
+    ctx.fillStyle = text; ctx.font = '700 30px system-ui, "Microsoft YaHei", sans-serif';
+    ctx.fillText(rval, 672, 336);
+    ctx.fillStyle = dim; ctx.font = '16px system-ui, "Microsoft YaHei", sans-serif';
+    var third;
+    if (rlabel === '结束原因') {
+      var pc = App.resolveColors ? App.resolveColors().playerColor : null;
+      third = '蛇色 · ' + ((pc && pc.name) || '自定义');
+    } else third = '结束原因：' + (OVER_NAMES[G.overBy] || G.overBy);
+    ctx.fillText(third, 672, 372);
+
+    /* 四格数据卡 */
+    var stats = [
+      [String(pl ? pl.body.length : 0), '最终长度'],
+      [String(pl ? pl.apples : 0), '吃到苹果'],
+      ['×' + (pl ? pl.multiplier || 1 : 1), '最高连击'],
+      [G.cfg.mode === 'challenge' ? String(G.level) : String(G.tick), G.cfg.mode === 'challenge' ? '到达关卡' : '移动步数']
+    ];
+    var gap = 14, cw = (W - 96 - gap * 3) / 4, cy = 398, chh = 92;
+    stats.forEach(function (st, i) {
+      var x = 48 + i * (cw + gap);
+      ctx.save();
+      ctx.fillStyle = 'rgba(255,255,255,.055)';
+      ctx.strokeStyle = 'rgba(255,255,255,.10)'; ctx.lineWidth = 1;
+      roundRect(ctx, x, cy, cw, chh, 14); ctx.fill(); ctx.stroke();
+      ctx.restore();
+      ctx.textAlign = 'center';
+      ctx.fillStyle = text; ctx.font = '800 30px system-ui, "Microsoft YaHei", sans-serif';
+      ctx.fillText(st[0], x + cw / 2, cy + 44);
+      ctx.fillStyle = dim; ctx.font = '15px system-ui, "Microsoft YaHei", sans-serif';
+      ctx.fillText(st[1], x + cw / 2, cy + 72);
+    });
+
+    /* 棋盘缩略图 */
+    var snap = Engine.snapshot();
+    var N = G.cfg.grid;
+    var bsz = 420, bx = (W - bsz) / 2, by = 516;
+    ctx.save();
+    roundRect(ctx, bx, by, bsz, bsz, 20); ctx.clip();
+    var bgg = ctx.createLinearGradient(bx, by, bx + bsz, by + bsz);
+    bgg.addColorStop(0, cssVar('--board-a') || '#121e1c');
+    bgg.addColorStop(1, cssVar('--board-b') || '#0d1518');
+    ctx.fillStyle = bgg; ctx.fillRect(bx, by, bsz, bsz);
+    ctx.translate(bx, by);
+    var cell = bsz / N;
+    if (App.S.showGrid) {
+      ctx.strokeStyle = cssVar('--grid-line') || 'rgba(126,170,148,.12)';
+      ctx.lineWidth = 1; ctx.beginPath();
+      for (var gi = 1; gi < N; gi++) {
+        var gp = Math.round(gi * cell) + 0.5;
+        ctx.moveTo(gp, 0); ctx.lineTo(gp, bsz);
+        ctx.moveTo(0, gp); ctx.lineTo(bsz, gp);
+      }
+      ctx.stroke();
+    }
+    (snap.obstacles || []).forEach(function (o) { drawObstacle(ctx, o, cell); });
+    (snap.apples || []).forEach(function (a) { drawApple(ctx, a, cell, 1); });
+    (snap.snakes || []).forEach(function (s) { drawSnake(ctx, s, cell, N, null, 1); });
+    ctx.restore();
+    ctx.save();
+    ctx.strokeStyle = tint(gold, 0.45); ctx.lineWidth = 2;
+    roundRect(ctx, bx + 1, by + 1, bsz - 2, bsz - 2, 19); ctx.stroke();
+    ctx.restore();
+
+    /* 页脚 */
+    ctx.textAlign = 'center'; ctx.textBaseline = 'alphabetic';
+    ctx.fillStyle = dim; ctx.font = '17px system-ui, "Microsoft YaHei", sans-serif';
+    ctx.fillText('小严23 · 贪吃蛇 ' + VERSION + ' · https://xiaoyan23.github.io/snake/', W / 2, 976);
+    return cv;
+  }
+  function shareCardModal() {
+    var G = Engine.state();
+    if (!G || G.phase !== 'over') return;
+    var cv = null;
+    try { cv = buildShareCard(G); } catch (e) { cv = null; }
+    if (!cv) { toast('当前环境不支持生成战报图'); return; }
+    try { shareDataUrl = cv.toDataURL('image/png'); } catch (e) { shareDataUrl = null; }
+    if (!shareDataUrl) { toast('战报图生成失败，请重试'); return; }
+    var d = new Date();
+    shareFileName = '贪吃蛇-战报-' + todayStr() + '-' + ('0' + d.getHours()).slice(-2) + ('0' + d.getMinutes()).slice(-2) + '.png';
+    showModal('🖼 本局战报', '<p class="hint">长按图片可保存，也可以点下方按钮保存或直接复制到剪贴板。</p>' +
+      '<div class="share-wrap"><img class="share-img" id="shareImg" alt="贪吃蛇战报" src="' + shareDataUrl + '"></div>', [
+      { label: '保存 PNG', cls: 'primary', fn: saveShareImage },
+      { label: '复制图片', cls: 'good', fn: copyShareImage },
+      { label: '关闭', cls: 'ghost', fn: function () {} }
+    ]);
+  }
+  function saveShareImage() {
+    if (!shareDataUrl) return;
+    try {
+      var a = document.createElement('a');
+      a.href = shareDataUrl;
+      a.download = shareFileName || 'snake-report.png';
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      toast('已开始下载战报图');
+    } catch (e) { toast('保存失败：' + e.message); }
+  }
+  function copyShareImage() {
+    if (!shareDataUrl) return;
+    try {
+      if (!navigator.clipboard || !window.ClipboardItem) { toast('当前浏览器不支持复制图片，请点「保存 PNG」'); return; }
+      var parts = shareDataUrl.split(','), bin = atob(parts[1]), len = bin.length, buf = new Uint8Array(len);
+      for (var i = 0; i < len; i++) buf[i] = bin.charCodeAt(i);
+      var blob = new Blob([buf], { type: 'image/png' });
+      navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]).then(function () {
+        toast('战报图已复制到剪贴板');
+      }, function () { toast('复制失败，请点「保存 PNG」'); });
+    } catch (e) { toast('复制失败，请点「保存 PNG」'); }
   }
 
   /* ---------------- 开局 / 重开 ---------------- */
@@ -1579,6 +1821,13 @@ var UI = (function () {
     document.addEventListener('input', handleInput);
     document.addEventListener('keydown', handleKey);
     window.addEventListener('resize', onResize);
+    /* 切到后台自动暂停，回来不会已经撞死 */
+    document.addEventListener('visibilitychange', function () {
+      if (!document.hidden) return;
+      if (currentView() !== 'game') return;
+      var G = Engine.state();
+      if (G && G.phase === 'playing') togglePause();
+    });
   }
 
   return {
