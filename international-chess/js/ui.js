@@ -18,7 +18,8 @@ var UI = (function () {
         '棋盘翻新为伪 3D 实体木板：统一左上光源的格子渐变与细倒角线、立体木板侧边厚度（随棋盘配色切换木质 / 石质 / 暮紫 / 雾蓝侧边）、外沿受光 / 压暗倒角',
         '棋子加入悬浮感：底部压扁柔和投影、字面渐变与描边、顶部微高光；合法落点与可吃子圆环带柔光，被将军的王改为红色径向光晕，选中框加金色外发光',
         '新增「柔光玻璃」视觉：半透明玻璃面板（详情面板 / 对局操作栏 / 棋盘托盘 / 走子记录 / 弹窗 / toast / 顶栏）配合背景柔光光斑与顶部内高光',
-        '更多组件适配玻璃质感：按钮、模式卡片、输入框、统计格、排行榜行、时钟、多人预览与历届记录卡片统一为半透明浅底；不支持 backdrop-filter 或系统开启「降低透明度」时自动回退为实色'
+        '更多组件适配玻璃质感：按钮、模式卡片、输入框、统计格、排行榜行、时钟、多人预览与历届记录卡片统一为半透明浅底；不支持 backdrop-filter 或系统开启「降低透明度」时自动回退为实色',
+        '顶栏左上角棋盘图标与「国际象棋」标题改为可点击：任意页面点击直接回到本项目开始菜单（多人赛进行中同样会先二次确认退出）'
       ]
     },
     {
@@ -170,9 +171,9 @@ var UI = (function () {
   /* ---------- 公共片段 ---------- */
   function topbar(active, sub) {
     return '<header class="topbar">' +
-      '<div class="brand"><span class="logo">♞</span><div>' +
+      '<button type="button" class="brand" data-nav="menu" title="回到国际象棋首页" aria-label="回到国际象棋首页"><span class="logo">♞</span><div>' +
       '<h1>国际象棋</h1><div class="sub">小严23 · ' + VERSION + (sub ? ' · ' + sub : '') + '</div>' +
-      '</div></div>' +
+      '</div></button>' +
       '<nav class="topbar-acts">' +
       (active === 'game' ? '<button class="btn ghost" data-nav="menu">← 菜单</button>' : '') +
       '<a class="btn ghost" href="../games/">小游戏列表</a>' +
