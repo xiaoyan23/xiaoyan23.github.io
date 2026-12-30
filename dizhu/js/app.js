@@ -8,7 +8,7 @@ var App = (function () {
 
   var DEFAULTS = {
     mode: 'ai',            /* ai 人机对战 | hotseat 同屏作战 */
-    count: 3,              /* 2 | 3 人 */
+    count: 3,              /* 2 | 3 | 4 人（4 人 = 两副牌 1 打 3） */
     rule: 'standard',      /* standard 标准模式 | ting 听用模式 */
     tingType: 'rank',      /* rank 点数癞子（默认） | single 单张万能牌 | public 公共听用牌 | super 超级万能牌 */
     twoRule: 'simple',     /* 2 人局：simple 简化版（17+3，默认） | no34 去 3 和 4 */
@@ -17,10 +17,17 @@ var App = (function () {
     optTriple2: true,      /* 规则选项：启用三带对（三带二） */
     optFour2: true,        /* 规则选项：启用四带二（含四带两对） */
     optForceCall: true,    /* 规则选项：王炸或四个2必叫地主（万能牌算一张2，超级万能牌还可算一张王） */
+    opt4Triple1: false,    /* 四人标准默认关闭：三带一 */
+    opt4Triple2: true,     /* 四人标准默认开启：三带二 */
+    opt4Four2: false,      /* 四人标准默认关闭：四带二 / 四带两对 */
+    opt4Plane1: false,     /* 四人标准默认关闭：飞机带单 */
+    opt4Plane2: true,      /* 四人标准默认开启：飞机带对 */
+    opt4Joker2: false,     /* 四人标准默认关闭：双王炸弹 */
+    opt4Joker3: false,     /* 四人标准默认关闭：三王炸弹 */
     showCounter: true,     /* 显示记牌器（按当前视角只统计除自己手牌以外的牌） */
     sound: true,
     theme: 'amber',        /* amber | celadon | moss | clay | mauve | slate */
-    hotNames: ['', '', ''], /* 同屏作战：上次填的名字 */
+    hotNames: ['', '', '', ''], /* 同屏作战：上次填的名字（最多 4 人） */
     onlineName: '',         /* 联机对战：上次填的昵称 */
     endRecords: {}          /* 残局挑战最佳记录：{ 关卡id: { stars, time, plays } } */
   };
@@ -32,8 +39,9 @@ var App = (function () {
 
   function sanitize() {
     if (['ai', 'hotseat'].indexOf(S.mode) < 0) S.mode = DEFAULTS.mode;
-    S.count = Number(S.count) === 2 ? 2 : 3;
+    S.count = Number(S.count) === 4 ? 4 : (Number(S.count) === 2 ? 2 : 3);
     if (['standard', 'ting'].indexOf(S.rule) < 0) S.rule = DEFAULTS.rule;
+    if (S.count === 4 && S.rule === 'ting') S.rule = 'standard';   /* 四人听用/万能牌后续开放 */
     if (['rank', 'single', 'public', 'super'].indexOf(S.tingType) < 0) S.tingType = DEFAULTS.tingType;
     if (['simple', 'no34'].indexOf(S.twoRule) < 0) S.twoRule = DEFAULTS.twoRule;
     if (['easy', 'normal', 'hard'].indexOf(S.aiLevel) < 0) S.aiLevel = DEFAULTS.aiLevel;
@@ -42,9 +50,18 @@ var App = (function () {
     S.optTriple2 = S.optTriple2 !== false;
     S.optFour2 = S.optFour2 !== false;
     S.optForceCall = S.optForceCall !== false;
+    S.opt4Triple1 = S.opt4Triple1 === true;
+    S.opt4Triple2 = S.opt4Triple2 !== false;
+    S.opt4Four2 = S.opt4Four2 === true;
+    S.opt4Plane1 = S.opt4Plane1 === true;
+    S.opt4Plane2 = S.opt4Plane2 !== false;
+    S.opt4Joker2 = S.opt4Joker2 === true;
+    S.opt4Joker3 = S.opt4Joker3 === true;
     S.showCounter = S.showCounter !== false;
     if (['amber', 'celadon', 'moss', 'clay', 'mauve', 'slate'].indexOf(S.theme) < 0) S.theme = DEFAULTS.theme;
-    if (!Array.isArray(S.hotNames) || S.hotNames.length !== 3) S.hotNames = ['', '', ''];
+    if (!Array.isArray(S.hotNames)) S.hotNames = ['', '', '', ''];
+    while (S.hotNames.length < 4) S.hotNames.push('');
+    if (S.hotNames.length > 4) S.hotNames = S.hotNames.slice(0, 4);
     S.hotNames = S.hotNames.map(function (x) { return String(x || '').slice(0, 8); });
     S.onlineName = String(S.onlineName || '').replace(/[<>]/g, '').trim().slice(0, 8);
     if (!S.endRecords || typeof S.endRecords !== 'object' || Array.isArray(S.endRecords)) S.endRecords = {};
