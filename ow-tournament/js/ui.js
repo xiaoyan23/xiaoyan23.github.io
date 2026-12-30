@@ -268,6 +268,8 @@ var UI = (function () {
       row('快速录分', '<label class="ck"><input type="checkbox" data-uifld="fastScore"' +
       (uiPrefs.fastScore ? ' checked' : '') + '> 录完一场自动打开下一场</label>' +
       '<span class="hint-inline">按赛程顺序弹出同阶段下一场可录比赛；关闭则每次手动点「录入」</span>') +
+      row('档案工具', '<button class="btn ghost" data-act="compare-open">⚖ 双档案对比（任选两份 JSON 看差异）</button>' +
+      '<span class="hint-inline">只读对比，不改变本机任何赛事数据</span>') +
       '<p class="hint">全局设置对所有页面生效并保存在本机；以后新增的设置都会加在这里。</p>';
   }
   /* 单赛事配色覆盖（数据随赛事 JSON 导出/导入，打开其它赛事自动回到全局或该赛事配色） */
@@ -1187,6 +1189,7 @@ var UI = (function () {
     'best': 1, 'h2h': 1, 'champs': 1, 'top3': 1, 'top5': 1, 'top10': 1,
     'wins': 1, 'winrate': 1, 'mrank': 1, 'pts': 1, 'stage-more': 1, 'tour-more': 1,
     'bk-dismiss': 1, 'toggle-sim': 1, 'sim-close': 1, 'sim-reroll': 1,
+    'guess-open': 1, 'poster-open': 1,
     'sp-adopt': 1, 'sp-drop': 1, 'sp-lock': 1, 'sp-pick': 1, 'sp-reset': 1, 'sp-swap': 1
   };
 
@@ -2646,7 +2649,9 @@ var UI = (function () {
       Stage.TYPES[st.type].icon + ' ' + Stage.TYPES[st.type].name +
       ' · ' + fmtLabel(st) + ' ' + statusBadge(st.status) + '</div></div></div>' +
       '<div class="topbar-acts">' +
-      (repDone(st).length ? '<button class="btn ghost" data-act="stage-more" title="更多：本阶段战报（只读）">⋯ 更多</button>' : '') +
+      ((repDone(st).length || (st.status !== 'draft' && (st.matches || []).some(function (m) { return m.status === 'ready'; })) ||
+        (typeof LiveShare !== 'undefined' && LiveShare.active()))
+        ? '<button class="btn ghost" data-act="stage-more" title="更多：战报 / 体检 / 批量录分 / 竞猜">⋯ 更多</button>' : '') +
       '<button class="btn ghost" data-act="live-share-open" title="只读共享本赛事（局域网 / 跨网络）">📡 共享</button>' +
       '<button class="btn ghost" data-act="app-settings" title="全局设置">⚙ 设置</button>' +
       (snapStack.length && snapStack[snapStack.length - 1].tid === t.id && snapStack[snapStack.length - 1].sid === st.id
@@ -3091,11 +3096,19 @@ var UI = (function () {
       var sizes = st.groups.map(function (g, i) { return letters[i] + '组 ' + g.length + ' 队'; }).join(' · ');
       /* 赛前抽签（点子A）：仅草稿态给「种子分层蛇形」按钮——开赛后分组已进赛程，不提供改组入口；
          不点按钮 = 现状（Stage.autoGroups 轮转分组）逐字节不变 */
+      var seedCode = String((st.config || {}).drawSeed || '');
       var snakeBtn = st.status === 'draft'
         ? '<button class="btn ghost" data-act="st-groups-snake">🎲 自动分组（种子分层蛇形）</button>'
         : '';
+      var drawSeedRow = st.status === 'draft'
+        ? '<div style="margin-top:8px;display:flex;gap:8px;align-items:center;flex-wrap:wrap">' +
+          '<span class="dim" style="font-size:12px">随机抽签码（可选）</span>' +
+          '<input class="inp" style="width:150px" data-cfg="drawSeed" placeholder="留空=不启用" value="' + esc(seedCode) + '">' +
+          (seedCode ? '<button class="btn ghost" data-act="st-groups-draw">🎲 按抽签码随机抽签</button>' : '') +
+          '<span class="hint-inline">填任意字符后按码确定性随机分组，同码同队伍结果可复现；留空保持原方式</span></div>'
+        : '';
       groupsHTML = '<div class="subpanel"><h4>小组分配 <span class="dim">' + sizes + '</span></h4>' +
-        '<p class="hint">按种子轮转均分，可手动调整；每组至少 2 队。</p>' + snakeBtn + rows + '</div>';
+        '<p class="hint">按种子轮转均分，可手动调整；每组至少 2 队。</p>' + snakeBtn + drawSeedRow + rows + '</div>';
     }
 
     var isC = st.type === 'crossover';
@@ -5141,7 +5154,7 @@ var UI = (function () {
     });
   }
   function tourMoreAvail(t) {
-    return !!t && t.stages.some(function (s) { return repDone(s).length > 0; });
+    return !!t && ((t.teams || []).length > 0 || t.stages.some(function (s) { return repDone(s).length > 0; }));
   }
   /* 焦点战：分差最小 / 最悬殊（大分口径 = sa/sb 大分，FT3 即 3:x） */
   function repFocus(done) {
@@ -5428,10 +5441,26 @@ var UI = (function () {
     if (st && st.status !== 'draft') {
       items += '<button class="btn" data-act="audit-open" style="display:block;width:100%;margin:6px 0">' +
         '🩺 赛制体检（只读结构核对 · 不改动数据）</button>';
+      // 批量表格录分：仅阶段页二级菜单，避免主界面录分区拥挤
+      if (!Store.isViewer()) {
+        var readyN = (st.matches || []).filter(function (m) { return m.status === 'ready'; }).length;
+        if (readyN) items += '<button class="btn" data-act="batch-open" style="display:block;width:100%;margin:6px 0">' +
+          '📥 批量表格录分（粘贴多行比分 / CSV）</button>';
+      }
+      // 观众竞猜：共享开启时从二级菜单进入，不写赛事数据
+      if (typeof LiveShare !== 'undefined' && LiveShare.active()) {
+        items += '<button class="btn" data-act="guess-open" style="display:block;width:100%;margin:6px 0">' +
+          '🔮 观众竞猜（只读 · 不改动赛果）</button>';
+      }
     }
-    if (!items) { toast('暂无可展示的战报数据', false); return; }
+    // 赛事总结海报：赛事页二级菜单
+    if (!st && t && (t.teams || []).length) {
+      items += '<button class="btn" data-act="poster-open" style="display:block;width:100%;margin:6px 0">' +
+        '🖼 赛事总结海报（一键导出 PNG）</button>';
+    }
+    if (!items) { toast('暂无可展示的内容', false); return; }
     openModal('⋯ 更多 · ' + esc(st ? st.name : t.name),
-      '<p class="hint">只读展示：不改动任何排名、配对与比分。</p>' + items, null, '关闭');
+      '<p class="hint">扩展工具与只读展示：不改变当前主界面录分与战绩布局。</p>' + items, null, '关闭');
   }
   /* 赛制体检报告（只读结构核对，阶段页「⋯ 更多」入口；不写库、不改赛程） */
   function openStageAudit(t, st) {
@@ -8509,6 +8538,37 @@ var UI = (function () {
         case 'live-share-stop':
           stopLiveShare();
           break;
+        case 'batch-open':
+          if (t && st) openBatchModal(t, st);
+          break;
+        case 'guess-open':
+          if (t && st && typeof LiveShare !== 'undefined' && LiveShare.active()) openGuessModal(t, st);
+          break;
+        case 'compare-open':
+          openCompareModal();
+          break;
+        case 'poster-open':
+          if (t) openPosterModal(t);
+          break;
+        case 'cmp-run': {
+          var fa = $('cmpA'), fb = $('cmpB'), out = $('cmpOut');
+          if (!fa || !fb || !fa.files || !fb.files || !fa.files[0] || !fb.files[0]) { toast('请先选择两份 JSON 文件', false); break; }
+          var readF = function (f) { return new Promise(function (res, rej) {
+            var r = new FileReader(); r.onload = function () { try { res(JSON.parse(String(r.result))); } catch (e) { rej(e); } };
+            r.onerror = function () { rej(new Error('读取失败')); }; r.readAsText(f);
+          }); };
+          Promise.all([readF(fa.files[0]), readF(fb.files[0])]).then(function (pair) {
+            var d = Extras.diffArchives(pair[0], pair[1]);
+            if (out) out.textContent = d.lines.join('\n');
+            toast(d.ok ? '对比完成：' + d.scoreDiff + ' 场比分差异' : d.lines[0], d.ok);
+          }).catch(function (e) { toast('解析失败：' + e.message, false); });
+          break;
+        }
+        case 'cmp-copy': {
+          var txt = ($('cmpOut') && $('cmpOut').textContent) || '';
+          if (txt) copyText(txt, '档案对比结果');
+          break;
+        }
         case 'tour-theme':
           if (CT) openModal('本赛事配色', tourThemeBody(CT), null, '完成');
           break;
@@ -9652,6 +9712,17 @@ var UI = (function () {
           }
           break;
         }
+        case 'st-groups-draw': { // 额外开关：按抽签码确定性随机分组（留空时按钮不出现，默认零影响）
+          if (!st || !t || st.status !== 'draft') break;
+          var sd = String((st.config || {}).drawSeed || '').trim();
+          if (!sd) { toast('请先填写抽签码', false); break; }
+          var drG = Extras.drawGroups(st.teamIds, parseInt(st.config.groups, 10) || 1, sd);
+          if (!drG || !drG.length) break;
+          st.groups = drG;
+          save(); render();
+          toast('已按抽签码「' + sd + '」生成分组，同码可复现，可继续手动调整', true);
+          break;
+        }
         case 'st-groups-snake': { // 赛前抽签（点子A）：按种子分层蛇形生成分组方案，写入现有 st.groups 同构结构
           if (!st || !t || st.status !== 'draft') break;
           var snG = FT.snakeGroups(st.teamIds, parseInt(st.config.groups, 10) || 1);
@@ -10640,6 +10711,101 @@ var UI = (function () {
   }
   function stopLiveShare() {
     LiveShare.hostStop().then(function () { render(); toast('已停止共享'); });
+  }
+
+  /* ================= 二级菜单扩展工具（不占主界面） ================= */
+  function openBatchModal(t, st) {
+    var ready = (st.matches || []).filter(function (m) { return m.status === 'ready'; });
+    var nameOf = function (tid) { var x = t.teams.find(function (z) { return z.id === tid; }); return x ? x.name : ''; };
+    var list = ready.slice(0, 12).map(function (m, i) {
+      return '<div class="hint" style="line-height:1.7">' + (i + 1) + '. ' + esc(nameOf(m.s1.tid)) + ' vs ' + esc(nameOf(m.s2.tid)) + '</div>';
+    }).join('');
+    var body = '<p class="hint">每行一场，支持 <b>3:1</b>（按下方待录顺序）或 <b>队名 3:1 队名</b>，也支持 CSV / 表格粘贴。仅录大分，不允许平局。</p>' +
+      '<textarea class="inp" id="batchIn" rows="7" style="width:100%;font-family:monospace" placeholder="3:1&#10;2:3&#10;或：苍穹队 3:1 星河队"></textarea>' +
+      '<div id="batchPrev" class="hint" style="margin-top:8px;white-space:pre-wrap"></div>' +
+      '<details style="margin-top:8px"><summary class="hint">查看当前待录顺序（' + ready.length + ' 场）</summary>' + list + '</details>';
+    openModal('📥 批量表格录分', body, function () {
+      var pv = Extras.parseBatchScores($('batchIn').value, ready, nameOf);
+      if (!pv.okCount) { toast('没有可录入的有效行', false); return false; }
+      var ok = 0, err = '';
+      pv.rows.forEach(function (r) {
+        if (!r.ok) return;
+        try { Stage.submit(t, st, r.mid, r.sa, r.sb); ok++; }
+        catch (e) { err = e.message; }
+      });
+      if (ok) { save(); render(); }
+      toast('已录入 ' + ok + ' 场' + (pv.errCount ? '，跳过 ' + pv.errCount + ' 行格式错误' : '') + (err ? '（' + err + '）' : ''), !ok);
+    }, '批量录入');
+    var inp = $('batchIn');
+    if (inp) inp.addEventListener('input', function () {
+      var pv = Extras.parseBatchScores(inp.value, ready, nameOf);
+      var el = $('batchPrev');
+      if (el) el.textContent = pv.rows.length ? ('解析：' + pv.okCount + ' 行可录，' + pv.errCount + ' 行有问题\n' +
+        pv.rows.slice(0, 8).map(function (r) {
+          return (r.ok ? '✓ ' : '✗ ') + r.line + (r.ok ? ' → ' + r.label + ' ' + r.sa + ':' + r.sb : ' · ' + r.err);
+        }).join('\n')) : '';
+    });
+  }
+
+  function openGuessModal(t, st) {
+    var isViewer = Store.isViewer && Store.isViewer();
+    var gs = LiveShare.guesses();
+    var nameKey = 'ow-tournament-guess-name';
+    var myName = '';
+    try { myName = localStorage.getItem(nameKey) || ''; } catch (e) {}
+    if (!myName) myName = '观众' + String(Math.floor(Math.random() * 9000) + 1000);
+    var nameOf = function (tid) { var x = t.teams.find(function (z) { return z.id === tid; }); return x ? x.name : ''; };
+    var ms = (st.matches || []).filter(function (m) { return m.s1 && m.s2 && m.s1.tid && m.s2.tid; });
+    var stat = Extras.guessStats(st.matches, gs);
+    var picksHtml = ms.slice(0, 30).map(function (m, i) {
+      var done = m.status === 'done';
+      var op = '<option value="">不猜</option>' +
+        '<option value="' + m.s1.tid + '">' + esc(nameOf(m.s1.tid)) + '</option>' +
+        '<option value="' + m.s2.tid + '">' + esc(nameOf(m.s2.tid)) + '</option>';
+      return '<div class="frow"><span class="flabel">' + (i + 1) + '. ' + esc(nameOf(m.s1.tid)) + ' vs ' + esc(nameOf(m.s2.tid)) + '</span>' +
+        '<div class="fvalue"><select class="sel" data-guess="' + m.id + '"' + (done ? ' disabled' : '') + '>' + op + '</select>' +
+        (done ? '<span class="hint-inline">已结束，胜者 ' + esc(nameOf(m.sa > m.sb ? m.s1.tid : m.s2.tid)) + '</span>' : '') + '</div></div>';
+    }).join('');
+    var champHtml = '<option value="">不猜</option>' + t.teams.map(function (tm) {
+      return '<option value="' + tm.id + '">' + esc(tm.name) + '</option>';
+    }).join('');
+    var agg = '<p class="hint">共 ' + stat.total + ' 份预测' + (stat.hits.length ? ' · 命中榜：' +
+      stat.hits.slice(0, 5).map(function (h) { return esc(h.name) + ' ' + h.correct + '/' + h.total; }).join('，') : '') + '</p>';
+    var body = agg +
+      '<p class="hint">竞猜仅走共享通道，不写入赛事数据。' + (isViewer ? '填好后提交给房主汇总。' : '房主端可查看汇总与命中榜。') + '</p>' +
+      '<div class="frow"><span class="flabel">昵称</span><div class="fvalue"><input class="inp" id="guessName" value="' + esc(myName) + '"></div></div>' +
+      '<div class="frow"><span class="flabel">冠军预测</span><div class="fvalue"><select class="sel" id="guessChamp">' + champHtml + '</select></div></div>' +
+      picksHtml;
+    openModal('🔮 观众竞猜 · ' + esc(t.name), body, isViewer ? function (bd) {
+      var picks = {};
+      Array.prototype.forEach.call(bd.querySelectorAll('[data-guess]'), function (s) { if (s.value) picks[s.getAttribute('data-guess')] = s.value; });
+      var cc = $('guessChamp'); if (cc && cc.value) picks.champion = cc.value;
+      var nm = (($('guessName') && $('guessName').value) || myName).trim().slice(0, 20) || myName;
+      try { localStorage.setItem(nameKey, nm); } catch (e) {}
+      LiveShare.sendGuess({ id: UT.uid('g'), name: nm, picks: picks, ts: Date.now() }).then(function (ok) {
+        toast(ok ? '预测已提交' : '提交失败，请确认共享仍在进行', ok);
+      });
+    } : null, isViewer ? '提交预测' : '关闭');
+  }
+
+  function openCompareModal() {
+    var body = '<p class="hint">选择两份导出的 JSON（整库或单赛事均可），只读对比比分、队伍与阶段差异，不改动本机数据。</p>' +
+      '<div class="frow"><span class="flabel">档案 A</span><div class="fvalue"><input type="file" id="cmpA" accept=".json"></div></div>' +
+      '<div class="frow"><span class="flabel">档案 B</span><div class="fvalue"><input type="file" id="cmpB" accept=".json"></div></div>' +
+      '<button class="btn primary" data-act="cmp-run">开始对比</button>' +
+      '<pre id="cmpOut" class="hint" style="white-space:pre-wrap;max-height:46vh;overflow:auto;margin-top:10px"></pre>' +
+      '<button class="btn ghost" data-act="cmp-copy" style="margin-top:8px">复制对比结果</button>';
+    openModal('⚖ 双档案对比', body, null, '关闭');
+  }
+
+  function openPosterModal(t) {
+    var fr = tourFinalRanks(t) || {};
+    var ranks = t.teams.map(function (tm) { return { tid: tm.id, name: tm.name, rank: fr[tm.id] || 999 }; })
+      .sort(function (a, b) { return a.rank - b.rank; }).slice(0, 3);
+    var body = '<div id="posterWrap" style="max-width:100%;overflow:auto">' + Extras.posterHTML(t, { ranks: ranks }) + '</div>';
+    openModal('🖼 赛事总结海报', body, function () {
+      exportPNG($('posterNode'), safeName(t.name) + '-赛事海报.png');
+    }, '导出 PNG', 'modal-poster');
   }
 
   /* ================= 初始化 ================= */
