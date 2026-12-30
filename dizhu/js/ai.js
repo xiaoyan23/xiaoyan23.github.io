@@ -251,7 +251,9 @@ var AI = (function () {
       var bavail = base.cnt[r] + base.wilds.length;
       for (len = 4; len <= maxBombLen; len++) if (bavail >= len) attempt('bomb', len, r);
     }
-    if (base.wilds.length >= 4) attemptCards(base.wilds.slice(0, 4));
+    if (G.count === 4) {
+      for (len = 4; len <= Math.min(8, base.wilds.length); len++) attemptCards(base.wilds.slice(0, len));
+    } else if (base.wilds.length >= 4) attemptCards(base.wilds.slice(0, 4));
     if (G.count === 4) {
       /* 双王 / 三王 / 四王炸候选，交给引擎按开关与牌力过滤 */
       var j16 = base.cnt[16] || 0, j17 = base.cnt[17] || 0;
@@ -261,6 +263,20 @@ var AI = (function () {
       if (j16 >= 2 && j17 >= 1) attemptCards(base.byRank[16].slice(0, 2).concat([base.byRank[17][0]]));
       if (j16 >= 1 && j17 >= 2) attemptCards([base.byRank[16][0]].concat(base.byRank[17].slice(0, 2)));
       if (j16 >= 2 && j17 >= 2) attemptCards(base.byRank[16].slice(0, 2).concat(base.byRank[17].slice(0, 2)));
+      /* 四人听用 · 超级万能牌：固定当作大王，和真王一起组成双王 / 三王 / 天王炸 */
+      var sup = null;
+      if (G.tingType === 'super') {
+        for (var si = 0; si < base.wilds.length; si++) if (base.wilds[si].ting && base.wilds[si].sup) { sup = base.wilds[si]; break; }
+      }
+      if (sup) {
+        if (j16 >= 1) attemptCards([sup, base.byRank[16][0]]);
+        if (j17 >= 1) attemptCards([sup, base.byRank[17][0]]);
+        if (j16 >= 2) attemptCards([sup].concat(base.byRank[16].slice(0, 2)));
+        if (j16 >= 1 && j17 >= 1) attemptCards([sup, base.byRank[16][0], base.byRank[17][0]]);
+        if (j17 >= 2) attemptCards([sup].concat(base.byRank[17].slice(0, 2)));
+        if (j16 >= 2 && j17 >= 1) attemptCards([sup].concat(base.byRank[16].slice(0, 2), [base.byRank[17][0]]));
+        if (j16 >= 1 && j17 >= 2) attemptCards([sup, base.byRank[16][0]].concat(base.byRank[17].slice(0, 2)));
+      }
     } else {
       if (base.cnt[16] >= 1 && base.cnt[17] >= 1) attempt('rocket', 2, 17);
       /* 超级万能牌：万能牌 + 单张王 也能凑王炸 */
@@ -310,13 +326,16 @@ var AI = (function () {
   }
 
   /* ---------- 出牌决策 ---------- */
+  function isAlly(G, a, b) {
+    if (E.sameTeam) return E.sameTeam(G, a, b);
+    if (G.count === 4 && G.fourMode === '2v2') return (a % 2) === (b % 2);
+    return G.count >= 3 && G.landlord >= 0 && a !== G.landlord && b !== G.landlord;
+  }
   function pick(G, seat, lvl) {
     var hand = G.hands[seat];
     var prev = G.last ? G.last.interp : null;
     var lastSeat = G.last ? G.last.seat : -1;
-    var isFarmer = seat !== G.landlord;
-    var teamFarmer = G.count >= 3 && isFarmer;
-    var prevTeammate = !!(prev && teamFarmer && lastSeat !== G.landlord);
+    var prevTeammate = !!(prev && lastSeat >= 0 && isAlly(G, seat, lastSeat));
     var moves = genMoves(G, seat, prev);
     if (!moves.length) return null;
     var i;
@@ -326,8 +345,7 @@ var AI = (function () {
     var oppMin = 99;
     for (var s = 0; s < G.count; s++) {
       if (s === seat) continue;
-      var enemy = teamFarmer ? (s === G.landlord) : true;
-      if (enemy) oppMin = Math.min(oppMin, G.hands[s].length);
+      if (!isAlly(G, seat, s)) oppMin = Math.min(oppMin, G.hands[s].length);
     }
 
     var base = handInfo(G, hand);
