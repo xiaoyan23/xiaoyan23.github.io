@@ -126,11 +126,11 @@ var Engine = (function () {
         add(Number(xy[0]), Number(xy[1]));
       });
     } else if (terrain === 'corridor' && N >= 12) {
-      /* 蛇形走廊：每隔 4 格一道横向长墙，左右交替留一个缺口，逼蛇走之字路线 */
-      var spawnA = Math.max(2, Math.round(N * 0.35)), spawnB = Math.min(N - 3, Math.round(N * 0.65));
+      /* 蛇形走廊：每隔 4 格一道横向长墙，左右交替留一个缺口，逼蛇走之字路线；避开各模式出生行 */
+      var spawnRows = [Math.floor(N / 2), Math.max(2, Math.round(N * 0.35)), Math.min(N - 3, Math.round(N * 0.65))];
       var rowIdx = 0;
       for (var wy = 2; wy <= N - 3; wy += 4) {
-        if (wy === spawnA || wy === spawnB) continue;
+        if (spawnRows.indexOf(wy) >= 0) continue;
         var gapX = (rowIdx % 2 === 0) ? 1 : N - 2;
         for (var wx = 1; wx <= N - 2; wx++) if (wx !== gapX) add(wx, wy);
         rowIdx++;
@@ -213,9 +213,15 @@ var Engine = (function () {
       G.snakes.push(makeSnake('player2', '玩家2', pos.opponent, DIRS.left, G.cfg.opponentColor));
     }
     G.apples = [];
-    /* 障碍不能压住出生点 */
+    /* 出生点以及朝向前方的 3 格必须无障碍，任何地形都不至于开局第一拍就撞死 */
+    var clearCells = pos.player.concat(pos.opponent);
+    var pHead = pos.player[0], oHead = pos.opponent[0];
+    for (var ka = 1; ka <= 3; ka++) {
+      clearCells.push({ x: pHead.x + ka, y: pHead.y });
+      clearCells.push({ x: oHead.x - ka, y: oHead.y });
+    }
     G.obstacles = G.obstacles.filter(function (o) {
-      return !hasXY(pos.player, o.x, o.y) && !hasXY(pos.opponent, o.x, o.y);
+      return !hasXY(clearCells, o.x, o.y);
     });
     rebuildObsSet(G);
   }
@@ -485,10 +491,15 @@ var Engine = (function () {
     for (i = 0; i < moving.length; i++) {
       s = moving[i];
       var dq = s.queue || (s.queue = []);
-      var nd = dq.length ? dq.shift() : null;
-      /* 兼容直接修改 s.queued 的调用方（旧接口/测试） */
-      if (!nd && s.queued && (s.queued.x !== s.dir.x || s.queued.y !== s.dir.y)) nd = s.queued;
-      if (nd && !(nd.x === -s.dir.x && nd.y === -s.dir.y)) s.dir = { x: nd.x, y: nd.y };
+      var expect = dq.length ? dq[dq.length - 1] : s.dir;
+      if (s.queued && (s.queued.x !== expect.x || s.queued.y !== expect.y)) {
+        /* 兼容直接改 s.queued 的调用方（旧接口/测试）：以 queued 为准，清掉旧队列 */
+        dq.length = 0;
+        if (!(s.queued.x === -s.dir.x && s.queued.y === -s.dir.y)) s.dir = { x: s.queued.x, y: s.queued.y };
+      } else {
+        var nd = dq.length ? dq.shift() : null;
+        if (nd && !(nd.x === -s.dir.x && nd.y === -s.dir.y)) s.dir = { x: nd.x, y: nd.y };
+      }
       s.queued = dq.length ? { x: dq[dq.length - 1].x, y: dq[dq.length - 1].y } : { x: s.dir.x, y: s.dir.y };
       var nx = s.body[0].x + s.dir.x, ny = s.body[0].y + s.dir.y;
       if (G.cfg.wrapWall) {
