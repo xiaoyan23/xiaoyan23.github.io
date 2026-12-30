@@ -382,9 +382,9 @@ var UI = (function () {
     return '<div class="dz-actions"><div class="act-hint">' + hint + '<span class="sel-info">' + selInfo + '</span></div>' +
       '<div class="act-btns">' +
         '<button class="btn primary" data-act="play"' + (chk && chk.ok ? '' : ' disabled') + '>出牌</button>' +
-        '<button class="btn" data-act="pass"' + (prev ? '' : ' disabled') + '>不要</button>' +
         '<button class="btn ghost" data-act="hint">提示</button>' +
         (sel.length ? '<button class="btn ghost" data-act="clear-sel">清空</button>' : '') +
+        '<button class="btn" data-act="pass"' + (prev ? '' : ' disabled') + '>不要</button>' +
       '</div></div>';
   }
   function handoffHTML(G) {
@@ -515,7 +515,7 @@ var UI = (function () {
       '<h3>记牌器</h3>' +
       '<p>牌桌下方实时显示<b>按当前看牌视角统计的牌</b>：按点数 3～2、小王、大王逐项列出剩余张数并显示合计。<b>只统计除当前手牌以外的牌</b>（其他玩家手牌 + 未翻开的底牌，已打出的牌不计）；二人局的作废牌不计入；公共听用牌 / 超级万能牌这类额外多出的牌单独列为「听用 / 超级」一项；剩余 0 张的牌会变灰。记牌器可在开始菜单 / 我的设置 → 辅助显示 / 对局体验里关闭。</p>' +
       '<h3>滑动选牌与手牌顺序</h3>' +
-      '<p><b>万能牌 / 听用牌 / 超级万能牌</b>始终排在手牌最左边（其余手牌从大到小）。<b>滑动选牌</b>：手机手指按住手牌横向划过、或电脑鼠标按住拖动，即可连续选中划过的牌；松手时如果划中的牌还不是完整牌型，会自动补成包含它们的最小可出牌型（最多补 2 张，如补成顺子、三带一、三带对等），一步选中；单击仍然是逐张点选。</p>' +
+      '<p><b>万能牌 / 听用牌 / 超级万能牌</b>始终排在手牌最左边（其余手牌从大到小）。<b>滑动选牌</b>：手机手指按住手牌横向划过、或电脑鼠标按住拖动，即可连续选中划过的牌；松手时如果划中的牌还不是完整牌型，会自动补成包含它们的最小可出牌型（最多补 2 张，如补成顺子、三带一、三带对等），一步选中；<b>如果按住的牌已经是选中状态，滑过的牌会被放下（取消选中）</b>；单击仍然是逐张点选。</p>' +
       '<h3>叫地主与结算</h3>' +
       '<p>依次叫地主（叫 / 不叫），有人叫后其余人可抢地主（抢一次倍数 ×2），最后叫或抢的人当地主并拿底牌，先出完手牌者一方获胜。春天（农民一张没出）或反春（地主只出了第一手）再 ×2。</p>' +
       '<h3>规则选项（所有模式通用 · 默认全部开启）</h3>' +
@@ -634,7 +634,16 @@ var UI = (function () {
   /* ---------------- 关于 ---------------- */
   var CHANGELOG = [
     {
-      v: 'V0.5.1', date: '2026-12-30', cur: true, items: [
+      v: 'V0.5.3', date: '2026-12-30', cur: true, items: [
+        '底部操作栏调整：「出牌」固定在最左，「不要」固定在最右，「提示」与选中牌后才出现的「清空」居中排列',
+        '滑动选牌支持反向取消：按住一张已选中的手牌横向划过，划过的牌会被放下（取消选中），不会重新智能补牌；从空选或未选中的牌开始滑仍是连续选中并按需智能补齐牌型',
+        '联机房间新增「分享房间」：生成加入链接（?join=房间码），好友点开链接直接进入已创建的房间；分享弹窗提供系统分享与复制加入链接',
+        '联机房间内支持改名：「我的名字」输入新名字并确认（房主 / 玩家都可改，房间大厅生效，对局中暂不可改），改名后所有玩家同步刷新',
+        '联机对战新增积分制：每位玩家默认 0 分，每局按「底分 × 倍数」增减（3 人局地主输赢为农民的 2 倍，零和）；结算弹窗显示本局得分与累计积分；全员继续比赛沿用并累加积分；房主主动结束比赛或有玩家退出比赛时，所有相关玩家看到积分榜（含主动离开的玩家在自己页面上的积分榜）'
+      ]
+    },
+    {
+      v: 'V0.5.1', date: '2026-12-30', cur: false, items: [
         '新增「联机对战」模式（开始菜单独立入口）：创建房间生成 6 位房间码并复制分享，好友凭房间码 + 昵称加入，支持 2 人 / 3 人完整联机对局',
         '纯静态页 + 公共 MQTT 信令（wss://broker.emqx.io:8084/mqtt，主题 xy23dizhu/<房间码>/…）：房主浏览器运行权威判定，其他玩家只上送「叫地主 / 出牌 / 不要」意图，由房主校验后广播公共事件；传输层独立封装为 Net 模块，以后可整体替换服务器',
         '安全与隐私：消息体 AES-GCM 256 加密（密钥由房间码 / 座位 token 派生），公共服务器上只有密文；手牌只单独下发给本人，不广播；每个座位独立随机 token（本地保存用于刷新 / 断线重连），同一 token 新连接会替换旧连接；伪造 / 非法 / 过期指令一律忽略并回发权威状态；房间已满或已开局时拒绝新玩家',
@@ -694,7 +703,7 @@ var UI = (function () {
       '<p class="muted">一个斗地主网页：可以单机挑战三档 AI（2 人 / 3 人）、同屏轮流作战（2 人 / 3 人，同一块屏幕交接设备看牌），也可以和好友联机对战（2 人 / 3 人，房间码 + 加密信令，房主设备权威判定）。' +
       '支持标准模式与听用模式（万能听用牌），二人局可选简化版或「去 3 和 4」；单机数据只存浏览器，联机手牌端到端加密、只发给本人。</p>' +
       '<div class="row wrap mt" style="gap:16px">' +
-      '<span class="hint">版本 <b class="gold-t">V0.5.1</b></span>' +
+      '<span class="hint">版本 <b class="gold-t">V0.5.3</b></span>' +
       '<span class="hint">作者 ID：<b class="about-id">小严23</b></span>' +
       '<span class="hint">类型：单机 AI / 同屏作战 / 联机对战</span>' +
       '</div></section>' +
@@ -936,7 +945,8 @@ var UI = (function () {
   /* ---------------- 滑动选牌（手机手指滑动 / 电脑鼠标拖动） ----------------
      按住一张手牌横向划过：按划过范围连续选中；松手时如果这个范围还不是合法牌型，
      会智能补成「包含已划中牌的最小可出牌型」（最多自动补 2 张，例如补成顺子 / 三带一 / 三带对），
-     一步选中整手牌。单击仍然是原来的逐张点选。 */
+     一步选中整手牌。如果按下的牌已经是选中状态，滑过的牌会被放下（取消选中），不会重新智能补牌。
+     单击仍然是原来的逐张点选。 */
   var dragState = null;
   var suppressCardClick = false;
   var suppressTimer = null;
@@ -947,11 +957,22 @@ var UI = (function () {
   function applyDragSel() {
     if (!dragState) return;
     var a = Math.min(dragState.anchor, dragState.cur), b = Math.max(dragState.anchor, dragState.cur);
-    dragState.sel = [];
-    for (var i = 0; i < dragState.els.length; i++) {
-      var on = i >= a && i <= b;
-      dragState.els[i].classList.toggle('sel', on);
-      if (on) dragState.sel.push(Number(dragState.els[i].getAttribute('data-cid')));
+    var rangeSet = {}, i;
+    for (i = a; i <= b; i++) rangeSet[Number(dragState.els[i].getAttribute('data-cid'))] = 1;
+    var out = [];
+    if (dragState.mode === 'remove') {
+      for (i = 0; i < dragState.initial.length; i++) if (!rangeSet[dragState.initial[i]]) out.push(dragState.initial[i]);
+    } else {
+      var have = {};
+      for (i = 0; i < dragState.initial.length; i++) { out.push(dragState.initial[i]); have[dragState.initial[i]] = 1; }
+      for (var cid in rangeSet) if (!have[cid]) out.push(Number(cid));
+    }
+    dragState.sel = out;
+    var onSet = {};
+    for (i = 0; i < out.length; i++) onSet[out[i]] = 1;
+    for (i = 0; i < dragState.els.length; i++) {
+      var id = Number(dragState.els[i].getAttribute('data-cid'));
+      dragState.els[i].classList.toggle('sel', !!onSet[id]);
     }
   }
   function smartComplete(G, seat, ids) {
@@ -989,9 +1010,11 @@ var UI = (function () {
     var idx = els.indexOf(el);
     if (idx < 0) return;
     suppressCardClick = false;
+    var cid0 = Number(el.getAttribute('data-cid'));
     dragState = {
       pid: e.pointerId, els: els, anchor: idx, cur: idx,
-      x: e.clientX || 0, y: e.clientY || 0, moved: false, sel: [Number(el.getAttribute('data-cid'))]
+      initial: sel.slice(), mode: sel.indexOf(cid0) >= 0 ? 'remove' : 'add',
+      x: e.clientX || 0, y: e.clientY || 0, moved: false, sel: [cid0]
     };
   }
   function onPointerMove(e) {
@@ -1032,8 +1055,9 @@ var UI = (function () {
     var G = Engine.state();
     if (!G) return;
     if (viewingSeat(G) !== G.turn) { render(); return; }
-    sel = smartComplete(G, G.turn, d.sel);
-    beep(520, 0.04, 'sine', 0.02);
+    if (d.mode === 'remove') sel = d.sel;
+    else sel = smartComplete(G, G.turn, d.sel);
+    beep(d.mode === 'remove' ? 360 : 520, 0.04, 'sine', 0.02);
     render();
   }
   function onPointerUp(e) { endDrag(e, false); }
