@@ -2,7 +2,7 @@
 var UI = (function () {
   'use strict';
 
-  var VERSION = 'V0.1.8.5';
+  var VERSION = 'V0.1.10.5';
   var FONT = 'system-ui, -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif';
   var DEG = Math.PI / 180;
 
@@ -255,6 +255,8 @@ var UI = (function () {
   /* ---------------- 主界面：轮盘 ---------------- */
   function viewWheel() {
     var S = App.S, items = App.items, n = items.length;
+    var removeMode = S.drawMode === 'remove';
+    var active = App.activeItems(), an = active.length;
     var picked = App.pickedCount(), limit = App.effectiveLimit();
     var done = App.isDone();
     var spinning = !!anim;
@@ -264,7 +266,7 @@ var UI = (function () {
     var mainBtn;
     if (spinning) mainBtn = '<button class="btn primary big" disabled>抽取中…</button>';
     else if (done) mainBtn = '<button class="btn good big" data-act="reset">↻ 重新开始</button>';
-    else mainBtn = '<button class="btn primary big" data-act="spin"' + (n < App.ITEM_MIN ? ' disabled' : '') + '>开始抽取</button>';
+    else mainBtn = '<button class="btn primary big" data-act="spin"' + ((removeMode ? an < 1 : n < App.ITEM_MIN) || n < App.ITEM_MIN ? ' disabled' : '') + '>开始抽取</button>';
 
     var resetBtn = (!done && !spinning)
       ? '<button class="btn" data-act="reset"' + (picked || App.rounds.length ? '' : ' disabled') + '>重置轮盘</button>' : '';
@@ -289,8 +291,9 @@ var UI = (function () {
         '</span></div></div>';
     }
 
-    /* 选项列表 */
-    var listHTML = items.length ? items.map(function (it, i) {
+    /* 选项列表：抽中即移除模式下只列还在轮盘上的选项 */
+    var listSrc = removeMode ? active : items;
+    var listHTML = listSrc.length ? listSrc.map(function (it, i) {
       var col = colors[i % colors.length];
       var w = it.w || 1;
       return '<div class="item-row' + (it.picked ? ' picked' : '') + '">' +
@@ -299,7 +302,8 @@ var UI = (function () {
         (it.picked ? '<span class="tag tg-gray">已抽中</span>' : '') +
         '<button class="w-btn' + (w > 1 ? ' up' : '') + '" data-act="cycle-weight" data-id="' + esc(it.id) + '" title="权重 ×' + w + '（点一下切到下一档 1–5）：权重越大扇区越宽、越容易被抽中">×' + w + '</button>' +
         '<button class="del" data-act="del-item" data-id="' + esc(it.id) + '" title="删除此选项">×</button></div>';
-    }).join('') : '<div class="hint" style="padding:10px 2px">还没有选项，在上方输入框添加；至少 ' + App.ITEM_MIN + ' 个才能开始抽取。</div>';
+    }).join('') : '<div class="hint" style="padding:10px 2px">' +
+      (removeMode && n ? '选项已全部抽中移除，点「重置轮盘 / 重新开始」可把它们放回轮盘。' : '还没有选项，在上方输入框添加；至少 ' + App.ITEM_MIN + ' 个才能开始抽取。') + '</div>';
 
     /* 选项分组下拉（场景库） */
     var curP = App.activePreset();
@@ -330,29 +334,32 @@ var UI = (function () {
       '<span class="chip turn">指针 × ' + S.pointers + '</span>' +
       '<span class="chip">已抽 ' + picked + ' / ' + n + '</span>' +
       '<span class="chip">上限：' + limitLabel + '</span>' +
+      (removeMode ? '<span class="chip turn">抽中即移除 · 剩 ' + an + ' 项</span>' : '') +
       (App.hasWeights() ? '<span class="chip turn">含权重设置</span>' : '') +
       (S.pointers > 1 ? '<span class="chip">每轮同时最多抽 ' + S.pointers + ' 项</span>' : '') +
       '</div>' +
       '<div class="wheel-stage" id="wheelStage"><canvas id="wheel" aria-label="轮盘" role="img"></canvas><div id="confetti" class="confetti-layer" aria-hidden="true"></div></div>' +
       '<div class="actionbar"><div class="act-btns">' + mainBtn + resetBtn + '</div>' +
-      '<div class="act-hint">点击轮盘或「开始抽取」转动；抽中的选项会涂灰并记入右侧，继续转直到达到设定数量或全部抽完。</div></div>' +
+      '<div class="act-hint">' + (removeMode
+        ? '点击轮盘或「开始抽取」转动；抽中的选项会从轮盘和列表里移除，剩下的扇区重新均分，可以继续转到抽满或抽完。'
+        : '点击轮盘或「开始抽取」转动；抽中的选项会涂灰并记入右侧，继续转直到达到设定数量或全部抽完。') + '</div></div>' +
       resultHTML +
       '</div>' +
 
       '<aside class="side-col">' +
-      '<section class="panel"><h2>选项 <span class="dim">（' + n + ' 项 · 最多 ' + App.ITEM_MAX + ' 项）</span></h2>' +
+      '<section class="panel"><h2>选项 <span class="dim">（' + (removeMode ? '剩 ' + an + ' 项 / 共 ' + n + ' 项' : n + ' 项') + ' · 最多 ' + App.ITEM_MAX + ' 项）</span></h2>' +
       '<div class="preset-bar">' +
       '<select id="presetSel" data-change="preset" title="切换选项分组（场景库）" aria-label="选项分组">' + presetOpts + '</select>' +
       '<button class="btn mini-btn" data-act="preset-new" title="以当前选项新建一个分组并切换过去">＋分组</button>' +
       '<button class="btn mini-btn" data-act="preset-rename" title="重命名当前分组">改名</button>' +
       '<button class="btn mini-btn" data-act="preset-del" title="删除当前分组">×</button>' +
       '</div>' +
-      '<div class="add-box"><textarea id="itemInput" rows="2" maxlength="20000" spellcheck="false" placeholder="输入选项，回车添加；可粘贴多行（每行一个），点「全部导入」一次加完"></textarea>' +
+      '<div class="add-box"><textarea id="itemInput" rows="2" maxlength="20000" spellcheck="false" placeholder="输入选项，回车添加；也可粘贴多行或「火锅、烧烤，日料 麻辣烫」这样混排的文字，点「全部导入」自动拆开并去重"></textarea>' +
       '<div class="add-btns">' +
       '<button class="btn primary" data-act="add-item">添加</button>' +
-      '<button class="btn accent" data-act="import-items" title="把输入框里每一行文字各作为一个选项，一次全部加进列表">⇩ 全部导入</button>' +
+      '<button class="btn accent" data-act="import-items" title="把输入框里的文字自动按换行 / 逗号 / 顿号 / 分号 / 空格拆开，每段各作为一个选项一次导入，重复的自动跳过">⇩ 全部导入</button>' +
       '</div>' +
-      '<div class="hint add-tip">多行也能直接粘贴：每行一个选项、空行自动跳过、每项最多 ' + App.TEXT_MAX + ' 字。选项右侧的「×1」是权重，点一下切到下一档（1–5），越大扇区越宽、越容易被抽中。</div>' +
+      '<div class="hint add-tip">智能拆分导入：换行、逗号（, ，）、顿号（、）、分号（; ；）、空格（含全角空格）混排都能直接粘贴——自动拆成一个个选项、空项跳过、重复的自动去重（只留一个）、每项最多 ' + App.TEXT_MAX + ' 字。选项右侧的「×1」是权重，点一下切到下一档（1–5），越大扇区越宽、越容易被抽中。</div>' +
       '</div>' +
       '<div class="item-list">' + listHTML + '</div>' +
       '<div class="row wrap item-tools">' +
@@ -388,7 +395,7 @@ var UI = (function () {
     for (var k = 1; k <= WheelEngine.POINTER_MAX; k++) {
       segNums += '<button class="btn' + (S.pointers === k ? ' on' : '') + '" data-seg="pointers" data-val="' + k + '">' + k + '</button>';
     }
-    var limitOpts = '<option value="0"' + (S.drawLimit === 0 ? ' selected' : '') + '>抽完为止（一直抽到全部选项都变灰）</option>';
+    var limitOpts = '<option value="0"' + (S.drawLimit === 0 ? ' selected' : '') + '>抽完为止（一直抽到所有选项都抽过）</option>';
     for (var i = 1; i <= n; i++) {
       limitOpts += '<option value="' + i + '"' + (S.drawLimit === i ? ' selected' : '') + '>' + i + ' 项</option>';
     }
@@ -417,13 +424,15 @@ var UI = (function () {
       '<section class="panel"><h2>抽取规则</h2>' +
       '<div class="form-grid">' +
       field('抽取数量', '<select data-change="drawLimit">' + limitOpts + '</select>',
-        '累计抽满设定数量后本轮结束；「抽完为止」则一直能抽到所有选项都变灰') +
+        '累计抽满设定数量后本轮结束；「抽完为止」则一直能抽到所有选项都抽过') +
       field('旋转时长', '<div class="seg">' + seg('spinSpeed', [['fast', '快'], ['normal', '标准'], ['slow', '慢']], S.spinSpeed) + '</div>',
         '轮盘从开始转到停下的时长：约 2.6 / 3.9 / 5.4 秒') +
       '</div>' +
+      '<div class="mt">' + field('抽中处理', '<div class="seg">' + seg('drawMode', [['gray', '涂灰保留'], ['remove', '抽中即移除']], S.drawMode) + '</div>',
+        '涂灰保留：抽中的扇区涂灰留在轮盘上；抽中即移除：抽中的选项直接从轮盘和选项列表里拿掉，剩下的扇区重新均分，撤销上一轮会把它放回轮盘') + '</div>' +
       switchRow('sound', '音效', '指针拨动扇区的哒哒声与抽中提示音', S.sound) +
       switchRow('vibrate', '抽中振动', '抽中时手机轻微振动；安卓 App / 支持振动的手机浏览器生效，电脑浏览器自动忽略', S.vibrate) +
-      '<div class="hint">连续抽取：抽中的选项会涂灰，可以接着再按轮盘，直到抽满设定数量或全部抽完；每轮同时抽中的数量由指针数决定。抽中时轮盘上会撒彩带庆祝。</div>' +
+      '<div class="hint">连续抽取：抽中的选项会涂灰（或按「抽中处理」从轮盘移除），可以接着再按轮盘，直到抽满设定数量或全部抽完；每轮同时抽中的数量由指针数决定。抽中时轮盘上会撒彩带庆祝。</div>' +
       '</section>' +
 
       '<section class="panel"><h2>数据 <span class="dim">（仅存在本机浏览器）</span></h2>' +
@@ -446,6 +455,14 @@ var UI = (function () {
   var CHANGELOG = [
     {
       v: VERSION, date: '2026-12-30', cur: true, items: [
+        '智能拆分导入：「⇩ 全部导入」不再只认换行——粘贴的一大段文字里混着换行、逗号（, ，）、顿号（、）、分号（; ；）、空格（含全角空格）都能自动拆开，每段各作为一个选项；单行里带这些分隔符时点「添加」或直接回车也会按同样规则拆分导入',
+        '导入自动去重：与现有选项重名、或同一批里重复出现的，只保留第一个并跳过其余；提示里会写明「自动去重跳过 N 个重复」。空项照旧跳过、每项最多 24 字、最多 40 项上限不变；「批量编辑」仍按每行一个选项不拆分',
+        '新增「抽中即移除」模式（设置 → 抽取规则 → 抽中处理）：默认仍是「涂灰保留」；切到「抽中即移除」后，抽中的选项直接从轮盘和右侧列表里拿掉，剩下的扇区按原有权重重新均分，可以继续按轮盘直到抽满设定数量或全部抽完',
+        '抽中即移除模式下：状态条显示「抽中即移除 · 剩 X 项」，选项标题显示「剩 X 项 / 共 Y 项」，抽取记录与「复制结果」仍完整保留被抽走的选项；点「撤销上一轮」或「重置轮盘」会把选项放回轮盘，切回「涂灰保留」则已抽中的选项重新以涂灰显示'
+      ]
+    },
+    {
+      v: 'V0.1.8.5', date: '2026-12-30', items: [
         '左上角转盘图标（Logo）改为可点击：主界面、设置页、关于页点一下都回到本工具默认首页（轮盘主界面 #/），并自动滚回页面顶部；不会跳到项目合集目录。设置页 / 关于页仍保留「← 轮盘」按钮',
         '柔光玻璃扩展到全站主要界面：选项 / 抽取记录 / 轮盘外观面板、轮盘舞台、操作栏、状态条标签、统计块、界面配色卡与轮盘配色卡、输入框 / 下拉框 / 文本框都换成半透明玻璃底 + 背景模糊 + 顶部柔光高光 + 内高光描边',
         '页面背景新增随界面配色变化的低透明度环境柔光（左上 / 右上 / 底部三处柔光晕），让玻璃有可透的背景；所有玻璃底色保持 60% 左右的不透明度，正文与次要文字对比度不受影响',
@@ -496,10 +513,10 @@ var UI = (function () {
     return topbar('关于', '轮盘 · 更新日志', '', true) +
       '<div class="wrap narrow">' +
       '<section class="panel"><h2>关于</h2>' +
-      '<p class="muted">一个纯本地运行的轮盘小工具：写下你的选项（也可以一次粘贴多行文字、点「全部导入」让每行自动变成一个选项），转动轮盘，交给随机来决定。' +
+      '<p class="muted">一个纯本地运行的轮盘小工具：写下你的选项（也可以一次粘贴一大段文字、点「全部导入」自动按换行 / 逗号 / 顿号 / 分号 / 空格拆开去重，每段自动变成一个选项），转动轮盘，交给随机来决定。' +
       '指针数、轮盘大小、轮盘配色、界面配色、标签字号、旋转时长和抽取数量都可以自己调；默认 1 个指针，也可以加到最多 6 个指针同时抽取；' +
       '每个选项还能单独设权重（1–5，权重越大扇区越宽、越容易被抽中），选项可以存成多套分组随时切换；' +
-      '抽中的选项涂灰后还能继续抽，直到达到设定数量或全部抽完；抽中时会撒彩带庆祝、手机端轻振一下，抽取结果可以一键复制成文字。' +
+      '抽中后可以「涂灰保留」也可以「抽中即移除」，都能继续抽直到达到设定数量或全部抽完；抽中时会撒彩带庆祝、手机端轻振一下，抽取结果可以一键复制成文字。' +
       '纯本地运行、不联网、数据只存浏览器——不上传任何数据。</p>' +
       '<div class="row wrap mt" style="gap:16px">' +
       '<span class="hint">版本 <b class="gold-t">' + VERSION + '</b></span>' +
@@ -509,16 +526,17 @@ var UI = (function () {
 
       '<section class="panel"><h2>玩法说明</h2>' +
       '<ul class="rule-list">' +
-      '<li><b>一键全部导入：</b>在「选项」输入框里一次粘贴多行文字（每行一个名字），点「⇩ 全部导入」就把每一行各作为一个选项一次加完；空行自动跳过，每项最多 24 字，追加在现有选项后面，最多 40 项。多行文字直接按回车或点「添加」也会按同样规则导入；Shift+Enter 手动换行。</li>' +
+      '<li><b>一键全部导入（智能拆分）：</b>在「选项」输入框里粘贴文字后点「⇩ 全部导入」，会自动按换行、逗号（, ，）、顿号（、）、分号（; ；）、空格（含全角空格）拆开，每段各作为一个选项一次加完；单行里带这些分隔符时点「添加」或直接回车也会按同样规则拆分导入。空项自动跳过、重复的自动去重（与现有选项重名或同一批里重复的只留第一个），每项最多 24 字，追加在现有选项后面，最多 40 项；Shift+Enter 可手动换行。「批量编辑」仍按每行一个选项、不拆分。</li>' +
       '<li><b>选项权重：</b>选项列表里每个选项右侧有「×1」，点一下依次切到 ×2、×3、×4、×5、再回到 ×1。权重越大，这个选项在轮盘上的扇区就越宽，抽中它的机会也按权重放大（例如其余 7 项都是 ×1，某一项设成 ×5，它被抽中的机会约是普通选项的 5 倍）。权重只影响抽中概率，不影响指针数与涂灰规则。</li>' +
       '<li><b>选项分组（场景库）：</b>「选项」面板最上方的下拉框可以切换不同分组（比如「今天吃什么」「周末去哪」）；点「＋分组」把当前选项复制成一个新分组并切过去，之后各自增删改、各自保留抽取记录；「改名」重命名当前分组，「×」删除当前分组（至少保留 1 组，最多 12 组）。</li>' +
       '<li><b>指针：</b>默认 1 个（正上方），可选 1–6 个并均匀分布在圆周上；2 个指针时居于正上与正下，同一时刻各指一个选项，轮盘转一圈同时选中两项。</li>' +
       '<li><b>涂灰与连续抽取：</b>抽中的扇区会涂灰并描上金边，右侧「抽取记录」写明第几轮抽中了谁，选项列表标「已抽中」；接着再按轮盘就能继续抽，直到达到「抽取数量」上限或全部选项抽完。</li>' +
+      '<li><b>抽中即移除：</b>在「设置 → 抽取规则 → 抽中处理」里可以选「涂灰保留」（默认）或「抽中即移除」。选后者时，抽中的选项直接从轮盘和右侧选项列表里拿掉，剩下的扇区按原有权重重新均分；状态条显示「抽中即移除 · 剩 X 项」，可以继续按轮盘直到抽满设定数量或全部抽完。抽取记录与「复制结果」仍完整保留被抽走的选项；点「撤销上一轮」或「重置轮盘」会把它们放回轮盘。</li>' +
       '<li><b>抽中庆祝：</b>抽中时轮盘上会撒彩带（约 2 秒后自动消失），手机 / 安卓 App 会轻振一下；电脑浏览器没有振动。可在「设置 → 抽取规则」里关闭音效或「抽中振动」，系统开启「减少动态效果」时不放彩带。</li>' +
       '<li><b>复制结果：</b>有抽取记录后，「抽取记录」面板底部出现「⧉ 复制结果」，点一下把当前分组的选项、每一轮抽中和汇总复制成文字；剪贴板不可用时会弹出文本框供手动复制。</li>' +
       '<li><b>名额不足时：</b>例如上限 3 项、2 个指针已抽 2 项，下一轮只会记 1 项，另一个指针不会多吞名额。</li>' +
       '<li><b>操作：</b>点轮盘任意位置或中央「开始」按钮都能转；「撤销上一轮」可回退最近一轮，「重置轮盘 / 重新开始」清空所有涂灰与记录；左上角的小转盘图标在任何页面点一下都回到本工具首页（轮盘主界面）。</li>' +
-      '<li><b>自定义：</b>主界面右侧可即时调指针数、轮盘大小、轮盘配色、选项权重与分组；「设置」里还有界面配色、标签字号、旋转时长、抽取数量、音效与抽中振动，全部自动记在本机。</li>' +
+      '<li><b>自定义：</b>主界面右侧可即时调指针数、轮盘大小、轮盘配色、选项权重与分组；「设置」里还有界面配色、标签字号、旋转时长、抽取数量、抽中处理（涂灰保留 / 抽中即移除）、音效与抽中振动，全部自动记在本机。</li>' +
       '</ul></section>' +
 
       '<section class="panel"><h2>联系我</h2>' +
@@ -583,7 +601,7 @@ var UI = (function () {
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, side, side);
 
-    var items = App.items, n = items.length;
+    var items = App.activeItems(), n = items.length;
     var P = App.S.pointers;
     var gold = cssv('--gold', '#e0a458'), goldHi = cssv('--gold-hi', '#efb978');
     var panel = cssv('--panel', '#151a21'), panel2 = cssv('--panel-2', '#1b212b');
@@ -604,7 +622,7 @@ var UI = (function () {
       drawRim(ctx, cx, cy, R);
       ctx.fillStyle = dim; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
       ctx.font = '600 ' + Math.max(12, R * 0.085).toFixed(1) + 'px ' + FONT;
-      ctx.fillText('请先在右侧添加选项', cx, cy);
+      ctx.fillText(App.items.length ? '已全部抽完' : '请先在右侧添加选项', cx, cy);
       drawPointers(ctx, cx, cy, R, P, gold, goldHi);
       return;
     }
@@ -788,9 +806,10 @@ var UI = (function () {
 
   function startSpin() {
     if (anim) return;
-    var items = App.items, n = items.length;
-    if (n < App.ITEM_MIN) { toast('至少需要 ' + App.ITEM_MIN + ' 个选项'); return; }
+    if (App.items.length < App.ITEM_MIN) { toast('至少需要 ' + App.ITEM_MIN + ' 个选项'); return; }
     if (App.isDone()) { toast('已抽满设定数量，点「重新开始」'); return; }
+    var items = App.activeItems(), n = items.length;
+    if (!n) { toast('没有可抽的选项了'); return; }
     var picked = items.map(function (it) { return !!it.picked; });
     var weights = items.map(function (it) { return it.w || 1; });
     var quota = App.effectiveLimit() - App.pickedCount();
@@ -830,7 +849,7 @@ var UI = (function () {
 
   function tickSound() {
     if (!App.S.sound || !anim) return;
-    var items = App.items, n = items.length;
+    var items = App.activeItems(), n = items.length;
     if (!n) return;
     var sec = WheelEngine.sectorAt(rot, items.map(function (it) { return it.w || 1; }), 0);
     if (anim.lastSector >= 0 && sec !== anim.lastSector) {
@@ -847,7 +866,7 @@ var UI = (function () {
     var hits = anim ? anim.hits.slice() : [];
     anim = null;
     rot = WheelEngine.norm360(rot);
-    var items = App.items;
+    var items = App.activeItems();
     var ids = [];
     hits.forEach(function (i) { if (items[i] && !items[i].picked) ids.push(items[i].id); });
     var got = App.recordRound(ids);
@@ -891,8 +910,8 @@ var UI = (function () {
     var inp = $('itemInput');
     if (!inp) return;
     var raw = inp.value;
-    /* 输入框里是多行文字时：自动按「每行一个选项」全部导入（与「全部导入」按钮一致） */
-    if (/\r?\n/.test(raw.trim())) { doImport(true); return; }
+    /* 输入了多条（换行，或单行里带逗号 / 顿号 / 分号 / 空格等分隔符）：自动按智能拆分全部导入 */
+    if (App.smartSplit(raw).length > 1 || /\r?\n/.test(raw.trim())) { doImport(true); return; }
     var r = App.addItem(raw);
     if (r === 'empty') { toast('请输入选项内容'); return; }
     if (r === 'full') { toast('最多 ' + App.ITEM_MAX + ' 个选项'); return; }
@@ -900,26 +919,30 @@ var UI = (function () {
     render();
   }
 
-  /* 一键全部导入：输入框每一行 → 一个选项，追加到现有选项后面 */
+  /* 智能拆分全部导入：按换行 / 逗号 / 顿号 / 分号 / 空格拆开，去掉重复与空项，追加到现有选项后面 */
   function doImport(fromAddBtn) {
     if (anim) { toast('轮盘正在转动，请稍候'); return; }
     var inp = $('itemInput');
     if (!inp) return;
     var raw = inp.value;
     if (!raw.trim()) { toast('请先输入或粘贴选项内容'); return; }
-    var lines = raw.split(/\r?\n/);
-    var r = App.addItems(lines);
-    if (r.added === 0 && r.overflow === 0) { toast('没有可导入的有效选项'); return; }
+    var r = App.addItems(raw);
+    if (r.added === 0 && r.overflow === 0) {
+      if (r.dup > 0) toast('没有新增：' + r.dup + ' 个都与现有选项重复，已自动去重');
+      else toast('没有可导入的有效选项');
+      return;
+    }
     if (r.added === 0 && r.overflow > 0) {
       toast('已达上限 ' + App.ITEM_MAX + ' 项，' + r.overflow + ' 个选项没有导入');
       return;
     }
     focusAdd = true;
     render();
+    var dupNote = r.dup > 0 ? '；自动去重跳过 ' + r.dup + ' 个重复' : '';
     if (r.overflow > 0) {
-      toast('已导入 ' + r.added + ' 个选项；已达上限 ' + App.ITEM_MAX + ' 项，另有 ' + r.overflow + ' 个未导入');
+      toast('已导入 ' + r.added + ' 个选项' + dupNote + '；已达上限 ' + App.ITEM_MAX + ' 项，另有 ' + r.overflow + ' 个未导入');
     } else {
-      toast('已全部导入 ' + r.added + ' 个选项');
+      toast('已全部导入 ' + r.added + ' 个选项' + dupNote);
     }
   }
 
@@ -1088,10 +1111,13 @@ var UI = (function () {
     else if (key === 'pointers') S.pointers = WheelEngine.clampInt(val, WheelEngine.POINTER_MIN, WheelEngine.POINTER_MAX);
     else if (key === 'wheelSize') S.wheelSize = Math.max(55, Math.min(100, Math.round(Number(val) || 100)));
     else if (key === 'drawLimit') S.drawLimit = Math.max(0, Math.min(App.items.length, Math.round(Number(val) || 0)));
+    else if (key === 'drawMode') S.drawMode = val === 'remove' ? 'remove' : 'gray';
     else return;
     App.saveSet();
     if (key === 'theme') applyTheme();
+    if (key === 'drawMode') { justPicked = []; rebuildJustMap(); }
     render();
+    if (key === 'drawMode') toast(S.drawMode === 'remove' ? '抽中即移除：抽中的选项会从轮盘拿掉' : '涂灰保留：抽中的选项涂灰留在轮盘上');
   }
 
   function toggleSetting(key) {
