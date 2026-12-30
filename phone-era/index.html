@@ -17,6 +17,15 @@
 <!-- 开局设置 -->
 <div id="startScreen" class="start-screen">
   <div class="start-bg"></div>
+  <!-- 首页顶部栏：右上角「关于」入口（V3.10.4） -->
+  <header id="startBar" class="topbar start-bar">
+    <div class="brand-mark">
+      <div class="brand-logo">时</div>
+      <div><div class="brand-name">手机时代</div><div class="brand-sub">Asia Phone Era · 2010—2027</div></div>
+    </div>
+    <div class="spacer"></div>
+    <button class="btn" data-action="open-about">ⓘ 关于</button>
+  </header>
   <div class="start-inner">
     <div class="start-head">
       <div class="start-kicker">2010 — 2027 · 亚洲手机风云</div>
@@ -107,6 +116,19 @@
     <main id="view" class="view"></main>
   </div>
   <footer id="ticker" class="ticker"></footer>
+</div>
+
+<!-- 首页「关于」浮层（V3.10.4，内容与游戏内「关于」一致） -->
+<div id="aboutScreen" class="about-screen" hidden>
+  <header class="topbar">
+    <div class="brand-mark">
+      <div class="brand-logo">时</div>
+      <div><div class="brand-name">手机时代</div><div class="brand-sub">关于 · 2010—2027</div></div>
+    </div>
+    <div class="spacer"></div>
+    <button class="btn" data-action="about-back">← 返回首页</button>
+  </header>
+  <main id="aboutView" class="view about-view"></main>
 </div>
 
 <div id="modalRoot"></div>
