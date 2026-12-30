@@ -9,6 +9,7 @@ var Store = (function () {
   var db = null;
   var onChange = null; // UI 订阅：远端变更时回调
   var bc = null;
+  var viewer = false;  // 只读共享模式：不读写 localStorage
 
   function blank() {
     return { v: 1, rev: 0, tournaments: {}, order: [] };
@@ -32,11 +33,21 @@ var Store = (function () {
   }
 
   function save() {
-    if (!db) return;
+    if (!db || viewer) return; // 只读共享：绝不写盘、不广播
     db.rev = (db.rev || 0) + 1;
     try { window.localStorage.setItem(KEY, JSON.stringify(db)); } catch (e) { /* 隐私模式等 */ }
     try { if (bc) bc.postMessage({ rev: db.rev }); } catch (e) { /* ignore */ }
   }
+
+  /* 只读共享：注入单赛事快照（纯内存，不落到本机赛事库） */
+  function setViewerSnapshot(snap) {
+    viewer = true;
+    if (valid(snap)) {
+      db = snap;
+      db.order = Object.keys(db.tournaments); // 只展示共享的那一场
+    } else db = blank();
+  }
+  function isViewer() { return viewer; }
 
   /* 远端（其他窗口）变更 → 采纳并通知 UI */
   function adopt() {
@@ -276,6 +287,7 @@ var Store = (function () {
     load: load, save: save, initSync: initSync,
     list: list, get: get, create: create, touch: touch, remove: remove,
     exportAll: exportAll, exportOne: exportOne, importText: importText, previewImport: previewImport,
+    setViewerSnapshot: setViewerSnapshot, isViewer: isViewer, raw: function () { return db; },
     clearAll: clearAll, makeSample: makeSample,
     get db() { return db; }
   };
