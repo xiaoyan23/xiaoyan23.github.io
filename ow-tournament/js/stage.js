@@ -49,7 +49,7 @@ var Stage = (function () {
       kingOrder: ['wins', 'streak', 'beatAll', 'distinct', 'defend', 'lead', 'mapPts'],
       kingWin: 5, kingStreak: 3, kingBeatAll: 0, kingDistinct: 0,
       kingDefend: 0, kingLead: 0, kingMapPts: 0, kingLossLimit: 0,
-      kingExact: 0, kingExactTo: 0
+      kingExact: 0, kingExactTo: 0, kingLB: 0, kingLBMode: 'fifo'
     };
     /* 交叉淘汰赛（两阶段合一）：cross = 阶段结构设置；其余键沿用既有赛制的顶层键，
        旧赛事零变化、导出 JSON 自然携带（阶段一 rr/swiss/swissko 参数 + 阶段二淘汰参数） */
@@ -2019,7 +2019,8 @@ var Stage = (function () {
      循环/瑞士允许平局（约 20% 同分，1:1 类）；三败系列赛小场按 1:0/0:1 */
   function simRandScore(st, m) {
     var tgt = m.series ? 1 : simTargetWins(st);
-    var elim = st.type === 'single' || st.type === 'double' || st.type === 'triple' || st.type === 'quad';
+    var elim = st.type === 'single' || st.type === 'double' || st.type === 'triple' || st.type === 'quad' ||
+      (st.type === 'king' && FT.kingLBOn(st.config));
     if (!elim && tgt > 1 && Math.random() < 0.2) {
       var d = 1 + Math.floor(Math.random() * (tgt - 1));
       return [d, d];
