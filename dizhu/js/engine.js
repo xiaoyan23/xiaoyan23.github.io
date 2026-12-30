@@ -44,6 +44,32 @@ var Engine = (function () {
 
   function addLog(g, txt) { g.log.push(txt); if (g.log.length > 200) g.log.shift(); }
 
+  /* ---------------- 对局复盘记录（逐手快照，供结算后回放） ---------------- */
+  function replaySnap(g) {
+    return clone({
+      v: g.v, ts: g.ts, mode: g.mode, endgame: g.endgame || null, count: g.count, names: g.names,
+      aiLevel: g.aiLevel, rule: g.rule, tingType: g.tingType, twoRule: g.twoRule, ting: g.ting, opts: g.opts,
+      hands: g.hands, bottom: g.bottom, bottomCount: g.bottomCount,
+      phase: g.phase, bid: g.bid, landlord: g.landlord, turn: g.turn, last: g.last, passes: g.passes,
+      shown: g.shown, mult: g.mult, base: g.base, landPlays: g.landPlays, farmPlays: g.farmPlays,
+      log: g.log.slice(), winner: g.winner, winSide: g.winSide,
+      spring: !!g.spring, antiSpring: !!g.antiSpring, delta: g.delta
+    });
+  }
+  function resetReplay(g) {
+    if (!g) return null;
+    g.replay = { v: 1, ts: g.ts, initial: replaySnap(g), steps: [] };
+    return g.replay;
+  }
+  function pushReplay(g, step) {
+    if (!g) return;
+    if (!g.replay || !g.replay.initial) resetReplay(g);
+    if (!step) return;
+    try { step.snap = replaySnap(g); } catch (e) { return; }
+    g.replay.steps.push(step);
+    if (g.replay.steps.length > 200) g.replay.steps.shift();
+  }
+
   /* ---------------- 听用（万能）牌判定 ---------------- */
   function isWild(g, c) {
     if (!g || g.rule !== 'ting' || !g.ting || !c) return false;
@@ -364,6 +390,7 @@ var Engine = (function () {
     };
     addLog(G, '开始发牌：' + count + ' 人局 · ' + rulesLabel(G));
     if (rule === 'ting') addLog(G, '听用牌：' + tingDesc(G));
+    resetReplay(G);
     return G;
   }
 
@@ -454,6 +481,7 @@ var Engine = (function () {
       return { ok: false, err: '当前不能这样叫' };
     }
     var b = g.bid, nm = g.names[seat];
+    var multBefore = g.mult;
     if (b.phase === 'call') {
       if (act === 'call') {
         b.phase = 'rob'; b.caller = seat; b.lastBidder = seat; b.turn = nextSeat(g, seat); b.passes = 0;
@@ -475,6 +503,10 @@ var Engine = (function () {
       if (b.turn === b.lastBidder) finishBid(g);
     }
     if (g.hs && g.phase === 'bid') g.hs = { stage: 'handoff', seat: g.bid.turn };
+    pushReplay(g, {
+      kind: 'bid', seat: seat, act: act, multBefore: multBefore, multAfter: g.mult,
+      text: nm + (act === 'call' ? ' 叫地主' : (act === 'rob' ? ' 抢地主（倍数 ×2）' : (b.phase === 'call' ? ' 不叫' : ' 不抢')))
+    });
     return { ok: true };
   }
 
@@ -513,7 +545,7 @@ var Engine = (function () {
     var set = {}, i;
     for (i = 0; i < chk.cards.length; i++) set[chk.cards[i].id] = 1;
     g.hands[seat] = g.hands[seat].filter(function (c) { return !set[c.id]; });
-    var it = chk.interp;
+    var it = chk.interp, multBefore = g.mult;
     g.last = { seat: seat, cards: chk.cards, interp: it };
     g.passes = 0;
     g.shown = [null, null, null];
@@ -526,9 +558,22 @@ var Engine = (function () {
       addLog(g, nm + ' 出 ' + playDesc(it));
     }
     if (seat === g.landlord) g.landPlays++; else g.farmPlays++;
-    if (!g.hands[seat].length) { settle(g, seat); return { ok: true, interp: it }; }
+    if (!g.hands[seat].length) {
+      settle(g, seat);
+      pushReplay(g, {
+        kind: 'play', seat: seat, ids: chk.cards.map(function (c) { return c.id; }),
+        desc: playDesc(it), multBefore: multBefore, multAfter: g.mult,
+        text: g.names[seat] + ' 出 ' + playDesc(it) + (it.tier > 0 ? '（炸弹翻倍 ×2）' : '')
+      });
+      return { ok: true, interp: it };
+    }
     g.turn = nextSeat(g, seat);
     if (g.hs) g.hs = { stage: 'handoff', seat: g.turn };
+    pushReplay(g, {
+      kind: 'play', seat: seat, ids: chk.cards.map(function (c) { return c.id; }),
+      desc: playDesc(it), multBefore: multBefore, multAfter: g.mult,
+      text: g.names[seat] + ' 出 ' + playDesc(it) + (it.tier > 0 ? '（炸弹翻倍 ×2）' : '')
+    });
     return { ok: true, interp: it };
   }
 
@@ -536,12 +581,17 @@ var Engine = (function () {
     if (!g || g.phase !== 'play') return { ok: false, err: '当前不能不出' };
     if (seat !== g.turn) return { ok: false, err: '还没轮到你' };
     if (!g.last) return { ok: false, err: '你是本轮首出，必须出牌' };
+    var multBefore = g.mult;
     g.passes++;
     g.shown[seat] = { kind: 'pass' };
     addLog(g, g.names[seat] + ' 不要');
     g.turn = nextSeat(g, seat);
     if (g.passes >= g.count - 1) { g.last = null; g.passes = 0; }   /* 其余人都不要：出牌者重新领出 */
     if (g.hs) g.hs = { stage: 'handoff', seat: g.turn };
+    pushReplay(g, {
+      kind: 'pass', seat: seat, multBefore: multBefore, multAfter: g.mult,
+      text: g.names[seat] + ' 不要'
+    });
     return { ok: true };
   }
 
@@ -570,6 +620,7 @@ var Engine = (function () {
     G = snap;
     if (G.hs && G.phase !== 'over') G.hs = { stage: 'handoff', seat: G.phase === 'bid' ? G.bid.turn : G.turn };
     if (G.mode === 'hotseat' && !G.hs && G.phase !== 'over') G.hs = { stage: 'handoff', seat: G.phase === 'bid' ? G.bid.turn : G.turn };
+    if (!G.replay || !G.replay.initial) { try { resetReplay(G); } catch (e) {} }
     return true;
   }
   function clear() { G = null; }
@@ -578,6 +629,7 @@ var Engine = (function () {
     SUIT: SUIT, TYPE_NAME: TYPE_NAME, TING_NAME: TING_NAME,
     rankName: rankName, cardLabel: cardLabel, playDesc: playDesc, rulesLabel: rulesLabel, tingDesc: tingDesc,
     newGame: newGame, state: state, snapshot: snapshot, restore: restore, clear: clear,
+    resetReplay: resetReplay,
     nextSeat: nextSeat, legalBids: legalBids, bid: bid, hotseatReady: hotseatReady,
     analyze: analyze, beats: beats, canPlay: canPlay, play: play, pass: pass,
     isWild: isWild, detectExact: detectExact, counter: counter, callForce: callForce
