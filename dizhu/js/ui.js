@@ -33,6 +33,15 @@ var UI = (function () {
     public: '听用牌 · 公共听用牌',
     super: '听用牌 · 超级万能牌'
   };
+  var TING_HINT4 = {
+    rank: '两副牌听用：随机翻一个点数，该点数的 8 张牌都是万能牌（可代替除大小王外任意牌，单出时只按自身牌面算）。',
+    single: '两副牌听用：随机翻 1 张牌作为听用牌，再放回牌堆正常发牌；拿到它的玩家可把它当万能牌用。',
+    public: '两副牌听用：在 108 张之外额外多 1 张听用牌混在牌堆里（底牌变 9 张，地主 34 张），拿到它可当万能牌用。',
+    super: '两副牌听用：在 108 张之外额外多 1 张超级万能牌（底牌变 9 张，地主 34 张）；既可当万能牌，也固定当作大王，和真王组成双王 / 三王 / 天王炸。'
+  };
+  function tingHint(type, count) {
+    return (count === 4 ? TING_HINT4 : TING_HINT)[type] || '';
+  }
 
   /* ---------------- 工具 ---------------- */
   function esc(s) {
@@ -212,6 +221,11 @@ var UI = (function () {
     return false;
   }
   function roleTag(G, seat) {
+    if (G.count === 4 && G.fourMode === '2v2') {
+      var v = viewingSeat(G);
+      if (v < 0) v = 0;
+      return (seat % 2) === (v % 2) ? '<span class="role ally">队友</span>' : '<span class="role foe">对手</span>';
+    }
     if (G.landlord < 0) return '';
     return seat === G.landlord ? '<span class="role ll">地主</span>' : '<span class="role fm">农民</span>';
   }
@@ -244,9 +258,10 @@ var UI = (function () {
     }
     var tingHtml;
     if (G.rule === 'ting') {
-      var sub = G.tingType === 'rank' ? (' 点数 ' + Engine.rankName(G.ting.rank) + '（4 张万能牌）')
+      var wildN = G.count === 4 ? 8 : 4;
+      var sub = G.tingType === 'rank' ? (' 点数 ' + Engine.rankName(G.ting.rank) + '（' + wildN + ' 张万能牌）')
         : (G.tingType === 'single' ? (' ' + Engine.cardLabel(G.ting.card) + '（1 张万能牌）')
-          : (G.tingType === 'super' ? (' 额外 1 张 · 牌面 ' + Engine.cardLabel(G.ting.card) + '（可当万能牌 / 可与大小王组成王炸）')
+          : (G.tingType === 'super' ? (' 额外 1 张 · 牌面 ' + Engine.cardLabel(G.ting.card) + (G.count === 4 ? '（可当万能牌 / 固定当大王组成王炸）' : '（可当万能牌 / 可与大小王组成王炸）'))
             : (' 额外 1 张 · 牌面 ' + Engine.cardLabel(G.ting.card))));
       tingHtml = '<div class="ting-banner"><span class="tb-t">' + TING_SHORT[G.tingType] + '</span>' +
         cardHTML(G.ting.card, { sm: true, wild: true, noCid: true }) +
@@ -255,7 +270,7 @@ var UI = (function () {
       tingHtml = '<div class="ting-banner std"><span class="tb-t">标准模式</span><span class="tb-d">无听用牌</span></div>';
     }
     var meta = '<span class="chip">底分 ' + G.base + '</span><span class="chip">倍数 ×' + G.mult + '</span>' +
-      '<span class="chip">' + G.count + ' 人 · ' + (G.mode === 'hotseat' ? '同屏' : '人机') + (G.opts && G.opts.fourPlayer ? ' · 1 打 3' : '') + '</span>';
+      '<span class="chip">' + G.count + ' 人 · ' + (G.mode === 'hotseat' ? '同屏' : '人机') + (G.opts && G.opts.fourPlayer ? (G.fourMode === '2v2' ? ' · 2 打 2' : ' · 1 打 3') : '') + '</span>';
     var op = G.opts || {};
     if (op.fourPlayer) {
       if (op.triple1) meta += '<span class="chip">三带一已开</span>';
@@ -265,7 +280,7 @@ var UI = (function () {
       if (op.plane2 === false) meta += '<span class="chip off">未启用飞机带对</span>';
       if (op.joker2) meta += '<span class="chip">双王炸已开</span>';
       if (op.joker3) meta += '<span class="chip">三王炸已开</span>';
-      if (op.forceCall === false) meta += '<span class="chip off">必叫地主已关</span>';
+      if (!(G.fourMode === '2v2') && op.forceCall === false) meta += '<span class="chip off">必叫地主已关</span>';
     } else {
       if (op.triple2 === false) meta += '<span class="chip off">未启用三带对</span>';
       if (op.four2 === false) meta += '<span class="chip off">未启用四带二</span>';
@@ -275,6 +290,7 @@ var UI = (function () {
   }
   function bottomHTML(G) {
     if (G.endgame) return '<div class="bottom-row eg-bottom"><span class="br-label">残局</span><span class="dim">无底牌 · 先出完手牌者胜</span></div>';
+    if (G.count === 4 && G.fourMode === '2v2') return '<div class="bottom-row"><span class="br-label">2 打 2</span><span class="dim">无底牌 · 对家一队（0&2 vs 1&3）</span></div>';
     var hidden = G.landlord < 0;
     var h = '<div class="bottom-row"><span class="br-label">底牌</span><div class="br-cards">';
     for (var i = 0; i < G.bottom.length; i++) {
@@ -286,6 +302,7 @@ var UI = (function () {
   function statusText(G) {
     if (G.phase === 'over') {
       if (G.endgame) return (G.winner === 0 ? '🎉 你赢了！' : '电脑先出完手牌') + ' · 出手 ' + (G.endgame.plays || 0) + ' 手';
+      if (G.count === 4 && G.fourMode === '2v2') return '🏆 ' + esc(Engine.teamNames(G, G.winTeam)) + ' 队胜！' + (G.spring ? ' · 春天' : '') + ' · 倍数 ×' + G.mult;
       return (G.winSide === 'landlord' ? '地主胜！' : '农民胜！') + (G.spring ? ' · 春天' : '') + (G.antiSpring ? ' · 反春' : '') + ' · 倍数 ×' + G.mult;
     }
     if (G.phase === 'bid') {
@@ -362,7 +379,8 @@ var UI = (function () {
     }
     var nm = G.names[viewing];
     var isHot = G.mode === 'hotseat';
-    var role = G.landlord < 0 ? '' : (viewing === G.landlord ? '地主' : '农民');
+    var role = G.count === 4 && G.fourMode === '2v2' ? '我方'
+      : (G.landlord < 0 ? '' : (viewing === G.landlord ? '地主' : '农民'));
     var title = isHot
       ? ('👀 <b>' + esc(nm) + '</b> 的手牌 <span class="dim">（其他人请回避）</span>')
       : ('你的手牌 <span class="dim">（' + esc(nm) + '）</span>');
@@ -474,9 +492,10 @@ var UI = (function () {
     var isAi = S.mode === 'ai';
     var isTwo = S.count === 2;
     var isFour = S.count === 4;
-    var isTing = S.rule === 'ting' && !isFour;
+    var is22 = isFour && S.fourMode === '2v2';
+    var isTing = S.rule === 'ting' && !is22;
     var modeDefs = [
-      ['ai', '人机对战', '与本地 AI 对战：可选 2 人（1 打 1）、3 人（地主 vs 两位农民）或 4 人（四人斗地主 1 打 3），三档 AI 难度。'],
+      ['ai', '人机对战', '与本地 AI 对战：可选 2 人（1 打 1）、3 人（地主 vs 两位农民）或 4 人（1 打 3 叫分地主，或 2 打 2 对家组队），三档 AI 难度。'],
       ['hotseat', '同屏作战', '同一块屏幕轮流作战：先提交名字，发牌后不直接亮牌，由点到名字的人「我已就位」后单独看牌。']
     ];
     var modeCards = modeDefs.map(function (m) {
@@ -487,9 +506,14 @@ var UI = (function () {
       ? '<div class="ting-panel">' +
           field('听用牌规则 <span class="dim">（听用模式的二级选项）</span>',
             '<div class="seg">' + seg('tingType', [['rank', '点数癞子'], ['single', '单张万能牌'], ['public', '公共听用牌'], ['super', '超级万能牌']], S.tingType) + '</div>',
-            TING_HINT[S.tingType]) +
+            tingHint(S.tingType, S.count)) +
         '</div>'
       : '';
+    var fourModeField = isFour
+      ? field('四人玩法',
+          '<div class="seg">' + seg('fourMode', [['1v3', '1 打 3'], ['2v2', '2 打 2']], S.fourMode) + '</div>',
+          is22 ? '2 打 2：两副牌 108 张 · 每人 27 张无底牌 · 对家一队（0&2 vs 1&3）· 随机一队先手 · 暂只开放标准模式'
+            : '1 打 3：两副牌 108 张 · 每人 25 张 + 8 张底牌 · 叫分 1/2/3 分定地主 · 支持标准与听用模式') : '';
     var twoField = isTwo
       ? field('二人局发牌规则',
           '<div class="seg">' + seg('twoRule', [['simple', '简化版（17+3）'], ['no34', '去 3 和 4']], S.twoRule) + '</div>',
@@ -530,10 +554,11 @@ var UI = (function () {
       '<div class="form-grid">' +
         field('对战人数',
           '<div class="seg">' + seg('count', [[2, '2 人'], [3, '3 人'], [4, '4 人']], S.count) + '</div>',
-          isTwo ? '2 人：一人地主对抗一人农民' : (isFour ? '4 人：两副牌 108 张 · 地主 1 打 3（2 打 2 后续开放）' : '3 人：地主 1 打 2，两位农民是队友')) +
+          isTwo ? '2 人：一人地主对抗一人农民' : (isFour ? '4 人：两副牌 108 张 · 可切换 1 打 3（叫分地主）或 2 打 2（对家组队）' : '3 人：地主 1 打 2，两位农民是队友')) +
+        fourModeField +
         field('规则模式',
-          '<div class="seg">' + seg('rule', [['standard', '标准模式'], ['ting', '听用模式', isFour]], S.rule) + '</div>',
-          isTing ? '开赛前随机抽取一张牌作为听用牌（下方二级选项选择听用牌规则）' : (isFour ? '四人模式先开放标准规则，听用 / 万能牌后续开放' : '标准斗地主牌型与大小，无万能牌')) +
+          '<div class="seg">' + seg('rule', [['standard', '标准模式'], ['ting', '听用模式', is22]], S.rule) + '</div>',
+          isTing ? '开赛前随机抽取一张牌作为听用牌（下方二级选项选择听用牌规则）' : (is22 ? '2 打 2 当前只开放标准模式（听用 / 万能牌后续开放）' : '标准斗地主牌型与大小，无万能牌')) +
         twoField +
         (isAi ? field('AI 难度',
           '<div class="seg">' + seg('aiLevel', [['easy', '轻松'], ['normal', '普通'], ['hard', '老手']], S.aiLevel) + '</div>',
@@ -565,15 +590,17 @@ var UI = (function () {
       '<p>同牌型且同张数才能比大小；炸弹可压任意普通牌型，王炸最大（听用模式下见下）。</p>' +
       '<h3>四人斗地主（1 打 3 · 两副牌）</h3>' +
       '<p>两副牌共 108 张：4 人各 25 张，底牌 8 张；叫分 1/2/3 分（后叫必须更高，叫 3 分直接当地主，四家都不叫重新发牌），地主拿底牌后 33 张，三个农民各 25 张。地主按 3 份、三个农民各 1 份结算，炸弹 / 春天 / 反春照常翻倍。</p>' +
-      '<p>标准牌型默认：三带二、飞机带对允许；<b>三带一、四带二 / 四带两对、飞机带单默认关闭</b>。炸弹为 4～8 张同点数（张数越多越大）；四张王为最大天王炸，两张王默认只当对子。设置里的「四人规则选项」可额外开启三带一、四带二、飞机带单、双王炸弹、三王炸弹。</p>' +
-      '<p><b>双王 / 三王炸弹：</b>双王炸牌力在 4 张炸弹与 5 张炸弹之间，大小顺序为 双小王炸 &lt; 大小王炸 &lt; 双大王炸；三王炸压过任意 6 张炸弹、会被 7 张及以上炸弹压，大小顺序为 两小一大 &lt; 一小两大。两张同点王在启用双王炸后，面对对子或首出时可以选择当最大对子或双王炸；跟非对子牌型时默认按王炸出。</p>' +
+      '<p>标准牌型默认：三带二、飞机带对允许；<b>三带一、四带二 / 四带两对、飞机带单默认关闭</b>。炸弹为 4～8 张同点数（张数越多越大）；四张王为最大天王炸，两张王默认只当对子。设置里的「四人规则选项」可额外开启三带一、四带二、飞机带单、双王炸弹、三王炸弹。四人 1 打 3 同样支持标准模式与全部听用模式（点数癞子为所选点数 8 张、单张 1 张、公共听用牌 / 超级万能牌额外 1 张且底牌 9 张、地主 34 张）。</p>' +
+      '<p><b>双王 / 三王炸弹：</b>双王炸牌力在 4 张炸弹与 5 张炸弹之间，大小顺序为 双小王炸 &lt; 大小王炸 &lt; 双大王炸；三王炸压过任意 6 张炸弹、会被 7 张及以上炸弹压，大小顺序为 两小一大 &lt; 一小两大（听用超级万能牌凑成三张王时还可能出现「三大王」，排在 一小两大之上）。两张同点王在启用双王炸后，面对对子或首出时可以选择当最大对子或双王炸；跟非对子牌型时默认按王炸出。</p>' +
+      '<h3>四人斗地主 · 2 打 2 标准</h3>' +
+      '<p>两副牌 108 张：4 人各 27 张、<b>没有底牌、没有地主、不叫分</b>，直接进入出牌；对家一队（0&2 一队，1&3 一队）。开局随机一队先手，再从该队随机一人首出。任意一人先出完手牌，其所在队获胜；赢队两人各 +stake、输队两人各 -stake（stake = 底分 × 倍数），对方一张牌都没出再算春天 ×2。2 打 2 沿用四人的 4~8 张炸弹、天王炸、双王 / 三王炸弹与规则开关（必叫分不适用）；当前先开放标准模式，听用 / 万能牌后续开放。</p>' +
       '<h3>听用模式（万能牌）</h3>' +
       '<p>开赛前随机抽 1 张牌作为听用牌，听用牌可以代替<b>除大小王外</b>的任意一张牌；听用牌<b>单出时只按自身牌面算</b>，不能当万能牌单出，也不能当大小王凑王炸（<b>超级万能牌</b>除外，见下）。</p>' +
       '<ul>' +
-      '<li><b>点数癞子（默认）</b>：随机翻一张牌，该点数的 4 张牌都是万能牌（癞子场）。</li>' +
+      '<li><b>点数癞子（默认）</b>：三人为所选点数的 4 张牌，四人为两副牌该点数的 8 张牌，都是万能牌（癞子场）。</li>' +
       '<li><b>单张万能牌</b>：随机翻一张牌再放回牌堆正常发牌，只有这一张是万能牌。</li>' +
-      '<li><b>公共听用牌</b>：额外多 1 张听用牌混在牌堆里，底牌变成 4 张（地主 21 张）；只有这张听用牌是万能牌。</li>' +
-      '<li><b>超级万能牌</b>：额外多 1 张超级万能牌混在牌堆里（总牌数 55 张，底牌 4 张）；它既能当万能牌用，还能当作大王 / 小王，与单张王组成 2 张王炸、或与大小王一起组成 3 张王炸。</li>' +
+      '<li><b>公共听用牌</b>：三人额外多 1 张听用牌（底牌 4 张、地主 21 张）；四人额外多 1 张（总牌数 109 张、底牌 9 张、地主 34 张）；只有这张听用牌是万能牌。</li>' +
+      '<li><b>超级万能牌</b>：三人额外多 1 张（总牌数 55 张、底牌 4 张），可当作大王 / 小王，与单张王组成 2 张王炸、与大小王组成 3 张王炸；四人额外多 1 张（总牌数 109 张、底牌 9 张、地主 34 张），<b>固定当作大王</b>：配小王 = 大小王炸、配大王 = 双大王炸；配两张真王 = 三王炸（两小一大 / 一小两大 / 三大王）；配三张真王 = 四王天王炸。</li>' +
       '</ul>' +
       '<p>炸弹大小：<b>重炸 ＞ 纯癞子炸弹 ＞ 王炸 ＞ 硬炸弹 ＞ 软炸弹</b>。硬炸弹 = 4 张同点数真牌；软炸弹 = 用万能牌凑成的炸弹（比所代表的点数）；纯癞子炸弹 = 4 张全是万能牌；重炸 = 万能牌与硬炸弹或王炸一起打出（5 张 / 3 张）。每出一个炸弹 / 王炸 / 重炸，倍数 ×2。</p>' +
       '<h3>记牌器</h3>' +
@@ -616,7 +643,8 @@ var UI = (function () {
         '<input type="text" maxlength="8" data-name="' + i + '" placeholder="玩家 ' + (i + 1) + '" value="' + esc(S.hotNames[i] || '') + '"></div>';
     }
     var rl = (S.rule === 'ting' ? '听用模式 · ' + Engine.TING_NAME[S.tingType] : '标准模式') +
-      (count === 2 ? ' · ' + (S.twoRule === 'no34' ? '二人去 3 和 4' : '二人简化版') : '');
+      (count === 2 ? ' · ' + (S.twoRule === 'no34' ? '二人去 3 和 4' : '二人简化版') : '') +
+      (count === 4 ? ' · 四人 ' + (S.fourMode === '2v2' ? '2 打 2（对家一队）' : '1 打 3（叫分地主）') : '');
     return topbar('同屏作战', '提交名字 · 按名字交接设备', '', true) +
       '<div class="wrap narrow">' +
       '<section class="panel"><h2>提交名字 <span class="dim">（' + count + ' 人同屏 · ' + rl + '）</span></h2>' +
@@ -688,7 +716,7 @@ var UI = (function () {
   /* ---------------- 我的设置 ---------------- */
   function viewSettings() {
     var S = App.S, st = App.stats;
-    var isTwo = S.count === 2, isFour = S.count === 4, isTing = S.rule === 'ting' && !isFour;
+    var isTwo = S.count === 2, isFour = S.count === 4, is22 = isFour && S.fourMode === '2v2', isTing = S.rule === 'ting' && !is22;
     var aiTotal = (st.aiWins || 0) + (st.aiLosses || 0);
     return topbar('我的设置', '所有选项即时保存到本机', '', true) +
       '<div class="wrap narrow">' +
@@ -700,11 +728,12 @@ var UI = (function () {
       '<section class="panel"><h2>默认开局参数 <span class="dim">（开始菜单同款，改这里也一样）</span></h2>' +
       '<div class="form-grid">' +
         field('默认模式', '<div class="seg">' + seg('mode', [['ai', '人机对战'], ['hotseat', '同屏作战']], S.mode) + '</div>', '打开开始菜单时预选的模式') +
-        field('对战人数', '<div class="seg">' + seg('count', [[2, '2 人'], [3, '3 人'], [4, '4 人']], S.count) + '</div>', isTwo ? '2 人：一人地主对抗一人农民' : (isFour ? '4 人：两副牌 1 打 3（2 打 2 后续开放）' : '3 人：地主 1 打 2')) +
-        field('规则模式', '<div class="seg">' + seg('rule', [['standard', '标准模式'], ['ting', '听用模式', isFour]], S.rule) + '</div>', isTing ? '开赛前随机抽 1 张牌作为听用牌' : (isFour ? '四人模式先开放标准规则，听用 / 万能牌后续开放' : '标准斗地主牌型')) +
+        field('对战人数', '<div class="seg">' + seg('count', [[2, '2 人'], [3, '3 人'], [4, '4 人']], S.count) + '</div>', isTwo ? '2 人：一人地主对抗一人农民' : (isFour ? '4 人：两副牌 · 1 打 3 或 2 打 2' : '3 人：地主 1 打 2')) +
+        (isFour ? field('四人玩法', '<div class="seg">' + seg('fourMode', [['1v3', '1 打 3'], ['2v2', '2 打 2']], S.fourMode) + '</div>', is22 ? '2 打 2：每人 27 张无底牌 · 对家一队 · 随机先手（暂只开放标准模式）' : '1 打 3：叫分地主 · 25 张 + 8 张底牌') : '') +
+        field('规则模式', '<div class="seg">' + seg('rule', [['standard', '标准模式'], ['ting', '听用模式', is22]], S.rule) + '</div>', isTing ? '开赛前随机抽 1 张牌作为听用牌' : (is22 ? '2 打 2 当前只开放标准模式' : '标准斗地主牌型')) +
         field('听用牌规则 <span class="dim">（听用模式二级选项）</span>',
           '<div class="seg">' + seg('tingType', [['rank', '点数癞子'], ['single', '单张万能牌'], ['public', '公共听用牌'], ['super', '超级万能牌']], S.tingType, !isTing) + '</div>',
-          isTing ? TING_HINT[S.tingType] : '先选「听用模式」才生效（已置灰）') +
+          isTing ? tingHint(S.tingType, S.count) : '先选「听用模式」才生效（已置灰）') +
         field('二人局发牌规则',
           '<div class="seg">' + seg('twoRule', [['simple', '简化版（17+3）'], ['no34', '去 3 和 4']], S.twoRule, !isTwo) + '</div>',
           isTwo ? (S.twoRule === 'no34' ? '去掉全部 3 和 4（剩 46 张）+ 9 张废牌' : '54 张，每人 17 张 + 3 张底牌，其余作废') : '仅 2 人局生效（已置灰）') +
@@ -820,8 +849,8 @@ var UI = (function () {
     return topbar('关于', '斗地主 · 更新日志', '', true) +
       '<div class="wrap narrow">' +
       '<section class="panel"><h2>关于</h2>' +
-      '<p class="muted">一个斗地主网页：可以单机挑战三档 AI（2 人 / 3 人）、同屏轮流作战（2 人 / 3 人，同一块屏幕交接设备看牌），也可以和好友联机对战（2 人 / 3 人，房间码 + 加密信令，房主设备权威判定），还可以挑战内置残局关卡并回放每局复盘。' +
-      '支持标准模式与听用模式（万能听用牌），二人局可选简化版或「去 3 和 4」；单机数据只存浏览器，联机手牌端到端加密、只发给本人。界面采用柔光玻璃风格，可切换 6 套低饱和配色。</p>' +
+      '<p class="muted">一个斗地主网页：可以单机挑战三档 AI（2 人 / 3 人 / 4 人）、同屏轮流作战（2 人 / 3 人 / 4 人，同一块屏幕交接设备看牌），也可以和好友联机对战（2 人 / 3 人，房间码 + 加密信令，房主设备权威判定），还可以挑战内置残局关卡并回放每局复盘。' +
+      '支持标准模式与听用模式（万能听用牌），二人局可选简化版或「去 3 和 4」；四人支持 1 打 3（叫分地主，标准 / 全部听用模式）与 2 打 2 标准（对家一队、每人 27 张无底牌、随机先手）；单机数据只存浏览器，联机手牌端到端加密、只发给本人。界面采用柔光玻璃风格，可切换 6 套低饱和配色。</p>' +
       '<div class="row wrap mt" style="gap:16px">' +
       '<span class="hint">版本 <b class="gold-t">V0.6.5</b></span>' +
       '<span class="hint">作者 ID：<b class="about-id">小严23</b></span>' +
@@ -841,7 +870,7 @@ var UI = (function () {
   function gameOpts(G) {
     var op = G.opts || {};
     return {
-      mode: G.mode, count: G.count, rule: G.rule, tingType: G.tingType, twoRule: G.twoRule,
+      mode: G.mode, count: G.count, fourMode: G.fourMode, rule: G.rule, tingType: G.tingType, twoRule: G.twoRule,
       aiLevel: G.aiLevel, names: G.mode === 'hotseat' ? G.names.slice(0, G.count) : null,
       triple1: op.triple1, triple2: op.triple2, four2: op.four2,
       plane1: op.plane1, plane2: op.plane2, joker2: op.joker2, joker3: op.joker3,
@@ -867,7 +896,8 @@ var UI = (function () {
   function ruleOptsHTML() {
     var S = App.S;
     if (S.count === 4) {
-      return '<div class="rule-opts"><h3 class="ro-h">四人规则选项 <span class="dim">（默认按标准 1 打 3，可额外开启扩展牌型）</span></h3>' +
+      var is22 = S.fourMode === '2v2';
+      return '<div class="rule-opts"><h3 class="ro-h">四人规则选项 <span class="dim">（' + (is22 ? '2 打 2 标准' : '默认按标准 1 打 3') + '，可额外开启扩展牌型）</span></h3>' +
         switchRow('opt4Triple1', '启用三带一', '默认关闭；开启后「三张 + 单张」可以出', S.opt4Triple1 === true) +
         switchRow('opt4Triple2', '启用三带对（三带二）', '标准默认开启；关闭后「三张 + 一对」不再算合法牌型', S.opt4Triple2 !== false) +
         switchRow('opt4Four2', '启用四带二', '默认关闭；开启后「四张 + 两单」「四张 + 两对」合法（四张本身仍是炸弹）', S.opt4Four2 === true) +
@@ -875,7 +905,7 @@ var UI = (function () {
         switchRow('opt4Plane2', '启用飞机带对', '标准默认开启；连续三张可带同数量对子', S.opt4Plane2 !== false) +
         switchRow('opt4Joker2', '启用双王炸弹', '默认关闭；任意 2 张王可当双王炸，大小：双小王 < 大小王 < 双大王，位于 4 炸和 5 炸之间', S.opt4Joker2 === true) +
         switchRow('opt4Joker3', '启用三王炸弹', '默认关闭；任意 3 张王可当三王炸（两小一大 < 一小两大），压过任意 6 炸、会被 7 炸压', S.opt4Joker3 === true) +
-        switchRow('optForceCall', '王炸或四个二必叫分', '手里有四王或四个 2 时不能「不叫」，必须叫分', S.optForceCall !== false) +
+        (is22 ? '<div class="hint">2 打 2 没有叫分 / 地主，必叫分开关不适用。</div>' : switchRow('optForceCall', '王炸或四个二必叫分', '手里有四王或四个 2 时不能「不叫」，必须叫分', S.optForceCall !== false)) +
         '</div>';
     }
     return '<div class="rule-opts"><h3 class="ro-h">规则选项 <span class="dim">（所有模式通用 · 默认全部开启，可关闭）</span></h3>' +
@@ -895,7 +925,7 @@ var UI = (function () {
   function onStartClick() {
     var S = App.S;
     if (S.mode === 'hotseat') { nameErr = ''; nav('names'); return; }
-    startGame(Object.assign({ mode: 'ai', count: S.count, rule: S.rule, tingType: S.tingType, twoRule: S.twoRule, aiLevel: S.aiLevel }, ruleOptsFromS()));
+    startGame(Object.assign({ mode: 'ai', count: S.count, fourMode: S.fourMode, rule: S.rule, tingType: S.tingType, twoRule: S.twoRule, aiLevel: S.aiLevel }, ruleOptsFromS()));
   }
   function submitNames() {
     var S = App.S;
@@ -906,7 +936,7 @@ var UI = (function () {
       S.hotNames[i] = nm;
     }
     App.saveSet();
-    startGame(Object.assign({ mode: 'hotseat', count: S.count, rule: S.rule, tingType: S.tingType, twoRule: S.twoRule, names: names }, ruleOptsFromS()));
+    startGame(Object.assign({ mode: 'hotseat', count: S.count, fourMode: S.fourMode, rule: S.rule, tingType: S.tingType, twoRule: S.twoRule, names: names }, ruleOptsFromS()));
   }
   function startEndgame(id) {
     if (typeof Endgames === 'undefined') return;
@@ -1143,8 +1173,10 @@ var UI = (function () {
       var ch = '';
       for (var j = 0; j < cards.length; j++) ch += cardHTML(cards[j], { sm: true, wild: Engine.isWild(snap, cards[j]), noCid: true });
       if (!cards.length) ch = '<span class="rp-empty">（已出完）</span>';
-      var roleTxt = snap.landlord === s ? '<span class="role ll">地主</span>' : '<span class="role fm">农民</span>';
-      handsHtml += '<div class="rp-seat' + (snap.landlord === s ? ' ll' : '') + '">' +
+      var is22r = snap.count === 4 && snap.fourMode === '2v2';
+      var roleTxt = is22r ? ((s % 2) === 0 ? '<span class="role ally">我方</span>' : '<span class="role foe">对方</span>')
+        : (snap.landlord === s ? '<span class="role ll">地主</span>' : '<span class="role fm">农民</span>');
+      handsHtml += '<div class="rp-seat' + (is22r ? ((s % 2) === 0 ? ' ll' : '') : (snap.landlord === s ? ' ll' : '')) + '">' +
         '<div class="rp-seat-h">' + esc(names[s] || ('玩家' + (s + 1))) + ' ' + roleTxt + ' · 剩 ' + cards.length + ' 张</div>' +
         '<div class="rp-cards">' + ch + '</div></div>';
     }
@@ -1157,6 +1189,7 @@ var UI = (function () {
     var phaseTxt = idx === 0 ? '开局发牌' : esc(step.text || '');
     if (snap.phase === 'over') {
       if (snap.endgame) phaseTxt += ' · <b>' + (snap.winner === 0 ? '你通关了' : '电脑先出完') + '</b>';
+      else if (snap.count === 4 && snap.fourMode === '2v2') phaseTxt += ' · <b>' + esc(Engine.teamNames(snap, snap.winTeam)) + ' 队胜' + (snap.spring ? ' · 春天' : '') + '</b>';
       else phaseTxt += ' · <b>' + (snap.winSide === 'landlord' ? '地主胜' : '农民胜') + (snap.spring ? ' · 春天' : '') + (snap.antiSpring ? ' · 反春' : '') + '</b>';
     }
     var body =
@@ -1217,7 +1250,7 @@ var UI = (function () {
   /* ---------------- 结算 ---------------- */
   function playEndSound(G) {
     if (G.mode === 'ai') {
-      var win0 = (G.landlord === 0) === (G.winner === G.landlord);
+      var win0 = (G.count === 4 && G.fourMode === '2v2') ? (G.winner % 2 === 0) : ((G.landlord === 0) === (G.winner === G.landlord));
       if (win0) winJingle(); else loseTone();
     } else winJingle();
   }
@@ -1249,8 +1282,9 @@ var UI = (function () {
       showModal(title, body, btns);
       return;
     }
+    var is22 = G.count === 4 && G.fourMode === '2v2';
     var ll = G.winSide === 'landlord';
-    var title = ll ? '👑 地主胜！' : '🌾 农民胜！';
+    var title = is22 ? ('🏆 ' + Engine.teamNames(G, G.winTeam) + ' 队胜！') : (ll ? '👑 地主胜！' : '🌾 农民胜！');
     var tags = (G.spring ? '<span class="tag tg-good">春天 ×2</span>' : '') + (G.antiSpring ? '<span class="tag tg-good">反春 ×2</span>' : '');
     var scoreTxt;
     if (G.count === 4 && G.deltas && G.deltas.length) {
@@ -1471,10 +1505,11 @@ var UI = (function () {
     var k = el.getAttribute('data-seg'), v = el.getAttribute('data-val');
     if (el.disabled) return;
     if (k === 'count') v = Number(v);
-    if (['mode', 'count', 'rule', 'tingType', 'twoRule', 'aiLevel', 'aiSpeed', 'theme'].indexOf(k) < 0) return;
-    if (k === 'rule' && v === 'ting' && S.count === 4) return;
+    if (['mode', 'count', 'fourMode', 'rule', 'tingType', 'twoRule', 'aiLevel', 'aiSpeed', 'theme'].indexOf(k) < 0) return;
+    if (k === 'rule' && v === 'ting' && S.count === 4 && S.fourMode === '2v2') return;
     S[k] = v;
-    if (k === 'count' && v === 4 && S.rule === 'ting') S.rule = 'standard';
+    if (k === 'count' && v === 4 && S.fourMode === '2v2' && S.rule === 'ting') S.rule = 'standard';
+    if (k === 'fourMode' && v === '2v2' && S.rule === 'ting') S.rule = 'standard';
     App.saveSet();
     beep(560, 0.04, 'triangle', 0.035);
     render();
