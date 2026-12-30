@@ -5,7 +5,7 @@
 var UI = (function () {
   'use strict';
 
-  var VERSION = 'V0.3.0';
+  var VERSION = 'V0.3.1';
   var GLYPH = {
     w: { K: '♔', Q: '♕', R: '♖', B: '♗', N: '♘', P: '♙' },
     b: { K: '♚', Q: '♛', R: '♜', B: '♝', N: '♞', P: '♟' }
@@ -14,6 +14,15 @@ var UI = (function () {
   var CHANGELOG = [
     {
       v: VERSION, date: '2026-12-30', cur: true,
+      items: [
+        '棋盘翻新为伪 3D 实体木板：统一左上光源的格子渐变与细倒角线、立体木板侧边厚度（随棋盘配色切换木质 / 石质 / 暮紫 / 雾蓝侧边）、外沿受光 / 压暗倒角',
+        '棋子加入悬浮感：底部压扁柔和投影、字面渐变与描边、顶部微高光；合法落点与可吃子圆环带柔光，被将军的王改为红色径向光晕，选中框加金色外发光',
+        '新增「柔光玻璃」视觉：半透明玻璃面板（详情面板 / 对局操作栏 / 棋盘托盘 / 走子记录 / 弹窗 / toast / 顶栏）配合背景柔光光斑与顶部内高光',
+        '更多组件适配玻璃质感：按钮、模式卡片、输入框、统计格、排行榜行、时钟、多人预览与历届记录卡片统一为半透明浅底；不支持 backdrop-filter 或系统开启「降低透明度」时自动回退为实色'
+      ]
+    },
+    {
+      v: 'V0.3.0', date: '2026-12-30', cur: false,
       items: [
         '新增可选「4 人双败淘汰」（默认关闭）：胜者组半决赛 2 场 → 败者组首轮（两场负者）→ 胜者组决赛（两场胜者）→ 败者组决赛（败者组首轮胜者 vs 胜者组决赛负者）→ 总决赛（胜者组冠军 vs 败者组冠军），和棋换色加赛',
         '双败赛制新增可选「总决赛重置赛」（默认开启）：败者组冠军赢下首场总决赛时，自动追加一场「总决赛・重置赛」（双方交换黑白）；关闭时首场总决赛胜者即冠军',
@@ -1880,7 +1889,17 @@ var UI = (function () {
     return rows.join('');
   }
 
-  /* ---------- 棋盘绘制 ---------- */
+  /* ---------- 棋盘绘制（伪 3D：左上受光、右下投影、棋子悬浮阴影、棋盘倒角） ---------- */
+  function hexRgb(col) {
+    var m = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(String(col || '').trim());
+    if (!m) return null;
+    var h = m[1];
+    if (h.length === 3) h = h[0] + h[0] + h[1] + h[1] + h[2] + h[2];
+    return [parseInt(h.slice(0, 2), 16), parseInt(h.slice(2, 4), 16), parseInt(h.slice(4, 6), 16)];
+  }
+  function mixRgb(a, b, t) {
+    return 'rgb(' + Math.round(a[0] + (b[0] - a[0]) * t) + ',' + Math.round(a[1] + (b[1] - a[1]) * t) + ',' + Math.round(a[2] + (b[2] - a[2]) * t) + ')';
+  }
   function boardSize() {
     var scale = App.S.uiScale / 100;
     var wrap = document.querySelector('.board-wrap');
@@ -1915,60 +1934,106 @@ var UI = (function () {
     var gold = (cs && cs.getPropertyValue('--gold').trim()) || '#e0a458';
     var last = s.san.length ? s.san[s.san.length - 1].move : null;
     var st = Engine.status(s);
+    /* 由主题色派生受光面 / 背光面色（浅色格更亮、深色格更沉，形成统一左上光源） */
+    var lightRgb = hexRgb(light) || [228, 215, 191];
+    var darkRgb = hexRgb(dark) || [169, 142, 107];
+    var lightTop = mixRgb(lightRgb, [255, 255, 255], 0.24);
+    var lightBot = mixRgb(lightRgb, [42, 30, 16], 0.11);
+    var darkTop = mixRgb(darkRgb, [255, 255, 255], 0.17);
+    var darkBot = mixRgb(darkRgb, [16, 10, 6], 0.24);
 
-    for (var r = 0; r < 8; r++) {
-      for (var c = 0; c < 8; c++) {
-        var idx = r * 8 + c, x = c * sq, y = r * sq;
+    var r, c, idx;
+    for (r = 0; r < 8; r++) {
+      for (c = 0; c < 8; c++) {
+        idx = r * 8 + c;
+        var x = c * sq, y = r * sq;
         var isLight = (r + c) % 2 === 0;
-        ctx.fillStyle = isLight ? light : dark;
-        ctx.fillRect(x, y, sq + 0.5, sq + 0.5);
+        var sg = ctx.createLinearGradient(x, y, x + sq, y + sq);
+        sg.addColorStop(0, isLight ? lightTop : darkTop);
+        sg.addColorStop(1, isLight ? lightBot : darkBot);
+        ctx.fillStyle = sg;
+        ctx.fillRect(x, y, sq + 0.6, sq + 0.6);
+        /* 每格上下细边（倒角），让格子像有厚度的木块 */
+        ctx.lineWidth = Math.max(0.6, sq * 0.012);
+        ctx.strokeStyle = isLight ? 'rgba(255,255,255,.22)' : 'rgba(255,255,255,.13)';
+        ctx.beginPath();
+        ctx.moveTo(x + 0.5, y + sq - 1); ctx.lineTo(x + 0.5, y + 0.5); ctx.lineTo(x + sq - 1, y + 0.5);
+        ctx.stroke();
+        ctx.strokeStyle = 'rgba(0,0,0,.13)';
+        ctx.beginPath();
+        ctx.moveTo(x + sq - 0.5, y + 1); ctx.lineTo(x + sq - 0.5, y + sq - 0.5); ctx.lineTo(x + 1, y + sq - 0.5);
+        ctx.stroke();
+      }
+    }
+    /* 高亮层：上一步 / 提示 / 选中 / 被将军的王 */
+    for (r = 0; r < 8; r++) {
+      for (c = 0; c < 8; c++) {
+        idx = r * 8 + c;
+        var hx = c * sq, hy = r * sq;
         if (S.showLast && last && (idx === last.from || idx === last.to)) {
           ctx.fillStyle = hi;
-          ctx.fillRect(x, y, sq + 0.5, sq + 0.5);
+          ctx.fillRect(hx, hy, sq + 0.5, sq + 0.5);
+          ctx.strokeStyle = 'rgba(255,255,255,.22)';
+          ctx.lineWidth = Math.max(1, sq * 0.03);
+          ctx.strokeRect(hx + 1, hy + 1, sq - 2, sq - 2);
         }
         if (!RV && G.hint && (idx === G.hint.from || idx === G.hint.to)) {
           ctx.fillStyle = 'rgba(63,185,80,.34)';
-          ctx.fillRect(x, y, sq + 0.5, sq + 0.5);
+          ctx.fillRect(hx, hy, sq + 0.5, sq + 0.5);
         }
         if (!RV && idx === G.selected) {
           ctx.fillStyle = 'rgba(224,164,88,.55)';
-          ctx.fillRect(x, y, sq + 0.5, sq + 0.5);
+          ctx.fillRect(hx, hy, sq + 0.5, sq + 0.5);
         }
         if (st.check && idx === s.ksq[s.turn]) {
-          ctx.fillStyle = 'rgba(229,83,75,.55)';
-          ctx.fillRect(x, y, sq + 0.5, sq + 0.5);
+          var kg = ctx.createRadialGradient(hx + sq / 2, hy + sq / 2, sq * 0.06, hx + sq / 2, hy + sq / 2, sq * 0.82);
+          kg.addColorStop(0, 'rgba(229,83,75,.85)');
+          kg.addColorStop(0.75, 'rgba(229,83,75,.34)');
+          kg.addColorStop(1, 'rgba(229,83,75,.06)');
+          ctx.fillStyle = kg;
+          ctx.fillRect(hx, hy, sq + 0.5, sq + 0.5);
         }
       }
     }
-    /* 坐标 */
+    /* 坐标（带轻投影，避免和棋盘底色糊在一起） */
     if (S.showCoords) {
       ctx.font = '600 ' + Math.max(9, Math.round(sq * 0.19)) + 'px system-ui, sans-serif';
+      ctx.save();
+      ctx.shadowColor = 'rgba(0,0,0,.35)'; ctx.shadowBlur = 2; ctx.shadowOffsetY = 0.5;
       ctx.textAlign = 'left'; ctx.textBaseline = 'top';
       for (c = 0; c < 8; c++) {
-        ctx.fillStyle = (7 + c) % 2 === 0 ? 'rgba(28,24,20,.72)' : 'rgba(246,240,228,.82)';
+        ctx.fillStyle = (7 + c) % 2 === 0 ? 'rgba(22,18,14,.80)' : 'rgba(250,244,232,.86)';
         ctx.fillText('abcdefgh'[c], c * sq + 3, 7 * sq + 3);
       }
       ctx.textAlign = 'top'; ctx.textBaseline = 'middle';
       for (r = 0; r < 8; r++) {
-        ctx.fillStyle = (r + 0) % 2 === 0 ? 'rgba(246,240,228,.82)' : 'rgba(28,24,20,.72)';
+        ctx.fillStyle = (r + 0) % 2 === 0 ? 'rgba(250,244,232,.86)' : 'rgba(22,18,14,.80)';
         ctx.fillText(String(8 - r), 3, r * sq + sq * 0.5);
       }
+      ctx.restore();
     }
-    /* 合法落点 */
+    /* 合法落点：圆点带柔光，可吃子用发光圆环 */
     if (!RV && S.showLegal && G.selected >= 0 && G.legal.length) {
       for (var i = 0; i < G.legal.length; i++) {
-        var m = G.legal[i], lc = m.to % 8, lr = m.to >> 3;
+        var lm = G.legal[i], lc = lm.to % 8, lr = lm.to >> 3;
         var cx = lc * sq + sq / 2, cy = lr * sq + sq / 2;
-        if (m.captured) {
-          ctx.beginPath(); ctx.arc(cx, cy, sq * 0.41, 0, Math.PI * 2);
-          ctx.strokeStyle = 'rgba(30,32,36,.62)'; ctx.lineWidth = Math.max(2, sq * 0.075); ctx.stroke();
+        if (lm.captured) {
+          ctx.save();
+          ctx.beginPath(); ctx.arc(cx, cy, sq * 0.42, 0, Math.PI * 2);
+          ctx.strokeStyle = 'rgba(30,32,36,.62)'; ctx.lineWidth = Math.max(2, sq * 0.075);
+          ctx.shadowColor = 'rgba(0,0,0,.35)'; ctx.shadowBlur = sq * 0.1;
+          ctx.stroke();
+          ctx.restore();
         } else {
-          ctx.beginPath(); ctx.arc(cx, cy, sq * 0.14, 0, Math.PI * 2);
-          ctx.fillStyle = 'rgba(30,32,36,.42)'; ctx.fill();
+          var dg = ctx.createRadialGradient(cx - sq * 0.035, cy - sq * 0.035, sq * 0.01, cx, cy, sq * 0.15);
+          dg.addColorStop(0, 'rgba(62,64,68,.66)');
+          dg.addColorStop(1, 'rgba(30,32,36,.36)');
+          ctx.beginPath(); ctx.arc(cx, cy, sq * 0.15, 0, Math.PI * 2);
+          ctx.fillStyle = dg; ctx.fill();
         }
       }
     }
-    /* 棋子 */
+    /* 棋子：底部柔和投影 + 立体渐变字形 + 描边（悬浮感） */
     ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
     ctx.font = Math.round(sq * 0.78) + 'px "Segoe UI Symbol", "Apple Symbols", "DejaVu Sans", serif';
     ctx.lineJoin = 'round';
@@ -1976,18 +2041,70 @@ var UI = (function () {
       var p = s.board[idx];
       if (!p) continue;
       var pc = Engine.colorOf(p), pt = Engine.typeOf(p);
-      var px = (idx % 8) * sq + sq / 2, py = (idx >> 3) * sq + sq * 0.54;
-      ctx.lineWidth = Math.max(1, sq * 0.04);
-      ctx.strokeStyle = pc === 'w' ? '#2a241c' : '#f2eadc';
-      ctx.fillStyle = pc === 'w' ? '#f8f3e8' : '#1c1917';
+      var px = (idx % 8) * sq + sq / 2, py = (idx >> 3) * sq + sq * 0.53;
+      /* 棋子底部阴影：压扁的径向渐变椭圆，向右下偏移 */
+      ctx.save();
+      ctx.translate(px + sq * 0.035, py + sq * 0.42);
+      ctx.scale(1, 0.36);
+      var shg = ctx.createRadialGradient(0, 0, sq * 0.05, 0, 0, sq * 0.44);
+      shg.addColorStop(0, 'rgba(0,0,0,.48)');
+      shg.addColorStop(0.62, 'rgba(0,0,0,.22)');
+      shg.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.fillStyle = shg;
+      ctx.beginPath(); ctx.arc(0, 0, sq * 0.44, 0, Math.PI * 2); ctx.fill();
+      ctx.restore();
+      /* 字形：左上亮、右下暗的渐变，加柔和落影 */
+      var pg = ctx.createLinearGradient(px - sq * 0.30, py - sq * 0.34, px + sq * 0.30, py + sq * 0.40);
+      if (pc === 'w') {
+        pg.addColorStop(0, '#ffffff');
+        pg.addColorStop(0.45, '#f6efe2');
+        pg.addColorStop(1, '#c9b99d');
+      } else {
+        pg.addColorStop(0, '#6a645b');
+        pg.addColorStop(0.42, '#2f2b27');
+        pg.addColorStop(1, '#0b0a09');
+      }
+      ctx.save();
+      ctx.shadowColor = pc === 'w' ? 'rgba(0,0,0,.42)' : 'rgba(0,0,0,.55)';
+      ctx.shadowBlur = sq * 0.10;
+      ctx.shadowOffsetY = sq * 0.05;
+      ctx.lineWidth = Math.max(1, sq * 0.042);
+      ctx.strokeStyle = pc === 'w' ? '#393026' : '#e8dcc8';
       ctx.strokeText(GLYPH[pc][pt], px, py);
+      ctx.shadowColor = 'rgba(0,0,0,0)'; ctx.shadowBlur = 0; ctx.shadowOffsetY = 0;
+      ctx.fillStyle = pg;
       ctx.fillText(GLYPH[pc][pt], px, py);
+      /* 顶部小高光（只在白子明显，黑子极淡） */
+      ctx.globalAlpha = pc === 'w' ? 0.34 : 0.16;
+      ctx.fillStyle = '#ffffff';
+      ctx.fillText(GLYPH[pc][pt], px - sq * 0.012, py - sq * 0.028);
+      ctx.restore();
     }
-    /* 选中框 */
+    /* 选中框：金色描边 + 外发光 */
     if (!RV && G.selected >= 0) {
+      var sx = (G.selected % 8) * sq, sy = (G.selected >> 3) * sq;
+      ctx.save();
       ctx.strokeStyle = gold; ctx.lineWidth = Math.max(2, sq * 0.055);
-      ctx.strokeRect((G.selected % 8) * sq + 1, (G.selected >> 3) * sq + 1, sq - 2, sq - 2);
+      ctx.shadowColor = gold; ctx.shadowBlur = sq * 0.24;
+      ctx.strokeRect(sx + 1.5, sy + 1.5, sq - 3, sq - 3);
+      ctx.restore();
     }
+    /* 棋盘外沿倒角：左上受光、右下压暗，配合 CSS 板厚阴影形成实体木板观感 */
+    var bev = Math.max(3, Math.round(sq * 0.08));
+    var gt = ctx.createLinearGradient(0, 0, 0, bev);
+    gt.addColorStop(0, 'rgba(255,255,255,.28)'); gt.addColorStop(1, 'rgba(255,255,255,0)');
+    ctx.fillStyle = gt; ctx.fillRect(0, 0, size, bev);
+    var gl = ctx.createLinearGradient(0, 0, bev, 0);
+    gl.addColorStop(0, 'rgba(255,255,255,.18)'); gl.addColorStop(1, 'rgba(255,255,255,0)');
+    ctx.fillStyle = gl; ctx.fillRect(0, 0, bev, size);
+    var gb = ctx.createLinearGradient(0, size - bev, 0, size);
+    gb.addColorStop(0, 'rgba(0,0,0,0)'); gb.addColorStop(1, 'rgba(0,0,0,.36)');
+    ctx.fillStyle = gb; ctx.fillRect(0, size - bev, size, bev);
+    var gr = ctx.createLinearGradient(size - bev, 0, size, 0);
+    gr.addColorStop(0, 'rgba(0,0,0,0)'); gr.addColorStop(1, 'rgba(0,0,0,.30)');
+    ctx.fillStyle = gr; ctx.fillRect(size - bev, 0, bev, size);
+    ctx.strokeStyle = 'rgba(0,0,0,.38)'; ctx.lineWidth = 1;
+    ctx.strokeRect(0.5, 0.5, size - 1, size - 1);
   }
 
   /* ---------- 对局页 ---------- */
