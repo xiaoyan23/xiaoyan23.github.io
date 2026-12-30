@@ -22,7 +22,7 @@ var App = (function () {
     { id: 'mist', name: '雾银', light: '#cfd8e3', dark: '#8e9cab' }
   ];
   var CONTRAST = { jade: 'amber', lake: 'berry', amber: 'lake', berry: 'jade', violet: 'amber', mist: 'berry' };
-  var TERRAIN_NAMES = { none: '空旷', corners: '四角石柱', cross: '十字通道', ring: '环形走廊', custom: '自定义' };
+  var TERRAIN_NAMES = { none: '空旷', corners: '四角石柱', cross: '十字通道', ring: '环形走廊', maze: '随机迷宫', corridor: '蛇形走廊', custom: '自定义' };
 
   var ACHIEVEMENTS = [
     { id: 'first_game', name: '初次上路', desc: '完成第一局' },
@@ -36,7 +36,9 @@ var App = (function () {
     { id: 'challenge_5', name: '关卡老兵', desc: '通过第 5 关' },
     { id: 'pvp_win', name: '同屏胜者', desc: '双人热座获胜一次' },
     { id: 'steady_50', name: '稳健走位', desc: '单局 50 分且非撞墙/撞障碍结束' },
-    { id: 'wrap_100', name: '穿墙高手', desc: '开启穿墙单局得分达到 100' }
+    { id: 'wrap_100', name: '穿墙高手', desc: '开启穿墙单局得分达到 100' },
+    { id: 'shield_save', name: '护盾挡灾', desc: '用护盾抵挡一次致命撞击' },
+    { id: 'maze_50', name: '迷宫行者', desc: '在随机迷宫或蛇形走廊地形下单局得分达到 50' }
   ];
 
   var DEFAULTS = {
@@ -184,7 +186,9 @@ var App = (function () {
       challenge_5: (stats.challengeBestLevel || 0) >= 5,
       pvp_win: (stats.pvpWins || 0) >= 1,
       steady_50: score >= 50 && G.phase === 'over' && ['wall', 'obstacle', 'timeout'].indexOf(G.overBy) < 0,
-      wrap_100: !!(G.cfg.wrapWall && score >= 100)
+      wrap_100: !!(G.cfg.wrapWall && score >= 100),
+      shield_save: !!G.shieldUsed,
+      maze_50: !!(G.cfg && (G.cfg.terrain === 'maze' || G.cfg.terrain === 'corridor') && score >= 50)
     };
     var got = [];
     ACHIEVEMENTS.forEach(function (a) {
