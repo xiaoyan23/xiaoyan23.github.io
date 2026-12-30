@@ -14,7 +14,7 @@ var Engine = (function () {
     straight: '顺子', pairstraight: '连对', plane: '飞机', plane1: '飞机带单', plane2: '飞机带对',
     four2: '四带二', four22: '四带两对', bomb: '炸弹', rocket: '王炸', rechao: '重炸'
   };
-  var TING_NAME = { rank: '点数癞子', single: '单张万能牌', public: '公共听用牌', super: '超级万能牌' };
+  var TING_NAME = { rank: '点数癞子', single: '单张万能牌', public: '公共听用牌', super: '超级万能牌', tiandi: '天地癞子' };
 
   var G = null;
 
@@ -41,12 +41,14 @@ var Engine = (function () {
   function sortCards(arr) { return arr.slice().sort(sortAsc); }
   function clone(o) { return JSON.parse(JSON.stringify(o)); }
   function nextSeat(g, s) { return (s + 1) % g.count; }
-  /* 炸弹牌力：普通 4~8 张炸弹按张数 + 点数；双王炸插在 4/5 炸之间，三王炸插在 6/7 炸之间 */
+  /* 炸弹牌力：软炸 / 硬炸按张数为主，4 硬炸 < 双王炸 < 5 软炸；双王炸插在 4/5 炸之间，三王炸插在 6/7 炸之间 */
   function bombPower(it) {
     if (!it || it.type !== 'bomb') return 0;
-    if (it.joker === 2) return 4500 + (it.main || 0);   /* 双小 1 < 大小 2 < 双大 3 */
-    if (it.joker === 3) return 6500 + (it.main || 0);   /* 两小一大 1 < 一小两大 2 */
-    return (it.len || 4) * 1000 + (it.main || 0);
+    if (it.joker === 2) return 45000 + (it.main || 0);   /* 双小 1 < 大小 2 < 双大 3 */
+    if (it.joker === 3) return 65000 + (it.main || 0);   /* 两小一大 1 < 一小两大 2 < 三大王 3 */
+    var len = it.len || 4, main = it.main || 0;
+    if (it.tier === 1) return len * 10000 + main;                 /* 软炸（癞子参与） */
+    return len * 10000 + 1000 + main;                             /* 硬炸 / 不区分软硬时的普通炸弹 */
   }
 
   function addLog(g, txt) { g.log.push(txt); if (g.log.length > 200) g.log.shift(); }
@@ -82,7 +84,12 @@ var Engine = (function () {
     if (!g || g.rule !== 'ting' || !g.ting || !c) return false;
     if (g.tingType === 'single') return c.id === g.ting.cardId;
     if (g.tingType === 'rank') return c.s < 4 && c.r === g.ting.rank;
-    if (g.tingType === 'public' || g.tingType === 'super') return !!c.ting;
+    if (g.tingType === 'public') {
+      if (g.ting.publicMode === 'same') return c.s < 4 && c.r === g.ting.rank && c.s === g.ting.suit;
+      return c.id === g.ting.cardId;
+    }
+    if (g.tingType === 'super') return !!c.ting;
+    if (g.tingType === 'tiandi') return c.s < 4 && !!g.ting.ranks && g.ting.ranks.indexOf(c.r) >= 0;
     return false;
   }
 
@@ -108,15 +115,35 @@ var Engine = (function () {
     var a = team === 0 ? 0 : 1, b = a + 2;
     return (g.names[a] || ('玩家' + (a + 1))) + ' & ' + (g.names[b] || ('玩家' + (b + 1)));
   }
+  function softDesc(g) {
+    if (g.rule !== 'ting' || (g.tingType !== 'rank' && g.tingType !== 'tiandi')) return '';
+    var on = !(g.opts && g.opts.softBomb === false);
+    return '（软硬炸：' + (on ? '开启——4 张软炸打不过 4 张硬炸，5 张软炸可压 4 张硬炸' : '关闭——不分软硬炸，按张数与点数比较') + '）';
+  }
   function tingDesc(g) {
     if (g.rule !== 'ting') return '';
     var wildN = g.count === 4 ? 8 : 4;
-    if (g.tingType === 'rank') return '点数 ' + rankName(g.ting.rank) + ' 为听用牌（' + wildN + ' 张都是万能牌，可代替除大小王外任意牌）';
+    var is22 = g.count === 4 && g.fourMode === '2v2';
+    if (g.tingType === 'rank') return '点数 ' + rankName(g.ting.rank) + ' 为听用牌（' + wildN + ' 张都是万能牌，可代替除大小王外任意牌）' + softDesc(g);
     if (g.tingType === 'single') return '翻出 ' + cardLabel(g.ting.card) + ' 作为听用牌（放回牌堆正常发牌，拿到它的人可当万能牌用）';
-    if (g.tingType === 'public') return '额外 1 张听用牌（牌面 ' + cardLabel(g.ting.card) + '）混在牌堆里，底牌 ' + (g.bottomCount || (g.count === 4 ? 9 : 4)) + ' 张';
+    if (g.tingType === 'public') {
+      return '随机抽中 ' + cardLabel(g.ting.card) + ' 作为公共听用牌（' +
+        (g.ting.publicMode === 'same' ? '两副牌中同花色同点数的牌都是万能牌' : '只有抽中的这一张是万能牌') +
+        '，不额外增加牌数；可代替除大小王外任意牌）';
+    }
     if (g.tingType === 'super') {
+      if (g.count === 4 && is22) return '额外 1 张超级万能牌（牌面 ' + cardLabel(g.ting.card) + '）混在 109 张牌里：每人 27 张，超级万能牌必发到某位玩家手里，剩余 1 张普通牌作废；可当万能牌，也固定当作大王，与大小王组成双王 / 三王 / 天王炸';
       if (g.count === 4) return '额外 1 张超级万能牌（牌面 ' + cardLabel(g.ting.card) + '）混在牌堆里，底牌 ' + (g.bottomCount || 9) + ' 张；可当万能牌，也固定当作大王，与大小王组成双王 / 三王 / 天王炸';
+      if (is22) return '额外 1 张超级万能牌（牌面 ' + cardLabel(g.ting.card) + '）混在牌堆里：每人 27 张，超级万能牌必发到某位玩家手里，剩余 1 张普通牌作废；可当万能牌，也能与大王或小王组成王炸';
       return '额外 1 张超级万能牌（牌面 ' + cardLabel(g.ting.card) + '）混在牌堆里，底牌 ' + (g.bottomCount || 4) + ' 张；可当万能牌，也能与大王或小王组成王炸';
+    }
+    if (g.tingType === 'tiandi') {
+      var rs = g.ting.ranks || [];
+      var t = '天地癞子：开局抽中点数 ' + rankName(rs[0]) + ' 为第一个癞子';
+      if (rs.length >= 2) t += '；已抽中点数 ' + rankName(rs[1]) + ' 为第二个癞子';
+      else t += '；正式出牌前再随机抽一个不同点数作为第二个癞子';
+      t += '（两个点数的所有牌都是万能牌，可代替除大小王外任意牌' + (g.count === 4 ? '，每个点数 8 张' : '，每个点数 4 张') + '）';
+      return t + softDesc(g);
     }
     return '';
   }
@@ -325,6 +352,7 @@ var Engine = (function () {
     if (hasBig) push({ type: 'rechao', main: 0, len: n, tier: 5 });
 
     /* 万能牌可代替除大小王外的任意点数（3..15） */
+    var noSoft = (g && (g.tingType === 'rank' || g.tingType === 'tiandi') && op.softBomb === false);
     enumAssign(wilds, [], function (combo) {
       var all = normals.concat(combo).sort(function (a, b) { return a - b; });
       var its = detectExact(all, op);
@@ -333,7 +361,9 @@ var Engine = (function () {
         if (it.type === 'bomb') {
           var blen = it.len || 4;
           if (wilds === blen && normals.length === 0) it = { type: 'bomb', main: it.main, len: blen, tier: 4 };
-          else it = { type: 'bomb', main: it.main, len: blen, tier: 1 };
+          else if (noSoft) it = { type: 'bomb', main: it.main, len: blen, tier: 2, joker: it.joker || 0 };
+          else it = { type: 'bomb', main: it.main, len: blen, tier: 1, joker: it.joker || 0 };
+          if (!it.joker) delete it.joker;
         }
         push(it);
       }
@@ -347,21 +377,29 @@ var Engine = (function () {
     if (!b) return true;
     if (a.tier > 0) {
       if (b.tier === 0) return true;
-      if (a.tier !== b.tier) return a.tier > b.tier;
-      if (a.tier === 2 || a.tier === 4) return bombPower(a) > bombPower(b);
-      return a.main > b.main;
+      /* 纯癞子炸弹(4) / 重炸(5) / 王炸(3) 的层级不变；其余标准炸弹（含双王 / 三王炸）统一按 bombPower 比较，
+         因此 4 张软炸 < 4 张硬炸 < 双王炸 < 5 张软炸 < 5 张硬炸 < 6 张硬炸 < 三王炸 < 7 张软炸 */
+      if (a.tier >= 3 || b.tier >= 3) {
+        if (a.tier !== b.tier) return a.tier > b.tier;
+        return a.main > b.main;
+      }
+      return bombPower(a) > bombPower(b);
     }
     if (b.tier > 0) return false;
     return a.type === b.type && a.len === b.len && a.main > b.main;
   }
 
-  /* 在一组解读里挑出能压过 prev 的（按“最小代价”排序：先用普通牌型，再看点数） */
+  /* 在一组解读里挑出能压过 prev 的（按“最小代价”排序：先用普通牌型，再看点数 / 炸弹牌力） */
   function pickBeating(interps, prev) {
     var ok = interps.filter(function (it) { return beats(it, prev); });
     ok.sort(function (x, y) {
-      if (x.tier !== y.tier) return x.tier - y.tier;
-      if (x.tier === 2) return bombPower(x) - bombPower(y);
-      return y.main - x.main;
+      var xb = x.tier > 0, yb = y.tier > 0;
+      if (xb !== yb) return xb ? 1 : -1;
+      if (!xb) return y.main - x.main;
+      var xs = x.tier >= 3, ys = y.tier >= 3;
+      if (xs !== ys) return xs ? 1 : -1;
+      if (xs) return x.tier === y.tier ? (y.main - x.main) : (x.tier - y.tier);
+      return bombPower(x) - bombPower(y);
     });
     return ok;
   }
@@ -372,8 +410,8 @@ var Engine = (function () {
       if (it.joker === 2) return ['', '双小王炸', '大小王炸', '双大王炸'][it.main] || '双王炸';
       if (it.joker === 3) return it.main === 3 ? '三王炸（三大王）' : (it.main === 2 ? '三王炸（一小两大）' : '三王炸（两小一大）');
       if (it.tier === 4) return '纯癞子炸弹';
-      if (it.tier === 1) return '软炸弹 ' + rankName(it.main);
-      if (it.len > 4) return it.len + '张炸弹 ' + rankName(it.main);
+      if (it.tier === 1) return (it.len > 4 ? it.len + '张软炸弹 ' : '软炸弹 ') + rankName(it.main);
+      if (it.len > 4) return it.len + '张硬炸弹 ' + rankName(it.main);
       return '硬炸弹 ' + rankName(it.main);
     }
     if (it.type === 'rocket') return it.len >= 4 ? '天王炸' : '王炸';
@@ -393,8 +431,8 @@ var Engine = (function () {
     var four = count === 4;
     var fourMode = four ? (opts.fourMode === '2v2' ? '2v2' : '1v3') : '';
     var is22 = fourMode === '2v2';
-    var rule = (opts.rule === 'ting' && !is22) ? 'ting' : 'standard';   /* 2 打 2 目前先固定标准模式 */
-    var tingType = rule === 'ting' ? (['rank', 'single', 'public', 'super'].indexOf(opts.tingType) >= 0 ? opts.tingType : 'rank') : 'none';
+    var rule = opts.rule === 'ting' ? 'ting' : 'standard';   /* 2 打 2 也开放听用模式 */
+    var tingType = rule === 'ting' ? (['rank', 'single', 'public', 'super', 'tiandi'].indexOf(opts.tingType) >= 0 ? opts.tingType : 'rank') : 'none';
     var twoRule = (count === 2 && opts.twoRule === 'no34') ? 'no34' : 'simple';
     var mode = opts.mode === 'hotseat' ? 'hotseat' : (opts.mode === 'online' ? 'online' : 'ai');
     var names = [], i;
@@ -410,7 +448,8 @@ var Engine = (function () {
         plane2: opts.plane2 !== false,
         joker2: opts.joker2 === true,
         joker3: opts.joker3 === true,
-        forceCall: !(opts.forceCall === false)
+        forceCall: !(opts.forceCall === false),
+        softBomb: !(opts.softBomb === false)
       };
     } else {
       ruleOpts = {
@@ -422,7 +461,8 @@ var Engine = (function () {
         plane2: true,
         joker2: false,
         joker3: false,
-        forceCall: !(opts.forceCall === false)
+        forceCall: !(opts.forceCall === false),
+        softBomb: !(opts.softBomb === false)
       };
     }
     for (i = 0; i < count; i++) {
@@ -439,23 +479,38 @@ var Engine = (function () {
       deck.push({ id: id++, r: 17, s: 4 });
     }
     if (twoRule === 'no34') deck = deck.filter(function (c) { return c.r !== 3 && c.r !== 4; });
-    if (tingType === 'public') deck.push({ id: 100, r: 0, s: 5, ting: true });
     if (tingType === 'super') deck.push({ id: 101, r: 0, s: 5, ting: true, sup: true });
 
-    /* 开赛前随机抽一张牌作为听用牌 */
+    /* 开赛前随机抽牌作为听用牌（公共听用牌不再额外加牌，只从原牌堆抽 1 张具体牌） */
     var ting = { type: tingType };
     if (rule === 'ting') {
-      if (tingType === 'public' || tingType === 'super') {
-        var pool0 = deck.filter(function (c) { return c.r >= 3 && c.r <= 15; });
-        var pk0 = pool0[Math.floor(Math.random() * pool0.length)];
+      var pool = deck.filter(function (c) { return c.r >= 3 && c.r <= 15 && c.s < 4; });
+      var pick = pool[Math.floor(Math.random() * pool.length)];
+      if (tingType === 'super') {
         var tc = deck.filter(function (c) { return c.ting; })[0];
-        tc.r = pk0.r; tc.s = pk0.s;      /* 听用牌带一个随机牌面：单出时按此牌面算 */
+        tc.r = pick.r; tc.s = pick.s;      /* 超级牌带一个随机牌面：单出时按此牌面算 */
         ting.card = tc; ting.cardId = tc.id;
-      } else {
-        var pool = deck.filter(function (c) { return c.r >= 3 && c.r <= 15; });
-        var pick = pool[Math.floor(Math.random() * pool.length)];
-        if (tingType === 'single') { ting.cardId = pick.id; ting.card = pick; }
-        else { ting.rank = pick.r; ting.card = pick; }
+      } else if (tingType === 'public') {
+        ting.publicMode = opts.publicMode === 'same' ? 'same' : 'card';
+        ting.cardId = pick.id; ting.card = pick; ting.rank = pick.r; ting.suit = pick.s;
+      } else if (tingType === 'single') {
+        ting.cardId = pick.id; ting.card = pick;
+      } else if (tingType === 'rank') {
+        ting.rank = pick.r; ting.card = pick;
+      } else if (tingType === 'tiandi') {
+        var availRanks = [];
+        for (var ar = 3; ar <= 15; ar++) {
+          if (deck.some(function (c) { return c.s < 4 && c.r === ar; })) availRanks.push(ar);
+        }
+        var r1 = availRanks[Math.floor(Math.random() * availRanks.length)];
+        ting.ranks = [r1]; ting.rank = r1;
+        ting.card = deck.filter(function (c) { return c.s < 4 && c.r === r1; })[0];
+        if (is22) {
+          var remainRanks = availRanks.filter(function (x) { return x !== r1; });
+          var r2 = remainRanks[Math.floor(Math.random() * remainRanks.length)];
+          ting.ranks.push(r2);
+          ting.card2 = deck.filter(function (c) { return c.s < 4 && c.r === r2; })[0];
+        }
       }
     }
 
@@ -466,11 +521,11 @@ var Engine = (function () {
     }
 
     var handSize = is22 ? 27 : (four ? 25 : 17);
-    var bottomCount = (tingType === 'public' || tingType === 'super') ? 4 : 3;
+    var bottomCount = (tingType === 'super') ? 4 : 3;
     if (is22) bottomCount = 0;
-    else if (four) bottomCount = 8 + ((tingType === 'public' || tingType === 'super') ? 1 : 0);
-    /* 公共听用牌 / 超级万能牌：保证这张多出来的牌一定发到手上或底牌里（二人局会作废一部分牌，不能把它作废掉） */
-    if (tingType === 'public' || tingType === 'super') {
+    else if (four) bottomCount = 8 + ((tingType === 'super') ? 1 : 0);
+    /* 超级万能牌：保证这张多出来的牌一定发到手上或底牌里（2 打 2 会多出 1 张普通牌作废，不能把万能牌作废掉） */
+    if (tingType === 'super') {
       var dealt = count * handSize + bottomCount;
       var ti = -1;
       for (i = 0; i < deck.length; i++) if (deck[i].ting) { ti = i; break; }
@@ -546,8 +601,7 @@ var Engine = (function () {
       items.push({ key: r >= 16 ? (r === 17 ? 'jbig' : 'jsmall') : ('r' + r), kind: r >= 16 ? 'joker' : 'rank', r: r, label: rankName(r), count: cnt[r] });
       total += cnt[r];
     }
-    if (g.tingType === 'public') { items.push({ key: 'ting', kind: 'ting', label: '听用', count: pub }); total += pub; }
-    else if (g.tingType === 'super') { items.push({ key: 'ting', kind: 'ting', label: '超级', count: sup }); total += sup; }
+    if (g.tingType === 'super') { items.push({ key: 'ting', kind: 'ting', label: '超级', count: sup }); total += sup; }
     return { total: total, items: items, excluded: skip };
   }
 
@@ -594,6 +648,26 @@ var Engine = (function () {
     g.landlord = g.count === 4 ? b.highestSeat : b.lastBidder;
     g.turn = g.landlord;
     g.hands[g.landlord] = sortCards(g.hands[g.landlord].concat(g.bottom));
+    /* 天地癞子：叫地主阶段结束、正式进入出牌阶段前，再抽一个与第一个不同点数的癞子 */
+    if (g.rule === 'ting' && g.tingType === 'tiandi' && g.ting && g.ting.ranks.length < 2) {
+      var r1 = g.ting.ranks[0], rs = [], i0;
+      for (i0 = 3; i0 <= 15; i0++) if (i0 !== r1) rs.push(i0);
+      var pool = [], h0, c0;
+      for (h0 = 0; h0 < g.hands.length; h0++) for (var j0 = 0; j0 < g.hands[h0].length; j0++) {
+        c0 = g.hands[h0][j0];
+        if (c0.s < 4 && c0.r !== r1) pool.push(c0);
+      }
+      if (pool.length) {
+        var pick0 = pool[Math.floor(Math.random() * pool.length)];
+        g.ting.ranks.push(pick0.r);
+        g.ting.card2 = pick0;
+      } else {
+        var r2 = rs[Math.floor(Math.random() * rs.length)];
+        g.ting.ranks.push(r2);
+        g.ting.card2 = { r: r2, s: 0 };
+      }
+      addLog(g, '天地癞子第二个点数：' + rankName(g.ting.ranks[1]) + '（该点数所有牌成为万能牌）');
+    }
     if (g.count === 4 && b.highest > 0) g.mult = b.highest;   /* 叫分即底分倍数 */
     g.phase = 'play';
     g.last = null; g.passes = 0;
