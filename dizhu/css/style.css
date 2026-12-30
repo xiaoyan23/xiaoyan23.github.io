@@ -639,12 +639,26 @@ details.rules summary:hover { color: var(--gold-hi); }
 .ov-list { display: flex; flex-direction: column; gap: 6px; margin: 10px 0; }
 .ov-row { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 8px 10px; border-radius: 8px; background: var(--panel-2); border: 1px solid var(--line); font-size: 13.5px; }
 .ov-row.me { border-color: var(--accent-line); background: var(--accent-soft); }
-.ov-name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ov-name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: flex; flex-direction: column; gap: 2px; }
+.ov-score { font-size: 11.5px; color: var(--dim); font-weight: 400; }
 .ov-cd { margin: 8px 0 4px; font-size: 13px; color: var(--gold-hi); }
 .ov-cd b { font-family: var(--mono); font-size: 15px; }
 .ov-btns { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 10px; }
 .ov-btns .btn { flex: 1 1 140px; }
 .ov-wait { margin-top: 10px; color: var(--dim); font-size: 13.5px; text-align: center; padding: 8px; }
+/* ---------- 联机 V0.5.3：分享 / 改名 / 积分榜 ---------- */
+.board-box { display: flex; flex-direction: column; gap: 6px; }
+.bd-title { font-size: 14px; font-weight: 700; color: var(--gold-hi); }
+.bd-list { display: flex; flex-direction: column; gap: 6px; margin: 4px 0; }
+.bd-row { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: 8px; background: var(--panel-2); border: 1px solid var(--line); font-size: 14px; }
+.bd-row.me { border-color: var(--accent-line); background: var(--accent-soft); }
+.bd-rank { flex: none; width: 26px; text-align: center; font-weight: 700; }
+.bd-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.bd-score { flex: none; font-family: var(--mono); font-weight: 800; color: var(--text); }
+.bd-score.plus { color: var(--green); }
+.bd-score.minus { color: var(--red); }
+.share-link { font-size: 13px; font-family: var(--mono); }
+.board-panel { border-color: var(--accent-line); }
 @media (max-width: 520px) {
   .room-code { font-size: 36px; letter-spacing: 8px; }
   .rs-grid { grid-template-columns: 1fr; }
