@@ -1187,6 +1187,7 @@
         sellBias: p.sellBias || 1
       });
       p.daySales = 0;
+      p.dayWant = 0;
     });
     state.competitors.forEach(function (c) {
       if (!c.active) return;
@@ -1248,10 +1249,11 @@
           var wantSell = p.promo ? want * S.promoBoost(p.promo.rate) : want;
           var res = S.sellInto(state, p, wantSell);
           if (res.lost > 1) { p.dayShort = true; p.lostSales = (p.lostSales || 0) + res.lost; }
-          p.lastWant = (p.lastWant || 0) * 0.45 + wantSell * 0.55;
+          // V3.11.7 修复：多地经营时按「全地区累加」的当日需求更新 lastWant。
+          // 此前在地区循环里逐地区更新 EMA，进海外后会被最后一个地区的少量需求反复稀释（需求 EMA 骤降 → 自动排产骤降 → 库存很快卖空）。
           p.sold = (p.sold || 0) + res.units;
           p.daySales = (p.daySales || 0) + res.units;
-          p.dayWant = (p.dayWant || 0) + want;
+          p.dayWant = (p.dayWant || 0) + wantSell;
           totalSales += res.units;
           totalRevenue += res.revenue;
         });
@@ -1260,6 +1262,8 @@
 
     active.forEach(function (p) {
       p.lastSales = (p.lastSales || 0) * 0.78 + (p.daySales || 0) * 0.22;
+      p.lastWant = (p.lastWant || 0) * 0.45 + (p.dayWant || 0) * 0.55;
+      p.dayWant = 0;
       // 单机型销量曲线（V3.10.0 机型详情）：记最近 180 天，老档懒初始化
       p.salesLog = p.salesLog || [];
       p.salesLog.push(Math.round(p.daySales || 0));
