@@ -143,8 +143,9 @@ var UI = (function () {
   function topbar(title, sub, actsHTML, homeBtn) {
     return '<header class="topbar">' +
       '<div class="brand">' +
-      (homeBtn ? '<button class="btn ghost" data-nav="">← 首页</button>' : logoMark()) +
-      '<div><h1>' + title + '</h1><div class="sub">' + sub + '</div></div></div>' +
+      '<button type="button" class="brand-home" data-act="logo-home" title="返回斗地主首页" aria-label="返回斗地主首页">' + logoMark() + '</button>' +
+      (homeBtn ? '<button class="btn ghost brand-back" data-nav="">← 首页</button>' : '') +
+      '<div class="brand-txt"><h1>' + title + '</h1><div class="sub">' + sub + '</div></div></div>' +
       '<div class="topbar-acts">' + (actsHTML || '') + '</div></header>';
   }
   function stat(v, k, cls) {
@@ -693,7 +694,13 @@ var UI = (function () {
   /* ---------------- 关于 ---------------- */
   var CHANGELOG = [
     {
-      v: 'V0.6.4', date: '2026-12-30', cur: true, items: [
+      v: 'V0.6.5', date: '2026-12-30', cur: true, items: [
+        '左上角「A 王」图标现在可点击：任意页面点它都会回到斗地主自己的默认首页（开始菜单），不会跳到小游戏合集目录；对局进行中会先确认是否退出，避免误触清空进度',
+        '柔光玻璃样式扩展到更多界面：主面板、弹窗、模式卡片、配色卡、记牌器、手牌区、操作栏、牌桌座位条、联机房间 / 积分榜 / 复盘条目与提示条都换成半透明磨砂 + 顶部柔光高光，背景加入很淡的主题色柔光；文字区域保持高不透明度，6 套配色自动适配，旧浏览器自动回退为不透明底色'
+      ]
+    },
+    {
+      v: 'V0.6.4', date: '2026-12-30', cur: false, items: [
         '联机积分榜升级：房主可一键「重置积分」（当前累计积分与最近积分榜清零，历史对局记录保留）；房间内新增「历史对局记录」，记录每局时间、胜负方、底分倍数、是否春天/反春、每位玩家本局得分与累计积分',
         '联机房间管理（房主专属）：大厅可「移出」玩家（被移出者回到联机入口、座位与积分回收），也可把「房主」转让给其他玩家（双方角色、连接凭证、房间设置、积分和历史记录同步切换）',
         '手机端布局优化：手机横屏时牌桌与记牌器 / 手牌并排分栏、操作栏独占底部，牌桌更宽敞；手牌 16 张以上自动使用紧凑单行（可横向滚动、不再折成两行），滑动选牌手势保持可用',
@@ -770,9 +777,9 @@ var UI = (function () {
       '<div class="wrap narrow">' +
       '<section class="panel"><h2>关于</h2>' +
       '<p class="muted">一个斗地主网页：可以单机挑战三档 AI（2 人 / 3 人）、同屏轮流作战（2 人 / 3 人，同一块屏幕交接设备看牌），也可以和好友联机对战（2 人 / 3 人，房间码 + 加密信令，房主设备权威判定），还可以挑战内置残局关卡并回放每局复盘。' +
-      '支持标准模式与听用模式（万能听用牌），二人局可选简化版或「去 3 和 4」；单机数据只存浏览器，联机手牌端到端加密、只发给本人。</p>' +
+      '支持标准模式与听用模式（万能听用牌），二人局可选简化版或「去 3 和 4」；单机数据只存浏览器，联机手牌端到端加密、只发给本人。界面采用柔光玻璃风格，可切换 6 套低饱和配色。</p>' +
       '<div class="row wrap mt" style="gap:16px">' +
-      '<span class="hint">版本 <b class="gold-t">V0.6.4</b></span>' +
+      '<span class="hint">版本 <b class="gold-t">V0.6.5</b></span>' +
       '<span class="hint">作者 ID：<b class="about-id">小严23</b></span>' +
       '<span class="hint">类型：单机 AI / 同屏作战 / 联机对战 / 残局挑战</span>' +
       '</div></section>' +
@@ -1405,6 +1412,23 @@ var UI = (function () {
     if (act === 'rules') {
       showModal('玩法与牌型说明', rulesHTML(), [{ label: '知道了', cls: 'primary' }]);
       return;
+    }
+    if (act === 'logo-home') {
+      var v = currentView();
+      if (v === 'menu') return;
+      var on = (typeof Online !== 'undefined') ? Online.state() : null;
+      if ((v === 'net' || v === 'room') && on) { Online.confirmLeave(); return; }
+      if (v === 'game' && G) {
+        if (G.mode === 'online') { if (typeof Online !== 'undefined') Online.confirmLeave(); return; }
+        if (G.phase !== 'over') {
+          showModal('退出对局？', '<p class="muted">返回首页会清空当前对局进度（人机 / 同屏都一样），确定回到斗地主首页吗？</p>',
+            [{ label: '退出并回首页', cls: 'danger', fn: function () { sel = []; Engine.clear(); App.clearGame(); nav(''); render(); } },
+             { label: '继续对局', cls: 'ghost' }]);
+          return;
+        }
+        sel = []; Engine.clear(); App.clearGame(); nav(''); render(); return;
+      }
+      closeModal(); nav(''); return;
     }
     if (act === 'quit-game') {
       if (G && G.mode === 'online') { if (typeof Online !== 'undefined') Online.confirmLeave(); return; }
