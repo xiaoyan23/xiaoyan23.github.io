@@ -813,3 +813,144 @@ details.rules summary:hover { color: var(--gold-hi); }
   .ho-btn { padding: 11px 22px; }
   .toast { bottom: 12px; }
 }
+
+/* ================= V0.6.5：左上角首页图标 + 更多界面柔光玻璃 ================= */
+/* 首页图标：沿用 A 王两张小牌的 Logo，整块可点，返回斗地主自己的开始菜单（不是小游戏合集） */
+.brand-home {
+  display: inline-flex; align-items: center; justify-content: center;
+  flex: none; padding: 3px 4px; margin: -3px -2px -3px -4px;
+  background: transparent; border: 1px solid transparent; border-radius: 10px;
+  cursor: pointer; color: inherit; line-height: 0;
+  transition: background .15s, border-color .15s, transform .12s, box-shadow .15s;
+}
+.brand-home:hover {
+  background: var(--glass-btn); border-color: var(--glass-line);
+  transform: translateY(-1px);
+  box-shadow: 0 4px 14px -6px rgba(0, 0, 0, .55);
+}
+.brand-home:active { transform: translateY(0); }
+.brand-home:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
+.brand-back { flex: none; }
+.brand-txt { min-width: 0; }
+
+/* 背景加一层很淡的主题色柔光，让半透明玻璃有东西可透，同时保持整体仍是深色底、不影响文字对比度 */
+body {
+  background: var(--bg);
+  background:
+    radial-gradient(1100px 620px at 10% -8%, color-mix(in srgb, var(--gold) 15%, transparent), transparent 62%),
+    radial-gradient(900px 560px at 100% 6%, color-mix(in srgb, var(--blue) 11%, transparent), transparent 58%),
+    radial-gradient(900px 620px at 50% 112%, color-mix(in srgb, var(--gold) 8%, transparent), transparent 60%),
+    var(--bg);
+  background-attachment: fixed;
+}
+
+/* 主面板 / 弹窗：较高不透明度的柔光玻璃（保证正文清晰） */
+.panel, .modal {
+  background-color: var(--panel);
+  background-color: color-mix(in srgb, var(--panel) 82%, transparent);
+  background-image: linear-gradient(180deg, rgba(255, 255, 255, .065), rgba(255, 255, 255, .015) 42%, rgba(255, 255, 255, 0));
+  -webkit-backdrop-filter: blur(18px) saturate(140%);
+  backdrop-filter: blur(18px) saturate(140%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .075), 0 16px 38px -22px rgba(0, 0, 0, .72);
+}
+.modal {
+  background-color: color-mix(in srgb, var(--panel) 90%, transparent);
+  border-color: var(--glass-line);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .08), 0 22px 60px -18px rgba(0, 0, 0, .78);
+}
+.modal-mask {
+  background: rgba(0, 0, 0, .58);
+  -webkit-backdrop-filter: blur(4px);
+  backdrop-filter: blur(4px);
+}
+
+/* 卡片 / 列表项 / 表单 / 记牌器 / 手牌区 / 操作栏等次级表面：半透明磨砂 + 顶部微高光 */
+.mode-card, .theme-card, .stat, .name-field, .rs-card, .eg-card,
+.hist-row, .rp-seat, .rp-mults, .ov-row, .bd-row, .res-log-box,
+.net-status, .net-bar, .dz-counter, .dz-me, .dz-actions, .ting-banner, .toast {
+  background-color: var(--panel);
+  background-color: color-mix(in srgb, var(--panel) 76%, transparent);
+  background-image: linear-gradient(180deg, rgba(255, 255, 255, .05), rgba(255, 255, 255, 0) 46%);
+  border-color: var(--glass-line);
+  -webkit-backdrop-filter: blur(14px) saturate(135%);
+  backdrop-filter: blur(14px) saturate(135%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .055), 0 10px 26px -20px rgba(0, 0, 0, .65);
+}
+.mode-card, .theme-card, .stat, .name-field, .rs-card, .eg-card,
+.hist-row, .rp-seat, .rp-mults, .ov-row, .bd-row, .res-log-box, .net-status {
+  background-color: var(--panel-2);
+  background-color: color-mix(in srgb, var(--panel-2) 72%, transparent);
+}
+/* 选中 / 自身 / 高亮项仍保留主题强调底色（覆盖半透明底色） */
+.mode-card.on { background-color: var(--accent-soft); }
+.mode-card.on { background-color: color-mix(in srgb, var(--accent-soft) 88%, transparent); }
+.theme-card.on { background-color: var(--accent-soft); }
+.theme-card.on { background-color: color-mix(in srgb, var(--accent-soft) 88%, transparent); }
+.rs-card.me, .ov-row.me, .bd-row.me, .board-panel { border-color: var(--accent-line); }
+.ctr-item, .rp-bottom .card, .res-log-box { border-color: var(--glass-line); }
+.ctr-item {
+  background-color: var(--panel-2);
+  background-color: color-mix(in srgb, var(--panel-2) 66%, transparent);
+}
+
+/* 输入框：深色半透明玻璃，文字保持高对比 */
+input[type="text"], select, .net-input {
+  background-color: var(--input-bg);
+  background-color: color-mix(in srgb, var(--input-bg) 84%, transparent);
+  border-color: var(--glass-line);
+  -webkit-backdrop-filter: blur(8px);
+  backdrop-filter: blur(8px);
+}
+
+/* 牌桌：保留绿色绒面，只加柔光边缘与高光，不改牌面黑红白 */
+.dz-table {
+  border-color: rgba(255, 255, 255, .10);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .09), inset 0 0 0 1px rgba(255, 255, 255, .025), 0 16px 34px -18px rgba(0, 0, 0, .6);
+}
+.seat-head {
+  background: rgba(13, 19, 16, .62);
+  border-color: rgba(255, 255, 255, .10);
+  -webkit-backdrop-filter: blur(12px) saturate(140%);
+  backdrop-filter: blur(12px) saturate(140%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .06);
+}
+.seat.turn .seat-head { border-color: var(--gold); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .08), 0 0 0 1px var(--gold), 0 0 16px rgba(224, 164, 88, .28); }
+.panel .btn:not(.primary):not(.good):not(.danger), .modal .btn:not(.primary):not(.good):not(.danger) {
+  background-color: var(--glass-btn);
+  background-color: color-mix(in srgb, var(--glass-btn) 86%, transparent);
+  border-color: var(--glass-line);
+}
+.panel .btn:not(.primary):not(.good):not(.danger):hover, .modal .btn:not(.primary):not(.good):not(.danger):hover {
+  background-color: var(--btn-hover);
+}
+
+/* 不支持 backdrop-filter / color-mix 的旧浏览器：退回不透明底色，保证文字可读 */
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .panel, .modal, .mode-card, .theme-card, .stat, .name-field, .rs-card, .eg-card,
+  .hist-row, .rp-seat, .rp-mults, .ov-row, .bd-row, .res-log-box,
+  .net-status, .net-bar, .dz-counter, .dz-me, .dz-actions, .ting-banner, .toast, .ctr-item {
+    background: var(--panel);
+    background-image: none;
+  }
+  .mode-card, .theme-card, .stat, .name-field, .rs-card, .eg-card,
+  .hist-row, .rp-seat, .rp-mults, .ov-row, .bd-row, .res-log-box, .net-status, .ctr-item {
+    background: var(--panel-2);
+  }
+  .mode-card.on, .theme-card.on { background: var(--accent-soft); }
+  .modal-mask { background: rgba(0, 0, 0, .72); }
+  .seat-head { background: rgba(13, 19, 16, .84); }
+}
+/* 手机端：保留玻璃质感但略减模糊半径，滚动更轻快 */
+@media (max-width: 720px) {
+  .panel, .modal {
+    -webkit-backdrop-filter: blur(14px) saturate(135%);
+    backdrop-filter: blur(14px) saturate(135%);
+  }
+  .mode-card, .theme-card, .stat, .name-field, .rs-card, .eg-card,
+  .hist-row, .rp-seat, .rp-mults, .ov-row, .bd-row, .res-log-box,
+  .net-status, .net-bar, .dz-counter, .dz-me, .dz-actions, .ting-banner, .toast {
+    -webkit-backdrop-filter: blur(10px) saturate(130%);
+    backdrop-filter: blur(10px) saturate(130%);
+  }
+  .brand-home { padding: 2px 3px; margin: -2px -1px -2px -2px; }
+}
