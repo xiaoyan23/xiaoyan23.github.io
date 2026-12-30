@@ -2,7 +2,7 @@
 var UI = (function () {
   'use strict';
 
-  var VERSION = 'V0.1.8';
+  var VERSION = 'V0.1.8.5';
   var FONT = 'system-ui, -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif';
   var DEG = Math.PI / 180;
 
@@ -226,9 +226,11 @@ var UI = (function () {
   }
 
   function topbar(title, sub, actsHTML, homeBtn) {
+    /* 左上角转盘图标在所有页面都可点击：回到本工具默认首页（#/ 轮盘主界面），不是项目合集目录 */
     return '<header class="topbar">' +
       '<div class="brand">' +
-      (homeBtn ? '<button class="btn ghost" data-nav="">← 轮盘</button>' : '<span class="logo-wheel"></span>') +
+      '<button type="button" class="brand-home" data-nav="" title="回到轮盘首页" aria-label="回到轮盘首页（本工具默认页）"><span class="logo-wheel" aria-hidden="true"></span></button>' +
+      (homeBtn ? '<button class="btn ghost" data-nav="">← 轮盘</button>' : '') +
       '<div><h1>' + title + '</h1><div class="sub">' + sub + '</div></div></div>' +
       '<div class="topbar-acts">' + (actsHTML || '') + '</div></header>';
   }
@@ -444,6 +446,14 @@ var UI = (function () {
   var CHANGELOG = [
     {
       v: VERSION, date: '2026-12-30', cur: true, items: [
+        '左上角转盘图标（Logo）改为可点击：主界面、设置页、关于页点一下都回到本工具默认首页（轮盘主界面 #/），并自动滚回页面顶部；不会跳到项目合集目录。设置页 / 关于页仍保留「← 轮盘」按钮',
+        '柔光玻璃扩展到全站主要界面：选项 / 抽取记录 / 轮盘外观面板、轮盘舞台、操作栏、状态条标签、统计块、界面配色卡与轮盘配色卡、输入框 / 下拉框 / 文本框都换成半透明玻璃底 + 背景模糊 + 顶部柔光高光 + 内高光描边',
+        '页面背景新增随界面配色变化的低透明度环境柔光（左上 / 右上 / 底部三处柔光晕），让玻璃有可透的背景；所有玻璃底色保持 60% 左右的不透明度，正文与次要文字对比度不受影响',
+        '兼容与性能：不支持背景模糊的旧浏览器（@supports not）自动退回不透明底色；手机端（≤900px）把面板模糊半径降一档（12px）以减轻渲染负担'
+      ]
+    },
+    {
+      v: 'V0.1.8', date: '2026-12-30', items: [
         '选项权重：每个选项右侧的「×1」点一下切到下一档（1–5 循环），权重越大扇区越宽、被抽中的机会也按权重放大（5 倍权重 ≈ 普通选项的 5 倍机会）；设了权重后状态条显示「含权重设置」',
         '多套选项分组（场景库）：选项面板上方新增分组下拉框，点「＋分组」把当前选项复制成新分组（比如「今天吃什么」「周末去哪」「惩罚清单」），可改名、删除，下拉切换即换一整套选项与抽取记录；旧存档自动迁移成「默认分组」',
         '抽取结果一键复制：抽取记录面板新增「⧉ 复制结果」，把当前分组的选项、每一轮抽中结果和汇总一键复制成文字，方便发群里或记录（剪贴板不可用时会弹出可手动复制的文本框）',
@@ -507,7 +517,7 @@ var UI = (function () {
       '<li><b>抽中庆祝：</b>抽中时轮盘上会撒彩带（约 2 秒后自动消失），手机 / 安卓 App 会轻振一下；电脑浏览器没有振动。可在「设置 → 抽取规则」里关闭音效或「抽中振动」，系统开启「减少动态效果」时不放彩带。</li>' +
       '<li><b>复制结果：</b>有抽取记录后，「抽取记录」面板底部出现「⧉ 复制结果」，点一下把当前分组的选项、每一轮抽中和汇总复制成文字；剪贴板不可用时会弹出文本框供手动复制。</li>' +
       '<li><b>名额不足时：</b>例如上限 3 项、2 个指针已抽 2 项，下一轮只会记 1 项，另一个指针不会多吞名额。</li>' +
-      '<li><b>操作：</b>点轮盘任意位置或中央「开始」按钮都能转；「撤销上一轮」可回退最近一轮，「重置轮盘 / 重新开始」清空所有涂灰与记录。</li>' +
+      '<li><b>操作：</b>点轮盘任意位置或中央「开始」按钮都能转；「撤销上一轮」可回退最近一轮，「重置轮盘 / 重新开始」清空所有涂灰与记录；左上角的小转盘图标在任何页面点一下都回到本工具首页（轮盘主界面）。</li>' +
       '<li><b>自定义：</b>主界面右侧可即时调指针数、轮盘大小、轮盘配色、选项权重与分组；「设置」里还有界面配色、标签字号、旋转时长、抽取数量、音效与抽中振动，全部自动记在本机。</li>' +
       '</ul></section>' +
 
@@ -1107,7 +1117,15 @@ var UI = (function () {
   function onClick(e) {
     var t = e.target && e.target.closest ? e.target.closest('[data-nav],[data-act],[data-seg],[data-toggle]') : null;
     if (!t) return;
-    if (t.hasAttribute('data-nav')) { nav(t.getAttribute('data-nav')); return; }
+    if (t.hasAttribute('data-nav')) {
+      var dest = t.getAttribute('data-nav');
+      nav(dest);
+      /* 回首页（含已在首页时再点图标）时把页面滚回顶部 */
+      if (dest === '' || dest === '#/' || dest === '#') {
+        try { document.documentElement.scrollTop = 0; if (document.body) document.body.scrollTop = 0; } catch (e) {}
+      }
+      return;
+    }
     if (t.hasAttribute('data-seg')) { setSetting(t.getAttribute('data-seg'), t.getAttribute('data-val')); return; }
     if (t.hasAttribute('data-toggle')) { toggleSetting(t.getAttribute('data-toggle')); return; }
     var act = t.getAttribute('data-act');
