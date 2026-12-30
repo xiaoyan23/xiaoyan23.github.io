@@ -14,6 +14,7 @@ var App = (function () {
     tingType: 'rank',      /* rank 点数癞子（默认） | single 单张万能牌 | public 公共听用牌 | super 超级万能牌 | tiandi 天地癞子 */
     tingPublicMode: 'card',/* 公共听用牌子选项：card 抽中的具体 1 张 | same 同花色同点数 */
     tingSoftBomb: true,    /* 点数癞子 / 天地癞子：启用硬/软炸区分（默认开启） */
+    tingFiveBomb: true,    /* 点数癞子 / 天地癞子：启用 5 张及以上炸弹（默认开启） */
     twoRule: 'simple',     /* 2 人局：simple 简化版（17+3，默认） | no34 去 3 和 4 */
     aiLevel: 'normal',     /* easy | normal | hard */
     aiSpeed: 'normal',     /* fast | normal | slow */
@@ -48,6 +49,7 @@ var App = (function () {
     if (['rank', 'single', 'public', 'super', 'tiandi'].indexOf(S.tingType) < 0) S.tingType = DEFAULTS.tingType;
     S.tingPublicMode = S.tingPublicMode === 'same' ? 'same' : 'card';
     S.tingSoftBomb = S.tingSoftBomb !== false;
+    S.tingFiveBomb = S.tingFiveBomb !== false;
     if (['simple', 'no34'].indexOf(S.twoRule) < 0) S.twoRule = DEFAULTS.twoRule;
     if (['easy', 'normal', 'hard'].indexOf(S.aiLevel) < 0) S.aiLevel = DEFAULTS.aiLevel;
     if (['fast', 'normal', 'slow'].indexOf(S.aiSpeed) < 0) S.aiSpeed = DEFAULTS.aiSpeed;
