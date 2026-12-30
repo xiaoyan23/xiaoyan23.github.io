@@ -17,7 +17,7 @@ var UI = (function () {
     head: '双蛇迎头相撞', full: '棋盘已填满', timeout: '时间到',
     quit: '主动结束', resign: '主动认输'
   };
-  var VERSION = 'V0.2.2';
+  var VERSION = 'V0.2.4';
 
   /* ---------------- 工具 ---------------- */
   function esc(s) {
@@ -211,8 +211,8 @@ var UI = (function () {
   }
   function terrainField(S) {
     return field('障碍地形',
-      seg('terrain', [['none', '空旷'], ['corners', '四角'], ['cross', '十字'], ['ring', '环形'], ['custom', '自定义']], S.terrain),
-      '四角 / 十字 / 环形为预设石柱障碍；自定义可在设置页逐格摆放');
+      seg('terrain', [['none', '空旷'], ['corners', '四角'], ['cross', '十字'], ['ring', '环形'], ['maze', '迷宫'], ['corridor', '走廊'], ['custom', '自定义']], S.terrain),
+      '四角 / 十字 / 环形 / 迷宫 / 走廊为预设障碍；自定义可在设置页逐格摆放');
   }
   function startFields(S) {
     return '<div class="form-grid">' +
@@ -232,7 +232,7 @@ var UI = (function () {
       '</div>';
   }
   function extraSwitches(S) {
-    return switchRow('items', '道具苹果', '额外苹果有小概率变成金苹果（+30 分）、冰苹果（冻住对手 6 步）或缩身苹果', S.items) +
+    return switchRow('items', '道具苹果', '额外苹果有小概率变成金苹果（+30 分）、冰苹果（冻住对手 6 步）、缩身苹果（减尾）、护盾苹果（挡一次撞击）、沙漏苹果（对手减速）、磁铁苹果（吸近苹果）', S.items) +
       switchRow('wrapWall', '边界穿行', '开启后从一侧出界会从对侧穿回，取消撞墙判负', S.wrapWall) +
       switchRow('combo', '连击倍率', '6 秒内连续吃苹果累加 ×1→×2→×3 得分倍率，超时或结束归零', S.combo);
   }
@@ -382,6 +382,15 @@ var UI = (function () {
   var CHANGELOG = [
     {
       v: VERSION, date: '2026-12-30', cur: true, items: [
+        '平滑移动与转向预输入：蛇身在格间连续插值滑动，方向键最多缓存 2 步转向，减少按早了被吞导致的误撞；触屏滑动可在一次按住内连续转向',
+        '新道具苹果：护盾（抵挡一次致命撞击，原地停一拍）、沙漏（对手减速 6 拍，单人/闯关时全场节奏放慢 4 秒）、磁铁（6 步内把蛇头两格内的苹果吸近一格）',
+        '新地形：随机迷宫（隔 5 格成墙、每段墙随机开门洞）与蛇形走廊（隔 4 格横墙、左右交替缺口）',
+        '终局结算新增「战报图」：Canvas 生成 PNG 战报（模式 / 参数 / 得分 / 长度 / 棋盘缩略图），支持保存与复制',
+        '新增 2 项成就：护盾挡灾、迷宫行者；苹果出生与吞吃加入缩放与扩散反馈，切到后台自动暂停'
+      ]
+    },
+    {
+      v: 'V0.2.2', date: '2026-12-30', items: [
         '柔光玻璃适配：顶部栏改为半透明磨砂玻璃 + 底部柔光渐变线，4 套界面主题各自配同色系玻璃底色与描边',
         '玻璃化扩展：面板、对局操作栏、侧栏日志、回放条、弹窗、提示条、状态标签、开始菜单模式卡与成就徽章统一柔光玻璃质感',
         '背景加入三处低饱和柔光光晕并随主题换色；不支持背景模糊的旧浏览器自动退回不透明底色'
@@ -576,6 +585,15 @@ var UI = (function () {
       ' / ' + (pl ? pl.body.length : 0) + '</b></div>' +
       '<div class="irow"><span>当前连击</span><b>×' + (pl ? pl.multiplier : 1) +
       (pl && pl.combo > 0 ? '（' + Engine.comboLeftSec(pl) + 's）' : '') + '</b></div>' +
+      (function () {
+        if (!pl) return '';
+        var tags = [];
+        if (pl.shield > 0) tags.push('护盾 ×' + pl.shield);
+        if (pl.magnet > 0) tags.push('磁力 ' + pl.magnet + ' 步');
+        if (pl.slow > 0) tags.push('减速 ' + pl.slow + ' 拍');
+        if (G.slowUntil && Date.now() < G.slowUntil) tags.push('慢节奏 ' + Math.ceil((G.slowUntil - Date.now()) / 1000) + 's');
+        return tags.length ? '<div class="irow"><span>道具状态</span><b>' + tags.join(' · ') + '</b></div>' : '';
+      })() +
       (opp ? '<div class="irow"><span>' + opp.name + ' 得分 / 长度</span><b>' + opp.score + ' / ' + opp.body.length + '</b></div>' : '') +
       (G.cfg.mode === 'challenge'
         ? '<div class="irow"><span>关卡 / 目标</span><b>' + G.level + ' · ' + G.levelScore + '/' + G.levelTarget + '</b></div>' +
@@ -808,14 +826,25 @@ var UI = (function () {
     ctx.restore();
   }
 
-  function drawSnake(ctx, snake, cell, N) {
+  function interpPos(cur, prev, alpha) {
+    if (!prev || alpha >= 1) return cur;
+    var dx = cur.x - prev.x, dy = cur.y - prev.y;
+    if (Math.abs(dx) > 1 || Math.abs(dy) > 1) return cur;   /* 穿墙 / 瞬移不插值 */
+    return { x: prev.x + dx * alpha, y: prev.y + dy * alpha };
+  }
+
+  function drawSnake(ctx, snake, cell, N, prevSnake, alpha) {
     var body = snake.body;
     var light = (snake.color && snake.color.light) || '#78e396';
     var dark = (snake.color && snake.color.dark) || '#34a853';
     var mult = snake.multiplier || 1;
+    if (alpha === undefined) alpha = 1;
+    var prevBody = (prevSnake && prevSnake.alive && snake.alive && prevSnake.body && prevSnake.body.length) ? prevSnake.body : null;
     for (var i = body.length - 1; i >= 0; i--) {
-      var p = body[i];
-      if (p.x < 0 || p.y < 0 || p.x >= N || p.y >= N) continue;
+      var raw = body[i];
+      if (raw.x < 0 || raw.y < 0 || raw.x >= N || raw.y >= N) continue;
+      var p = raw;
+      if (prevBody) p = interpPos(raw, prevBody[i] || prevBody[prevBody.length - 1], alpha);
       var inset = cell * (i === 0 ? 0.06 : 0.10);
       var x = p.x * cell + inset, y = p.y * cell + inset;
       var w = cell - inset * 2;
@@ -842,6 +871,41 @@ var UI = (function () {
           ctx.restore();
         }
         drawEyes(ctx, p, snake.dir || { x: 1, y: 0 }, cell);
+        if (snake.shield > 0) {
+          var hx = (p.x + 0.5) * cell, hy = (p.y + 0.5) * cell;
+          ctx.save();
+          ctx.strokeStyle = 'rgba(126,222,255,.95)';
+          ctx.lineWidth = Math.max(1.5, cell * 0.07);
+          ctx.shadowColor = 'rgba(126,222,255,.8)';
+          ctx.shadowBlur = cell * 0.35;
+          ctx.beginPath(); ctx.arc(hx, hy, cell * 0.56, 0, Math.PI * 2); ctx.stroke();
+          ctx.restore();
+          if (snake.shield > 1) {
+            ctx.save();
+            ctx.fillStyle = '#dff7ff';
+            ctx.font = '700 ' + Math.max(9, Math.round(cell * 0.34)) + 'px system-ui, sans-serif';
+            ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+            ctx.fillText('×' + snake.shield, hx + cell * 0.42, hy - cell * 0.42);
+            ctx.restore();
+          }
+        }
+        if (snake.magnet > 0) {
+          var mgx = (p.x + 0.5) * cell, mgy = (p.y + 0.5) * cell;
+          var pulse = 0.5 + 0.5 * Math.sin(Date.now() / 160);
+          ctx.save();
+          ctx.strokeStyle = 'rgba(255,150,150,' + (0.26 + 0.22 * pulse).toFixed(2) + ')';
+          ctx.lineWidth = Math.max(1, cell * 0.05);
+          if (ctx.setLineDash) ctx.setLineDash([cell * 0.22, cell * 0.2]);
+          ctx.beginPath(); ctx.arc(mgx, mgy, cell * (2.0 + 0.08 * pulse), 0, Math.PI * 2); ctx.stroke();
+          ctx.restore();
+        }
+        if (snake.slow > 0) {
+          ctx.save();
+          ctx.font = Math.max(9, Math.round(cell * 0.4)) + 'px system-ui, sans-serif';
+          ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+          ctx.fillText('⏳', (p.x + 0.14) * cell, (p.y + 0.12) * cell);
+          ctx.restore();
+        }
         if (snake.frozen > 0) {
           ctx.save();
           ctx.fillStyle = 'rgba(130,210,245,.55)';
@@ -880,14 +944,18 @@ var UI = (function () {
     });
   }
 
-  function drawApple(ctx, a, cell) {
+  function drawApple(ctx, a, cell, scale) {
+    var k = (scale === undefined || scale === null) ? 1 : scale;
     var cx = (a.x + 0.5) * cell, cy = (a.y + 0.55) * cell;
-    var r = cell * 0.32;
+    var r = cell * 0.32 * k;
     var kind = a.kind || 'normal';
     var c0 = '#ff8b7a', c1 = '#e5534b', c2 = '#a82824', glow = 'rgba(229,83,75,.55)';
     if (kind === 'gold') { c0 = '#ffe49c'; c1 = '#e0ae4e'; c2 = '#a87824'; glow = 'rgba(224,174,78,.65)'; }
     else if (kind === 'ice') { c0 = '#d4f4ff'; c1 = '#74c6e8'; c2 = '#3b86ad'; glow = 'rgba(116,198,232,.6)'; }
     else if (kind === 'shrink') { c0 = '#e0c4f5'; c1 = '#a982d0'; c2 = '#6d4e96'; glow = 'rgba(169,130,208,.6)'; }
+    else if (kind === 'shield') { c0 = '#e2f8ff'; c1 = '#5cc4ec'; c2 = '#2b7fa8'; glow = 'rgba(92,196,236,.65)'; }
+    else if (kind === 'slow') { c0 = '#dcffec'; c1 = '#4fc08d'; c2 = '#24785a'; glow = 'rgba(79,192,141,.65)'; }
+    else if (kind === 'magnet') { c0 = '#ffe1d8'; c1 = '#e8846c'; c2 = '#a04430'; glow = 'rgba(232,132,108,.65)'; }
     ctx.save();
     ctx.shadowColor = glow;
     ctx.shadowBlur = cell * 0.3;
@@ -909,14 +977,21 @@ var UI = (function () {
       ctx.fillStyle = 'rgba(255,255,255,.92)';
       ctx.font = '700 ' + Math.max(9, Math.round(cell * 0.42)) + 'px system-ui, sans-serif';
       ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-      ctx.fillText(kind === 'gold' ? '★' : kind === 'ice' ? '❄' : '−', cx, cy + cell * 0.02);
+      ctx.fillText(kind === 'gold' ? '★' : kind === 'ice' ? '❄' : kind === 'shrink' ? '−' :
+        kind === 'shield' ? '🛡' : kind === 'slow' ? '⏳' : '🧲', cx, cy + cell * 0.02);
       ctx.restore();
     }
   }
 
-  function drawSnapshot(snap, N) {
+  function easeBack(t) {
+    var c1 = 1.70158, c3 = c1 + 1;
+    return 1 + c3 * Math.pow(t - 1, 3) + c1 * Math.pow(t - 1, 2);
+  }
+
+  function drawSnapshot(snap, N, alpha, prevSnap, fx) {
     var cv = $('board');
     if (!cv || !cv.getContext || !snap) return;
+    if (alpha === undefined || alpha === null) alpha = 1;
     var ctx = cv.getContext('2d');
     if (!ctx) return;
     var size = bSize, cell = size / N;
@@ -975,7 +1050,11 @@ var UI = (function () {
 
   function draw() {
     var G = Engine.state();
-    if (G) drawSnapshot(Engine.snapshot(), G.cfg.grid);
+    if (!G) return;
+    curSnap = Engine.snapshot();
+    prevSnap = null;
+    drawSnapshot(curSnap, G.cfg.grid, 1, null, null);
+    drawFx(G.cfg.grid);
   }
   function drawReplay() {
     if (!REPLAY || !REPLAY.frames || !REPLAY.frames.length) return;
@@ -983,35 +1062,131 @@ var UI = (function () {
     drawSnapshot(REPLAY.frames[replayIdx], N);
   }
 
-  /* ---------------- 游戏循环与操作 ---------------- */
+  /* 实时渲染：记录苹果出生时间做弹出动画，并画吃掉苹果的扩散圈 */
+  function drawLive(alpha) {
+    var G = Engine.state();
+    if (!G) return;
+    if (!curSnap) curSnap = Engine.snapshot();
+    var now = nowMs(), aliveKeys = Object.create(null);
+    (curSnap.apples || []).forEach(function (a) {
+      var k = a.x + ',' + a.y;
+      aliveKeys[k] = true;
+      if (!appleBirth[k]) appleBirth[k] = now;
+    });
+    Object.keys(appleBirth).forEach(function (k) { if (!aliveKeys[k]) delete appleBirth[k]; });
+    if (eatBursts.length) eatBursts = eatBursts.filter(function (b) { return now - b.t < 320; });
+    drawSnapshot(curSnap, G.cfg.grid, alpha, prevSnap, { appleBirth: appleBirth, now: now });
+    drawFx(G.cfg.grid);
+  }
+  function drawFx(N) {
+    if (!eatBursts.length) return;
+    var cv = $('board');
+    if (!cv || !cv.getContext) return;
+    var ctx = cv.getContext('2d');
+    if (!ctx) return;
+    var cell = bSize / N, now = nowMs();
+    ctx.setTransform(bDpr, 0, 0, bDpr, 0, 0);
+    eatBursts.forEach(function (b) {
+      var t = (now - b.t) / 300;
+      if (t < 0 || t >= 1) return;
+      var cx = (b.x + 0.5) * cell, cy = (b.y + 0.5) * cell;
+      var col = b.kind === 'gold' ? '255,228,156' : b.kind === 'ice' ? '132,206,240'
+        : b.kind === 'shrink' ? '176,150,212' : b.kind === 'shield' ? '126,222,255'
+        : b.kind === 'slow' ? '110,214,164' : b.kind === 'magnet' ? '244,150,124' : '255,150,130';
+      ctx.save();
+      ctx.globalAlpha = 1 - t;
+      ctx.strokeStyle = 'rgba(' + col + ',.9)';
+      ctx.lineWidth = Math.max(1.5, cell * (0.12 - 0.06 * t));
+      ctx.beginPath();
+      ctx.arc(cx, cy, cell * (0.28 + 0.5 * t), 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+    });
+  }
+
+  /* ---------------- 游戏循环与操作（rAF 平滑插值 + 转向预输入） ---------------- */
+  var rafId = null, loopOn = false, lastStepAt = 0, stepMsCur = 140;
+  var curSnap = null, prevSnap = null;
+  var appleBirth = Object.create(null), eatBursts = [];
+  function nowMs() { return (window.performance && performance.now) ? performance.now() : Date.now(); }
+  function stepInterval(G) {
+    var base = SPEED_MS[G.cfg.speed] || 140;
+    if (G.slowUntil && Date.now() < G.slowUntil) base = Math.round(base * 1.65);
+    return base;
+  }
   function stopLoop() {
+    loopOn = false;
+    if (rafId) { if (window.cancelAnimationFrame) cancelAnimationFrame(rafId); rafId = null; }
     if (loopTimer) { clearInterval(loopTimer); loopTimer = null; }
   }
   function startLoop() {
     stopLoop();
     var G = Engine.state();
     if (!G || G.phase !== 'playing' || currentView() !== 'game') return;
-    loopTimer = setInterval(tick, SPEED_MS[G.cfg.speed] || 140);
+    curSnap = Engine.snapshot();
+    prevSnap = null;
+    appleBirth = Object.create(null);
+    eatBursts = [];
+    lastStepAt = nowMs();
+    stepMsCur = stepInterval(G);
+    loopOn = true;
+    if (window.requestAnimationFrame) rafId = requestAnimationFrame(frame);
+    else loopTimer = setInterval(function () {
+      if (!loopOn) return;
+      var ok = doStep();
+      drawLive(1);
+      if (!ok) stopLoop();
+    }, stepMsCur);
   }
-
-  function tick() {
+  function frame(ts) {
+    if (!loopOn) return;
     var G = Engine.state();
     if (!G || G.phase !== 'playing' || currentView() !== 'game') { stopLoop(); return; }
+    if (typeof ts !== 'number') ts = nowMs();
+    stepMsCur = stepInterval(G);
+    var guard = 0;
+    while (guard < 2 && ts - lastStepAt >= stepMsCur) {
+      lastStepAt += stepMsCur;
+      guard++;
+      var ok = doStep();
+      var G2 = Engine.state();
+      if (!ok || !G2 || G2.phase !== 'playing') { drawLive(1); return; }
+      stepMsCur = stepInterval(G2);
+    }
+    if (ts - lastStepAt > stepMsCur) lastStepAt = ts;   /* 切后台回来不追拍 */
+    var alpha = Math.max(0, Math.min(1, (ts - lastStepAt) / stepMsCur));
+    drawLive(alpha);
+    rafId = requestAnimationFrame(frame);
+  }
+  function doStep() {
+    var G = Engine.state();
+    if (!G || G.phase !== 'playing' || currentView() !== 'game') { stopLoop(); return false; }
     var aiS = Engine.snakeById('ai');
     if (aiS && aiS.alive) {
       var d = AI.chooseDir(G, aiS, G.cfg.difficulty);
       if (d) Engine.setDir('ai', d.x, d.y);
     }
+    var before = curSnap || Engine.snapshot();
     var ev = Engine.step();
+    prevSnap = before;
+    curSnap = Engine.snapshot();
+    /* 被吃掉的苹果留下扩散圈 */
+    if (ev && ev.eaten && before.apples) {
+      var left = Object.create(null);
+      curSnap.apples.forEach(function (a) { left[a.x + ',' + a.y] = true; });
+      before.apples.forEach(function (a) {
+        if (!left[a.x + ',' + a.y]) eatBursts.push({ x: a.x, y: a.y, kind: a.kind || 'normal', t: nowMs() });
+      });
+    }
     if (ev && ev.item) beep(880, 0.09, 'triangle', 0.05);
-    else if (ev && ev.eaten) beep((G.cfg.combo && Engine.snakeById('player').multiplier >= 2) ? 820 : 700, 0.06, 'triangle', 0.045);
+    else if (ev && ev.eaten) beep((G.cfg.combo && Engine.snakeById('player') && Engine.snakeById('player').multiplier >= 2) ? 820 : 700, 0.06, 'triangle', 0.045);
     if (ev && ev.deaths && ev.deaths.length) beep(220, 0.2, 'sawtooth', 0.045);
     var unlocked = App.checkAchievements(G);
     if (unlocked.length) toast('🏅 解锁成就：' + unlocked.map(function (a) { return a.name; }).join('、'));
     refreshHUD(G);
-    draw();
-    if (G.phase === 'levelup') { stopLoop(); winJingle(); if (!modalOpen()) levelUpModal(); }
-    else if (G.phase === 'over') { stopLoop(); if (!modalOpen()) endOfGame(); }
+    if (G.phase === 'levelup') { stopLoop(); winJingle(); if (!modalOpen()) levelUpModal(); return false; }
+    if (G.phase === 'over') { stopLoop(); if (!modalOpen()) endOfGame(); return false; }
+    return true;
   }
 
   function setSnakeDir(id, dx, dy) {
