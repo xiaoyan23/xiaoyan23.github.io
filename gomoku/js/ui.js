@@ -158,12 +158,15 @@ var UI = (function () {
 
   /* ---------------- 顶栏 / 公共片段 ---------------- */
   function logoMark() {
-    return '<span class="logo"><span class="stone mini b"></span><span class="stone mini w"></span></span>';
+    /* 左上角棋子图标：点击回到五子棋项目自己的首页（#/），不是合集页 ../games/ */
+    return '<button type="button" class="logo-btn" data-nav="" title="回到五子棋首页" aria-label="回到五子棋首页">' +
+      '<span class="logo"><span class="stone mini b"></span><span class="stone mini w"></span></span></button>';
   }
   function topbar(title, sub, actsHTML, homeBtn) {
     return '<header class="topbar">' +
       '<div class="brand">' +
-      (homeBtn ? '<button class="btn ghost" data-nav="">← 首页</button>' : logoMark()) +
+      logoMark() +
+      (homeBtn ? '<button class="btn ghost" data-nav="">← 首页</button>' : '') +
       '<div><h1>' + title + '</h1><div class="sub">' + sub + '</div></div></div>' +
       '<div class="topbar-acts">' + (actsHTML || '') + '</div></header>';
   }
@@ -329,7 +332,7 @@ var UI = (function () {
     var mSize = multiSizeNow();
     var mIsElim = (mSize === 4 || mSize === 6);
 
-    return topbar('五子棋', '小严23 · 人机 / 双人 / 多人 · V0.3.0',
+    return topbar('五子棋', '小严23 · 人机 / 双人 / 多人 · V0.3.0.5',
       '<button class="btn ghost" data-nav="settings">⚙ 设置</button>' +
       '<button class="btn ghost" data-nav="about">ⓘ 关于</button>', false) +
       '<div class="wrap narrow">' +
@@ -436,7 +439,16 @@ var UI = (function () {
   /* ---------------- 关于页 ---------------- */
   var CHANGELOG = [
     {
-      v: 'V0.3.0', date: '2026-12-30', cur: true, items: [
+      v: 'V0.3.0.5', date: '2026-12-30', cur: true, items: [
+        '左上角棋子图标现在可点击：所有页面顶栏都显示该图标，点一下直接回到五子棋自己的首页（#/），不会跳到小游戏合集目录；原来的「← 首页」按钮保留',
+        '柔光玻璃样式扩展到更多界面：首页与各页面面板、对局操作栏、棋谱栏、对局信息、结算与选择弹窗、提示气泡（toast）',
+        '小卡片同步改为半透明磨砂质感：模式选择卡、配色卡、统计块、残局卡、多人记录与排行榜行、报名预览、名字输入框、状态标签、计时条等',
+        '页面背景加入随 6 套界面配色变化的低饱和柔光渐变，滚动时内容在半透明面板下模糊透出，文字保持高对比、不影响阅读',
+        '玻璃底色、描边与柔光高光全部跟随 6 套界面配色；不支持背景模糊的旧浏览器自动退回原来的不透明面板，保证可读'
+      ]
+    },
+    {
+      v: 'V0.3.0', date: '2026-12-30', items: [
         '多人对战 · 4 人赛新增「双败赛制」开关（默认关）：开启后所有队伍两败才淘汰，一败掉入败者组——赛程为胜者组半决赛 2 场 → 败者组首轮（两场胜者组半决赛负者，负者两败淘汰第 4 名）→ 胜者组决赛 → 败者组决赛（败者组首轮胜者 vs 胜者组决赛负者，负者第 3 名）→ 总决赛（胜者组冠军 vs 败者组冠军）',
         '4 人双败可选「总决赛重置赛」（默认开）：败者组冠军赢下首场总决赛后双方各 1 败，再加赛一场决胜；关闭则首场总决赛胜者直接夺冠。开启双败后「季军赛」自动隐藏且无法打开，季军 / 第四名由双败淘汰自然产生',
         '4 人双败下「决赛赛制（一场定胜负 / 三局两胜）」仅用于总决赛（含可能的重置赛，每场均按所选赛制、每局交换黑白）；胜者组决赛等仍一场定胜负',
@@ -523,14 +535,14 @@ var UI = (function () {
       '可以单机挑战三档 AI，也可以和身边的朋友同屏双人对弈，或 3 / 4 人轮流、淘汰对战。' +
       '纯本地运行、不联网、数据只存浏览器——不上传任何数据。</p>' +
       '<div class="row wrap mt" style="gap:16px">' +
-      '<span class="hint">版本 <b class="gold-t">V0.3.0</b></span>' +
+      '<span class="hint">版本 <b class="gold-t">V0.3.0.5</b></span>' +
       '<span class="hint">作者 ID：<b class="about-id">小严23</b></span>' +
       '<span class="hint">类型：单机 / 同屏双人 / 多人对战 · 纯本地存档</span>' +
       '</div></section>' +
       '<section class="panel"><h2>联系我</h2>' +
       '<a class="about-link" href="https://b23.tv/B35VmGK" target="_blank" rel="noopener">【小严23的个人空间-哔哩哔哩】 https://b23.tv/B35VmGK</a>' +
       '</section>' +
-      '<section class="panel"><h2>更新日志 <span class="dim">当前版本 V0.3.0（0.x 为公测阶段）</span></h2>' +
+      '<section class="panel"><h2>更新日志 <span class="dim">当前版本 V0.3.0.5（0.x 为公测阶段）</span></h2>' +
       '<div class="log">' + log + '</div></section>' +
       '<footer class="foot"><a class="foot-link" href="#/">← 回到开始菜单</a>' +
       ' · <a class="foot-link" href="../games/">← 返回小游戏列表</a></footer>' +
