@@ -8,11 +8,24 @@ var Engine = (function () {
   var MAX_FRAMES = 600;
   var G = null;
 
-  var DIRS = { up: { x: 0, y: -1 }, down: { x: 0, y: 1 }, left: { x: -1, y: 0 }, right: { x: 1, y: 0 } };
-  var MODES = ['solo', 'ai', 'pvp', 'challenge'];
+  var DIRS = { up: { x: 0, y: -1 }, down: { x: 0, y: 1 }, left: { x: -1, y: 0 }, right: { x: 1, y: 0 } };  var MODES = ['solo', 'ai', 'pvp', 'challenge', 'daily'];
   var TERRAINS = ['none', 'corners', 'cross', 'ring', 'maze', 'corridor', 'custom'];
   var DEFAULT_COLOR = { name: '竹青', light: '#78e396', dark: '#34a853' };
   var ALT_COLOR = { name: '琥珀', light: '#f0c078', dark: '#c28336' };
+
+  /* 可复现随机源：每日挑战按日期种子出图、出苹果、出道具；普通模式仍用 Math.random */
+  var activeRng = null;
+  function rnd() { return activeRng ? activeRng() : Math.random(); }
+  function mulberry32(a) {
+    a = a >>> 0;
+    return function () {
+      a = (a + 0x6D2B79F5) >>> 0;
+      var t = a;
+      t = Math.imul(t ^ (t >>> 15), t | 1);
+      t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
 
   function clampInt(v, lo, hi, def, step) {
     var n = Math.round(Number(v));
@@ -39,7 +52,7 @@ var Engine = (function () {
         }
       });
     }
-    return {
+    var out = {
       mode: MODES.indexOf(c.mode) >= 0 ? c.mode : 'ai',
       grid: clampInt(c.grid, 10, 30, 20, 2),
       appleChance: clampInt(c.appleChance, 0, 100, 35, 5),
@@ -59,6 +72,11 @@ var Engine = (function () {
         timeLimit: [0, 30, 45, 60, 90].indexOf(Number(ch.timeLimit)) >= 0 ? Number(ch.timeLimit) : 45
       }
     };
+    if (c.seed !== undefined && c.seed !== null && !isNaN(Number(c.seed))) {
+      out.seed = Number(c.seed) >>> 0;
+      out.date = typeof c.date === 'string' ? c.date : '';
+    }
+    return out;
   }
 
   function key(x, y) { return x + ',' + y; }
@@ -105,8 +123,8 @@ var Engine = (function () {
       wallCols.forEach(function (wx) { for (var y = 1; y <= N - 2; y++) cellSet[wx + ',' + y] = true; });
       function carveSpan(fixed, lo, hi, horizontal) {
         if (hi - lo < 1) return;
-        var door = lo + Math.floor(Math.random() * (hi - lo + 1));
-        var len = (Math.random() < 0.45 && hi - lo >= 2) ? 2 : 1;
+        var door = lo + Math.floor(rnd() * (hi - lo + 1));
+        var len = (rnd() < 0.45 && hi - lo >= 2) ? 2 : 1;
         for (var k = 0; k < len; k++) {
           var pos = Math.min(hi, door + k);
           if (horizontal) delete cellSet[pos + ',' + fixed];
@@ -152,8 +170,8 @@ var Engine = (function () {
   }
 
   function pickKind(G) {
-    if (!G.cfg.items || Math.random() >= 0.24) return 'normal';
-    var r = Math.random();
+    if (!G.cfg.items || rnd() >= 0.24) return 'normal';
+    var r = rnd();
     return r < 0.34 ? 'gold' : r < 0.52 ? 'ice' : r < 0.66 ? 'shrink'
       : r < 0.80 ? 'shield' : r < 0.91 ? 'slow' : 'magnet';
   }
@@ -166,7 +184,7 @@ var Engine = (function () {
       }
     }
     if (!free.length) return null;
-    var p = free[Math.floor(Math.random() * free.length)];
+    var p = free[Math.floor(rnd() * free.length)];
     var a = { x: p.x, y: p.y, kind: canItem ? pickKind(G) : 'normal' };
     G.apples.push(a);
     return a;
@@ -184,7 +202,7 @@ var Engine = (function () {
       queue: [],                      /* 转向预输入队列（最多 2 步） */
       alive: true, frozen: 0, score: 0, apples: 0, items: 0,
       shield: 0, magnet: 0, slow: 0,  /* 护盾层数 / 磁铁剩余步数 / 沙漏减速剩余拍 */
-      combo: 0, comboUntil: 0, multiplier: 1, crash: null
+      combo: 0, comboUntil: 0, multiplier: 1, crash: null, crashBy: null
     };
   }
 
@@ -229,6 +247,7 @@ var Engine = (function () {
   function snapshot() {
     return {
       tick: G.tick, phase: G.phase, margin: G.margin,
+      overBy: G.overBy || null, winner: G.winner || null,
       level: G.level, levelScore: G.levelScore, levelTarget: G.levelTarget, totalScore: G.totalScore,
       score: G.cfg.mode === 'challenge' ? G.totalScore : (G.snakes[0] ? G.snakes[0].score : 0),
       obstacles: G.obstacles.map(function (o) { return { x: o.x, y: o.y }; }),
@@ -240,6 +259,7 @@ var Engine = (function () {
           dir: { x: s.dir.x, y: s.dir.y }, alive: s.alive, frozen: s.frozen,
           shield: s.shield || 0, magnet: s.magnet || 0, slow: s.slow || 0,
           crash: s.crash ? { x: s.crash.x, y: s.crash.y } : null,
+          crashBy: s.crashBy || null,
           score: s.score, combo: s.combo, multiplier: s.multiplier
         };
       })
@@ -254,6 +274,7 @@ var Engine = (function () {
 
   function newGame(cfg) {
     cfg = normalizeCfg(cfg);
+    activeRng = (cfg.seed !== undefined) ? mulberry32(cfg.seed) : null;
     var N = cfg.grid;
     G = {
       cfg: cfg,
@@ -286,8 +307,8 @@ var Engine = (function () {
       log(G, '闯关开始：第 1 关，目标 ' + G.levelTarget + ' 分' +
         (cfg.challenge.timeLimit ? '，限时 ' + cfg.challenge.timeLimit + ' 秒' : '，不限时'));
     } else {
-      var mname = { solo: '单人经典', ai: 'AI 对战', pvp: '双人热座' }[cfg.mode];
-      log(G, '开局：' + mname + '，方格 ' + N + '×' + N +
+      var mname = { solo: '单人经典', ai: 'AI 对战', pvp: '双人热座', daily: '每日挑战' }[cfg.mode];
+      log(G, (cfg.mode === 'daily' ? '每日挑战（' + (cfg.date || '今日') + '）开局：' : '开局：') + mname + '，方格 ' + N + '×' + N +
         (cfg.wrapWall ? '，边界穿行' : '') + (cfg.terrain !== 'none' ? '，地形已启用' : ''));
     }
     spawnApple(G, false);
@@ -467,6 +488,7 @@ var Engine = (function () {
       shrinkDeaths.forEach(function (d) {
         deaths.push(d);
         d.snake.crash = d.snake.body[0] || { x: -1, y: -1 };
+        d.snake.crashBy = d.reason || 'wall';
       });
     }
     if (deaths.length) {
@@ -592,6 +614,7 @@ var Engine = (function () {
       if (p.die) {
         p.snake.alive = false;
         p.snake.crash = p.next;
+        p.snake.crashBy = p.reason;
         deaths.push({ snake: p.snake, reason: p.reason });
         log(G, p.snake.name + (p.reason === 'wall' ? ' 撞墙了' :
           p.reason === 'obstacle' ? ' 撞到障碍' :
@@ -638,7 +661,7 @@ var Engine = (function () {
     if (eatenAny) {
       var pChance = G.cfg.appleChance / 100;
       for (var r = 0; r < EXTRA_ROLLS && G.apples.length < MAX_APPLES; r++) {
-        if (Math.random() < pChance) spawnApple(G, true);
+        if (rnd() < pChance) spawnApple(G, true);
       }
     }
     while (G.apples.length < 1) {
@@ -704,6 +727,7 @@ var Engine = (function () {
     newGame: newGame, state: state, replayData: replayData, snapshot: snapshot,
     snakeById: snakeById, setDir: setDir, setPhase: setPhase,
     step: step, nextLevel: nextLevel, end: end, log: log,
+    mulberry32: mulberry32,
     bounds: bounds, remainingSec: remainingSec, comboLeftSec: comboLeftSec
   };
 })();
