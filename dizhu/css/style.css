@@ -281,6 +281,7 @@ details.rules summary:hover { color: var(--gold-hi); }
 /* ---------- 同屏作战：名字输入 ---------- */
 .name-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
 .name-grid.two { grid-template-columns: repeat(2, 1fr); }
+.name-grid.four { grid-template-columns: repeat(4, 1fr); }
 .name-field {
   display: flex; align-items: center; gap: 8px; min-width: 0;
   background: var(--panel-2); border: 1px solid var(--line-2); border-radius: 10px;
@@ -323,6 +324,16 @@ details.rules summary:hover { color: var(--gold-hi); }
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, .05), 0 10px 24px rgba(0, 0, 0, .35);
 }
 .dz-table.n3 { display: grid; grid-template-columns: minmax(104px, 1fr) minmax(140px, 1.35fr) minmax(104px, 1fr); gap: 6px; align-items: start; }
+.dz-table.n4 {
+  display: grid;
+  grid-template-columns: minmax(92px, 1fr) minmax(140px, 1.3fr) minmax(92px, 1fr);
+  grid-template-areas: "top top top" "left center right";
+  gap: 6px 6px; align-items: start;
+}
+.dz-table.n4 .seat-top { grid-area: top; justify-self: center; width: min(100%, 260px); }
+.dz-table.n4 .seat-left { grid-area: left; }
+.dz-table.n4 .seat-right { grid-area: right; }
+.dz-table.n4 .center-col { grid-area: center; }
 .dz-table.n2 { display: flex; flex-direction: column; align-items: stretch; gap: 8px; }
 .center-col { display: flex; flex-direction: column; align-items: center; gap: 8px; min-height: 104px; justify-content: flex-start; }
 .bottom-row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; justify-content: center; }
@@ -462,6 +473,14 @@ details.rules summary:hover { color: var(--gold-hi); }
 .hand .card { margin-left: -24px; cursor: pointer; }
 .hand .card:first-child { margin-left: 0; }
 .hand .card.sel { transform: translateY(-13px); box-shadow: 0 0 0 2px var(--gold), 0 8px 16px rgba(0, 0, 0, .5); }
+/* 四人模式 25~33 张手牌：单行紧凑，必要时横向滚动 */
+.hand.many.xxmany { flex-wrap: nowrap; justify-content: center; overflow-x: auto; padding-left: 4px; padding-right: 4px; -webkit-overflow-scrolling: touch; }
+.hand.many.xxmany .card { flex: 0 0 auto; width: 48px; height: 68px; margin-left: -25px; }
+.hand.many.xxmany .card:first-child { margin-left: 0; }
+.hand.many.xxmany .card .cr { font-size: 17px; }
+.hand.many.xxmany .card .cs { font-size: 12px; }
+.hand.many.xxmany.xxxmany .card { width: 46px; height: 66px; margin-left: -26px; }
+.hand.many.xxmany .card.sel { transform: translateY(-11px); }
 
 /* 操作栏 */
 .dz-actions {
@@ -508,7 +527,7 @@ details.rules summary:hover { color: var(--gold-hi); }
   .theme-grid { grid-template-columns: repeat(2, 1fr); }
   .form-grid { grid-template-columns: 1fr; }
   .mode-grid { grid-template-columns: 1fr; }
-  .name-grid, .name-grid.two { grid-template-columns: 1fr; }
+  .name-grid, .name-grid.two, .name-grid.four { grid-template-columns: 1fr; }
   .menu-hero h1 { letter-spacing: 4px; }
 
   /* 对局页：手机版把牌桌放大、重排 —— 对手座位并排一行，底牌与状态整行放下面，不再三列硬挤 */
@@ -525,6 +544,16 @@ details.rules summary:hover { color: var(--gold-hi); }
   .dz-table.n3 .seat-left { grid-area: left; }
   .dz-table.n3 .seat-right { grid-area: right; }
   .dz-table.n3 .center-col { grid-area: center; }
+  .dz-table.n4 {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    grid-template-areas: "top top" "left right" "center center";
+    gap: 8px 8px;
+  }
+  .dz-table.n4 .seat-top { width: 100%; justify-self: stretch; }
+  .dz-table.n4 .seat-top .seat-head { max-width: none; }
+  .dz-table.n4 .seat-left { grid-area: left; }
+  .dz-table.n4 .seat-right { grid-area: right; }
+  .dz-table.n4 .center-col { grid-area: center; }
   .center-col {
     flex-direction: row; flex-wrap: wrap; justify-content: center; align-items: center;
     gap: 6px 12px; min-height: 0; padding-top: 10px;
@@ -730,6 +759,12 @@ details.rules summary:hover { color: var(--gold-hi); }
   .hand.many.xmany { justify-content: flex-start; }
   .hand.many.xmany .card { margin-left: -29px; width: 46px; height: 66px; }
   .hand.many.xmany .card:first-child { margin-left: 0; }
+  .hand.many.xmany.xxmany { justify-content: flex-start; }
+  .hand.many.xmany.xxmany .card { width: 36px; height: 54px; margin-left: -26px; }
+  .hand.many.xmany.xxmany .card:first-child { margin-left: 0; }
+  .hand.many.xmany.xxmany .card .cr { font-size: 14px; }
+  .hand.many.xmany.xxmany .card .cs { font-size: 10px; }
+  .hand.many.xmany.xxmany.xxxmany .card { width: 34px; height: 52px; margin-left: -24px; }
   .hand.many .card.sel { transform: translateY(-11px); }
   .eg-list { grid-template-columns: 1fr; }
   .dz-actions .hint-cycle { font-size: 12px; }
@@ -754,6 +789,20 @@ details.rules summary:hover { color: var(--gold-hi); }
   .dz-meta .chip { padding: 2px 7px; font-size: 11px; white-space: nowrap; }
   .dz-table { grid-area: table; margin: 0; width: 100%; min-height: 142px; padding: 7px 8px; border-radius: 12px; }
   .dz-table.n3 { grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr) minmax(0, 1fr); gap: 4px; }
+  /* 四人牌桌在横屏分栏里较窄：改成上/左右/底牌三行，避免 8 张底牌压到左右座位 */
+  .dz-table.n4 {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    grid-template-areas: "top top" "left right" "center center";
+    gap: 4px 6px;
+  }
+  .dz-table.n4 .seat-top { grid-area: top; width: min(100%, 240px); justify-self: center; }
+  .dz-table.n4 .seat-left { grid-area: left; }
+  .dz-table.n4 .seat-right { grid-area: right; }
+  .dz-table.n4 .center-col {
+    grid-area: center; flex-direction: row; flex-wrap: wrap; justify-content: center; align-items: center;
+    gap: 4px 10px; min-height: 0; padding-top: 4px;
+    border-top: 1px dashed rgba(255, 255, 255, .10);
+  }
   .dz-table.n2 { flex-direction: row; align-items: center; gap: 6px; }
   .dz-table.n2 .seat-opp { flex: 1 1 44%; }
   .dz-table.n2 .center-col { flex: 1 1 56%; border-top: 0; padding-top: 0; flex-direction: column; gap: 4px; }
