@@ -10,7 +10,7 @@
       UI.init();
       LiveShare.viewerStart(m[1], function (snap) {
         Store.setViewerSnapshot(snap.db);
-        if (location.hash !== '#/t/' + snap.tId) location.hash = '#/t/' + snap.tId;
+        if (!location.hash || location.hash === '#/') location.hash = '#/t/' + snap.tId;
         UI.render();
       }, function (st) {
         var el = document.getElementById('shareStatusTxt');
