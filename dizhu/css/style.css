@@ -654,6 +654,7 @@ details.rules summary:hover { color: var(--gold-hi); }
 .room-code-panel p { text-align: center; }
 .rs-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
 .rs-grid.two { grid-template-columns: repeat(2, 1fr); }
+.rs-grid.four { grid-template-columns: repeat(4, 1fr); }
 .rs-card { background: var(--panel-2); border: 1px solid var(--line); border-radius: 12px; padding: 12px; display: flex; flex-direction: column; gap: 8px; min-width: 0; }
 .rs-card.me { border-color: var(--accent-line); background: var(--accent-soft); }
 .rs-head { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
@@ -694,6 +695,7 @@ details.rules summary:hover { color: var(--gold-hi); }
   .room-code { font-size: 36px; letter-spacing: 8px; }
   .rs-grid { grid-template-columns: 1fr; }
   .rs-grid.two { grid-template-columns: 1fr 1fr; }
+  .rs-grid.four { grid-template-columns: 1fr 1fr; }
   .net-input.code { width: 100%; max-width: none; flex: 1 1 140px; }
 }
 
