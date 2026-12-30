@@ -176,6 +176,7 @@ var Online = (function () {
       tingType: ['rank', 'single', 'public', 'super', 'tiandi'].indexOf(S.tingType) >= 0 ? S.tingType : 'rank',
       publicMode: S.tingPublicMode === 'same' ? 'same' : 'card',
       softBomb: S.tingSoftBomb !== false,
+      fiveBomb: S.tingFiveBomb !== false,
       twoRule: S.twoRule === 'no34' ? 'no34' : 'simple',
       aiLevel: ['easy', 'normal', 'hard'].indexOf(S.aiLevel) >= 0 ? S.aiLevel : 'normal',
       optTriple2: S.optTriple2 !== false,
@@ -203,6 +204,7 @@ var Online = (function () {
     o.tingType = ['rank', 'single', 'public', 'super', 'tiandi'].indexOf(c.tingType) >= 0 ? c.tingType : 'rank';
     o.publicMode = c.publicMode === 'same' ? 'same' : 'card';
     o.softBomb = c.softBomb !== false;
+    o.fiveBomb = c.fiveBomb !== false;
     o.twoRule = c.twoRule === 'no34' ? 'no34' : 'simple';
     o.aiLevel = ['easy', 'normal', 'hard'].indexOf(c.aiLevel) >= 0 ? c.aiLevel : 'normal';
     o.optTriple2 = c.optTriple2 !== false;
@@ -225,7 +227,7 @@ var Online = (function () {
     var four = cfg.count === 4;
     return {
       mode: 'online', count: cfg.count, fourMode: cfg.fourMode, rule: cfg.rule, tingType: cfg.tingType,
-      publicMode: cfg.publicMode, softBomb: cfg.softBomb, twoRule: cfg.twoRule,
+      publicMode: cfg.publicMode, softBomb: cfg.softBomb, fiveBomb: cfg.fiveBomb, twoRule: cfg.twoRule,
       aiLevel: cfg.aiLevel, names: names,
       triple1: four ? cfg.opt4Triple1 : true,
       triple2: four ? cfg.opt4Triple2 : cfg.optTriple2 !== false,
@@ -883,7 +885,10 @@ var Online = (function () {
     var seat = Number(msg.seat);
     if (!(seat >= 1 && seat < 4)) return;
     var s = R.seats[seat];
-    if (!s || !s.token || s.token !== String(msg.token || '') || s.connId !== String(msg.connId || '')) return;
+    if (!s || !s.token || s.token !== String(msg.token || '')) return;
+    /* 重连/刷新后新连接的消息可能早于 reauth 到达：token 校验通过即接管新连接，避免准备/心跳被忽略 */
+    var cid = String(msg.connId || '');
+    if (cid && s.connId !== cid) hostAttach(seat, cid, msg.name);
     s.lastSeen = now();
     if (!s.online) {
       s.online = true;
@@ -1024,12 +1029,16 @@ var Online = (function () {
       var n = Number(val) === 4 ? 4 : (Number(val) === 2 ? 2 : 3);
       var occ = occupiedCount();
       if (n < occ) { toast('当前已有 ' + occ + ' 人入座，人数不能小于入座人数'); return; }
+      var far = -1;
+      for (var ci = n; ci < 4; ci++) if (R.seats[ci] && R.seats[ci].token) { far = ci; break; }
+      if (far >= 0) { toast('座位 ' + (far + 1) + ' 还有玩家，请先移出或等其离开后再改为 ' + n + ' 人'); return; }
       cfg.count = n;
     } else if (key === 'fourMode') cfg.fourMode = val === '2v2' ? '2v2' : '1v3';
     else if (key === 'rule') cfg.rule = val === 'ting' ? 'ting' : 'standard';
     else if (key === 'tingType') { if (['rank', 'single', 'public', 'super', 'tiandi'].indexOf(val) >= 0) cfg.tingType = val; }
     else if (key === 'publicMode') cfg.publicMode = val === 'same' ? 'same' : 'card';
     else if (key === 'softBomb') cfg.softBomb = val !== false;
+    else if (key === 'fiveBomb') cfg.fiveBomb = val !== false;
     else if (key === 'twoRule') cfg.twoRule = val === 'no34' ? 'no34' : 'simple';
     else if (key === 'aiLevel') { if (['easy', 'normal', 'hard'].indexOf(val) >= 0) cfg.aiLevel = val; }
     else if (key === 'timeoutSec') { if (TIMEOUT_CHOICES.indexOf(Number(val)) >= 0) cfg.timeoutSec = Number(val); }
@@ -1134,6 +1143,7 @@ var Online = (function () {
   }
   function guestApplyLobby(msg) {
     if (!R || R.role !== 'guest') return;
+    if (R.reauthing) { R.reauthing = false; if (R.reauthTimer) { clearTimeout(R.reauthTimer); R.reauthTimer = null; } }
     R.seats = msg.seats; R.config = sanitizeConfig(msg.config);
     R.scores = Array.isArray(msg.scores) ? msg.scores.slice(0, 4) : [0, 0, 0, 0];
     R.lastBoard = msg.board || null;
@@ -1289,7 +1299,9 @@ var Online = (function () {
     var seat = Number(msg.seat);
     if (!(seat >= 1 && seat < 4)) return;
     var s = R.seats[seat];
-    if (!s || !s.token || s.token !== String(msg.token || '') || s.connId !== String(msg.connId || '')) return;
+    if (!s || !s.token || s.token !== String(msg.token || '')) return;
+    var rcid = String(msg.connId || '');
+    if (rcid && s.connId !== rcid) hostAttach(seat, rcid, msg.name);
     if (R.G || R.overState) return;
     s.ready = !!msg.ready;
     saveHost();
@@ -1513,7 +1525,7 @@ var Online = (function () {
     var rl = cfg.rule === 'ting' ? ('听用模式 · ' + (Engine.TING_NAME[cfg.tingType] || cfg.tingType)) : '标准模式';
     if (cfg.rule === 'ting') {
       if (cfg.tingType === 'public') rl += '（' + (cfg.publicMode === 'same' ? '同花色同点数' : '抽中的具体 1 张') + '）';
-      if (cfg.tingType === 'rank' || cfg.tingType === 'tiandi') rl += '（硬软炸：' + (cfg.softBomb !== false ? '开' : '关') + '）';
+      if (cfg.tingType === 'rank' || cfg.tingType === 'tiandi') rl += '（硬软炸：' + (cfg.softBomb !== false ? '开' : '关') + ' · 5 张及以上炸弹：' + (cfg.fiveBomb !== false ? '开' : '关') + '）';
     }
     var ap = { easy: '轻松', normal: '普通', hard: '老手' }[cfg.aiLevel] || cfg.aiLevel;
     var opts = [];
@@ -1585,7 +1597,7 @@ var Online = (function () {
       nfield('规则模式', '<div class="seg">' + nseg('rule', [['standard', '标准模式'], ['ting', '听用模式']], cfg.rule) + '</div>', isTing ? '听用模式：二级规则见下' : '标准斗地主牌型与大小') +
       nfield('听用牌规则', '<div class="seg">' + nseg('tingType', [['rank', '点数癞子'], ['single', '单张万能牌'], ['public', '公共听用牌'], ['super', '超级万能牌'], ['tiandi', '天地癞子']], cfg.tingType, !isTing) + '</div>', isTing ? '' : '仅听用模式生效（已置灰）') +
       (isTing && cfg.tingType === 'public' ? nfield('公共听用牌子选项', '<div class="seg">' + nseg('publicMode', [['card', '抽中的具体 1 张'], ['same', '同花色同点数']], cfg.publicMode) + '</div>', cfg.publicMode === 'same' ? '两副牌同花色同点数的牌都是听用牌（4 人局 2 张）' : '只有随机抽中的具体 1 张是听用牌（4 人局另一张同花色同点数不算）') : '') +
-      (isTing && (cfg.tingType === 'rank' || cfg.tingType === 'tiandi') ? nswitch('softBomb', '启用硬 / 软炸区分', '默认开启：癞子参与的炸弹为软炸；4 张软炸打不过 4 张硬炸，5 张软炸可以压过 4 张硬炸；关闭后不分软硬炸（纯癞子 / 重炸 / 王炸等级不变）', cfg.softBomb !== false) : '') +
+      (isTing && (cfg.tingType === 'rank' || cfg.tingType === 'tiandi') ? nswitch('softBomb', '启用硬 / 软炸区分', '默认开启：癞子参与的炸弹为软炸；4 张软炸打不过 4 张硬炸，5 张软炸可以压过 4 张硬炸；关闭后不分软硬炸（纯癞子 / 重炸 / 王炸等级不变）', cfg.softBomb !== false) + (!isFour ? nswitch('fiveBomb', '启用 5 张及以上炸弹', '默认开启：含癞子的 5 张及以上同点数牌可作为炸弹（如 5 张软炸压过 4 张硬炸）；关闭后 2 / 3 人局只允许 4 张炸弹', cfg.fiveBomb !== false) : '') : '') +
       (isTwo ? nfield('二人局发牌规则', '<div class="seg">' + nseg('twoRule', [['simple', '简化版'], ['no34', '去 3 和 4']], cfg.twoRule) + '</div>', '') : '') +
       nfield('AI 难度 <span class="dim">（超时 / 掉线托管时使用）</span>', '<div class="seg">' + nseg('aiLevel', [['easy', '轻松'], ['normal', '普通'], ['hard', '老手']], cfg.aiLevel) + '</div>', '') +
       '</div>' +
@@ -2004,7 +2016,15 @@ var Online = (function () {
       return;
     }
     if (act === 'start-room') {
-      if (R.role === 'host') hostStartGame();
+      if (R.role === 'host') {
+        if (!hostCanStart()) {
+          var occNow = occupiedCount(), missReady = false;
+          for (var si = 1; si < R.config.count; si++) if (R.seats[si] && R.seats[si].token && !R.seats[si].ready) missReady = true;
+          toast(occNow < R.config.count ? '还缺玩家：当前 ' + occNow + ' / ' + R.config.count + ' 人' : (missReady ? '还有玩家未点「准备」' : '当前不能开始对局'));
+          return;
+        }
+        hostStartGame();
+      }
       return;
     }
     if (act === 'room-leave') { confirmLeave(); return; }
