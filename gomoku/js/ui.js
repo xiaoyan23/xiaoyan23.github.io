@@ -109,6 +109,7 @@ var UI = (function () {
     if (h === 'multi') return 'multi';
     if (h === 'multi-rank') return 'multi-rank';
     if (/^replay\//.test(h)) return 'replay';
+    if (/^share\//.test(h)) return 'replay';
     return 'menu';
   }
   function nav(h) { location.hash = h; }
@@ -332,7 +333,7 @@ var UI = (function () {
     var mSize = multiSizeNow();
     var mIsElim = (mSize === 4 || mSize === 6);
 
-    return topbar('五子棋', '小严23 · 人机 / 双人 / 多人 · V0.3.0.5',
+    return topbar('五子棋', '小严23 · 人机 / 双人 / 多人 · V0.3.1.5',
       '<button class="btn ghost" data-nav="settings">⚙ 设置</button>' +
       '<button class="btn ghost" data-nav="about">ⓘ 关于</button>', false) +
       '<div class="wrap narrow">' +
@@ -439,7 +440,15 @@ var UI = (function () {
   /* ---------------- 关于页 ---------------- */
   var CHANGELOG = [
     {
-      v: 'V0.3.0.5', date: '2026-12-30', cur: true, items: [
+      v: 'V0.3.1.5', date: '2026-12-30', cur: true, items: [
+        '棋谱回放页新增「🔗 复制分享链接」与「📱 分享二维码」：任何一局棋谱（人机 / 双人 / 多人 / 残局 / 让子局）都能一键分享',
+        '分享链接为纯前端生成：棋谱内容压缩编码在链接 #/share/… 里，不经过服务器、不上传数据；好友打开链接即可直接逐步回放、查看每手评价，不会写入对方的「最近棋谱」记录',
+        '分享二维码由本页纯本地生成（SVG，不联网、不调用外部接口），颜色对比高、带静区白底，手机相机或微信「扫一扫」即可打开同一局棋谱',
+        '编码采用紧凑二进制：每手只占 1 字节并按首手自动还原黑白，最多支持 225 手满盘；同时保留让子 / 残局预置子、胜负与结束方式；链接过长或损坏时给出友好提示'
+      ]
+    },
+    {
+      v: 'V0.3.0.5', date: '2026-12-30', items: [
         '左上角棋子图标现在可点击：所有页面顶栏都显示该图标，点一下直接回到五子棋自己的首页（#/），不会跳到小游戏合集目录；原来的「← 首页」按钮保留',
         '柔光玻璃样式扩展到更多界面：首页与各页面面板、对局操作栏、棋谱栏、对局信息、结算与选择弹窗、提示气泡（toast）',
         '小卡片同步改为半透明磨砂质感：模式选择卡、配色卡、统计块、残局卡、多人记录与排行榜行、报名预览、名字输入框、状态标签、计时条等',
@@ -535,14 +544,14 @@ var UI = (function () {
       '可以单机挑战三档 AI，也可以和身边的朋友同屏双人对弈，或 3 / 4 人轮流、淘汰对战。' +
       '纯本地运行、不联网、数据只存浏览器——不上传任何数据。</p>' +
       '<div class="row wrap mt" style="gap:16px">' +
-      '<span class="hint">版本 <b class="gold-t">V0.3.0.5</b></span>' +
+      '<span class="hint">版本 <b class="gold-t">V0.3.1.5</b></span>' +
       '<span class="hint">作者 ID：<b class="about-id">小严23</b></span>' +
       '<span class="hint">类型：单机 / 同屏双人 / 多人对战 · 纯本地存档</span>' +
       '</div></section>' +
       '<section class="panel"><h2>联系我</h2>' +
       '<a class="about-link" href="https://b23.tv/B35VmGK" target="_blank" rel="noopener">【小严23的个人空间-哔哩哔哩】 https://b23.tv/B35VmGK</a>' +
       '</section>' +
-      '<section class="panel"><h2>更新日志 <span class="dim">当前版本 V0.3.0.5（0.x 为公测阶段）</span></h2>' +
+      '<section class="panel"><h2>更新日志 <span class="dim">当前版本 V0.3.1.5（0.x 为公测阶段）</span></h2>' +
       '<div class="log">' + log + '</div></section>' +
       '<footer class="foot"><a class="foot-link" href="#/">← 回到开始菜单</a>' +
       ' · <a class="foot-link" href="../games/">← 返回小游戏列表</a></footer>' +
@@ -2097,8 +2106,338 @@ var UI = (function () {
   }
 
   /* ---------------- 棋谱回放 / 复盘 ---------------- */
+  /* ---------------- 棋谱分享（V0.3.1.5：链接 + 纯本地二维码） ---------------- */
+  function b64uEncode(bytes) {
+    var s = '';
+    for (var i = 0; i < bytes.length; i++) s += String.fromCharCode(bytes[i]);
+    return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  }
+  function b64uDecode(str) {
+    str = String(str).replace(/-/g, '+').replace(/_/g, '/');
+    while (str.length % 4) str += '=';
+    var bin = atob(str);
+    var out = new Uint8Array(bin.length);
+    for (var i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+    return out;
+  }
+  /* 紧凑二进制：9 字节头 + 预置子(每颗 2 字节：坐标/颜色) + 每手 1 字节坐标(0..224)；黑白按首手交替还原 */
+  function encodeShare(g) {
+    g = g || {};
+    var ms = g.moves || [], pre = g.preset || [];
+    var modeN = g.mode === 'pvp' ? 1 : (g.mode === 'multi' ? 2 : 0);
+    var diffN = g.difficulty === 'easy' ? 0 : (g.difficulty === 'hard' ? 2 : 1);
+    var overN = g.overBy === 'draw' ? 1 : (g.overBy === 'resign' ? 2 : (g.overBy === 'timeout' ? 3 : 0));
+    var firstC = ms.length && ms[0].c === 2 ? 2 : 1;
+    var n = Math.min(225, ms.length), preN = Math.min(5, pre.length);
+    var pzN = 0;
+    if (g.puzzle) {
+      var pm = /^p(\d+)$/.exec(String(g.puzzle));
+      pzN = pm ? (Number(pm[1]) % 256) : 0;
+    }
+    var bytes = [1,
+      ((modeN & 3) | ((diffN & 3) << 2) | ((overN & 3) << 4) | ((firstC === 2 ? 1 : 0) << 6)) & 255,
+      (g.winner === 1 || g.winner === 2) ? g.winner : 0,
+      (g.resigned === 1 || g.resigned === 2) ? g.resigned : 0,
+      (g.timeoutBy === 1 || g.timeoutBy === 2) ? g.timeoutBy : 0,
+      (g.playerColor === 1 || g.playerColor === 2) ? g.playerColor : 0,
+      n, preN, pzN];
+    for (var i = 0; i < preN; i++) {
+      var p = pre[i];
+      bytes.push(((p.y | 0) * 15 + (p.x | 0)) & 255);
+      bytes.push(p.c === 2 ? 2 : 1);
+    }
+    for (var j = 0; j < n; j++) {
+      bytes.push(((ms[j].y | 0) * 15 + (ms[j].x | 0)) & 255);
+    }
+    return b64uEncode(bytes);
+  }
+  function decodeShare(payload) {
+    try {
+      var b = b64uDecode(payload);
+      if (!b || b.length < 9 || b[0] !== 1) return null;
+      var flags = b[1];
+      var modeN = flags & 3, diffN = (flags >> 2) & 3, overN = (flags >> 4) & 3, firstWhite = (flags >> 6) & 1;
+      var mode = modeN === 1 ? 'pvp' : (modeN === 2 ? 'multi' : 'ai');
+      var diff = diffN === 0 ? 'easy' : (diffN === 2 ? 'hard' : 'normal');
+      var over = overN === 1 ? 'draw' : (overN === 2 ? 'resign' : (overN === 3 ? 'timeout' : 'win'));
+      var moveN = b[6], preN = b[7], pzN = b[8];
+      if (moveN > 225 || preN > 5 || 9 + preN * 2 + moveN !== b.length) return null;
+      var pos = 9, preset = [], moves = [];
+      for (var i = 0; i < preN; i++) {
+        var pc = b[pos++], pcol = b[pos++];
+        var px = pc % 15, py = Math.floor(pc / 15);
+        if (pc >= 225 || (pcol !== 1 && pcol !== 2)) return null;
+        preset.push({ x: px, y: py, c: pcol });
+      }
+      var firstC = firstWhite ? 2 : 1;
+      for (var j = 0; j < moveN; j++) {
+        var mc = b[pos++];
+        if (mc >= 225) return null;
+        moves.push({ x: mc % 15, y: Math.floor(mc / 15), c: (j % 2 === 0) ? firstC : 3 - firstC });
+      }
+      return {
+        id: 'share:' + payload, ts: Date.now(), shared: true,
+        mode: mode, difficulty: diff, playerColor: b[5] === 1 || b[5] === 2 ? b[5] : 0,
+        winner: b[2] === 1 || b[2] === 2 ? b[2] : 0, overBy: over,
+        resigned: b[3] === 1 || b[3] === 2 ? b[3] : 0,
+        timeoutBy: b[4] === 1 || b[4] === 2 ? b[4] : 0,
+        puzzle: pzN ? ('p' + pzN) : '', preset: preset, moves: moves
+      };
+    } catch (e) { return null; }
+  }
+  function shareLinkOf(g) {
+    return location.href.split('#')[0] + '#/share/' + encodeShare(g);
+  }
+  function copyText(txt) {
+    if (!txt) return;
+    function done() { toast('分享链接已复制'); }
+    function fail() {
+      var inp = $('shareLinkInput');
+      if (inp && inp.select) { try { inp.select(); } catch (e) {} }
+      toast('复制失败，请手动复制链接');
+    }
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(txt).then(done, fail);
+        return;
+      }
+    } catch (e) {}
+    var ta = document.createElement('textarea');
+    ta.value = txt; ta.style.position = 'fixed'; ta.style.left = '-9999px'; ta.style.top = '0';
+    document.body.appendChild(ta);
+    var ok = false;
+    try { ta.select(); ok = !!(document.execCommand && document.execCommand('copy')); } catch (e) { ok = false; }
+    document.body.removeChild(ta);
+    if (ok) done(); else fail();
+  }
+  function openShareQR(g) {
+    var link = shareLinkOf(g);
+    var svg = '';
+    try { svg = qrSvgHTML(link); } catch (e) { svg = ''; }
+    var box = svg
+      ? '<div class="share-qr" id="shareQRBox">' + svg + '</div>' +
+        '<div class="hint" style="text-align:center">用手机相机或微信「扫一扫」打开同一局棋谱</div>'
+      : '<div class="hint">链接较长，二维码生成失败；请直接复制下方链接分享。</div>';
+    showModal('📱 分享棋谱二维码',
+      '<p class="muted">纯本地生成，不联网、不上传；对方打开链接即可逐步回放这局棋谱（不会写入对方的最近棋谱）。</p>' +
+      box +
+      '<input type="text" id="shareLinkInput" class="share-link" readonly value="' + esc(link) + '" aria-label="棋谱分享链接">' +
+      '<div class="hint mt">链接较长时可点选中输入框手动复制。</div>', [
+        { label: '📋 复制链接', cls: 'primary', fn: function () { copyText(link); } },
+        { label: '关闭', cls: 'ghost' }
+      ]);
+  }
+
+  /* ---- 纯本地二维码生成（Byte 模式 · 纠错等级 M · 版本 1–20 自动，固定掩码 0；不依赖网络/外部库） ---- */
+  var QR_TOTAL = [0, 26, 44, 70, 100, 134, 172, 196, 242, 292, 346, 404, 466, 532, 581, 655, 733, 815, 901, 991, 1085];
+  var QR_ECC = [0, 10, 16, 26, 18, 24, 16, 18, 22, 22, 26, 30, 22, 22, 24, 24, 28, 28, 26, 26, 26];
+  var QR_BLK = [0, 1, 1, 1, 2, 2, 4, 4, 4, 5, 5, 5, 8, 9, 9, 10, 10, 11, 13, 14, 16];
+  function qrGfMul(a, b) {
+    var r = 0;
+    for (var i = 7; i >= 0; i--) {
+      r = (r << 1) ^ ((r >>> 7) * 0x11D);
+      if (((b >>> i) & 1) !== 0) r ^= a;
+    }
+    return r & 255;
+  }
+  function qrRsGen(n) {
+    var poly = [1], root = 1;
+    for (var i = 0; i < n; i++) {
+      var next = [];
+      for (var z = 0; z <= poly.length; z++) next.push(0);
+      for (var j = 0; j < poly.length; j++) {
+        next[j] ^= poly[j];
+        next[j + 1] ^= qrGfMul(poly[j], root);
+      }
+      poly = next;
+      root = qrGfMul(root, 2);
+    }
+    return poly.slice(1);
+  }
+  function qrRsRem(data, gen) {
+    var n = gen.length, r = new Array(n);
+    for (var z = 0; z < n; z++) r[z] = 0;
+    for (var k = 0; k < data.length; k++) {
+      var factor = data[k] ^ r[0];
+      for (var i = 0; i < n - 1; i++) r[i] = r[i + 1];
+      r[n - 1] = 0;
+      for (var j = 0; j < n; j++) r[j] ^= qrGfMul(gen[j], factor);
+    }
+    return r;
+  }
+  function qrAlignPos(ver) {
+    if (ver === 1) return [];
+    var num = Math.floor(ver / 7) + 2;
+    var step = Math.ceil((ver * 4 + 4) / (num * 2 - 2)) * 2;
+    var res = [6];
+    for (var pos = ver * 4 + 10; res.length < num; pos -= step) res.splice(1, 0, pos);
+    return res;
+  }
+  function qrEncode(text) {
+    text = String(text || '');
+    var bytes = [];
+    for (var ci = 0; ci < text.length; ci++) {
+      var code = text.charCodeAt(ci);
+      if (code < 0x80) bytes.push(code);
+      else if (code < 0x800) bytes.push(0xC0 | (code >> 6), 0x80 | (code & 63));
+      else bytes.push(0xE0 | (code >> 12), 0x80 | ((code >> 6) & 63), 0x80 | (code & 63));
+    }
+    var ver = 0, dataCW = 0, ecc = 0, blocks = 0;
+    for (var v = 1; v <= 20; v++) {
+      var dcw = QR_TOTAL[v] - QR_ECC[v] * QR_BLK[v];
+      var ccBits = v < 10 ? 8 : 16;
+      if (4 + ccBits + bytes.length * 8 <= dcw * 8) { ver = v; dataCW = dcw; ecc = QR_ECC[v]; blocks = QR_BLK[v]; break; }
+    }
+    if (!ver) return null;
+    var bits = [];
+    function pushBits(val, len) { for (var b = len - 1; b >= 0; b--) bits.push((val >>> b) & 1); }
+    pushBits(4, 4);
+    pushBits(bytes.length, ver < 10 ? 8 : 16);
+    for (var bi = 0; bi < bytes.length; bi++) pushBits(bytes[bi], 8);
+    var capBits = dataCW * 8;
+    var term = Math.min(4, capBits - bits.length);
+    for (var t = 0; t < term; t++) bits.push(0);
+    while (bits.length % 8 !== 0) bits.push(0);
+    var cw = [];
+    for (var b0 = 0; b0 < bits.length; b0 += 8) {
+      var bv = 0;
+      for (var b1 = 0; b1 < 8; b1++) bv = (bv << 1) | bits[b0 + b1];
+      cw.push(bv);
+    }
+    var pi = 0;
+    while (cw.length < dataCW) { cw.push(pi % 2 === 0 ? 0xEC : 0x11); pi++; }
+
+    var shortLen = Math.floor(dataCW / blocks), numLong = dataCW % blocks;
+    var gen = qrRsGen(ecc), datBlocks = [], ecBlocks = [], off = 0;
+    for (var b2 = 0; b2 < blocks; b2++) {
+      var len = shortLen + (b2 >= blocks - numLong ? 1 : 0);
+      var blk = cw.slice(off, off + len); off += len;
+      datBlocks.push(blk);
+      ecBlocks.push(qrRsRem(blk, gen));
+    }
+    var all = [], maxLen = shortLen + (numLong ? 1 : 0);
+    for (var i2 = 0; i2 < maxLen; i2++) {
+      for (var b3 = 0; b3 < blocks; b3++) if (i2 < datBlocks[b3].length) all.push(datBlocks[b3][i2]);
+    }
+    for (var j2 = 0; j2 < ecc; j2++) {
+      for (var b4 = 0; b4 < blocks; b4++) all.push(ecBlocks[b4][j2]);
+    }
+    if (all.length !== QR_TOTAL[ver]) return null;
+
+    var size = ver * 4 + 17;
+    var mod = [], fn = [];
+    for (var y0 = 0; y0 < size; y0++) {
+      var rowM = new Uint8Array(size), rowF = new Uint8Array(size);
+      mod.push(rowM); fn.push(rowF);
+    }
+    function setFn(x, y, dark) {
+      if (x < 0 || y < 0 || x >= size || y >= size) return;
+      mod[y][x] = dark ? 1 : 0; fn[y][x] = 1;
+    }
+    /* 定位图案（三个角）+ 分隔符 */
+    var finders = [[3, 3], [size - 4, 3], [3, size - 4]];
+    for (var f = 0; f < 3; f++) {
+      var fcx = finders[f][0], fcy = finders[f][1];
+      for (var fy = -4; fy <= 4; fy++) {
+        for (var fx = -4; fx <= 4; fx++) {
+          var fd = Math.max(Math.abs(fx), Math.abs(fy));
+          setFn(fcx + fx, fcy + fy, fd !== 2 && fd <= 3);
+        }
+      }
+    }
+    /* 时序图案 */
+    for (var ti = 8; ti < size - 8; ti++) { setFn(ti, 6, ti % 2 === 0); setFn(6, ti, ti % 2 === 0); }
+    /* 校正图案 */
+    var apos = qrAlignPos(ver);
+    for (var ay = 0; ay < apos.length; ay++) {
+      for (var ax = 0; ax < apos.length; ax++) {
+        var acx = apos[ax], acy = apos[ay];
+        if ((acx === 6 && acy === 6) || (acx === 6 && acy === size - 7) || (acx === size - 7 && acy === 6)) continue;
+        for (var dy = -2; dy <= 2; dy++) {
+          for (var dx = -2; dx <= 2; dx++) setFn(acx + dx, acy + dy, Math.max(Math.abs(dx), Math.abs(dy)) !== 1);
+        }
+      }
+    }
+    /* 格式信息（纠错等级 M=0，掩码固定 0）：先占位标记功能区 */
+    function drawFormat(mask) {
+      var data = (0 << 3) | (mask & 7), rem = data;
+      for (var i = 0; i < 10; i++) rem = (rem << 1) ^ ((rem >>> 9) * 0x537);
+      var fbits = ((data << 10) | rem) ^ 0x5412;
+      for (var i1 = 0; i1 <= 5; i1++) setFn(8, i1, (fbits >>> i1) & 1);
+      setFn(8, 7, (fbits >>> 6) & 1);
+      setFn(8, 8, (fbits >>> 7) & 1);
+      setFn(7, 8, (fbits >>> 8) & 1);
+      for (var i3 = 9; i3 < 15; i3++) setFn(14 - i3, 8, (fbits >>> i3) & 1);
+      for (var i4 = 0; i4 < 8; i4++) setFn(size - 1 - i4, 8, (fbits >>> i4) & 1);
+      for (var i5 = 8; i5 < 15; i5++) setFn(8, size - 15 + i5, (fbits >>> i5) & 1);
+      setFn(8, size - 8, 1);
+    }
+    drawFormat(0);
+    /* 版本信息（版本 7 及以上） */
+    if (ver >= 7) {
+      var vrem = ver;
+      for (var vi = 0; vi < 12; vi++) vrem = (vrem << 1) ^ ((vrem >>> 11) * 0x1F25);
+      var vbits = (ver << 12) | vrem;
+      for (var vb = 0; vb < 18; vb++) {
+        var bit = (vbits >>> vb) & 1;
+        var va = size - 11 + (vb % 3), vby = Math.floor(vb / 3);
+        setFn(va, vby, bit);
+        setFn(vby, va, bit);
+      }
+    }
+    /* 数据码字按之字形填入非功能区 */
+    var bitIdx = 0, totalBits = all.length * 8;
+    for (var right = size - 1; right >= 1; right -= 2) {
+      if (right === 6) right = 5;
+      for (var vert = 0; vert < size; vert++) {
+        for (var jj = 0; jj < 2; jj++) {
+          var mx = right - jj;
+          var upward = ((right + 1) & 2) === 0;
+          var my = upward ? size - 1 - vert : vert;
+          if (!fn[my][mx]) {
+            var dark = 0;
+            if (bitIdx < totalBits) dark = (all[bitIdx >>> 3] >>> (7 - (bitIdx & 7))) & 1;
+            mod[my][mx] = dark;
+            bitIdx++;
+          }
+        }
+      }
+    }
+    /* 应用掩码 0：(x+y)%2===0 的模块取反（仅非功能区） */
+    for (var my2 = 0; my2 < size; my2++) {
+      for (var mx2 = 0; mx2 < size; mx2++) {
+        if (!fn[my2][mx2] && ((mx2 + my2) % 2 === 0)) mod[my2][mx2] ^= 1;
+      }
+    }
+    return { size: size, modules: mod };
+  }
+  function qrSvgHTML(text) {
+    var q = qrEncode(text);
+    if (!q) return '';
+    var d = '';
+    for (var y = 0; y < q.size; y++) {
+      for (var x = 0; x < q.size; x++) {
+        if (q.modules[y][x]) d += 'M' + x + ',' + y + 'h1v1h-1z';
+      }
+    }
+    var n = q.size + 8;
+    return '<svg class="qr-svg" xmlns="http://www.w3.org/2000/svg" viewBox="-4 -4 ' + n + ' ' + n +
+      '" width="220" height="220" role="img" aria-label="棋谱分享二维码" shape-rendering="crispEdges">' +
+      '<rect x="-4" y="-4" width="' + n + '" height="' + n + '" fill="#ffffff"/>' +
+      '<path d="' + d + '" fill="#000000"/></svg>';
+  }
+
   function resolveReplay() {
     var h = (location.hash || '').replace(/^#\/?/, '');
+    var sm = /^share\/(.+)$/.exec(h);
+    if (sm) {
+      var payload = decodeURIComponent(sm[1]);
+      if (replay && replay.shareToken === payload) return replay;
+      var sg = decodeShare(payload);
+      if (!sg) return null;
+      replay = { game: sg, idx: sg.moves.length, analysis: analyzeGame(sg), shareToken: payload, shared: true };
+      return replay;
+    }
     var m = /^replay\/(.+)$/.exec(h);
     var id = m ? decodeURIComponent(m[1]) : '';
     if (!id) return null;
@@ -2112,9 +2451,10 @@ var UI = (function () {
   function viewReplay() {
     var r = resolveReplay();
     if (!r) {
-      return topbar('棋谱回放', '未找到这局棋谱', '', true) +
-        '<div class="wrap narrow"><section class="panel"><h2>棋谱不存在</h2>' +
-        '<p class="hint">可能已被新的棋谱挤掉（只保留最近 ' + 20 + ' 局）。</p>' +
+      var isShareErr = (location.hash || '').indexOf('#/share/') === 0 || (location.hash || '').indexOf('#share/') === 0;
+      return topbar('棋谱回放', isShareErr ? '分享链接无效' : '未找到这局棋谱', '', true) +
+        '<div class="wrap narrow"><section class="panel"><h2>' + (isShareErr ? '分享链接无效' : '棋谱不存在') + '</h2>' +
+        '<p class="hint">' + (isShareErr ? '链接可能被截断、改动了字符，或来自旧版本；请让对方重新复制完整链接。' : ('可能已被新的棋谱挤掉（只保留最近 ' + 20 + ' 局）。')) + '</p>' +
         '<button class="btn primary" data-nav="">← 回首页</button></section></div>';
     }
     var g = r.game, total = g.moves.length, k = Math.max(0, Math.min(total, r.idx));
@@ -2168,7 +2508,10 @@ var UI = (function () {
       curHTML +
       '<div class="row wrap mt" style="gap:8px">' +
       '<button class="btn ghost" data-nav="">← 首页</button>' +
+      '<button class="btn" data-act="share-copy">🔗 复制分享链接</button>' +
+      '<button class="btn" data-act="share-qr">📱 分享二维码</button>' +
       '</div>' +
+      (g.shared ? '<div class="hint mt">来自分享的棋谱 · 可直接查看与转发，不会写入你的「最近棋谱」。</div>' : '') +
       '</div>' +
       '<div class="rv-side">' +
       '<div class="logbox"><div class="lt">逐手评价（AI 复盘：失误 ' + badN + ' · 疑问 ' + doubtN + '）</div>' +
@@ -2344,6 +2687,16 @@ var UI = (function () {
       case 'start-puzzle':
         startPuzzle(actEl.getAttribute('data-id'));
         break;
+      case 'share-copy': {
+        var rsc = resolveReplay();
+        if (rsc && rsc.game) copyText(shareLinkOf(rsc.game));
+        break;
+      }
+      case 'share-qr': {
+        var rsq = resolveReplay();
+        if (rsq && rsq.game) openShareQR(rsq.game);
+        break;
+      }
       case 'replay-first':
         if (replay) { replay.idx = 0; render(); }
         break;
