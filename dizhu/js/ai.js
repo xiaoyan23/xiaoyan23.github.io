@@ -89,7 +89,7 @@ var AI = (function () {
     var i, r, core, k, start, cards = [], t, pr;
     switch (type) {
       case 'single': t = takeRank(st, main, 1); return t ? t.cards : null;
-      case 'pair': if (main > 15) return null; t = takeRank(st, main, 2); return t ? t.cards : null;
+      case 'pair': if (main > 17) return null; t = takeRank(st, main, 2); return t ? t.cards : null;
       case 'triple': if (main > 15) return null; t = takeRank(st, main, 3); return t ? t.cards : null;
       case 'triple1':
         if (main > 15) return null;
@@ -146,7 +146,7 @@ var AI = (function () {
         return core.cards.concat(cards);
       case 'bomb':
         if (main > 15) return null;
-        core = takeRank(st, main, 4); return core ? core.cards : null;
+        core = takeRank(st, main, len || 4); return core ? core.cards : null;
       case 'rocket':
         if (st.cnt[16] >= 1 && st.cnt[17] >= 1) {
           var a = takeRank(st, 16, 1), b = takeRank(st, 17, 1);
@@ -218,6 +218,9 @@ var AI = (function () {
         if (avail >= 3) { attempt('triple', 3, r); attempt('triple1', 4, r); attempt('triple2', 5, r); }
         if (avail >= 4) { attempt('four2', 4, r); attempt('four22', 4, r); }
       }
+      /* 两张同点王也可以作为对子（4 人两副牌时双小王 / 双大王） */
+      if (base.cnt[16] >= 2) attempt('pair', 2, 16);
+      if (base.cnt[17] >= 2) attempt('pair', 2, 17);
       for (len = 5; len <= 12; len++) for (main = len + 2; main <= 14; main++) attempt('straight', len, main);
       for (len = 3; len <= 10; len++) for (main = len + 2; main <= 14; main++) attempt('pairstraight', len, main);
       for (len = 2; len <= 6; len++) for (main = len + 2; main <= 14; main++) attempt('plane', len, main);
@@ -229,7 +232,7 @@ var AI = (function () {
           for (main = minMain; main <= 17; main++) if (base.cnt[main] > 0) attempt('single', 1, main);
           if (base.wilds.length) attemptCards([base.wilds[0]]);    /* 按自身牌面算，nicePick 会判断能否压过 */
           break;
-        case 'pair': for (main = minMain; main <= 15; main++) attempt('pair', 2, main); break;
+        case 'pair': for (main = minMain; main <= 17; main++) attempt('pair', 2, main); break;
         case 'triple': for (main = minMain; main <= 15; main++) attempt('triple', 3, main); break;
         case 'triple1': for (main = minMain; main <= 15; main++) attempt('triple1', 4, main); break;
         case 'triple2': for (main = minMain; main <= 15; main++) attempt('triple2', 5, main); break;
@@ -243,11 +246,26 @@ var AI = (function () {
       }
     }
     /* 炸弹家族：首出可选，跟牌时用来压普通牌或更大的炸弹 */
-    for (r = 3; r <= 15; r++) if (base.cnt[r] + base.wilds.length >= 4) attempt('bomb', 4, r);
+    var maxBombLen = G.count === 4 ? 8 : 4;
+    for (r = 3; r <= 15; r++) {
+      var bavail = base.cnt[r] + base.wilds.length;
+      for (len = 4; len <= maxBombLen; len++) if (bavail >= len) attempt('bomb', len, r);
+    }
     if (base.wilds.length >= 4) attemptCards(base.wilds.slice(0, 4));
-    if (base.cnt[16] >= 1 && base.cnt[17] >= 1) attempt('rocket', 2, 17);
-    /* 超级万能牌：万能牌 + 单张王 也能凑王炸 */
-    if (base.wilds.length >= 1 && (base.cnt[16] >= 1 || base.cnt[17] >= 1)) attempt('rocket', 2, 17);
+    if (G.count === 4) {
+      /* 双王 / 三王 / 四王炸候选，交给引擎按开关与牌力过滤 */
+      var j16 = base.cnt[16] || 0, j17 = base.cnt[17] || 0;
+      if (j16 >= 2) attemptCards(base.byRank[16].slice(0, 2));
+      if (j16 >= 1 && j17 >= 1) attemptCards([base.byRank[16][0], base.byRank[17][0]]);
+      if (j17 >= 2) attemptCards(base.byRank[17].slice(0, 2));
+      if (j16 >= 2 && j17 >= 1) attemptCards(base.byRank[16].slice(0, 2).concat([base.byRank[17][0]]));
+      if (j16 >= 1 && j17 >= 2) attemptCards([base.byRank[16][0]].concat(base.byRank[17].slice(0, 2)));
+      if (j16 >= 2 && j17 >= 2) attemptCards(base.byRank[16].slice(0, 2).concat(base.byRank[17].slice(0, 2)));
+    } else {
+      if (base.cnt[16] >= 1 && base.cnt[17] >= 1) attempt('rocket', 2, 17);
+      /* 超级万能牌：万能牌 + 单张王 也能凑王炸 */
+      if (base.wilds.length >= 1 && (base.cnt[16] >= 1 || base.cnt[17] >= 1)) attempt('rocket', 2, 17);
+    }
     if (base.wilds.length >= 1) {
       if (base.cnt[16] >= 1 && base.cnt[17] >= 1) attempt('rechao', 0, 0);
       for (r = 3; r <= 15; r++) if (base.cnt[r] >= 4) attempt('rechao', 0, 0);
@@ -297,7 +315,8 @@ var AI = (function () {
     var prev = G.last ? G.last.interp : null;
     var lastSeat = G.last ? G.last.seat : -1;
     var isFarmer = seat !== G.landlord;
-    var prevTeammate = !!(prev && G.count === 3 && isFarmer && lastSeat !== G.landlord);
+    var teamFarmer = G.count >= 3 && isFarmer;
+    var prevTeammate = !!(prev && teamFarmer && lastSeat !== G.landlord);
     var moves = genMoves(G, seat, prev);
     if (!moves.length) return null;
     var i;
@@ -307,7 +326,7 @@ var AI = (function () {
     var oppMin = 99;
     for (var s = 0; s < G.count; s++) {
       if (s === seat) continue;
-      var enemy = (G.count === 3 && isFarmer) ? (s === G.landlord) : true;
+      var enemy = teamFarmer ? (s === G.landlord) : true;
       if (enemy) oppMin = Math.min(oppMin, G.hands[s].length);
     }
 
@@ -377,12 +396,23 @@ var AI = (function () {
   function bidStrength(G, seat) {
     var st = handInfo(G, G.hands[seat]);
     var s = st.cnt[17] * 3.0 + st.cnt[16] * 2.0 + st.cnt[15] * 1.5 + st.cnt[14] * 0.9 + st.cnt[13] * 0.5;
-    for (var r = 3; r <= 15; r++) if (st.cnt[r] === 4) s += 3;
+    for (var r = 3; r <= 15; r++) if (st.cnt[r] >= 4) s += 3 + (st.cnt[r] - 4) * 1.5;
     s += st.wilds.length * 1.7;
     return s;
   }
   function chooseBid(G, seat) {
     var b = G.bid, s = bidStrength(G, seat), lvl = G.aiLevel || 'normal';
+    if (b.phase === 'score') {
+      /* 四人叫分：按 25 张手牌把三人阈值等比放大，再根据牌力选择 1/2/3 分 */
+      var scale = (G.hands[seat] ? G.hands[seat].length : 25) / 17;
+      var baseTh = lvl === 'easy' ? 5.4 : lvl === 'hard' ? 4.2 : 4.7;
+      var th = baseTh * scale;
+      var want = s >= th * 1.24 ? 3 : (s >= th * 1.08 ? 2 : (s >= th ? 1 : 0));
+      var minScore = Math.max(1, (b.highest || 0) + 1);
+      var forced = !!(E.callForce && E.callForce(G, seat));
+      if (want < minScore) return forced ? String(Math.min(3, minScore)) : 'pass';
+      return String(Math.min(3, want));
+    }
     if (b.phase === 'call') {
       if (E.callForce && E.callForce(G, seat)) return 'call';   /* 王炸 / 四个 2 必叫地主 */
       var th = lvl === 'easy' ? 5.4 : lvl === 'hard' ? 4.2 : 4.7;
