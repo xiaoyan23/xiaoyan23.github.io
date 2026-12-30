@@ -20,7 +20,8 @@ var App = (function () {
     showCounter: true,     /* 显示记牌器（按当前视角只统计除自己手牌以外的牌） */
     sound: true,
     theme: 'amber',        /* amber | celadon | moss | clay | mauve | slate */
-    hotNames: ['', '', ''] /* 同屏作战：上次填的名字 */
+    hotNames: ['', '', ''], /* 同屏作战：上次填的名字 */
+    onlineName: ''          /* 联机对战：上次填的昵称 */
   };
   var STAT_DEF = { games: 0, aiWins: 0, aiLosses: 0, hotGames: 0, bestMult: 1 };
 
@@ -44,6 +45,7 @@ var App = (function () {
     if (['amber', 'celadon', 'moss', 'clay', 'mauve', 'slate'].indexOf(S.theme) < 0) S.theme = DEFAULTS.theme;
     if (!Array.isArray(S.hotNames) || S.hotNames.length !== 3) S.hotNames = ['', '', ''];
     S.hotNames = S.hotNames.map(function (x) { return String(x || '').slice(0, 8); });
+    S.onlineName = String(S.onlineName || '').replace(/[<>]/g, '').trim().slice(0, 8);
   }
 
   function load() {
@@ -110,6 +112,9 @@ var App = (function () {
     UI.bind();
     window.addEventListener('hashchange', onHashChange);
     UI.render();
+    if (typeof Online !== 'undefined' && Online.onBoot) {
+      try { Online.onBoot(); } catch (e) {}
+    }
   }
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot);
