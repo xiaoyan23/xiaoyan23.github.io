@@ -127,6 +127,11 @@ h1, h2, h3, h4 { margin: 0; font-weight: 700; }
 .brand h1 { font-size: 19px; letter-spacing: .5px; }
 .brand .sub { color: var(--dim); font-size: 12px; margin-top: 2px; }
 .logo { font-size: 26px; color: var(--accent); text-shadow: 0 0 14px var(--accent-glow); }
+.brand-home { display: flex; align-items: center; gap: 12px; padding: 0; border: 0; background: none;
+  color: inherit; font: inherit; text-align: left; cursor: pointer; border-radius: 8px; }
+.brand-home:hover .logo, .brand-home:focus-visible .logo { filter: brightness(1.2); text-shadow: 0 0 20px var(--accent-glow); }
+.brand-home:hover h1 { color: var(--accent); }
+.brand-home.logo-only { gap: 0; }
 .topbar-acts { display: flex; gap: 8px; flex-wrap: wrap; }
 
 /* ---------- 按钮 ---------- */
@@ -159,7 +164,11 @@ h1, h2, h3, h4 { margin: 0; font-weight: 700; }
 .two-col, .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; align-items: start; }
 @media (max-width: 900px) { .two-col, .grid2 { grid-template-columns: 1fr; } }
 .panel {
-  background: var(--panel); border: 1px solid var(--line);
+  background: var(--panel);
+  background: color-mix(in srgb, var(--panel) var(--glass-panel-pct, 80%), transparent);
+  backdrop-filter: blur(var(--glass-panel-blur, 10px)) saturate(125%);
+  -webkit-backdrop-filter: blur(var(--glass-panel-blur, 10px)) saturate(125%);
+  border: 1px solid var(--line);
   border-radius: 12px; padding: 16px 18px; margin-bottom: 16px;
 }
 .panel h2 { font-size: 15px; margin-bottom: 12px; display: flex; align-items: center; gap: 8px; }
@@ -1000,3 +1009,19 @@ body.viewer [data-act="sample"], body.viewer [data-act="score"] { display: none 
 .poster-foot { display: flex; justify-content: space-between; gap: 14px; border-top: 1px solid var(--line2); padding-top: 16px; }
 .poster-foot div { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--dim); }
 .poster-foot b { font-size: 17px; color: var(--txt); }
+
+/* 更多界面的柔光玻璃尝试：不透明度比顶栏高 12%（默认 80%），保证文字对比与现有配色不变 */
+.tcard, .ovbar {
+  background: color-mix(in srgb, var(--panel) var(--glass-panel-pct, 80%), transparent);
+  backdrop-filter: blur(var(--glass-panel-blur, 10px)) saturate(125%);
+  -webkit-backdrop-filter: blur(var(--glass-panel-blur, 10px)) saturate(125%);
+}
+.pendbar {
+  background: color-mix(in srgb, var(--panel2) var(--glass-panel-pct, 80%), transparent);
+  backdrop-filter: blur(var(--glass-panel-blur, 10px)) saturate(125%);
+  -webkit-backdrop-filter: blur(var(--glass-panel-blur, 10px)) saturate(125%);
+}
+.sharebar {
+  backdrop-filter: blur(var(--glass-panel-blur, 10px)) saturate(125%);
+  -webkit-backdrop-filter: blur(var(--glass-panel-blur, 10px)) saturate(125%);
+}
