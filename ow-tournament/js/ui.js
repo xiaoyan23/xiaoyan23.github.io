@@ -113,6 +113,8 @@ var UI = (function () {
       document.documentElement.style.setProperty('--glass-pct', p + '%');
       document.documentElement.style.setProperty('--glass-pct-b', Math.max(40, p - 10) + '%');
       document.documentElement.style.setProperty('--glass-blur', Math.round(8 + (100 - p) * 0.28) + 'px');
+      document.documentElement.style.setProperty('--glass-panel-pct', Math.min(100, p + 12) + '%');
+      document.documentElement.style.setProperty('--glass-panel-blur', Math.round(5 + (100 - p) * 0.18) + 'px');
     } catch (e) { /* 忽略 */ }
   }
   /* ---------- 自定义取色器：颜色派生与变量应用 ---------- */
@@ -2194,7 +2196,8 @@ var UI = (function () {
         '</div>';
     }).join('');
     return '<header class="topbar">' +
-      '<div class="brand"><button class="btn ghost" data-act="nav-list">← 列表</button>' +
+      '<div class="brand"><button class="brand-home logo-only" data-act="nav-list" title="回到赛事模拟器首页"><span class="logo">◉</span></button>' +
+      '<button class="btn ghost" data-act="nav-list">← 列表</button>' +
       '<div><h1>关于</h1><div class="sub">赛事模拟器 · 本地赛事赛制模拟</div></div></div>' +
       '<div class="topbar-acts">' +
       '<button class="btn ghost" data-act="app-settings" title="全局设置">⚙ 设置</button>' +
@@ -2348,8 +2351,8 @@ var UI = (function () {
   /* 赛季积分榜二级页（#/board）：全部队伍（不封顶），吃同一套积分/展示列设置 */
   function viewBoard() {
     return '<header class="topbar">' +
-      '<div class="brand"><span class="logo">◉</span><div><h1>赛事模拟器</h1>' +
-      '<div class="sub">🏆 赛季积分榜 · 全部队伍</div></div></div>' +
+      '<div class="brand"><button class="brand-home" data-act="nav-list" title="回到赛事模拟器首页">' +
+      '<span class="logo">◉</span><span><h1>赛事模拟器</h1><div class="sub">🏆 赛季积分榜 · 全部队伍</div></span></button></div>' +
       '<div class="topbar-acts"><button class="btn ghost" data-act="nav-list">← 返回首页</button></div></header>' +
       '<main class="wrap">' + seasonBoard(true) + '</main>';
   }
@@ -2500,8 +2503,8 @@ var UI = (function () {
       : '';
 
     return '<header class="topbar">' +
-      '<div class="brand"><span class="logo">◉</span><div><h1>赛事模拟器</h1>' +
-      '<div class="sub">本地存储 · 多窗口同步 · 多阶段多赛制</div></div></div>' +
+      '<div class="brand"><button class="brand-home" data-act="nav-list" title="回到赛事模拟器首页">' +
+      '<span class="logo">◉</span><span><h1>赛事模拟器</h1><div class="sub">本地存储 · 多窗口同步 · 多阶段多赛制</div></span></button></div>' +
       '<div class="topbar-acts">' +
       '<button class="btn ghost" data-act="app-settings" title="全局设置">⚙ 设置</button>' +
       '<button class="btn ghost" data-act="nav-about">关于 · 更新日志</button>' +
@@ -2584,7 +2587,8 @@ var UI = (function () {
     }).join('');
 
     return '<header class="topbar">' +
-      '<div class="brand"><button class="btn ghost" data-act="nav-list">← 列表</button>' +
+      '<div class="brand"><button class="brand-home logo-only" data-act="nav-list" title="回到赛事模拟器首页"><span class="logo">◉</span></button>' +
+      '<button class="btn ghost" data-act="nav-list">← 列表</button>' +
       '<div><div class="t-head"><h1>' + esc(t.name) + '</h1>' +
       '<button class="btn-mini" data-act="tour-rename" data-id="' + t.id + '" title="重命名赛事">✎</button></div>' +
       '<div class="sub">' + t.teams.length + ' 支队伍 · ' + t.stages.length + ' 个阶段 · 更新于 ' + UT.fmtTime(t.updatedAt) + '</div></div></div>' +
@@ -2645,7 +2649,8 @@ var UI = (function () {
     var posV = '阶段 ' + (nIdxV >= 0 ? nIdxV + 1 : idx + 1) + '/' + seqV.length;
     if (blkV) posV += ' · 大阶段「' + esc(blkV.name) + '」· 子阶段「' + esc(st.name) + '」';
     var head = '<header class="topbar">' +
-      '<div class="brand"><button class="btn ghost" data-act="nav-tour" data-id="' + t.id + '">← 赛事</button>' +
+      '<div class="brand"><button class="brand-home logo-only" data-act="nav-list" title="回到赛事模拟器首页"><span class="logo">◉</span></button>' +
+      '<button class="btn ghost" data-act="nav-tour" data-id="' + t.id + '">← 赛事</button>' +
       '<div><h1>' + esc(st.name) + '</h1>' +
       '<div class="sub">' + posV + ' · ' +
       Stage.TYPES[st.type].icon + ' ' + Stage.TYPES[st.type].name +
