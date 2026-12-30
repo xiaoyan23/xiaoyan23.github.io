@@ -6,46 +6,120 @@
 <title>XY23 · 项目合集</title>
 <style>
   body { margin:0; font-family: system-ui, -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif;
-         background:#0e1116; color:#e6edf3; min-height:100vh;
+         background-color:#0e1116;
+         background-image:
+           radial-gradient(640px 440px at 16% 8%, rgba(249,158,26,.13), transparent 65%),
+           radial-gradient(620px 440px at 86% 20%, rgba(78,161,255,.12), transparent 65%),
+           radial-gradient(680px 480px at 50% 96%, rgba(192,132,252,.10), transparent 70%);
+         background-attachment:fixed;
+         color:#e6edf3; min-height:100vh;
          display:flex; flex-direction:column; align-items:center; justify-content:center;
-         gap:20px; padding:24px; box-sizing:border-box; }
-  h1 { font-size:20px; font-weight:600; color:#9aa7b5; letter-spacing:2px; margin:0 0 8px; }
-  .card { display:block; width:100%; max-width:430px; padding:26px 24px; border-radius:16px;
-          text-decoration:none; color:inherit; border:1px solid #262c35; background:#151a21;
-          transition: transform .15s, border-color .15s; }
-  .card:hover { transform:translateY(-2px); border-color:#3d4753; }
-  .card h2 { margin:0 0 8px; font-size:20px; font-weight:700; }
+         gap:18px; padding:24px; box-sizing:border-box; }
+  h1 { font-size:20px; font-weight:600; color:#9aa7b5; letter-spacing:2px; margin:0; }
+  .card { display:block; width:100%; max-width:430px; padding:24px 24px 22px; border-radius:16px;
+          text-decoration:none; color:inherit; position:relative; box-sizing:border-box;
+          border:1px solid rgba(255,255,255,.09);
+          background-color:rgba(22,27,35,.62);
+          background-image:linear-gradient(180deg, rgba(255,255,255,.07), rgba(255,255,255,.015) 55%, rgba(255,255,255,.01));
+          -webkit-backdrop-filter:blur(18px) saturate(140%);
+          backdrop-filter:blur(18px) saturate(140%);
+          box-shadow:inset 0 1px 0 rgba(255,255,255,.08), 0 14px 32px -18px rgba(0,0,0,.65);
+          transition:transform .15s, border-color .15s, box-shadow .15s; }
+  .card:hover { transform:translateY(-2px); border-color:rgba(255,255,255,.2);
+                box-shadow:inset 0 1px 0 rgba(255,255,255,.12), 0 18px 36px -16px rgba(0,0,0,.7); }
+  @supports not ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))) {
+    .card { background-color:rgba(21,26,33,.96); }
+  }
+  .card h2 { margin:0 0 8px; font-size:20px; font-weight:700; padding-right:96px; }
   .card p { margin:0; color:#8b96a5; font-size:14px; line-height:1.6; }
+  .card .go { display:inline-block; margin-top:14px; font-size:13px; font-weight:600;
+              padding:6px 14px; border-radius:8px; border:1px solid #333b47;
+              background:rgba(30,36,46,.7); color:#cfd8e3; transition:border-color .15s, background .15s; }
+  .card:hover .go { border-color:#465061; background:rgba(38,45,56,.85); }
+  .badge { position:absolute; top:16px; right:18px; font-size:12px; font-weight:600;
+           color:#fbbf24; border:1px solid #6b5420; background:rgba(36,29,14,.78);
+           padding:3px 10px; border-radius:999px; white-space:nowrap; }
   .ow h2 { color:#F99E1A; }
+  .ow .go { color:#ffd08a; border-color:#6b4a1c; background:rgba(60,38,10,.55); }
+  a.ow:hover { border-color:#7a5520; }
   .ph h2 { color:#4ea1ff; }
+  .ph .go { color:#a9d1ff; border-color:#2b4c73; background:rgba(16,34,54,.55); }
+  a.ph:hover { border-color:#3d6694; }
   .pk h2 { color:#3fb950; }
+  .pk .go { color:#9ee0ab; border-color:#265a32; background:rgba(13,36,19,.55); }
+  a.pk:hover { border-color:#35824b; }
   .mini h2 { color:#c084fc; }
+  .mini .go { color:#dcc0ff; border-color:#5a3c7a; background:rgba(34,20,50,.55); }
+  a.mini:hover { border-color:#7a55a3; }
   .tool h2 { color:#5ad1c8; }
-  footer { color:#5b6673; font-size:12px; margin-top:12px; }
+  .tool .go { color:#a8ebe3; border-color:#245a56; background:rgba(12,36,34,.55); }
+  a.tool:hover { border-color:#35827a; }
+  .recent { width:100%; max-width:430px; box-sizing:border-box; padding:16px 22px 14px; border-radius:16px;
+            border:1px solid rgba(255,255,255,.09);
+            background-color:rgba(22,27,35,.55);
+            background-image:linear-gradient(180deg, rgba(255,255,255,.055), rgba(255,255,255,.012) 60%, rgba(255,255,255,.01));
+            -webkit-backdrop-filter:blur(16px) saturate(135%);
+            backdrop-filter:blur(16px) saturate(135%);
+            box-shadow:inset 0 1px 0 rgba(255,255,255,.07), 0 12px 28px -18px rgba(0,0,0,.6); }
+  @supports not ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))) {
+    .recent { background-color:rgba(21,26,33,.95); }
+  }
+  .recent h3 { margin:0 0 10px; font-size:13px; font-weight:600; color:#9aa7b5; letter-spacing:1px; }
+  .upd { list-style:none; margin:0; padding:0; }
+  .upd li { display:flex; align-items:baseline; gap:8px; padding:5px 0; font-size:13px;
+            border-top:1px solid rgba(255,255,255,.05); }
+  .upd li:first-child { border-top:none; }
+  .upd .name { color:#d8e0ea; font-weight:600; }
+  .upd .ver { color:#fbbf24; font-size:12px; }
+  .upd .date { margin-left:auto; color:#5b6673; font-size:12px; font-variant-numeric:tabular-nums; }
+  footer { color:#5b6673; font-size:12px; margin-top:2px; }
 </style>
 </head>
 <body>
   <h1>XY23 · 项目合集</h1>
   <a class="card ow" href="ow-tournament/">
+    <span class="badge">Beta V1.1.6.30</span>
     <h2>赛事模拟器</h2>
     <p>赛事赛制模拟：建战队、循环赛、淘汰赛，完整赛事推演。</p>
+    <span class="go">打开 →</span>
   </a>
   <a class="card ph" href="phone-era/">
+    <span class="badge">V3.10.0</span>
     <h2>手机时代</h2>
     <p>2010–2027 亚洲手机风云：从一间办公室开始，做一个能让人排队买手机的品牌。</p>
+    <span class="go">打开 →</span>
   </a>
   <a class="card pk" href="poker/">
+    <span class="badge">V0.2.10</span>
     <h2>德州扑克</h2>
     <p>单机德州扑克：现金桌 / 锦标赛 / Sit &amp; Go，AI 对手、边池结算、实时胜率，过过瘾。</p>
+    <span class="go">打开 →</span>
   </a>
   <a class="card mini" href="games/">
+    <span class="badge">4 款</span>
     <h2>小游戏</h2>
     <p>中国象棋、五子棋……轻松一把，随时来一局。</p>
+    <span class="go">打开 →</span>
   </a>
   <a class="card tool" href="toolbox/">
+    <span class="badge">V0.1.8</span>
     <h2>工具合集</h2>
     <p>轮盘……实用小工具，打开即用。</p>
+    <span class="go">打开 →</span>
   </a>
+  <section class="recent" aria-label="最近更新">
+    <h3>最近更新</h3>
+    <ul class="upd">
+      <li><span class="name">赛事模拟器</span><span class="ver">Beta V1.1.6.30</span><span class="date">2026-12-30</span></li>
+      <li><span class="name">国际象棋</span><span class="ver">V0.2.9</span><span class="date">2026-12-30</span></li>
+      <li><span class="name">中国象棋</span><span class="ver">V0.2.8</span><span class="date">2026-12-30</span></li>
+      <li><span class="name">五子棋</span><span class="ver">V0.2.8</span><span class="date">2026-12-30</span></li>
+      <li><span class="name">轮盘</span><span class="ver">V0.1.8</span><span class="date">2026-12-30</span></li>
+      <li><span class="name">贪吃蛇</span><span class="ver">V0.1.8.1</span><span class="date">2026-12-29</span></li>
+      <li><span class="name">德州扑克</span><span class="ver">V0.2.10</span><span class="date">2026-12-29</span></li>
+      <li><span class="name">手机时代</span><span class="ver">V3.10.0</span><span class="date">2026-12-05</span></li>
+    </ul>
+  </section>
   <footer>存档数据保存在你自己的浏览器里</footer>
 </body>
 </html>
