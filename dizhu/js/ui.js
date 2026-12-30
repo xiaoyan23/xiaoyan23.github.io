@@ -99,6 +99,7 @@ var UI = (function () {
     $('modalMask').hidden = false;
   }
   function closeModal() {
+    if (replayState && replayState.timer) { clearInterval(replayState.timer); replayState.timer = null; }
     if ($('modalMask').hidden) return;
     $('modalMask').hidden = true;
     modalSticky = false;
