@@ -16,6 +16,10 @@ var App = (function () {
     tingSoftBomb: true,    /* 点数癞子 / 天地癞子：启用硬/软炸区分（默认开启） */
     tingFiveBomb: true,    /* 点数癞子 / 天地癞子：启用 5 张及以上炸弹（默认开启） */
     twoRule: 'simple',     /* 2 人局：simple 简化版（17+3，默认） | no34 去 3 和 4 */
+    matchOn: false,        /* 三人模式：比赛模式（默认不选） */
+    matchFormat: '3p',     /* 3p 标准三人个人赛 | 2v2 红蓝 2V2 搭档赛 */
+    matchRounds: 10,       /* 比赛局数：5 / 10 / 15 / 20 或自定义 1~99 */
+    matchSide: 'red',      /* 2V2 选边：red 红方 | blue 蓝方（人机自动红方） */
     aiLevel: 'normal',     /* easy | normal | hard */
     aiSpeed: 'normal',     /* fast | normal | slow */
     optTriple2: true,      /* 规则选项：启用三带对（三带二） */
@@ -52,6 +56,10 @@ var App = (function () {
     S.tingSoftBomb = S.tingSoftBomb !== false;
     S.tingFiveBomb = S.tingFiveBomb !== false;
     if (['simple', 'no34'].indexOf(S.twoRule) < 0) S.twoRule = DEFAULTS.twoRule;
+    S.matchOn = S.matchOn === true;
+    S.matchFormat = S.matchFormat === '2v2' ? '2v2' : '3p';
+    S.matchRounds = Math.max(1, Math.min(99, Math.round(Number(S.matchRounds) || 10)));
+    S.matchSide = S.matchSide === 'blue' ? 'blue' : 'red';
     if (['easy', 'normal', 'hard'].indexOf(S.aiLevel) < 0) S.aiLevel = DEFAULTS.aiLevel;
     if (['fast', 'normal', 'slow'].indexOf(S.aiSpeed) < 0) S.aiSpeed = DEFAULTS.aiSpeed;
     S.sound = !!S.sound;
