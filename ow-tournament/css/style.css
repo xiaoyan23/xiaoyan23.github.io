@@ -524,7 +524,8 @@ table.stand.career td.l { text-align: left; }
 .banner.ok { border-color: #2c6b4d; background: #123024; color: #9fe8c4; }
 .banner-acts { display: flex; gap: 8px; flex-wrap: wrap; }
 .plbox { margin-top: 14px; background: var(--panel2); border: 1px solid var(--line); border-radius: 10px; padding: 12px 16px; }
-.plbox h4 { font-size: 13px; color: var(--dim); margin-bottom: 8px; }
+.plbox h4 { font-size: 13px; color: var(--dim); margin-bottom: 8px; display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.plbox h4 .btn-mini { font-weight: 400; }
 .plist { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
 .plist li {
   display: flex; align-items: center; gap: 10px;
@@ -538,7 +539,7 @@ table.stand.career td.l { text-align: left; }
 .plist .medal { font-size: 20px; line-height: 1; }
 .plist .prank { width: 22px; text-align: center; color: var(--dim); font-weight: 700; flex: none; }
 .plist .prank.wide { width: auto; min-width: 22px; padding: 0 6px; white-space: nowrap; } /* 分组淘汰：A组第1名（V1.0.2.67） */
-.plist .pname { flex: 1; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.plist .pname { flex: 1; font-size: inherit; color: var(--txt); font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .plist .prec { color: var(--dim); font-size: 12px; white-space: nowrap; }
 .plist li.top1 .prec { color: var(--win); }
 .plist li.podium .pname { font-size: 15px; }
@@ -1031,7 +1032,7 @@ body.viewer [data-act="sc-swap"], body.viewer .scfoot { display: none !important
 }
 .pcrown { font-size: 40px; line-height: 1; }
 .plabel { font-size: 13px; color: var(--accent); font-weight: 700; margin-top: 6px; }
-.pname { font-size: 28px; font-weight: 900; color: var(--win); margin-top: 6px; word-break: break-all; }
+.poster-pname { font-size: 28px; font-weight: 900; color: var(--win); margin-top: 6px; word-break: break-all; }
 .poster-podium { flex: 1; display: flex; flex-direction: column; gap: 10px; }
 .poster-medal {
   display: flex; align-items: center; gap: 12px; padding: 10px 16px; border-radius: 10px;
