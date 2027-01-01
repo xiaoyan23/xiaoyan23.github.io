@@ -16,6 +16,10 @@ var UI = (function () {
   var pdkOverTs = 0;
   var pdkAiTimer = null;
   var pdkHintIdx = -1;
+  var ctrHl = '';                /* 记牌器点选高亮：当前高亮的点数 key */
+  var peekTimer = null;          /* 长按看牌定时器 */
+  var peekShown = false;
+  var peekEl = null;
 
   var THEMES = [
     ['amber', '暖木琥珀', '#12161d', '#d7a061', '#e0a458'],
@@ -212,7 +216,7 @@ var UI = (function () {
   /* ---------------- 牌面渲染 ---------------- */
   function cardHTML(c, o) {
     o = o || {};
-    var cls = 'card' + (o.sm ? ' sm' : '') + (o.sel ? ' sel' : '');
+    var cls = 'card' + (o.sm ? ' sm' : '') + (o.sel ? ' sel' : '') + (o.hl ? ' hl' : '');
     var attr = o.noCid ? '' : ' data-cid="' + c.id + '"';
     if (c.ting) {
       return '<div class="' + cls + ' c-ting' + (o.wild ? ' wild' : '') + '"' + attr + '>' +
@@ -465,8 +469,8 @@ var UI = (function () {
     var items = '';
     for (var i = 0; i < ct.items.length; i++) {
       var it = ct.items[i];
-      var cls = 'ctr-item' + (it.kind === 'joker' ? ' joker ' + it.key : '') + (it.kind === 'ting' ? ' ting' : '') + (it.count === 0 ? ' zero' : '');
-      items += '<div class="' + cls + '" data-ctr="' + it.key + '">' +
+      var cls = 'ctr-item' + (it.kind === 'joker' ? ' joker ' + it.key : '') + (it.kind === 'ting' ? ' ting' : '') + (it.count === 0 ? ' zero' : '') + (ctrHl === it.key ? ' hl' : '');
+      items += '<div class="' + cls + '" data-ctr="' + it.key + '" title="点按高亮手牌中同点数的牌，再点取消">' +
         '<span class="ctr-r">' + esc(it.label) + '</span><span class="ctr-n">' + it.count + '</span></div>';
     }
     var sumTxt = ct.excluded >= 0 ? ('其他家还剩 <b>' + ct.total + '</b> 张') : ('场上还剩 <b>' + ct.total + '</b> 张');
@@ -475,7 +479,20 @@ var UI = (function () {
       '<div class="ctr-head"><span class="ctr-title">记牌器</span>' +
       '<span class="ctr-sum">' + sumTxt + '</span>' +
       '<span class="ctr-tip">' + tipTxt + '</span></div>' +
-      '<div class="ctr-grid">' + items + '</div></div>';
+      '<div class="ctr-grid">' + items + '</div>' +
+      (ctrHl ? '<div class="ctr-hl-tip">点按高亮的点数可取消高亮：' + esc(ctrHl === 'jbig' ? '大王' : (ctrHl === 'jsmall' ? '小王' : (ctrHl === 'ting' ? '超级' : ctrHl.replace(/^r/, '')))) + '</div>' : '') +
+      '</div>';
+  }
+  /* 最近出牌 / 叫牌记录：可折叠，默认收起并显示最后一条 */
+  function playHistHTML(G) {
+    var lines = (G && G.log) || [];
+    if (!lines.length) return '';
+    var last = lines[lines.length - 1];
+    var items = lines.slice(-12).reverse().map(function (t, i) {
+      return '<div class="ph-row' + (i === 0 ? ' now' : '') + '">' + esc(t) + '</div>';
+    }).join('');
+    return '<details class="play-hist"><summary>最近出牌记录 <span class="ph-last">· ' + esc(last) + '</span></summary>' +
+      '<div class="ph-list">' + items + '</div></details>';
   }
   function tableHTML(G) {
     var v = viewingSeat(G);
@@ -491,19 +508,63 @@ var UI = (function () {
     }
     return '<div class="dz-table n2">' + seatHTML(G, Engine.nextSeat(G, me), 'seat-opp') + mid + '</div>';
   }
-  function handHTML(G, seat) {
-    /* 万能牌（含听用牌 / 超级万能牌）统一排在手牌最左边，其余按点数从大到小 */
-    var cards = G.hands[seat].slice().sort(function (a, b) {
+  /* 记牌器卡牌 key：与原记牌器项的 data-ctr 对齐 */
+  function ctrKeyOfCard(G, c) {
+    if (!c) return '';
+    if (c.ting && c.sup) return 'ting';
+    if (c.r === 17) return 'jbig';
+    if (c.r === 16) return 'jsmall';
+    return 'r' + c.r;
+  }
+  function onCtrClick(key) {
+    if (!key) return;
+    ctrHl = (ctrHl === key) ? '' : key;
+    beep(540, 0.03, 'sine', 0.02);
+    render();
+  }
+  /* 长按预览手牌 */
+  function showCardPeek(c, G) {
+    if (!c) return;
+    if (!peekEl) {
+      peekEl = document.createElement('div');
+      peekEl.id = 'cardPeek';
+      peekEl.className = 'card-peek';
+      document.body.appendChild(peekEl);
+    }
+    var wild = G && Engine.isWild ? Engine.isWild(G, c) : false;
+    peekEl.innerHTML = '<div class="peek-card">' + cardHTML(c, { noCid: true, wild: wild }) + '</div>' +
+      '<div class="peek-tip">' + esc(Engine.cardLabel(c)) + (wild ? ' · 万能牌' : '') + '</div>';
+    peekEl.classList.add('show');
+  }
+  function hideCardPeek() {
+    if (peekTimer) { clearTimeout(peekTimer); peekTimer = null; }
+    if (peekEl) peekEl.classList.remove('show');
+    peekShown = false;
+  }
+  /* 手牌展示顺序：万能牌固定最左；按点数（从大到小）或按花色分组（同花色再按点数） */
+  function handDisplayCards(G, cards) {
+    var suitOrder = function (s) { return s === 0 ? 0 : (s === 1 ? 1 : (s === 2 ? 2 : (s === 3 ? 3 : 4))); };
+    return cards.slice().sort(function (a, b) {
       var wa = Engine.isWild(G, a) ? 1 : 0, wb = Engine.isWild(G, b) ? 1 : 0;
       if (wa !== wb) return wb - wa;
+      if (App.S.handSort === 'suit') {
+        var sa = a.r >= 16 ? 4 : suitOrder(a.s), sb = b.r >= 16 ? 4 : suitOrder(b.s);
+        if (sa !== sb) return sa - sb;
+        return (b.r - a.r) || (b.s - a.s);
+      }
       return (b.r - a.r) || (b.s - a.s);
     });
+  }
+  function handHTML(G, seat) {
+    /* 万能牌（含听用牌 / 超级万能牌）统一排在手牌最左边；其余按设置「按点数 / 按花色」排序 */
+    var cards = handDisplayCards(G, G.hands[seat]);
     var h = '';
     for (var i = 0; i < cards.length; i++) {
       var c = cards[i];
-      h += cardHTML(c, { sel: sel.indexOf(c.id) >= 0, wild: Engine.isWild(G, c) });
+      h += cardHTML(c, { sel: sel.indexOf(c.id) >= 0, wild: Engine.isWild(G, c), hl: !!ctrHl && ctrKeyOfCard(G, c) === ctrHl });
     }
-    var hcls = 'hand' + (cards.length > 15 ? ' many' : '') + (cards.length > 19 ? ' xmany' : '') +
+    var sz = App.S.cardSize || 'std';
+    var hcls = 'hand' + (sz !== 'std' ? ' size-' + sz : '') + (cards.length > 15 ? ' many' : '') + (cards.length > 19 ? ' xmany' : '') +
       (cards.length > 24 ? ' xxmany' : '') + (cards.length > 30 ? ' xxxmany' : '');
     return '<div class="' + hcls + '">' + h + '</div>';
   }
@@ -753,7 +814,7 @@ var UI = (function () {
         (isAi ? field('AI 难度',
           '<div class="seg">' + seg('aiLevel', [['easy', '轻松'], ['normal', '普通'], ['hard', '老手']], S.aiLevel) + '</div>',
           '轻松会随机失误 · 普通会算手数 · 老手更会顶炸弹') : '') +
-      '</div>' + tingSub + ruleOptsHTML() +
+      '</div>' + tingSub + ruleOptsHTML() + presetBoxHTML() +
       '<div class="aux-opts"><h3 class="ro-h">辅助显示</h3>' +
         switchRow('showCounter', '显示记牌器', '牌桌下方显示记牌器：按当前看牌视角只统计「除自己手牌以外」的牌（其他家手牌 + 未亮底牌，已打出的不计）', S.showCounter !== false) +
       '</div>' +
@@ -863,10 +924,74 @@ var UI = (function () {
       '</div>';
   }
 
+  /* ---------------- 每日残局挑战 ---------------- */
+  function localDateKey(d) {
+    d = d || new Date();
+    var m = d.getMonth() + 1, day = d.getDate();
+    return d.getFullYear() + '-' + (m < 10 ? '0' : '') + m + '-' + (day < 10 ? '0' : '') + day;
+  }
+  function prevDateKey(dateStr) {
+    var p = String(dateStr || '').split('-');
+    if (p.length !== 3) return '';
+    var dt = new Date(Number(p[0]), Number(p[1]) - 1, Number(p[2]));
+    dt.setDate(dt.getDate() - 1);
+    return localDateKey(dt);
+  }
+  function dailyEndInfo() {
+    var defs = (typeof Endgames !== 'undefined') ? Endgames.all() : [];
+    var date = localDateKey(new Date());
+    var def = null;
+    if (defs.length) {
+      var h = 0;
+      for (var i = 0; i < date.length; i++) h = (h * 31 + date.charCodeAt(i)) % 1000003;
+      def = defs[h % defs.length];
+    }
+    var de = App.S.dailyEnd || (App.S.dailyEnd = { date: '', lastDate: '', lastClearDate: '', streak: 0, bestStreak: 0, lastStars: 0 });
+    var done = de.lastDate === date;
+    var y = prevDateKey(date);
+    var alive = de.lastClearDate === date || de.lastClearDate === y;
+    return { date: date, def: def, done: done, stars: done ? (de.lastStars || 0) : 0, streak: alive ? (de.streak || 0) : 0, bestStreak: de.bestStreak || 0 };
+  }
+  function updateDailyEnd(eg, won, stars) {
+    if (!eg || !eg.daily) return;
+    var de = App.S.dailyEnd || (App.S.dailyEnd = { date: '', lastDate: '', lastClearDate: '', streak: 0, bestStreak: 0, lastStars: 0 });
+    var date = eg.dailyDate || localDateKey(new Date());
+    if (!won) return;
+    if (de.lastDate !== date) {
+      var y = prevDateKey(date);
+      de.streak = (de.lastClearDate === y) ? ((de.streak || 0) + 1) : 1;
+      de.lastDate = date;
+      de.lastClearDate = date;
+      de.lastStars = stars || 0;
+    } else {
+      de.lastStars = Math.max(de.lastStars || 0, stars || 0);
+    }
+    de.bestStreak = Math.max(de.bestStreak || 0, de.streak || 0);
+    App.saveSet();
+  }
+
   /* ---------------- 残局挑战：关卡列表 ---------------- */
   function viewEndgame() {
     var defs = (typeof Endgames !== 'undefined') ? Endgames.all() : [];
     var rec = App.S.endRecords || {};
+    var daily = dailyEndInfo();
+    var dailyCard = '';
+    if (daily.def) {
+      var db = Endgames.build(daily.def.id);
+      var dstars = '';
+      for (var dsi = 0; dsi < 3; dsi++) dstars += '<span class="eg-star' + (dsi < daily.stars ? ' on' : '') + '">★</span>';
+      dailyCard = '<div class="daily-eg">' +
+        '<div class="de-head"><div class="de-title">📅 每日残局挑战 <span class="dim">· ' + daily.date + '</span></div>' +
+        '<div class="de-streak">连续挑战 <b>' + daily.streak + '</b> 天 · 最高 <b>' + daily.bestStreak + '</b> 天</div></div>' +
+        '<div class="de-name">' + esc(daily.def.name) + ' <span class="dim">· 目标 ≤ ' + daily.def.par + ' 手</span></div>' +
+        '<div class="de-desc">' + esc(daily.def.desc) + '</div>' +
+        (db ? '<div class="de-hands eg-hands">' + db.hands.map(function (h, si) {
+          return '<div class="eg-hand"><span class="eg-who">' + (si === 0 ? '你' : '电脑') + '</span>' +
+            h.map(function (c) { return cardHTML(c, { sm: true, noCid: true }); }).join('') + '</div>';
+        }).join('') + '</div>' : '') +
+        '<div class="de-foot"><span class="eg-best">今日成绩：<b>' + (daily.done ? (dstars + ' ' + daily.stars + ' 星') : '未通关') + '</b></span>' +
+        '<button class="btn primary" data-act="start-eg" data-eg="' + daily.def.id + '" data-daily="' + daily.date + '">' + (daily.done ? '重试今日题目' : '开始今日挑战') + '</button></div></div>';
+    }
     var cardsHtml = defs.map(function (d, i) {
       var b = (typeof Endgames !== 'undefined') ? Endgames.build(d.id) : null;
       var r = rec[d.id];
@@ -888,6 +1013,7 @@ var UI = (function () {
       '<div class="wrap narrow">' +
       '<section class="panel"><h2>选择残局 <span class="dim">（2 人残局 · 你先出牌 · 先出完手牌者胜）</span></h2>' +
       '<p class="muted">每关手牌固定，电脑会按难度正常应对。目标是用尽量少的出手次数先走完手牌：出手次数 ≤ 目标手数得 3 星，多 1 手得 2 星，否则 1 星；结算同时显示用时。每关最佳成绩保存在本机。</p>' +
+      dailyCard +
       '<div class="eg-list">' + cardsHtml + '</div>' +
       '<div class="row wrap mt"><button class="btn ghost" data-nav="">← 返回首页</button></div></section>' +
       '<footer class="foot"><a class="foot-link" href="../games/">← 返回小游戏列表</a></footer>' +
@@ -906,14 +1032,14 @@ var UI = (function () {
         '<button class="btn ghost" data-oact="' + (on && on.role === 'host' ? 'room-settings' : 'view-settings') + '">⚙ 房间设置</button>' +
         '<button class="btn ghost" data-act="quit-game">' + (on && on.role === 'host' ? '← 解散房间' : '← 离开房间') + '</button>', false);
       var bar = (typeof Online !== 'undefined') ? Online.netBarHTML(G) : '';
-      return topOn + bar + '<div class="dz-wrap">' + infoHTML(G) + tableHTML(G) + counterHTML(G) + myZoneHTML(G) + actionsHTML(G) + '</div>';
+      return topOn + bar + '<div class="dz-wrap">' + infoHTML(G) + tableHTML(G) + counterHTML(G) + playHistHTML(G) + myZoneHTML(G) + actionsHTML(G) + '</div>';
     }
     var subTxt = G.endgame ? ('残局挑战 · ' + G.endgame.name + ' · 目标 ≤ ' + G.endgame.par + ' 手') : ((Engine.isMatch2v2 && Engine.isMatch2v2(G) ? 4 : G.count) + ' 人 · ' + Engine.rulesLabel(G) + (G.match && G.match.on ? (' · 第 ' + G.match.round + '/' + G.match.total + ' 局') : ''));
     var top = topbar('斗地主', subTxt,
       '<button class="btn ghost" data-act="rules">ⓘ 规则</button>' +
       '<button class="btn ghost" data-act="quit-game">← 退出对局</button>', false);
     return top +
-      '<div class="dz-wrap">' + infoHTML(G) + tableHTML(G) + counterHTML(G) + myZoneHTML(G) + actionsHTML(G) + '</div>' +
+      '<div class="dz-wrap">' + infoHTML(G) + tableHTML(G) + counterHTML(G) + playHistHTML(G) + myZoneHTML(G) + actionsHTML(G) + '</div>' +
       handoffHTML(G);
   }
 
@@ -1094,19 +1220,40 @@ var UI = (function () {
     if (!ct) return '';
     var items = '';
     ct.items.forEach(function (it) {
-      items += '<div class="ctr-item' + (it.kind === 'joker' ? ' joker big' : '') + (it.count === 0 ? ' zero' : '') + '" data-ctr="' + it.key + '">' +
+      items += '<div class="ctr-item' + (it.kind === 'joker' ? ' joker big' : '') + (it.count === 0 ? ' zero' : '') + (ctrHl === it.key ? ' hl' : '') + '" data-ctr="' + it.key + '">' +
         '<span class="ctr-r">' + esc(it.label) + '</span><span class="ctr-n">' + it.count + '</span></div>';
     });
     return '<div class="dz-counter"><div class="ctr-head"><span class="ctr-title">记牌器</span>' +
       '<span class="ctr-sum">其他家还剩 <b>' + ct.total + '</b> 张</span><span class="ctr-tip">不含当前手牌与已出牌</span></div>' +
-      '<div class="ctr-grid">' + items + '</div></div>';
+      '<div class="ctr-grid">' + items + '</div>' +
+      (ctrHl ? '<div class="ctr-hl-tip">再点一次取消高亮</div>' : '') + '</div>';
   }
   function pdkHandHTML(G) {
     var cards = Pdk.sortHand(G.hands[0] || []);
+    if (App.S.handSort === 'suit') {
+      cards = cards.slice().sort(function (a, b) {
+        var sa = a.r >= 16 ? 4 : a.s, sb = b.r >= 16 ? 4 : b.s;
+        if (sa !== sb) return sa - sb;
+        return (b.r - a.r) || (b.s - a.s);
+      });
+    }
     var h = '';
-    cards.forEach(function (c) { h += cardHTML(c, { sel: pdkSel.indexOf(c.id) >= 0 }); });
-    var hcls = 'hand' + (cards.length > 15 ? ' many' : '') + (cards.length > 19 ? ' xmany' : '') + (cards.length > 24 ? ' xxmany' : '') + (cards.length > 30 ? ' xxxmany' : '');
+    cards.forEach(function (c) {
+      h += cardHTML(c, { sel: pdkSel.indexOf(c.id) >= 0, hl: !!ctrHl && ctrKeyOfCard(G, c) === ctrHl });
+    });
+    var sz = App.S.cardSize || 'std';
+    var hcls = 'hand' + (sz !== 'std' ? ' size-' + sz : '') + (cards.length > 15 ? ' many' : '') + (cards.length > 19 ? ' xmany' : '') + (cards.length > 24 ? ' xxmany' : '') + (cards.length > 30 ? ' xxxmany' : '');
     return '<div class="' + hcls + '">' + h + '</div>';
+  }
+  function pdkPlayHistHTML(G) {
+    var lines = (G && G.log) || [];
+    if (!lines.length) return '';
+    var last = lines[lines.length - 1];
+    var items = lines.slice(-12).reverse().map(function (t, i) {
+      return '<div class="ph-row' + (i === 0 ? ' now' : '') + '">' + esc(t) + '</div>';
+    }).join('');
+    return '<details class="play-hist"><summary>最近出牌记录 <span class="ph-last">· ' + esc(last) + '</span></summary>' +
+      '<div class="ph-list">' + items + '</div></details>';
   }
   function pdkMyZoneHTML(G) {
     var sh = G.shown[0];
@@ -1163,11 +1310,11 @@ var UI = (function () {
     var mid = '<div class="center-col"><div class="bottom-row"><span class="br-label">跑得快</span><span class="dim">先出完手牌者胜 · 无底牌</span></div>' +
       '<div class="dz-status">' + pdkStatusText(G) + '</div></div>';
     var table = '<div class="dz-table n3">' + pdkSeatHTML(G, leftSeat, 'seat-left') + mid + pdkSeatHTML(G, rightSeat, 'seat-right') + '</div>';
-    return top + '<div class="dz-wrap">' + pdkInfoHTML(G) + table + pdkCounterHTML(G) + pdkMyZoneHTML(G) + pdkActionsHTML(G) + '</div>';
+    return top + '<div class="dz-wrap">' + pdkInfoHTML(G) + table + pdkCounterHTML(G) + pdkPlayHistHTML(G) + pdkMyZoneHTML(G) + pdkActionsHTML(G) + '</div>';
   }
   function pdkStart(round) {
     if (typeof Pdk === 'undefined') return;
-    pdkSel = []; pdkHintIdx = -1; pdkOverTs = 0;
+    pdkSel = []; pdkHintIdx = -1; pdkOverTs = 0; ctrHl = '';
     if (pdkAiTimer) { clearTimeout(pdkAiTimer); pdkAiTimer = null; }
     closeModal();
     Pdk.newGame(Object.assign({}, pdkOpt(), { round: round || 1 }));
@@ -1349,10 +1496,19 @@ var UI = (function () {
           '<div class="seg">' + seg('twoRule', [['simple', '简化版（17+3）'], ['no34', '去 3 和 4']], S.twoRule, !isTwo) + '</div>',
           isTwo ? (S.twoRule === 'no34' ? '去掉全部 3 和 4（剩 46 张）+ 9 张废牌' : '54 张，每人 17 张 + 3 张底牌，其余作废') : '仅 2 人局生效（已置灰）') +
         field('AI 难度', '<div class="seg">' + seg('aiLevel', [['easy', '轻松'], ['normal', '普通'], ['hard', '老手']], S.aiLevel) + '</div>', '影响人机对战时 AI 的水平') +
-      '</div>' + (isTing ? '<div class="ting-panel">' + tingExtraHTML() + '</div>' : '') + ruleOptsHTML() + '</section>' +
+      '</div>' + (isTing ? '<div class="ting-panel">' + tingExtraHTML() + '</div>' : '') + ruleOptsHTML() + presetBoxHTML() + '</section>' +
 
       '<section class="panel"><h2>对局体验</h2>' +
-      switchRow('showCounter', '显示记牌器', '牌桌下方显示记牌器：按当前看牌视角只统计除自己手牌以外的牌（已打出的不计）', S.showCounter !== false) +
+      '<div class="form-grid">' +
+        field('手牌牌面大小',
+          '<div class="seg">' + seg('cardSize', [['std', '标准'], ['big', '大'], ['xbig', '特大']], S.cardSize || 'std') + '</div>',
+          '调整手牌宽度、高度与点数 / 花色字号，适合单手操作或长辈使用（不影响电脑出牌与记牌器）') +
+        field('理牌排序',
+          '<div class="seg">' + seg('handSort', [['rank', '按点数'], ['suit', '按花色']], S.handSort || 'rank') + '</div>',
+          '按点数：从大到小排列；按花色：同花色归在一起再按点数排列。万能牌 / 听用牌始终排在手牌最左边') +
+      '</div>' +
+      switchRow('showCounter', '显示记牌器', '牌桌下方显示记牌器：按当前看牌视角只统计除自己手牌以外的牌（已打出的不计）；点记牌器某个点数可高亮手牌中的同点数牌', S.showCounter !== false) +
+      switchRow('quickChat', '联机快捷短语与表情', '联机对局中显示「快捷短语 / 表情」按钮，观战队友也可以发送；关闭后隐藏按钮', S.quickChat !== false) +
       switchRow('sound', '音效', '叫地主 / 出牌 / 不要 提示音与胜负小旋律', S.sound) +
       '<div class="switch-row"><div><div class="sr-t">AI 思考节奏</div><div class="sr-d">电脑玩家出牌前的停顿：快约 0.3 秒 / 中约 0.6 秒 / 慢约 1 秒</div></div>' +
       '<div class="seg">' + seg('aiSpeed', [['fast', '快'], ['normal', '中'], ['slow', '慢']], S.aiSpeed) + '</div></div>' +
@@ -1592,6 +1748,67 @@ var UI = (function () {
     }
     return Object.assign({ triple2: S.optTriple2 !== false, four2: S.optFour2 !== false, forceCall: S.optForceCall !== false }, extra);
   }
+  var PRESET_KEYS = ['rule', 'tingType', 'tingPublicMode', 'tingSoftBomb', 'tingFiveBomb', 'twoRule', 'optTriple2', 'optFour2', 'optForceCall', 'opt4Triple1', 'opt4Triple2', 'opt4Four2', 'opt4Plane1', 'opt4Plane2', 'opt4Joker2', 'opt4Joker3'];
+  function presetCfgFromS() {
+    var S = App.S, o = {};
+    PRESET_KEYS.forEach(function (k) { if (S[k] !== undefined) o[k] = S[k]; });
+    return o;
+  }
+  function presetSummaryText(cfg) {
+    cfg = cfg || {};
+    var p = [];
+    p.push(cfg.rule === 'ting' ? ('听用 · ' + (Engine.TING_NAME[cfg.tingType] || '点数癞子')) : '标准模式');
+    if (cfg.rule === 'ting' && (cfg.tingType === 'rank' || cfg.tingType === 'tiandi')) {
+      p.push(cfg.tingSoftBomb === false ? '不分软硬炸' : '软硬炸开');
+      p.push(cfg.tingFiveBomb === false ? '禁 5+ 炸' : '5+ 炸开');
+    }
+    if (cfg.twoRule === 'no34') p.push('二人去 3、4');
+    if (cfg.rule !== 'ting' || cfg.tingType === 'rank' || cfg.tingType === 'tiandi') {
+      if (cfg.optTriple2 === false) p.push('无三带对');
+      if (cfg.optFour2 === false) p.push('无四带二');
+      if (cfg.optForceCall === false) p.push('不必叫');
+    }
+    if (cfg.opt4Joker2) p.push('双王炸');
+    if (cfg.opt4Joker3) p.push('三王炸');
+    return p.join(' · ');
+  }
+  function presetBoxHTML() {
+    var list = App.S.rulePresets || [];
+    var chips = list.map(function (p, i) {
+      return '<span class="preset-chip"><button type="button" class="btn preset-use" data-preset-apply="' + i + '" title="' + esc(presetSummaryText(p.cfg)) + '">' + esc(p.name) + '</button>' +
+        '<button type="button" class="preset-del" data-preset-del="' + i + '" aria-label="删除方案">×</button></span>';
+    }).join('');
+    return '<div class="preset-box"><h3 class="ro-h">规则预设方案 <span class="dim">（保存常用规则组合，一键切换）</span></h3>' +
+      '<div class="preset-row">' + (chips || '<span class="hint">还没有保存的方案：先调好规则选项，在旁边起个名字点保存。</span>') + '</div>' +
+      '<div class="preset-save"><input type="text" id="presetName" maxlength="12" placeholder="方案名称，例如：天地癞子" value="">' +
+      '<button type="button" class="btn" data-act="preset-save">保存当前规则为方案</button></div>' +
+      '<div class="fhint">方案保存规则模式、听用牌规则、二人发牌与全部牌型开关（不含人数 / 模式 / 难度），只存在本机；最多 8 个，联机房间设置里房主也可以一键套用。</div></div>';
+  }
+  function savePresetFromUI() {
+    var el = $('presetName');
+    var nm = el ? String(el.value || '').replace(/[<>]/g, '').trim().slice(0, 12) : '';
+    if (!nm) nm = '方案 ' + ((App.S.rulePresets || []).length + 1);
+    var list = App.S.rulePresets || (App.S.rulePresets = []);
+    var cfg = presetCfgFromS(), hit = -1;
+    for (var i = 0; i < list.length; i++) if (list[i].name === nm) { hit = i; break; }
+    var item = { name: nm, cfg: cfg };
+    if (hit >= 0) list[hit] = item;
+    else if (list.length >= 8) { toast('最多保存 8 个方案，请先删除旧方案'); return; }
+    else list.push(item);
+    App.saveSet();
+    beep(560, 0.04, 'triangle', 0.035);
+    render();
+    toast((hit >= 0 ? '已更新规则方案：' : '已保存规则方案：') + nm + '（' + presetSummaryText(cfg) + '）');
+  }
+  function applyPresetLocal(i) {
+    var p = (App.S.rulePresets || [])[i];
+    if (!p) return;
+    Object.keys(p.cfg || {}).forEach(function (k) { if (PRESET_KEYS.indexOf(k) >= 0) App.S[k] = p.cfg[k]; });
+    App.saveSet();
+    beep(560, 0.04, 'triangle', 0.035);
+    render();
+    toast('已套用规则方案：' + p.name);
+  }
   function ruleOptsHTML() {
     var S = App.S;
     if (S.count === 4) {
@@ -1614,7 +1831,9 @@ var UI = (function () {
       '</div>';
   }
   function startGame(opts) {
-    sel = []; overShownTs = 0; nameErr = '';
+    sel = []; overShownTs = 0; nameErr = ''; ctrHl = '';
+    if (peekTimer) { clearTimeout(peekTimer); peekTimer = null; }
+    hideCardPeek();
     closeModal();
     var G = Engine.newGame(opts);
     App.persistGame();
@@ -1657,13 +1876,13 @@ var UI = (function () {
     var match = buildMatchFromS(S, 'hotseat', names);
     startGame(Object.assign({ mode: 'hotseat', count: S.count, fourMode: S.fourMode, rule: S.rule, tingType: S.tingType, twoRule: S.twoRule, names: names, match: match }, ruleOptsFromS()));
   }
-  function startEndgame(id) {
+  function startEndgame(id, dailyDate) {
     if (typeof Endgames === 'undefined') return;
     var def = Endgames.get(id);
     if (!def) return;
     var b = Endgames.build(id);
     if (!b) return;
-    sel = []; overShownTs = 0; nameErr = ''; resetHintCycle();
+    sel = []; overShownTs = 0; nameErr = ''; resetHintCycle(); ctrHl = '';
     closeModal();
     var G = Engine.newGame({ mode: 'ai', count: 2, rule: 'standard', twoRule: 'simple', aiLevel: def.ai || 'normal', names: ['你', '电脑'], triple2: true, four2: true, forceCall: true });
     G.hands = b.hands; G.bottom = []; G.bottomCount = 0; G.phase = 'play';
@@ -1672,6 +1891,7 @@ var UI = (function () {
     G.mult = 1; G.base = 1; G.landPlays = 0; G.farmPlays = 0; G.log = [];
     G.winner = -1; G.winSide = ''; G.spring = false; G.antiSpring = false; G.delta = 0; G.hs = null;
     G.endgame = { id: def.id, name: def.name, desc: def.desc, par: def.par, ai: def.ai || 'normal', startedAt: Date.now(), plays: 0 };
+    if (dailyDate) { G.endgame.daily = true; G.endgame.dailyDate = dailyDate; }
     Engine.resetReplay(G);
     App.persistGame();
     nav('game');
@@ -1819,7 +2039,7 @@ var UI = (function () {
     var G = Engine.state();
     closeModal();
     if (!G) { nav(''); return; }
-    if (G.endgame) { startEndgame(G.endgame.id); return; }
+    if (G.endgame) { startEndgame(G.endgame.id, G.endgame.daily ? G.endgame.dailyDate : ''); return; }
     if (G.match && G.match.on) {
       startGame(G.match.over ? freshMatchOpts(G) : nextMatchRoundOpts(G));
       return;
@@ -1988,20 +2208,23 @@ var UI = (function () {
       var stars = eg.stars || 0, si;
       var starHtml = '';
       for (si = 0; si < 3; si++) starHtml += '<span class="eg-star' + (si < stars ? ' on' : '') + '">★</span>';
-      var title = won ? '🎉 残局通关！' : '😵 残局失败';
-      var body = '<div class="res-row"><span>关卡：<b>' + esc(eg.name) + '</b></span>' +
+      var title = won ? (eg.daily ? '🎉 每日残局挑战 · 通关！' : '🎉 残局通关！') : (eg.daily ? '😵 每日残局挑战 · 未通关' : '😵 残局失败');
+      var dailyInfo = eg.daily ? dailyEndInfo() : null;
+      var body = '<div class="res-row"><span>' + (eg.daily ? ('今日题目（' + esc(eg.dailyDate || '') + '）：') : '关卡：') + '<b>' + esc(eg.name) + '</b></span>' +
         (won ? '<span class="tag tg-good">通关</span>' : '<span class="tag tg-bad">未通关</span>') + '</div>' +
         '<div class="eg-result-stars">' + starHtml + '</div>' +
         '<div class="res-row"><span>出手 <b>' + (eg.plays || 0) + '</b> 手（目标 ≤ ' + eg.par + ' 手）· 用时 <b>' + (eg.elapsed || 0) + '</b> 秒</span></div>' +
+        (eg.daily && dailyInfo ? '<div class="res-row"><span>每日挑战：连续 <b>' + dailyInfo.streak + '</b> 天 · 最高 <b>' + dailyInfo.bestStreak + '</b> 天</span></div>' : '') +
         (won ? '<div class="muted">评级：' + (stars === 3 ? '三星完美（≤ 目标手数）' : (stars === 2 ? '二星（多 1 手）' : '一星通关')) + '</div>'
           : '<div class="muted">电脑先出完了手牌，再试一次吧。</div>');
       var btns = [];
+      var retryFn = function () { startEndgame(eg.id, eg.daily ? eg.dailyDate : ''); };
       if (won) {
         var nx = (typeof Endgames !== 'undefined') ? Endgames.nextOf(eg.id) : eg.id;
-        btns.push({ label: '下一关', cls: 'primary', fn: function () { startEndgame(nx); } });
-        btns.push({ label: '重试本关', cls: '', fn: function () { startEndgame(eg.id); } });
+        if (!eg.daily) btns.push({ label: '下一关', cls: 'primary', fn: function () { startEndgame(nx); } });
+        btns.push({ label: eg.daily ? '重试今日题目' : '重试本关', cls: eg.daily ? 'primary' : '', fn: retryFn });
       } else {
-        btns.push({ label: '重试本关', cls: 'primary', fn: function () { startEndgame(eg.id); } });
+        btns.push({ label: eg.daily ? '重试今日题目' : '重试本关', cls: 'primary', fn: retryFn });
       }
       if (G.replay && G.replay.steps && G.replay.steps.length) {
         btns.push({ label: '复盘回放', cls: '', fn: function () { var cur = Engine.state(); openReplay(cur.replay, function () { showResultModal(Engine.state()); }); } });
@@ -2127,6 +2350,7 @@ var UI = (function () {
               App.saveSet();
             }
           } else eg.stars = 0;
+          updateDailyEnd(eg, egWon, eg.stars || 0);
         }
         App.recordGame(G);
         playEndSound(G);
@@ -2209,10 +2433,29 @@ var UI = (function () {
     return ids;
   }
   function onPointerDown(e) {
-    if (currentView() === 'pdk') return;
     if (e.pointerType === 'mouse' && e.button !== 0) return;
-    var t = e.target;
-    var el = t && t.closest ? t.closest('.dz-me .hand .card[data-cid]') : null;
+    var t0 = e.target;
+    var el0 = t0 && t0.closest ? t0.closest('.dz-me .hand .card[data-cid]') : null;
+    if (currentView() === 'pdk') {
+      /* 跑得快：长按手牌放大预览（不影响点选出牌） */
+      if (!el0) return;
+      var PG = (typeof Pdk !== 'undefined') ? Pdk.state() : null;
+      if (!PG || !PG.hands || !PG.hands[0]) return;
+      var pcid = Number(el0.getAttribute('data-cid'));
+      if (peekTimer) clearTimeout(peekTimer);
+      peekShown = false;
+      peekTimer = setTimeout(function () {
+        peekTimer = null;
+        var PG2 = (typeof Pdk !== 'undefined') ? Pdk.state() : null;
+        if (!PG2 || !PG2.hands || !PG2.hands[0]) return;
+        var arr = PG2.hands[0];
+        for (var i = 0; i < arr.length; i++) if (arr[i].id === pcid) { showCardPeek(arr[i], null); peekShown = true; break; }
+      }, 420);
+      return;
+    }
+    if (currentView() !== 'game') return;
+    var t = t0;
+    var el = el0;
     if (!el) return;
     var G = Engine.state();
     if (!G || G.phase !== 'play' || isSpectatorView(G) || viewingSeat(G) !== G.turn) return;
@@ -2226,6 +2469,17 @@ var UI = (function () {
       initial: sel.slice(), mode: sel.indexOf(cid0) >= 0 ? 'remove' : 'add',
       x: e.clientX || 0, y: e.clientY || 0, moved: false, sel: [cid0]
     };
+    if (peekTimer) clearTimeout(peekTimer);
+    peekShown = false;
+    peekTimer = setTimeout(function () {
+      peekTimer = null;
+      if (!dragState || dragState.moved) return;
+      var G2 = Engine.state();
+      if (!G2) return;
+      var vs = viewingSeat(G2);
+      var arr = (vs >= 0 && G2.hands[vs]) || [];
+      for (var i = 0; i < arr.length; i++) if (arr[i].id === cid0) { showCardPeek(arr[i], G2); peekShown = true; break; }
+    }, 420);
   }
   function onPointerMove(e) {
     if (!dragState) return;
@@ -2234,6 +2488,8 @@ var UI = (function () {
     if (!dragState.moved) {
       if (dx * dx + dy * dy < 49) return;   /* 7px 以内算点击 */
       dragState.moved = true;
+      if (peekTimer) { clearTimeout(peekTimer); peekTimer = null; }
+      if (peekShown || (peekEl && peekEl.classList.contains('show'))) hideCardPeek();
     }
     var cardEl = null;
     if (document.elementFromPoint) {
@@ -2253,12 +2509,22 @@ var UI = (function () {
     if (e.cancelable) e.preventDefault();
   }
   function endDrag(e, cancelled) {
+    var wasPeek = peekShown;
+    if (peekTimer) { clearTimeout(peekTimer); peekTimer = null; }
+    if (peekShown || (peekEl && peekEl.classList.contains('show'))) hideCardPeek();
     if (!dragState) return;
     if (e && e.pointerId !== undefined && e.pointerId !== dragState.pid) return;
     var d = dragState;
     dragState = null;
     if (cancelled) { render(); return; }
-    if (!d.moved) return;   /* 单击：交给 click 事件逐张点选 */
+    if (!d.moved) {
+      if (wasPeek) {
+        suppressCardClick = true;
+        if (suppressTimer) clearTimeout(suppressTimer);
+        suppressTimer = setTimeout(function () { suppressCardClick = false; }, 350);
+      }
+      return;   /* 单击：交给 click 事件逐张点选 */
+    }
     suppressCardClick = true;
     if (suppressTimer) clearTimeout(suppressTimer);
     suppressTimer = setTimeout(function () { suppressCardClick = false; }, 350);
@@ -2271,15 +2537,35 @@ var UI = (function () {
     beep(d.mode === 'remove' ? 360 : 520, 0.04, 'sine', 0.02);
     render();
   }
-  function onPointerUp(e) { endDrag(e, false); }
-  function onPointerCancel(e) { endDrag(e, true); }
+  function onPointerUp(e) {
+    if (!dragState) {
+      var wasPeek = peekShown;
+      if (peekTimer) { clearTimeout(peekTimer); peekTimer = null; }
+      if (peekShown || (peekEl && peekEl.classList.contains('show'))) hideCardPeek();
+      if (wasPeek) {
+        suppressCardClick = true;
+        if (suppressTimer) clearTimeout(suppressTimer);
+        suppressTimer = setTimeout(function () { suppressCardClick = false; }, 350);
+      }
+      return;
+    }
+    endDrag(e, false);
+  }
+  function onPointerCancel(e) {
+    if (!dragState) {
+      if (peekTimer) { clearTimeout(peekTimer); peekTimer = null; }
+      hideCardPeek();
+      return;
+    }
+    endDrag(e, true);
+  }
 
   function onSeg(el) {
     var S = App.S;
     var k = el.getAttribute('data-seg'), v = el.getAttribute('data-val');
     if (el.disabled) return;
     if (k === 'count') v = Number(v);
-    if (['mode', 'count', 'fourMode', 'rule', 'tingType', 'tingPublicMode', 'twoRule', 'aiLevel', 'aiSpeed', 'theme', 'matchFormat', 'matchSide'].indexOf(k) < 0) return;
+    if (['mode', 'count', 'fourMode', 'rule', 'tingType', 'tingPublicMode', 'twoRule', 'aiLevel', 'aiSpeed', 'theme', 'matchFormat', 'matchSide', 'cardSize', 'handSort'].indexOf(k) < 0) return;
     if (k === 'matchSide' && App.S.mode === 'ai') return;
     S[k] = v;
     App.saveSet();
@@ -2289,7 +2575,9 @@ var UI = (function () {
   function toggleSwitch(key) {
     if (key === 'sound') App.S.sound = !App.S.sound;
     else if (key === 'showCounter') App.S.showCounter = (App.S.showCounter === false);
-    else if (key === 'matchOn') App.S.matchOn = !(App.S.matchOn === true);
+    else if (key === 'quickChat') App.S.quickChat = (App.S.quickChat === false);
+    else if (key === 'matchOn') { App.S.matchOn = !(App.S.matchOn === true); if (App.S.matchOn) App.S.arenaOn = false; }
+    else if (key === 'arenaOn') { App.S.arenaOn = !(App.S.arenaOn === true); if (App.S.arenaOn) App.S.matchOn = false; }
     else if (['optTriple2', 'optFour2', 'optForceCall', 'opt4Triple1', 'opt4Triple2', 'opt4Four2', 'opt4Plane1', 'opt4Plane2', 'opt4Joker2', 'opt4Joker3', 'tingSoftBomb', 'tingFiveBomb'].indexOf(key) >= 0) App.S[key] = (App.S[key] === false);
     App.saveSet();
     render();
@@ -2309,6 +2597,7 @@ var UI = (function () {
   function onAct(act) {
     var G = Engine.state();
     var S = App.S;
+    if (act === 'preset-save') { savePresetFromUI(); return; }
     if (act === 'start') { onStartClick(); return; }
     if (act === 'resume') { sel = []; nav('game'); render(); return; }
     if (act === 'start-hotseat') { submitNames(); return; }
@@ -2386,6 +2675,19 @@ var UI = (function () {
     var t = e.target;
     if (t === $('modalMask')) { if (!modalSticky) closeModal(); return; }
     if (!t || !t.closest) return;
+    var pApply = t.closest('[data-preset-apply]');
+    if (pApply && !pApply.disabled) { applyPresetLocal(Number(pApply.getAttribute('data-preset-apply'))); return; }
+    var pDel = t.closest('[data-preset-del]');
+    if (pDel) {
+      var di = Number(pDel.getAttribute('data-preset-del'));
+      var dp = (App.S.rulePresets || [])[di];
+      if (dp) showModal('删除规则方案？', '<p class="muted">将删除已保存的方案「' + esc(dp.name) + '」，不影响当前设置。</p>',
+        [{ label: '删除', cls: 'danger', fn: function () { App.S.rulePresets.splice(di, 1); App.saveSet(); render(); toast('已删除方案：' + dp.name); } },
+         { label: '取消', cls: 'ghost' }]);
+      return;
+    }
+    var ctrEl = t.closest('[data-ctr]');
+    if (ctrEl) { onCtrClick(ctrEl.getAttribute('data-ctr')); return; }
     var mset = t.closest('[data-match-set]');
     if (mset && !mset.disabled) {
       var nr = Number(mset.getAttribute('data-match-set'));
@@ -2404,7 +2706,7 @@ var UI = (function () {
     if (!el) return;
     if (el.hasAttribute('data-act')) {
       var act0 = el.getAttribute('data-act');
-      if (act0 === 'start-eg') { startEndgame(el.getAttribute('data-eg')); return; }
+      if (act0 === 'start-eg') { startEndgame(el.getAttribute('data-eg'), el.getAttribute('data-daily') || ''); return; }
     }
     if (el.hasAttribute('data-cid')) {
       if (suppressCardClick) { suppressCardClick = false; return; }
@@ -2428,6 +2730,10 @@ var UI = (function () {
     document.addEventListener('pointermove', onPointerMove);
     document.addEventListener('pointerup', onPointerUp);
     document.addEventListener('pointercancel', onPointerCancel);
+    document.addEventListener('contextmenu', function (e) {
+      var t = e.target;
+      if (t && t.closest && t.closest('.hand .card')) e.preventDefault();
+    });
   }
 
   return {
