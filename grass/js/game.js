@@ -3,7 +3,8 @@
 import {
   KINDS, PROPS, TOOLS, ATTRS, XP_ATTRS, MAPS, COMBO_HOLD, COMBO_MAX_COUNT, COMBO_STEP,
   XP_UPGRADES, TOOL_EVOLVE, XP_GAIN, XP_DUST_DIV, xpNeed, findTool, findAttr, findXpAttr, findMap,
-  findXpDiff, toolUpCost, attrCost, computeCoinStats, computeXpStats
+  findXpDiff, toolUpCost, attrCost, computeCoinStats, computeXpStats,
+  ITEMS, ITEM_TUNE, ITEM_BAR_SLOTS, findItem, CLEAR_THRESHOLD, CLEAR_BONUS_RATE
 } from './config.js';
 
 export function fmtNum(n) {
@@ -113,6 +114,40 @@ export function buyOrPickXpTool(xpSave, toolId) {
   return { ok: true, msg: `解锁 ${info.tool.name} 并设为初始工具`, cost: info.cost };
 }
 
+/* ---- 一次性道具商店（金币 / 经验各自独立存档与 3 格道具栏） ---- */
+export function itemActionInfo(save, itemId, kind = 'coin') {
+  const item = findItem(itemId);
+  const price = kind === 'xp' ? item.dust : item.price;
+  const wallet = kind === 'xp' ? save.dust : save.coins;
+  const owned = (save.items && save.items[item.id]) || 0;
+  const barSlot = (save.itemBar || []).indexOf(item.id);
+  return { item, price, currency: kind === 'xp' ? 'dust' : 'coin', wallet, owned, barSlot, can: wallet >= price, need: Math.max(0, price - wallet) };
+}
+export function buyItem(save, itemId, kind = 'coin') {
+  const info = itemActionInfo(save, itemId, kind);
+  if (!info.can) return { ok: false, msg: `${kind === 'xp' ? '星屑' : '草币'}不够，还差 ${fmtNum(info.need)}` };
+  if (kind === 'xp') save.dust -= info.price; else save.coins -= info.price;
+  save.items[itemId] = (save.items[itemId] || 0) + 1;
+  if (!Array.isArray(save.itemBar)) save.itemBar = new Array(ITEM_BAR_SLOTS).fill(null);
+  let placed = -1;
+  if (save.itemBar.indexOf(itemId) < 0) {
+    placed = save.itemBar.indexOf(null);
+    if (placed >= 0) save.itemBar[placed] = itemId;
+  }
+  const slotMsg = placed >= 0 ? `，已放入道具栏 ${placed + 1} 格` : '';
+  return { ok: true, msg: `购买 ${info.item.name} ×1${slotMsg}`, cost: info.price };
+}
+export function assignItemSlot(save, itemId, slotIdx) {
+  if (slotIdx < 0 || slotIdx >= ITEM_BAR_SLOTS) return { ok: false, msg: '没有这个道具栏位' };
+  if (!Array.isArray(save.itemBar)) save.itemBar = new Array(ITEM_BAR_SLOTS).fill(null);
+  if (save.itemBar[slotIdx] === itemId) {
+    save.itemBar[slotIdx] = null;
+    return { ok: true, msg: `已把 ${findItem(itemId).name} 从道具栏 ${slotIdx + 1} 格取下` };
+  }
+  save.itemBar[slotIdx] = itemId;
+  return { ok: true, msg: `已把 ${findItem(itemId).name} 放入道具栏 ${slotIdx + 1} 格` };
+}
+
 /* ---- 升级三选一 ---- */
 export function rollChoices(run) {
   const idx = TOOLS.findIndex(t => t.id === run.toolId);
@@ -141,10 +176,10 @@ export function createGame(env) {
     duration: 0, timeLeft: 0, stats: null, diff: null, run: null,
     blocks: new Set()
   };
-  const zeroBuffs = () => ({ rate: 0, speed: 0, crit: 0, power: 0, luck: 0 });
+  const zeroBuffs = () => ({ rate: 0, speed: 0, crit: 0, power: 0, luck: 0, range: 0, double: 0 });
   const blankRun = () => ({
     combo: 0, comboTimer: 0, maxCombo: 0, swingTimer: 0.05, moves: 0,
-    buffs: zeroBuffs(), props: 0
+    buffs: zeroBuffs(), props: 0, whirl: null, drone: null, mower: null, autoCleared: 0, itemsUsed: 0
   });
   let currentChoices = null;
 
@@ -159,6 +194,8 @@ export function createGame(env) {
     if (b.speed > 0) out.speed *= propDef('speed').mult;
     if (b.crit > 0) out.crit = 1;
     if (b.power > 0) { const d = propDef('power'); out.power *= d.mult; out.range *= d.rangeMul; }
+    if (b.range > 0) out.range *= propDef('range').mult;
+    if (b.double > 0) out.luck *= ITEM_TUNE.double.mult;
     if (b.luck > 0) out.luck *= propDef('luck').mult;
     return out;
   }
@@ -170,7 +207,67 @@ export function createGame(env) {
       const left = S.run.buffs[p.buff] || 0;
       if (left > 0) list.push({ id: p.id, buff: p.buff, name: p.name, icon: p.icon, color: p.color, left });
     }
+    const r = S.run;
+    if (r.buffs.double > 0) list.push({ id: 'double', buff: 'double', name: '双倍收益', icon: '📜', color: 0xffb347, left: r.buffs.double });
+    if (r.whirl) list.push({ id: 'whirl', buff: 'whirl', name: '旋风清场', icon: '🌀', color: 0x7dd3fc, left: r.whirl.left });
+    if (r.drone) list.push({ id: 'drone', buff: 'drone', name: '自动无人机', icon: '🛸', color: 0xa78bfa, left: r.drone.left });
     return list;
+  }
+
+  /* 使用道具栏第 slotIdx 格的一次性道具；dir 用于割草机选方向（缺省时由外部先进入选方向流程） */
+  function useItem(save, slotIdx, dir) {
+    if (!S.active || !save || !S.run) return { ok: false, msg: '当前不在对局中' };
+    if (slotIdx < 0 || slotIdx >= ITEM_BAR_SLOTS) return { ok: false, msg: '没有这个道具栏位' };
+    const id = Array.isArray(save.itemBar) ? save.itemBar[slotIdx] : null;
+    if (!id) return { ok: false, msg: `道具栏 ${slotIdx + 1} 格还是空的，去商店买道具并放进来` };
+    const item = findItem(id);
+    if (!item) return { ok: false, msg: '未知道具' };
+    if (!((save.items && save.items[id]) > 0)) return { ok: false, msg: `${item.name} 用完了，去商店补货` };
+    const f = S.field, r = S.run, p = env.player.pos;
+    if (id === 'mower') {
+      if (!dir || Math.hypot(dir.x || 0, dir.z || 0) < 0.01) return { ok: false, msg: '请选择割草机前进方向', needDir: true };
+    }
+    save.items[id] -= 1;
+    r.itemsUsed++;
+    const st = effStats();
+    if (id === 'lasher') {
+      const yaw = env.player.group ? env.player.group.rotation.y : 0;
+      const dx = dir ? dir.x : Math.sin(yaw), dz = dir ? dir.z : Math.cos(yaw);
+      const l = Math.hypot(dx, dz) || 1;
+      const t = ITEM_TUNE.lasher;
+      const res = f.harvestRect(p.x, p.z, dx / l, dz / l, t.len, t.width, 1e9);
+      env.fx.flashRing(p.x + dx / l * t.len * 0.45, p.z + dz / l * t.len * 0.45, t.width * 0.7, item.color, 0.5);
+      env.fx.burst(p.x + dx / l * t.len * 0.45, p.z + dz / l * t.len * 0.45, 20, 20);
+      env.fx.floatText(p.x, 1.7, p.z, '✴️ 强力镰光！', 'buff');
+      env.audio.crit();
+      applyHarvest(res, { allowCrit: false });
+    } else if (id === 'double') {
+      r.buffs.double = Math.max(r.buffs.double || 0, ITEM_TUNE.double.dur);
+      env.fx.flashRing(p.x, p.z, 2.2, item.color, 0.6);
+      env.fx.floatText(p.x, 1.7, p.z, '📜 双倍收益！', 'buff');
+      env.audio.buff();
+    } else if (id === 'whirl') {
+      const t = ITEM_TUNE.whirl;
+      r.whirl = { x: p.x, z: p.z, left: t.dur, timer: 0.05 };
+      env.fx.flashRing(p.x, p.z, t.radius, item.color, 0.55);
+      env.fx.floatText(p.x, 1.7, p.z, '🌀 旋风清场！', 'buff');
+      env.audio.buff();
+    } else if (id === 'mower') {
+      const l = Math.hypot(dir.x, dir.z) || 1;
+      const t = ITEM_TUNE.mower;
+      r.mower = { x: p.x, z: p.z, dx: dir.x / l, dz: dir.z / l, left: t.dur, timer: 0.02 };
+      env.fx.flashRing(p.x, p.z, t.radius, item.color, 0.55);
+      env.fx.floatText(p.x, 1.7, p.z, '🚜 小型割草机出发！', 'buff');
+      env.audio.buff();
+    } else if (id === 'drone') {
+      const t = ITEM_TUNE.drone;
+      r.drone = { ang: env.player.group ? env.player.group.rotation.y : 0, left: t.dur, timer: 0.05 };
+      env.fx.flashRing(p.x, p.z, 2.2, item.color, 0.55);
+      env.fx.floatText(p.x, 1.7, p.z, '🛸 自动无人机就位！', 'buff');
+      env.audio.buff();
+    }
+    if (S.mode === 'xp') { if (env.persistXp) env.persistXp(); } else if (env.persistCoin) env.persistCoin();
+    return { ok: true, msg: `已使用 ${item.name}`, item: item.id };
   }
 
   function startRun(mode, field) {
@@ -222,13 +319,9 @@ export function createGame(env) {
     }
   }
 
-  function doSwing() {
+  function applyHarvest(res, opts = {}) {
     const f = S.field, st = effStats(), r = S.run;
     const p = env.player.pos;
-    const res = f.harvest(p.x, p.z, st.range, st.power);
-    r.swings++;
-    env.player.triggerSwing(st.rate);
-    env.audio.swing();
 
     /* 道具草：收走并触发短时增益 */
     if (res.props && res.props.length) {
@@ -238,15 +331,17 @@ export function createGame(env) {
         const def = pd.prop;
         r.buffs[def.buff] = Math.max(r.buffs[def.buff] || 0, def.dur);
         r.props++;
+        const label = def.buff === 'crit' ? '必定暴击' : def.buff === 'luck' ? '收益翻倍' : def.buff === 'rate' ? '攻速暴涨'
+          : def.buff === 'speed' ? '移速暴涨' : def.buff === 'range' ? '割幅扩大' : '割力割幅暴涨';
         env.fx.flashRing(pd.x, pd.z, 2.2, def.color, 0.65);
         env.fx.burst(pd.x, pd.z, 10, 3);
-        env.fx.floatText(pd.x, 1.35, pd.z, `${def.icon} ${def.name}！${def.buff === 'crit' ? '必定暴击' : def.name === '招财草' ? '收益翻倍' : def.name === '疾风草' ? '攻速暴涨' : def.name === '轻羽草' ? '移速暴涨' : '割力割幅暴涨'}`, 'buff');
+        env.fx.floatText(pd.x, 1.35, pd.z, `${def.icon} ${def.name}！${label}`, 'buff');
         env.audio.buff();
       }
     }
 
-    if (res.cut.length > 0) {
-      const isCrit = Math.random() < st.crit;
+    if (res.cut && res.cut.length > 0) {
+      const isCrit = opts.allowCrit ? (Math.random() < st.crit) : false;
       r.cuts += res.cut.length;
       let sum = 0;
       let firstKind = f.kind[res.cut[0]];
@@ -268,11 +363,70 @@ export function createGame(env) {
         r.totalYield += gained * st.xpMul;
         addXp(gained * st.xpMul * XP_GAIN);
       }
-      env.fx.flashRing(p.x, p.z, st.range * 0.9, isCrit ? 0xffb347 : 0xbfe86a, 0.22);
-      env.fx.burst(p.x, p.z, Math.min(8, 2 + Math.floor(res.cut.length / 3)), res.cut.length >= 6 ? (isCrit ? 3 : 1) : firstKind);
+      if (opts.ring) {
+        env.fx.flashRing(p.x, p.z, st.range * 0.9, isCrit ? 0xffb347 : 0xbfe86a, 0.22);
+        env.fx.burst(p.x, p.z, Math.min(8, 2 + Math.floor(res.cut.length / 3)), res.cut.length >= 6 ? (isCrit ? 3 : 1) : firstKind);
+      }
       if (res.golds > 0) env.audio.gold();
       if (isCrit) env.audio.crit();
-      if (!S.active) return;
+    }
+  }
+
+  function doSwing() {
+    const f = S.field, st = effStats(), r = S.run;
+    const p = env.player.pos;
+    const res = f.harvest(p.x, p.z, st.range, st.power);
+    r.swings++;
+    env.player.triggerSwing(st.rate);
+    env.audio.swing();
+    applyHarvest(res, { allowCrit: true, ring: true });
+  }
+
+  /* 一次性道具的持续效果：旋风（定点）、无人机（绕人）、小型割草机（直线冲刺） */
+  function updateItems(dt, st) {
+    const f = S.field, r = S.run, p = env.player.pos;
+    if (r.whirl) {
+      const w = r.whirl, t = ITEM_TUNE.whirl;
+      w.left -= dt; w.timer -= dt;
+      let guard = 0;
+      while (w.timer <= 0 && guard++ < 6 && S.active && S.blocks.size === 0) {
+        w.timer += t.tick;
+        const res = f.harvest(w.x, w.z, t.radius, st.power * t.powerMul);
+        env.fx.flashRing(w.x, w.z, t.radius * 0.9, t.fxColor, 0.12);
+        applyHarvest(res, { allowCrit: false });
+      }
+      if (S.active && w.left <= 0) r.whirl = null;
+    }
+    if (!S.active || S.blocks.size > 0) return;
+    if (r.drone) {
+      const d = r.drone, t = ITEM_TUNE.drone;
+      d.left -= dt; d.ang += 2.4 * dt; d.timer -= dt;
+      const dx = p.x + Math.cos(d.ang) * t.orbitR, dz = p.z + Math.sin(d.ang) * t.orbitR;
+      let guard = 0;
+      while (d.timer <= 0 && guard++ < 6 && S.active && S.blocks.size === 0) {
+        d.timer += t.tick;
+        const res = f.harvest(dx, dz, t.radiusCut, st.power * t.powerMul);
+        env.fx.flashRing(dx, dz, t.radiusCut, t.fxColor, 0.14);
+        applyHarvest(res, { allowCrit: false });
+      }
+      if (S.active && d.left <= 0) r.drone = null;
+    }
+    if (!S.active || S.blocks.size > 0) return;
+    if (r.mower) {
+      const m = r.mower, t = ITEM_TUNE.mower;
+      m.left -= dt; m.x += m.dx * t.speed * dt; m.z += m.dz * t.speed * dt; m.timer -= dt;
+      let guard = 0;
+      while (m.timer <= 0 && guard++ < 8 && S.active && S.blocks.size === 0) {
+        m.timer += t.tick;
+        const res = f.harvest(m.x, m.z, t.radius, st.power * t.powerMul);
+        env.fx.flashRing(m.x, m.z, t.radius * 0.85, t.fxColor, 0.16);
+        applyHarvest(res, { allowCrit: false });
+      }
+      const lim = f.half + 0.5;
+      if (S.active && (m.left <= 0 || Math.abs(m.x) > lim || Math.abs(m.z) > lim)) {
+        env.fx.floatText(Math.max(-f.half, Math.min(f.half, m.x)), 1.2, Math.max(-f.half, Math.min(f.half, m.z)), m.left <= 0 ? '🚜 电量耗尽' : '🚜 割草机离场', 'lvup');
+        r.mower = null;
+      }
     }
   }
 
@@ -311,7 +465,17 @@ export function createGame(env) {
       if (!S.active || S.blocks.size > 0) break;
     }
     if (r.swingTimer <= 0) r.swingTimer = 1 / st.rate;
-    if (S.active && S.mode === 'coin' && f.remaining <= 0) { f.update(dt); finish('clear'); return; }
+    if (!S.active || S.blocks.size > 0) { if (S.active) f.update(dt); return; }
+    updateItems(dt, st);
+    if (!S.active) return;
+    /* 清空阈值：已割比例达 95% 即自动清掉剩余草并按清场结算发奖励 */
+    if (S.active && S.mode === 'coin' && f.remaining <= f.total * (1 - CLEAR_THRESHOLD) + 1e-9) {
+      const auto = f.clearRest();
+      r.autoCleared = auto;
+      f.update(dt);
+      finish('clear');
+      return;
+    }
     if (S.active) f.update(dt);
   }
 
@@ -349,7 +513,7 @@ export function createGame(env) {
     if (S.mode === 'coin') {
       const cs = getCoinSave();
       const base = Math.floor(r.coins);
-      const bonus = reason === 'clear' ? Math.floor(base * 0.2) : 0;
+      const bonus = reason === 'clear' ? Math.floor(base * CLEAR_BONUS_RATE) : 0;
       const total = base + bonus;
       cs.coins += total; cs.totalCoins = (cs.totalCoins || 0) + total;
       cs.harvests = (cs.harvests || 0) + 1; cs.totalCut = (cs.totalCut || 0) + r.cuts;
@@ -358,7 +522,8 @@ export function createGame(env) {
       result = {
         mode: 'coin', reason, runCoins: r.coins, base, bonus, total, coins: cs.coins,
         cuts: r.cuts, golds: r.golds, props: r.props, maxCombo: r.maxCombo, swings: r.swings,
-        time: S.t, mapId: cs.mapId, toolId: S.stats.toolId, remain: f.remaining
+        time: S.t, mapId: cs.mapId, toolId: S.stats.toolId, remain: f.remaining,
+        autoCleared: reason === 'clear' ? (r.autoCleared || 0) : 0, itemsUsed: r.itemsUsed, bonusRate: CLEAR_BONUS_RATE
       };
     } else {
       const xs = getXpSave();
@@ -393,7 +558,7 @@ export function createGame(env) {
 
   const game = {
     state: S,
-    startRun, step, doSwing, chooseUpgrade, finish, reset,
+    startRun, step, doSwing, chooseUpgrade, finish, reset, useItem,
     effStats, activeBuffs, addXp,
     get paused() { return S.blocks.size > 0; },
     get blocks() { return S.blocks; },
