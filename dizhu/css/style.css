@@ -69,34 +69,78 @@ body {
 button { font-family: inherit; }
 a { color: var(--blue); }
 
-/* ---------- 顶栏：柔光玻璃（半透明 + 背景模糊 + 顶部柔光高光，颜色随界面配色主题） ---------- */
+/* ---------- 顶栏：纵向渐变柔光玻璃（越靠顶部越模糊越厚，越靠底部越透越清楚；无底边线、与页面顶部无缝衔接） ---------- */
 .topbar {
   display: flex; align-items: center; justify-content: space-between; gap: 12px;
-  padding: 14px 20px; background: var(--topbar); border-bottom: 1px solid var(--line);
+  padding: 14px 20px;
   position: sticky; top: 0; z-index: 20; flex-wrap: wrap;
-  background-color: var(--glass-bg);
-  background-image: linear-gradient(180deg, rgba(255, 255, 255, .075), rgba(255, 255, 255, .015) 55%, rgba(255, 255, 255, 0));
-  -webkit-backdrop-filter: blur(20px) saturate(150%);
-  backdrop-filter: blur(20px) saturate(150%);
-  border-bottom-color: var(--glass-line);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .07), 0 10px 28px -12px rgba(0, 0, 0, .55);
+  background: transparent;
+  border-bottom: 0;
+  box-shadow: none;
+  isolation: isolate;
 }
-/* 不支持 backdrop-filter 的旧浏览器：退回不透明顶栏，保证可读 */
+/* 把顶栏当作一整块纵向渐变的模糊层：::before 承载背景渐变 + 背景模糊，并用 mask 让模糊从上到下逐级衰减；
+   向下多延伸 14px 做柔化过渡，彻底消除顶栏与画面之间的硬边线。 */
+.topbar::before {
+  content: "";
+  position: absolute; inset: 0 0 -14px 0;
+  z-index: -1; pointer-events: none;
+  background: linear-gradient(180deg,
+    color-mix(in srgb, var(--topbar) 80%, transparent) 0%,
+    color-mix(in srgb, var(--topbar) 58%, transparent) 32%,
+    color-mix(in srgb, var(--topbar) 30%, transparent) 60%,
+    color-mix(in srgb, var(--topbar) 8%, transparent) 82%,
+    transparent 100%);
+  -webkit-backdrop-filter: blur(28px) saturate(165%);
+  backdrop-filter: blur(28px) saturate(165%);
+  -webkit-mask-image: linear-gradient(180deg,
+    #000 0%,
+    rgba(0, 0, 0, .92) 24%,
+    rgba(0, 0, 0, .58) 52%,
+    rgba(0, 0, 0, .22) 78%,
+    transparent 100%);
+  mask-image: linear-gradient(180deg,
+    #000 0%,
+    rgba(0, 0, 0, .92) 24%,
+    rgba(0, 0, 0, .58) 52%,
+    rgba(0, 0, 0, .22) 78%,
+    transparent 100%);
+}
+.topbar > * { position: relative; z-index: 1; }
+/* 不支持 backdrop-filter 的旧浏览器：退回自上而下的深色渐隐，仍保持底边无硬线 */
 @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
-  .topbar { background: var(--topbar); border-bottom-color: var(--line); }
+  .topbar { background: linear-gradient(180deg, var(--topbar) 0%, var(--topbar) 58%, transparent 100%); }
+  .topbar::before { display: none; }
 }
-/* 玻璃里的按钮也做成半透明柔光质感 */
+/* 顶栏按钮保持清晰并做成更突出的圆角玻璃胶囊（像相册顶部悬浮按钮，不受渐变模糊影响） */
 .topbar .btn {
-  background: var(--glass-btn);
-  border-color: var(--glass-line);
-  -webkit-backdrop-filter: blur(8px);
-  backdrop-filter: blur(8px);
+  color: var(--text);
+  font-weight: 600;
+  letter-spacing: .2px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, .24);
+  background-color: color-mix(in srgb, var(--topbar) 36%, transparent);
+  background-image: linear-gradient(180deg, rgba(255, 255, 255, .16), rgba(255, 255, 255, .04) 58%, rgba(255, 255, 255, .015));
+  -webkit-backdrop-filter: blur(16px) saturate(170%);
+  backdrop-filter: blur(16px) saturate(170%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .28), inset 0 -1px 0 rgba(0, 0, 0, .20), 0 6px 18px -8px rgba(0, 0, 0, .70);
+  text-shadow: 0 1px 2px rgba(0, 0, 0, .58);
+  transition: background-color .15s, border-color .15s, transform .12s, box-shadow .15s;
 }
-.topbar .btn:hover { background: var(--btn-hover); border-color: var(--btn-hi-line); }
-.brand { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.topbar .btn:hover {
+  background-color: color-mix(in srgb, var(--topbar) 26%, transparent);
+  background-image: linear-gradient(180deg, rgba(255, 255, 255, .24), rgba(255, 255, 255, .07) 58%, rgba(255, 255, 255, .02));
+  border-color: color-mix(in srgb, var(--gold) 48%, rgba(255, 255, 255, .45));
+  transform: translateY(-1px);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .36), inset 0 -1px 0 rgba(0, 0, 0, .18), 0 8px 22px -8px rgba(0, 0, 0, .72);
+}
+.topbar .btn:active { transform: translateY(0); }
+.brand h1 { text-shadow: 0 1px 3px rgba(0, 0, 0, .48); }
+.brand .sub { text-shadow: 0 1px 2px rgba(0, 0, 0, .52); }
+.brand { display: flex; align-items: center; gap: 12px; min-width: 0; flex: 1 1 0%; }
 .brand h1 { margin: 0; font-size: 18px; font-weight: 700; letter-spacing: 1px; }
-.brand .sub { color: var(--dim); font-size: 12px; margin-top: 2px; }
-.topbar-acts { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.brand .sub { color: var(--dim); font-size: 12px; margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.topbar-acts { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; flex: 0 0 auto; }
 
 /* ---------- Logo（两张小牌） ---------- */
 .logo { display: inline-flex; align-items: center; line-height: 1; }
@@ -884,7 +928,7 @@ details.rules summary:hover { color: var(--gold-hi); }
 .brand-home:active { transform: translateY(0); }
 .brand-home:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
 .brand-back { flex: none; }
-.brand-txt { min-width: 0; }
+.brand-txt { min-width: 0; overflow: hidden; flex: 1 1 auto; }
 
 /* 背景加一层很淡的主题色柔光，让半透明玻璃有东西可透，同时保持整体仍是深色底、不影响文字对比度 */
 body {
@@ -1039,3 +1083,11 @@ input[type="text"], select, .net-input {
 @media (max-width: 620px) {
   .pdk-tb-grid { grid-template-columns: 1fr; }
 }
+.pdk-tb-more {
+  margin-top: 8px; padding: 4px 10px 8px;
+  border: 1px solid var(--line); border-radius: 10px;
+  background: var(--panel-2);
+}
+.pdk-tb-more summary { font-size: 12.5px; padding: 6px 0; }
+.pdk-tb-more[open] summary { margin-bottom: 6px; }
+.pdk-tb-more .pdk-tb-grid { margin-top: 2px; }
