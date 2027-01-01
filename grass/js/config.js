@@ -54,10 +54,10 @@ export const PROP_DENSITY = 0.0016;
    power 割力 / rate 每秒挥割次数 / range 割草半径 / speedMul 移速倍率 */
 export const TOOLS = [
   { id: 'sickle', name: '小镰刀',     icon: '🌾', unlock: 0,      xpUnlock: 0,     upBase: 60,   power: 1.3,  rate: 2.3, range: 1.5,  speedMul: 1.0,  desc: '一把顺手的小镰刀，轻快灵活，适合起步。' },
-  { id: 'scythe', name: '镰刀',       icon: '⚔️', unlock: 8000,   xpUnlock: 400,   upBase: 240,  power: 2.7,  rate: 2.7, range: 1.95, speedMul: 1.0,  desc: '更长的刃口，割得更快、范围更宽。' },
-  { id: 'long',   name: '长柄大镰',   icon: '🌀', unlock: 60000,  xpUnlock: 3500,  upBase: 900,  power: 4.8,  rate: 2.5, range: 2.8,  speedMul: 0.97, desc: '抡一圈割一片，长草也扛不住。' },
-  { id: 'twin',   name: '双刃回旋镰', icon: '✳️', unlock: 300000, xpUnlock: 15000, upBase: 2600, power: 8.0,  rate: 3.6, range: 3.5,  speedMul: 1.0,  desc: '双刃绕身旋转，走到哪削到哪。' },
-  { id: 'mower',  name: '割草机',     icon: '🛻', unlock: 1500000, xpUnlock: 60000, upBase: 6500, power: 14.0, rate: 5.8, range: 4.4,  speedMul: 1.06, desc: '引擎一响，荆棘草也成片倒下。' }
+  { id: 'scythe', name: '镰刀',       icon: '⚔️', unlock: 45000,   xpUnlock: 400,   upBase: 240,  power: 2.7,  rate: 2.7, range: 1.95, speedMul: 1.0,  desc: '更长的刃口，割得更快、范围更宽。' },
+  { id: 'long',   name: '长柄大镰',   icon: '🌀', unlock: 260000,  xpUnlock: 3500,  upBase: 900,  power: 4.8,  rate: 2.5, range: 2.8,  speedMul: 0.97, desc: '抡一圈割一片，长草也扛不住。' },
+  { id: 'twin',   name: '双刃回旋镰', icon: '✳️', unlock: 1200000, xpUnlock: 15000, upBase: 2600, power: 8.0,  rate: 3.6, range: 3.5,  speedMul: 1.0,  desc: '双刃绕身旋转，走到哪削到哪。' },
+  { id: 'mower',  name: '割草机',     icon: '🛻', unlock: 5000000, xpUnlock: 60000, upBase: 6500, power: 14.0, rate: 5.8, range: 4.4,  speedMul: 1.06, desc: '引擎一响，荆棘草也成片倒下。' }
 ];
 export const TOOL_MAX_LV = 10;
 /* 每比 1 级多 1 级带来的加成 */
@@ -115,7 +115,7 @@ export const XP_ATTRS = [
   { id: 'drop',  name: '道具草', icon: '🌱', max: 15, base: 60, growth: 1.42, step: 0.10, effect: v => `道具草掉落概率 +${Math.round(v * 10)}%` }
 ];
 /* 每 1 星屑对应多少分（结算时 星屑 = floor(得分 / XP_DUST_DIV)） */
-export const XP_DUST_DIV = 500;
+export const XP_DUST_DIV = 25000;
 /* 割草收益折算为经验的倍率（收益数值 → 经验值） */
 export const XP_GAIN = 0.5;
 /* 当前工具 → 升到多少级时三选一里会出现下一把工具（进化） */
