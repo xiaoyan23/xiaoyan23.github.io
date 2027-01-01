@@ -66,6 +66,8 @@
     <div class="hub-btns">
       <button id="btnCoinStart" class="btn primary" type="button">▶ 进入农田</button>
       <button id="btnCoinShop" class="btn" type="button">🛠 升级与工具</button>
+      <button id="btnCoinSkill" class="btn" type="button">🌳 工具技能树</button>
+      <button id="btnCoinStats" class="btn" type="button">📊 统计成就</button>
       <button id="btnCoinBack" class="btn ghost" type="button">← 返回主界面</button>
     </div>
   </div>
@@ -82,6 +84,8 @@
     <div class="hub-btns">
       <button id="btnXpStart" class="btn primary" type="button">▶ 开始试炼</button>
       <button id="btnXpShop" class="btn" type="button">🛠 经验商店</button>
+      <button id="btnXpSkill" class="btn" type="button">🌳 工具技能树</button>
+      <button id="btnXpStats" class="btn" type="button">📊 统计成就</button>
       <button id="btnXpBack" class="btn ghost" type="button">← 返回主界面</button>
     </div>
   </div>
@@ -115,11 +119,16 @@
     </div>
   </div>
   <div class="timer-pill" id="hudTimer" hidden>剩余 <b id="timerText">03:00</b></div>
-  <div class="combo-pill" id="comboPill">连斩 <b id="comboNum">0</b> <span id="comboMul" class="dim">×1.00</span></div>
+  <div class="combo-pill" id="comboPill">连斩 <b id="comboNum">0</b> <span id="comboMul" class="dim">×1.00</span><span id="comboEmbrace" class="embrace-tag" hidden></span></div>
   <div class="tool-pill" id="toolPill"></div>
   <div id="hudBuffs" class="buff-bar" hidden></div>
   <div id="runHint" class="run-hint" hidden></div>
   <div id="itemBar" class="item-bar" aria-label="道具栏"></div>
+  <button id="skillBtn" class="skill-btn" type="button" hidden aria-label="释放主动技能（键盘 E）">
+    <span class="sk-ico" id="skillIco">⚡</span>
+    <span class="sk-txt"><b id="skillName">主动技能</b><i id="skillCd"></i></span>
+    <span class="sk-key">E</span>
+  </button>
   <div id="radar" class="radar" hidden>
     <canvas id="radarCanvas" width="128" height="128"></canvas>
     <div id="radarText" class="radar-text"></div>
