@@ -83,20 +83,29 @@ var UI = (function () {
     if (h === 'settings') return 'settings';
     if (h === 'about') return 'about';
     if (h === 'odds') return 'odds';
+    if (h === 'stats') return 'stats';
+    if (h === 'history') return 'history';
     if (h === 'game') return 'game';
     return 'menu';
   }
   function nav(h) { location.hash = h; }
+  function pad2(n) { return n < 10 ? '0' + n : '' + n; }
+  function variantName(v) { return v === 'omaha' ? '奥马哈' : v === 'omaha5' ? '5 张奥马哈' : ''; }
+  function modeShort(m) { return m === 'tour' ? '锦标赛' : m === 'sng' ? 'Sit & Go' : '现金桌'; }
 
   var THEMES = [
     { id: 'classic', name: '经典金绿', dots: ['#d9ab4e', '#11613e', '#6ea6d8', '#a48cc4'] },
     { id: 'ocean', name: '雾蓝深海', dots: ['#7ba9d9', '#1c536b', '#67b6ad', '#9a9fd4'] },
     { id: 'plum', name: '暮紫酒红', dots: ['#c08fc4', '#4c2d52', '#d47a8b', '#8fa7d4'] },
-    { id: 'sand', name: '陶土橄榄', dots: ['#d2a066', '#3b5938', '#7ba7b8', '#b298b8'] }
+    { id: 'sand', name: '陶土橄榄', dots: ['#d2a066', '#3b5938', '#7ba7b8', '#b298b8'] },
+    { id: 'celadon', name: '青瓷雾蓝', dots: ['#86a8b8', '#3d5a66', '#7fa8bd', '#9aa5d1'] },
+    { id: 'moss', name: '苔绿', dots: ['#9aa87f', '#3f5238', '#83a695', '#b298b8'] },
+    { id: 'clay', name: '豆沙赤陶', dots: ['#c09a86', '#5a3f36', '#a3a0bd', '#c08f96'] },
+    { id: 'slate', name: '墨玉青灰', dots: ['#9fabb3', '#3b4a55', '#8aa5ba', '#a7a0b8'] }
   ];
   function applyTheme() {
     var t = App && App.S && App.S.theme;
-    if (['classic', 'ocean', 'plum', 'sand'].indexOf(t) < 0) t = 'classic';
+    if (App.THEME_IDS.indexOf(t) < 0) t = 'classic';
     if (document.body.getAttribute('data-theme') !== t) document.body.setAttribute('data-theme', t);
   }
   function themeGrid(cur) {
@@ -121,6 +130,8 @@ var UI = (function () {
     else if (v === 'settings') app.innerHTML = viewSettings();
     else if (v === 'about') app.innerHTML = viewAbout();
     else if (v === 'odds') app.innerHTML = viewOdds();
+    else if (v === 'stats') app.innerHTML = viewStats();
+    else if (v === 'history') app.innerHTML = viewHistory();
     else app.innerHTML = viewGame();
     afterRender(v);
   }
@@ -186,7 +197,7 @@ var UI = (function () {
 
     var sngNote = S.mode === 'cash' ? '仅锦标赛 / Sit & Go 生效' : '本赛制生效';
 
-    return topbar('德州扑克', '小严23 · 单机 AI 对战 · V0.2.12',
+    return topbar('德州扑克', '小严23 · 单机 AI 对战 · ' + App.VERSION,
       '<button class="btn ghost" data-nav="odds">🂠 牌型概率</button>' +
       '<button class="btn ghost" data-nav="settings">⚙ 设置</button>' +
       '<button class="btn ghost" data-nav="about">ⓘ 关于</button>', false) +
@@ -200,10 +211,12 @@ var UI = (function () {
       '<section class="panel"><h2>开局设置 <span class="dim">（会记住为默认值）</span></h2>' +
       '<div class="form-grid">' +
       field('玩法',
-        '<div class="seg">' + seg('variant', [['holdem', '德州扑克'], ['omaha', '奥马哈']], S.variant) + '</div>',
-        S.variant === 'omaha'
-          ? '奥马哈：4 张底牌，必须用其中恰好 2 张 + 3 张公共牌'
-          : '经典德州：2 张底牌 + 5 张公共牌，每条街各一轮下注') +
+        '<div class="seg">' + seg('variant', [['holdem', '德州扑克'], ['omaha', '奥马哈'], ['omaha5', '5 张奥马哈']], S.variant) + '</div>',
+        S.variant === 'omaha5'
+          ? '5 张奥马哈：5 张底牌，必须用其中恰好 2 张 + 3 张公共牌'
+          : S.variant === 'omaha'
+            ? '奥马哈：4 张底牌，必须用其中恰好 2 张 + 3 张公共牌'
+            : '经典德州：2 张底牌 + 5 张公共牌，每条街各一轮下注') +
       field('联机数量（含你）',
         '<input type="range" min="2" max="9" step="1" value="' + S.players + '" data-set="players" data-live="players">' +
         '<b id="v-players">' + S.players + '</b>',
@@ -231,7 +244,11 @@ var UI = (function () {
       '<button class="btn primary big" data-act="start-game">▶ 开始游戏</button></div>' +
       '</section>' +
 
-      '<section class="panel"><h2>我的战绩 <span class="dim">（本地存档）</span></h2>' + stats + '</section>' +
+      '<section class="panel"><h2>我的战绩 <span class="dim">（本地存档）</span></h2>' + stats +
+      '<div class="row wrap mt">' +
+      '<a class="btn" href="#/stats">📊 数据统计 · 成就</a>' +
+      '<a class="btn" href="#/history">🕘 牌局历史</a>' +
+      '</div></section>' +
 
       '<footer class="foot">数据仅保存在本机浏览器 localStorage，不会上传。' +
       '欢乐豆只是游戏道具，没有任何真实价值。 · <a class="foot-link" href="#/about">关于与更新日志</a></footer>' +
@@ -260,7 +277,7 @@ var UI = (function () {
 
   /* ---------------- 牌型概率页 ---------------- */
   function viewOdds() {
-    var tbl = oddsTab === 'omaha' ? Cards.PROBS_OMAHA : Cards.PROBS;
+    var tbl = oddsTab === 'omaha5' ? Cards.PROBS_OMAHA5 : oddsTab === 'omaha' ? Cards.PROBS_OMAHA : Cards.PROBS;
     var rows = tbl.map(function (p, i) {
       return '<tr><td class="odds-rank">' + p.name + '</td>' +
         '<td class="n">' + p.pct.toFixed(4).replace(/0+$/, '').replace(/\.$/, '') + '%</td>' +
@@ -276,15 +293,19 @@ var UI = (function () {
     }).join('');
 
     var tabSeg = '<div class="seg">' +
-      [['holdem', '德州（7 张）'], ['omaha', '奥马哈（2+3）']].map(function (o) {
+      [['holdem', '德州（7 张）'], ['omaha', '奥马哈（4 张）'], ['omaha5', '5 张奥马哈']].map(function (o) {
         return '<button class="btn' + (oddsTab === o[0] ? ' on' : '') + '" data-oddsseg="' + o[0] + '">' + o[1] + '</button>';
       }).join('') + '</div>';
 
-    var tabHint = oddsTab === 'omaha'
+    var tabHint = oddsTab === 'omaha5'
+      ? '5 张奥马哈：5 张底牌取最佳 2 张 + 5 张公共牌取 3 张，共 100 种组合取最大（500 万手模拟）。成牌普遍比 4 张奥马哈更大，坚果牌也更容易被反超。'
+      : oddsTab === 'omaha'
       ? '奥马哈：4 张底牌取最佳 2 张 + 5 张公共牌取 3 张，共 60 种组合取最大（500 万手模拟）。连牌、同花价值大增，成牌普遍更大。'
       : '按 7 张成手牌统计，含所有成牌可能；同花顺已单列（不含皇家同花顺）。数据由 2000 万手模拟得出，合计正好 100%。';
+    var subTitle = oddsTab === 'omaha5' ? '5 张奥马哈 2+3 实测 · 500 万手蒙特卡洛'
+      : oddsTab === 'omaha' ? '奥马哈 2+3 实测 · 500 万手蒙特卡洛' : '7 张成手牌实测 · 2000 万手蒙特卡洛';
 
-    return topbar('牌型概率', (oddsTab === 'omaha' ? '奥马哈 2+3 实测 · 500 万手蒙特卡洛' : '7 张成手牌实测 · 2000 万手蒙特卡洛'),
+    return topbar('牌型概率', subTitle,
       '<button class="btn ghost" data-nav="settings">⚙ 设置</button>' +
       '<button class="btn ghost" data-nav="about">ⓘ 关于</button>', true) +
       '<div class="wrap narrow">' +
@@ -297,10 +318,15 @@ var UI = (function () {
       (oddsTab === 'holdem'
         ? '<section class="panel"><h2>起手牌速查</h2><div class="starters">' + starters + '</div>' +
           '<p class="hint mt">同花（s）比杂色（o）强一点；对子永远是好牌。位置越靠后，能玩的牌越宽。</p></section>'
-        : '<section class="panel"><h2>奥马哈要点</h2>' +
-          '<p class="muted">① 必须用恰好 2 张底牌 + 3 张公共牌，4 张底牌不能全用也不能只用 1 张；' +
-          '② 起手看连张与同花色，成顺成花的概率比德州高得多；' +
-          '③ 但「第二好的牌」经常输很多——奥马哈更适合谨慎的底池控制。</p></section>') +
+        : oddsTab === 'omaha5'
+          ? '<section class="panel"><h2>5 张奥马哈要点</h2>' +
+            '<p class="muted">① 必须用恰好 2 张底牌 + 3 张公共牌（5 张底牌里任选 2 张 × 10 种公共牌三张组合，共 100 种取最大）；' +
+            '② 5 张底牌让成顺、成花和葫芦的概率远高于 4 张奥马哈——三条、小顺子、非坚果同花几乎都打不过；' +
+            '③ 最稳的价值来自「坚果同花 + 坚果顺子」双保险与顶两对带 A 的重叠听牌，谨慎控制底池。</p></section>'
+          : '<section class="panel"><h2>奥马哈要点</h2>' +
+            '<p class="muted">① 必须用恰好 2 张底牌 + 3 张公共牌，4 张底牌不能全用也不能只用 1 张；' +
+            '② 起手看连张与同花色，成顺成花的概率比德州高得多；' +
+            '③ 但「第二好的牌」经常输很多——奥马哈更适合谨慎的底池控制。</p></section>') +
       '<section class="panel"><h2>实时胜率</h2>' +
       '<p class="muted">对局中打开「胜率」开关（牌桌右上角 ⚖），会用蒙特卡洛实时估算你当前手牌对阵剩余对手的胜率——这就是牌型概率在实战里的用法。</p></section>' +
       '<footer class="foot"><a class="foot-link" href="#/about">关于与更新日志</a></footer>' +
@@ -310,7 +336,19 @@ var UI = (function () {
   /* ---------------- 关于页 ---------------- */
   var CHANGELOG = [
     {
-      v: 'V0.2.12', date: '2026-12-30', cur: true, items: [
+      v: 'V0.2.16.1', date: '2027-01-01', cur: true, items: [
+        '新增玩法「5 张奥马哈」：5 张底牌取恰好 2 张 + 5 张公共牌取 3 张（100 种组合取最大）；牌型概率页新增 5 张奥马哈实测数据（500 万手蒙特卡洛）与要点说明，自定义牌型概率同步支持',
+        '新增「牌局历史」页面：保存最近 30 手牌的底牌、公共牌、底池与盈亏，点任意一行可打开完整行动复盘',
+        '新增「数据统计」页面：入池率 VPIP、翻前加注率 PFR、翻后激进度 AF、摊牌率 WTSD、BB/100，最近 40 手盈亏柱状走势，按赛制 / 玩法分项统计',
+        '新增「成就」墙 13 项（首胜、三连胜、皇家同花顺、同花顺、四条、多池通吃、全下制胜、巨池、翻倍离场、进圈、夺冠、百手牌、全能选手），解锁即时提示并记录日期',
+        '新增对手 HUD：牌桌座位旁实时显示每位 AI 的入池率、翻前加注率（按本局行动累计），设置页可开关',
+        '新增「锦标赛盲注结构」编辑器：逐级自定义小盲 / 大盲 / 前注，支持增加、删除级别，内置标准 / 快速 / 慢速三档预设与恢复标准；前注按结构逐级生效',
+        '主题配色由 4 套扩到 8 套：新增青瓷雾蓝、苔绿、豆沙赤陶、墨玉青灰',
+        '顶部栏对齐为整体纵向渐变柔光玻璃（顶部厚、底部透、无底边线），顶栏按钮统一为圆角玻璃胶囊，移动端标题单行省略不折字'
+      ]
+    },
+    {
+      v: 'V0.2.12', date: '2026-12-30', items: [
         '柔光玻璃适配：顶部栏改为半透明磨砂玻璃 + 底部柔光渐变线，随 4 套主题自动联动',
         '其他适配：面板、操作栏、日志栏、弹窗、座位标签、底池与提示条统一柔光玻璃质感，背景加入低饱和柔光光晕'
       ]
@@ -376,14 +414,14 @@ var UI = (function () {
       '<p class="muted">一个纯本地运行的单机德州扑克网页：小时候玩过的那种，长大后自己做一个过瘾。' +
       '所有对手都是本地 AI，不联网、不上传、不涉及任何真实货币——欢乐豆只是游戏道具。</p>' +
       '<div class="row wrap mt" style="gap:16px">' +
-      '<span class="hint">版本 <b class="gold-t">V0.2.12</b></span>' +
+      '<span class="hint">版本 <b class="gold-t">' + App.VERSION + '</b></span>' +
       '<span class="hint">作者 ID：<b class="about-id">小严23</b></span>' +
       '<span class="hint">类型：单机 · 纯本地存档</span>' +
       '</div></section>' +
       '<section class="panel"><h2>联系我</h2>' +
       '<a class="about-link" href="https://b23.tv/B35VmGK" target="_blank" rel="noopener">【小严23的个人空间-哔哩哔哩】 https://b23.tv/B35VmGK</a>' +
       '</section>' +
-      '<section class="panel"><h2>更新日志 <span class="dim">当前版本 V0.2.12（0.x 为公测阶段）</span></h2>' +
+      '<section class="panel"><h2>更新日志 <span class="dim">当前版本 ' + App.VERSION + '（0.x 为公测阶段）</span></h2>' +
       '<div class="log">' + log + '</div></section>' +
       '<footer class="foot"><a class="foot-link" href="#/">← 回到开始菜单</a></footer>' +
       '</div>';
@@ -402,8 +440,8 @@ var UI = (function () {
       '<section class="panel"><h2>开局默认参数 <span class="dim">（开始菜单同款，改这里也一样）</span></h2>' +
       '<div class="form-grid">' +
       field('玩法',
-        '<div class="seg">' + seg('variant', [['holdem', '德州扑克'], ['omaha', '奥马哈']], S.variant) + '</div>',
-        '影响之后开的所有局') +
+        '<div class="seg">' + seg('variant', [['holdem', '德州扑克'], ['omaha', '奥马哈'], ['omaha5', '5 张奥马哈']], S.variant) + '</div>',
+        '影响之后开的所有局；5 张奥马哈 = 5 张底牌取恰好 2 张 + 3 张公共牌') +
       field('联机数量（含你）',
         '<input type="range" min="2" max="9" step="1" value="' + S.players + '" data-set="players" data-live="players">' +
         '<b id="v-players">' + S.players + '</b>',
@@ -427,6 +465,20 @@ var UI = (function () {
         '打开开始菜单时预选的赛制') +
       '</div></section>' +
 
+      '<section class="panel"><h2>锦标赛盲注结构 <span class="dim">（仅锦标赛 / Sit & Go 生效）</span></h2>' +
+      switchRow('customStruct', '启用自定义盲注结构',
+        '关闭（默认）= 标准 12 级盲注表，第 5 级起自动收 10% 大盲前注；开启后按下面每一级的设定逐级升盲', false, S.customStruct) +
+      '<div class="row wrap mt">' +
+      [['standard', '标准'], ['turbo', '快速'], ['slow', '慢速']].map(function (p) {
+        return '<button class="btn' + (S.structName === p[0] ? ' on' : '') + '" data-act="struct-preset" data-val="' + p[0] + '">' + p[1] + '预设</button>';
+      }).join('') +
+      '<button class="btn" data-act="struct-add">＋ 添加一级</button>' +
+      '<button class="btn ghost" data-act="struct-reset">恢复标准</button>' +
+      '</div>' +
+      '<div class="struct-table">' + structRows(S) + '</div>' +
+      '<p class="hint mt">升级手数沿用上面的「涨盲间隔」；前注填 0 表示该级不收前注。' +
+      (S.customStruct ? '' : '当前未启用自定义结构，下面仅作预设编辑预览。') + '</p></section>' +
+
       '<section class="panel"><h2>对局体验</h2>' +
       '<div class="switch-row"><div><div class="sr-t">对局节奏</div>' +
       '<div class="sr-d">对手思考与发牌的快慢</div></div>' +
@@ -437,6 +489,7 @@ var UI = (function () {
       switchRow('sound', '音效', '出牌、胜负的提示音', false, S.sound) +
       switchRow('autoNext', '自动进入下一手', '结算弹窗 2.5 秒后自动继续；鼠标移到弹窗上会暂停，点「继续」随时手动进入', false, S.autoNext) +
       switchRow('showEquity', '显示胜率（牌型概率）', '牌桌中央实时显示你当前手牌的蒙特卡洛胜率', false, S.showEquity) +
+      switchRow('showHud', '对手 HUD', '座位旁实时显示每位 AI 的入池率（VPIP）与翻前加注率（PFR），按本局行动累计', false, S.showHud) +
       switchRow('peek', '透视 AI 手牌', '娱乐用：全程亮开对手底牌', false, S.peek) +
       switchRow('showLog', '手牌日志', '牌桌右侧的行动记录', false, S.showLog) +
       '</section>' +
@@ -445,7 +498,7 @@ var UI = (function () {
       '<div class="switch-row"><div><div class="sr-t">启用自定义概率</div>' +
       '<div class="sr-d">关闭（默认）= 按真实概率发牌；开启后按下面的占比向目标靠拢</div></div>' +
       '<div class="switch' + (S.customOn ? ' on' : '') + '" data-toggle="customOn"></div></div>' +
-      '<div class="hint mt">当前玩法：' + (S.variant === 'omaha' ? '奥马哈' : '德州') +
+      '<div class="hint mt">当前玩法：' + (S.variant === 'omaha5' ? '5 张奥马哈' : S.variant === 'omaha' ? '奥马哈' : '德州') +
       '。数值是「你（主角）最终成牌」的目标占比，总和会自动归一化（例如只把「葫芦」改成 30，其余会等比缩小）；' +
       '对之后的发牌生效。基准值 = 实测真实概率。</div>' +
       '<div class="prob-grid">' + probRows(S) + '</div>' +
@@ -461,8 +514,11 @@ var UI = (function () {
       stat(fmt(st.tourneys), '锦标赛参加') + stat(fmt(st.titles), '冠军次数') +
       stat((st.profit >= 0 ? '+' : '') + fmt(st.profit), '累计盈亏', st.profit >= 0 ? 'good-t' : 'red-t') +
       '</div>' +
-      '<p class="hint mt">最大赢池：' + fmt(st.bestPot) + ' · 存档含全部自定义设置与本地战绩</p>' +
+      '<p class="hint mt">最大赢池：' + fmt(st.bestPot) + ' · 成就 ' + App.achCount() + '/' + App.ACH_DEFS.length +
+      ' · 存档含全部自定义设置、本地战绩、牌局历史与成就</p>' +
       '<div class="row wrap mt">' +
+      '<a class="btn" href="#/stats">📊 数据统计 · 成就</a>' +
+      '<a class="btn" href="#/history">🕘 牌局历史</a>' +
       '<button class="btn primary" data-act="export-save">导出存档（下载）</button>' +
       '<button class="btn" data-act="import-save">导入存档</button>' +
       '<button class="btn ghost" data-act="copy-save">复制存档文本</button>' +
@@ -483,12 +539,117 @@ var UI = (function () {
   }
 
   function probRows(S) {
-    var parr = S.variant === 'omaha' ? S.probOmaha : S.probHoldem;
+    var parr = S.variant === 'omaha5' ? S.probOmaha5 : S.variant === 'omaha' ? S.probOmaha : S.probHoldem;
     return Cards.NAMES.map(function (nm, i) {
       return '<div class="prob-row"><span class="pr-n">' + nm + '</span>' +
         '<input type="number" min="0" max="80" step="0.01" value="' + parr[i] + '" data-probi="' + i + '">' +
         '<span class="pr-u">%</span></div>';
     }).join('');
+  }
+
+  /* 盲注结构编辑行：级别 | 小盲 | 大盲 | 前注 | 删除 */
+  function structRows(S) {
+    var list = S.structure || [];
+    return '<div class="struct-head"><span>级别</span><span>小盲</span><span>大盲</span><span>前注</span><span></span></div>' +
+      list.map(function (L, i) {
+        return '<div class="struct-row">' +
+          '<span class="st-lv">' + (i + 1) + '</span>' +
+          '<input type="number" min="1" step="1" value="' + L.sb + '" data-struct="' + i + ':sb">' +
+          '<input type="number" min="1" step="1" value="' + L.bb + '" data-struct="' + i + ':bb">' +
+          '<input type="number" min="0" step="1" value="' + L.ante + '" data-struct="' + i + ':ante">' +
+          '<button class="btn-mini" data-act="struct-del" data-idx="' + i + '" title="删除这一级">✕</button>' +
+          '</div>';
+      }).join('');
+  }
+
+  /* ---------------- 数据统计页 ---------------- */
+  function pct1(v) { return (v || 0).toFixed(1) + '%'; }
+  function viewStats() {
+    var st = App.stats;
+    var af = App.afVal();
+    var afTxt = !isFinite(af) ? '∞' : af.toFixed(2);
+    var bb = App.bb100();
+    var core = '<div class="stat-grid" style="grid-template-columns:repeat(3,1fr)">' +
+      stat(fmt(st.hands), '总手数') +
+      stat(App.winRate().toFixed(1) + '%', '赢手率', 'gold-t') +
+      stat((st.profit >= 0 ? '+' : '') + fmt(st.profit), '累计盈亏', st.profit >= 0 ? 'good-t' : 'red-t') +
+      stat(pct1(App.vpipPct()), '入池率 VPIP') +
+      stat(pct1(App.pfrPct()), '翻前加注率 PFR') +
+      stat(afTxt, '翻后激进度 AF') +
+      stat(pct1(App.wtsdPct()), '摊牌率 WTSD') +
+      stat((bb >= 0 ? '+' : '') + bb.toFixed(1), 'BB/100', bb >= 0 ? 'good-t' : 'red-t') +
+      stat(fmt(st.bestPot), '最大赢池') +
+      '</div>' +
+      '<p class="hint mt">VPIP＝翻前主动投钱入池的手数占比；PFR＝翻前加注占比；AF＝翻后（下注+加注）÷ 跟注；' +
+      'WTSD＝看到翻牌后走到摊牌的占比；BB/100＝每 100 手净赢多少个大盲。样本越大越准（当前 ' + fmt(st.hands) + ' 手）。</p>';
+
+    /* 最近 40 手盈亏柱状走势 */
+    var rec = st.recent || [];
+    var maxAbs = 1;
+    rec.forEach(function (x) { if (Math.abs(x) > maxAbs) maxAbs = Math.abs(x); });
+    var bars = rec.length ? rec.map(function (x, i) {
+      var hgt = Math.max(6, Math.round(Math.abs(x) / maxAbs * 100));
+      var no = st.hands - rec.length + i + 1;
+      return '<i class="' + (x >= 0 ? 'up' : 'down') + '" style="height:' + hgt + '%" title="第 ' + no + ' 手 ' + (x >= 0 ? '+' : '') + fmt(x) + '"></i>';
+    }).join('') : '';
+    var chart = '<div class="bar-chart' + (rec.length ? '' : ' empty') + '">' +
+      (bars || '<span class="hint">打几手牌后这里会出现最近 40 手的盈亏柱</span>') + '</div>';
+
+    function brRow(name, o) {
+      var wr = o.hands > 0 ? (o.wins / o.hands * 100).toFixed(1) + '%' : '—';
+      return '<tr><td>' + name + '</td><td class="n">' + fmt(o.hands) + '</td><td class="n">' + fmt(o.wins) + '</td><td class="n">' + wr + '</td></tr>';
+    }
+    var tbl = '<table class="odds-table"><thead><tr><th>赛制 / 玩法</th><th>手数</th><th>赢手</th><th>赢手率</th></tr></thead><tbody>' +
+      brRow('现金桌', st.byMode.cash) + brRow('锦标赛', st.byMode.tour) + brRow('Sit & Go', st.byMode.sng) +
+      '<tr class="sep"><td colspan="4" class="dim">按玩法</td></tr>' +
+      brRow('德州扑克', st.byVariant.holdem) + brRow('奥马哈（4 张）', st.byVariant.omaha) + brRow('5 张奥马哈', st.byVariant.omaha5) +
+      '</tbody></table>';
+
+    var achs = App.ACH_DEFS.map(function (d) {
+      var iso = App.ach.got[d.id];
+      return '<div class="ach-card' + (iso ? ' got' : '') + '">' +
+        '<span class="ach-ic">' + d.icon + '</span>' +
+        '<div class="ach-tx"><div class="ach-n">' + d.name + '</div><div class="ach-d">' + d.desc + '</div>' +
+        '<div class="ach-s">' + (iso ? '已解锁 · ' + App.stampOf(iso) : '未解锁') + '</div></div></div>';
+    }).join('');
+
+    return topbar('数据统计', '本地战绩 · 成就 ' + App.achCount() + '/' + App.ACH_DEFS.length,
+      '<button class="btn ghost" data-nav="history">🕘 历史</button>' +
+      '<button class="btn ghost" data-nav="settings">⚙ 设置</button>', true) +
+      '<div class="wrap narrow">' +
+      '<section class="panel"><h2>核心数据</h2>' + core + '</section>' +
+      '<section class="panel"><h2>最近 ' + rec.length + ' 手盈亏走势 <span class="dim">（每根柱 = 1 手的筹码增减，绿盈红亏）</span></h2>' + chart + '</section>' +
+      '<section class="panel"><h2>分项统计</h2>' + tbl + '</section>' +
+      '<section class="panel"><h2>成就墙 <span class="dim">已解锁 ' + App.achCount() + ' / ' + App.ACH_DEFS.length + '</span></h2>' +
+      '<div class="ach-grid">' + achs + '</div>' +
+      '<div class="row wrap mt"><button class="btn ghost" data-act="ach-reset">重置成就</button></div></section>' +
+      '<footer class="foot"><a class="foot-link" href="#/">← 回到开始菜单</a></footer></div>';
+  }
+
+  /* ---------------- 牌局历史页 ---------------- */
+  function viewHistory() {
+    var H = App.history;
+    var rows = H.length ? H.map(function (h, i) {
+      var vn = variantName(h.variant);
+      var d = new Date(h.at);
+      var time = isNaN(d.getTime()) ? '' : (pad2(d.getMonth() + 1) + '-' + pad2(d.getDate()) + ' ' + pad2(d.getHours()) + ':' + pad2(d.getMinutes()));
+      var holes = (h.heroHole || []).map(function (c) { return cardHTML(c, 'small'); }).join('');
+      var delta = h.heroDelta >= 0 ? '+' + fmt(h.heroDelta) : fmt(h.heroDelta);
+      return '<button class="hist-row" data-act="hist-open" data-idx="' + i + '">' +
+        '<span class="hist-time">' + time + '</span>' +
+        '<span class="hist-cards">' + holes + '</span>' +
+        '<span class="hist-info">' + modeShort(h.mode) + (vn ? ' · ' + vn : '') + ' · 第 ' + h.handNo + ' 手 · 底池 ' + fmt(h.pot) + '</span>' +
+        '<span class="hist-delta ' + (h.heroDelta >= 0 ? 'good-t' : 'red-t') + '">' + delta + '</span></button>';
+    }).join('') : '<p class="muted">还没有牌局记录。打一手牌后，这里会保存最近 30 手的底牌、公共牌、底池与盈亏，点开任意一行可看完整复盘。</p>';
+
+    return topbar('牌局历史', '最近 ' + App.history.length + ' / 30 手 · 点一行看复盘',
+      '<button class="btn ghost" data-nav="stats">📊 数据</button>' +
+      '<button class="btn ghost" data-nav="settings">⚙ 设置</button>', true) +
+      '<div class="wrap narrow">' +
+      '<section class="panel"><h2>最近的手牌</h2><div class="hist-list">' + rows + '</div>' +
+      (H.length ? '<div class="row wrap mt"><button class="btn danger" data-act="hist-clear">清空牌局历史</button></div>' : '') +
+      '</section>' +
+      '<footer class="foot"><a class="foot-link" href="#/">← 回到开始菜单</a></footer></div>';
   }
 
   /* ---------------- 牌桌 ---------------- */
@@ -532,6 +693,12 @@ var UI = (function () {
     if (!p.isHero && p.style && !p.out) {
       tag = '<span class="sstyle ' + p.style.id + '" title="' + esc(p.style.desc) + '">' + p.style.name + '</span>' + tag;
     }
+    if (!p.isHero && !p.out && App.S.showHud && p.hud && p.hud.hands >= 1) {
+      var hd = p.hud;
+      var vpP = Math.round(hd.vpip / hd.hands * 100), pfP = Math.round(hd.pfr / hd.hands * 100);
+      tag += '<span class="shud" title="对手 HUD（本局 ' + hd.hands + ' 手）：入池率 VPIP ' + vpP + '% · 翻前加注率 PFR ' + pfP + '%' +
+        (hd.sd ? ' · 摊牌 ' + hd.sd + ' 次' : '') + '">VPIP ' + vpP + ' · PFR ' + pfP + '</span>';
+    }
 
     return '<div class="' + cls.join(' ') + '" data-pid="' + p.id + '" style="left:' + pos.x.toFixed(2) + '%;top:' + pos.y.toFixed(2) + '%">' +
       '<div class="seat-cards">' + cards + '</div>' +
@@ -546,10 +713,11 @@ var UI = (function () {
     var G = Engine.state();
     var S = App.S;
     var modeName = MODES[G.mode] ? MODES[G.mode].name : '现金桌';
-    var blinds = G.mode === 'cash' ? (G.sb + '/' + G.bb) :
-      (Engine.LEVELS[G.level][0] + '/' + Engine.LEVELS[G.level][1]);
+    var blinds = (G.mode === 'cash' ? (G.sb + '/' + G.bb) : (G.sb + '/' + G.bb)) +
+      (G.ante ? ' 前注' + G.ante : '');
+    var vnGame = variantName(G.variant);
     var sub = modeName + ' · 第 ' + G.handNo + ' 手 · 盲注 ' + blinds +
-      (G.variant === 'omaha' ? ' · 奥马哈' : '') +
+      (vnGame ? ' · ' + vnGame : '') +
       (G.mode !== 'cash' ? ' · 级别 ' + (G.level + 1) : '') +
       ' · 难度 ' + ({ easy: '轻松', normal: '普通', hard: '老手' }[S.difficulty] || '普通');
 
@@ -717,15 +885,28 @@ var UI = (function () {
     else if (e.type === 'hand-start') { beep(880, 0.06, 'square', 0.02); }
     else if (e.type === 'action') { playActionSound(e.data); }
     else if (e.type === 'level') { toast('⬆ 升盲！'); beep(980, 0.14, 'square', 0.04); }
-    else if (e.type === 'hand-result') { App.onHandResult(e.G); showHandResult(); }
+    else if (e.type === 'hand-result') {
+      var gotA = App.onHandResult(e.G) || [];
+      showHandResult();
+      notifyAch(gotA);
+    }
     else if (e.type === 'game-over') handleGameOver(e.G.summary);
+  }
+
+  /* 新解锁成就提示 */
+  function notifyAch(list) {
+    if (!list || !list.length) return;
+    var names = list.map(function (d) { return d.icon + ' ' + d.name; }).join('、');
+    toast('🏅 解锁成就：' + names);
+    beep(880, 0.1, 'triangle', 0.05);
+    setTimeout(function () { beep(1175, 0.16, 'triangle', 0.05); }, 110);
   }
 
   function heroHandText(G) {
     var hero = G && G.players[0];
     if (!hero || hero.out || hero.folded || !hero.hole || hero.hole.length < 2) return '';
     var nb = G.board.length;
-    if (G.variant === 'omaha') {
+    if (G.variant !== 'holdem') {
       return nb >= 3 ? Cards.describe(Cards.classifyOmaha(hero.hole, G.board)) : '';
     }
     if (nb < 3) {
@@ -845,7 +1026,7 @@ var UI = (function () {
     body += '<div class="res-title">在场玩家摊牌</div>';
     shown.forEach(function (p) {
       var ev = null;
-      if (G.variant === 'omaha') {
+      if (G.variant !== 'holdem') {
         if (R.board.length >= 3) ev = Cards.classifyOmaha(p.hole, R.board);
       } else if (R.board.length >= 3) {
         ev = Cards.classify(p.hole.concat(R.board));
@@ -866,7 +1047,7 @@ var UI = (function () {
   }
 
   /* ---------------- 手牌复盘 ---------------- */
-  function showHandReplay(G) {
+  function showHandReplay(G, opts) {
     var R = G && G.result;
     if (!R || !R.replay) return;
     var rp = R.replay;
@@ -894,6 +1075,12 @@ var UI = (function () {
         '<span class="ra-p">池 ' + fmt(a.pot) + '</span></div>';
     });
     html += '</div></div>';
+    if (opts && opts.fromHistory) {
+      showModal('第 ' + R.handNo + ' 手 · 行动复盘（历史）', html, [
+        { label: '关闭', cls: 'primary', fn: function () {} }
+      ]);
+      return;
+    }
     showModal('第 ' + R.handNo + ' 手 · 行动复盘', html, [
       { label: '返回结算', cls: 'primary', fn: showHandResult },
       { label: '继续 ▶', cls: 'good', fn: function () { clearAuto(); Engine.nextHand(); } }
@@ -921,7 +1108,7 @@ var UI = (function () {
   function handleGameOver(summary) {
     if (!summary) return;
     stopTimers();
-    App.record(summary);
+    var gotG = App.record(summary) || [];
     var body, title;
     if (summary.mode === 'cash') {
       title = summary.profit >= 0 ? '💵 现金桌结算（盈利）' : '📉 现金桌结算';
@@ -949,6 +1136,7 @@ var UI = (function () {
       { label: '再来一局', cls: 'primary', fn: restartGame },
       { label: '回首页', cls: 'ghost', fn: function () { nav(''); } }
     ]);
+    notifyAch(gotG);
   }
 
   function buildCfg() {
@@ -957,9 +1145,10 @@ var UI = (function () {
       mode: S.mode, players: S.players, stack: S.stack, buyin: S.buyin,
       sb: S.sb, bb: S.bb,
       levelHands: S.mode === 'sng' ? 6 : S.levelHands,
+      structure: S.customStruct ? JSON.parse(JSON.stringify(S.structure)) : null,
       difficulty: S.difficulty, heroName: S.heroName || '你', aiBlunder: S.aiBlunder,
       variant: S.variant,
-      customProb: { on: !!S.customOn, holdem: S.probHoldem, omaha: S.probOmaha }
+      customProb: { on: !!S.customOn, holdem: S.probHoldem, omaha: S.probOmaha, omaha5: S.probOmaha5 }
     };
   }
 
@@ -1075,8 +1264,8 @@ var UI = (function () {
       case 'leave':
         confirmLeave(); break;
       case 'prob-reset': {
-        var arrKey = App.S.variant === 'omaha' ? 'probOmaha' : 'probHoldem';
-        var base = App.S.variant === 'omaha' ? Cards.PROBS_OMAHA : Cards.PROBS;
+        var arrKey = App.S.variant === 'omaha5' ? 'probOmaha5' : App.S.variant === 'omaha' ? 'probOmaha' : 'probHoldem';
+        var base = App.S.variant === 'omaha5' ? Cards.PROBS_OMAHA5 : App.S.variant === 'omaha' ? Cards.PROBS_OMAHA : Cards.PROBS;
         var target = App.S[arrKey];
         for (var pi2 = 0; pi2 < 10 && pi2 < target.length; pi2++) target[pi2] = base[pi2].pct;
         App.saveSet();
@@ -1085,11 +1274,64 @@ var UI = (function () {
         break;
       }
       case 'clear-stats':
-        showModal('清空战绩', '<p class="muted">确定清空全部本地战绩统计吗？此操作不可恢复。</p>', [
+        showModal('清空战绩', '<p class="muted">确定清空全部本地战绩统计吗？战绩、牌局历史与成就都会一并清空，此操作不可恢复。</p>', [
           { label: '清空', cls: 'danger', fn: function () { App.clearStats(); toast('战绩已清空'); render(); } },
           { label: '取消', cls: 'ghost', fn: function () {} }
         ]);
         break;
+      case 'ach-reset':
+        showModal('重置成就', '<p class="muted">只清空已解锁的成就记录，战绩与牌局历史保留。</p>', [
+          { label: '重置', cls: 'danger', fn: function () { App.clearAch(); toast('成就已重置'); render(); } },
+          { label: '取消', cls: 'ghost', fn: function () {} }
+        ]);
+        break;
+      case 'hist-clear':
+        showModal('清空牌局历史', '<p class="muted">确定清空最近 30 手的牌局历史吗？此操作不可恢复（不影响战绩与成就）。</p>', [
+          { label: '清空', cls: 'danger', fn: function () { App.clearHistory(); toast('牌局历史已清空'); render(); } },
+          { label: '取消', cls: 'ghost', fn: function () {} }
+        ]);
+        break;
+      case 'hist-open': {
+        var hi = Number(actEl.getAttribute('data-idx'));
+        var he = App.history[hi];
+        if (he && he.result) showHandReplay({ result: he.result }, { fromHistory: true });
+        break;
+      }
+      case 'struct-preset': {
+        var pv = actEl.getAttribute('data-val');
+        App.S.structure = Engine.structPreset(pv);
+        App.S.structName = pv;
+        App.saveSet();
+        toast('已套用' + ({ standard: '标准', turbo: '快速', slow: '慢速' }[pv] || '') + '预设');
+        render();
+        break;
+      }
+      case 'struct-reset':
+        App.S.structure = Engine.structPreset('standard');
+        App.S.structName = 'standard';
+        App.saveSet();
+        render();
+        break;
+      case 'struct-add': {
+        var arr = App.S.structure;
+        if (arr.length >= 40) { toast('最多 40 级'); break; }
+        var last = arr[arr.length - 1] || { sb: 10, bb: 20, ante: 0 };
+        var nbb = Math.max(last.bb + 1, Math.round(last.bb * 2));
+        arr.push({ sb: Math.max(last.bb, Math.round(nbb / 2)), bb: nbb, ante: Math.max(1, Math.round(nbb * 0.1)) });
+        App.S.structName = 'custom';
+        App.saveSet();
+        render();
+        break;
+      }
+      case 'struct-del': {
+        var di = Number(actEl.getAttribute('data-idx'));
+        if (App.S.structure.length <= 1) { toast('至少保留 1 级'); break; }
+        App.S.structure.splice(di, 1);
+        App.S.structName = 'custom';
+        App.saveSet();
+        render();
+        break;
+      }
       case 'reset-settings':
         showModal('恢复默认设置', '<p class="muted">将所有设置项恢复为出厂默认值（不影响战绩）。</p>', [
           { label: '恢复', cls: 'primary', fn: function () { App.resetSettings(); toast('已恢复默认设置'); render(); } },
@@ -1189,10 +1431,24 @@ var UI = (function () {
 
   function handleInput(e) {
     if (!e.target.closest) return;
+    var stel = e.target.closest('[data-struct]');
+    if (stel) {
+      var sp = stel.getAttribute('data-struct').split(':');
+      var si = Number(sp[0]), sfield = sp[1];
+      var row = App.S.structure[si];
+      if (!row) return;
+      var sv = Math.max(0, Math.round(Number(stel.value) || 0));
+      if (sfield === 'sb') { row.sb = Math.max(1, sv); if (row.bb < row.sb) row.bb = row.sb; }
+      else if (sfield === 'bb') { row.bb = Math.max(1, sv); if (row.sb > row.bb) row.sb = row.bb; }
+      else if (sfield === 'ante') row.ante = sv;
+      App.S.structName = 'custom';
+      App.saveSet();
+      return;
+    }
     var pel = e.target.closest('[data-probi]');
     if (pel) {
       var idx = Number(pel.getAttribute('data-probi'));
-      var arrKey = App.S.variant === 'omaha' ? 'probOmaha' : 'probHoldem';
+      var arrKey = App.S.variant === 'omaha5' ? 'probOmaha5' : App.S.variant === 'omaha' ? 'probOmaha' : 'probHoldem';
       var pv = Math.max(0, Math.min(80, Number(pel.value) || 0));
       if (App.S[arrKey] && idx >= 0 && idx < 10) {
         App.S[arrKey][idx] = pv;
