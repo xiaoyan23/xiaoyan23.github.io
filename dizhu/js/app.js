@@ -20,8 +20,12 @@ var App = (function () {
     matchFormat: '3p',     /* 3p 标准三人个人赛 | 2v2 红蓝 2V2 搭档赛 */
     matchRounds: 10,       /* 比赛局数：5 / 10 / 15 / 20 或自定义 1~99 */
     matchSide: 'red',      /* 2V2 选边：red 红方 | blue 蓝方（人机自动红方） */
+    arenaOn: false,        /* 三人模式：擂台赛（4 人轮换，默认关闭） */
     aiLevel: 'normal',     /* easy | normal | hard */
     aiSpeed: 'normal',     /* fast | normal | slow */
+    cardSize: 'std',       /* 手牌牌面大小：std 标准 | big 大 | xbig 特大 */
+    handSort: 'rank',      /* 手牌排序：rank 按点数 | suit 按花色 */
+    rulePresets: [],       /* 常用规则预设方案：[{ name, cfg }] */
     optTriple2: true,      /* 规则选项：启用三带对（三带二） */
     optFour2: true,        /* 规则选项：启用四带二（含四带两对） */
     optForceCall: true,    /* 规则选项：王炸或四个2必叫地主（万能牌算一张2，超级万能牌还可算一张王） */
@@ -33,11 +37,13 @@ var App = (function () {
     opt4Joker2: false,     /* 四人标准默认关闭：双王炸弹 */
     opt4Joker3: false,     /* 四人标准默认关闭：三王炸弹 */
     showCounter: true,     /* 显示记牌器（按当前视角只统计除自己手牌以外的牌） */
+    quickChat: true,       /* 联机对局：显示快捷短语与表情 */
     sound: true,
     theme: 'amber',        /* amber | celadon | moss | clay | mauve | slate */
     hotNames: ['', '', '', ''], /* 同屏作战：上次填的名字（最多 4 人） */
     onlineName: '',         /* 联机对战：上次填的昵称 */
     endRecords: {},         /* 残局挑战最佳记录：{ 关卡id: { stars, time, plays } } */
+    dailyEnd: { date: '', lastDate: '', lastClearDate: '', streak: 0, bestStreak: 0, lastStars: 0 }, /* 每日残局挑战 */
     pdk: (typeof Pdk !== 'undefined' ? JSON.parse(JSON.stringify(Pdk.DEFAULTS)) : { deck: '16', aiLevel: 'normal' }) /* 跑得快（三人）规则选项 */
   };
   var STAT_DEF = { games: 0, aiWins: 0, aiLosses: 0, hotGames: 0, bestMult: 1, endGames: 0, endClears: 0 };
@@ -60,8 +66,37 @@ var App = (function () {
     S.matchFormat = S.matchFormat === '2v2' ? '2v2' : '3p';
     S.matchRounds = Math.max(1, Math.min(99, Math.round(Number(S.matchRounds) || 10)));
     S.matchSide = S.matchSide === 'blue' ? 'blue' : 'red';
+    S.arenaOn = S.arenaOn === true;
     if (['easy', 'normal', 'hard'].indexOf(S.aiLevel) < 0) S.aiLevel = DEFAULTS.aiLevel;
     if (['fast', 'normal', 'slow'].indexOf(S.aiSpeed) < 0) S.aiSpeed = DEFAULTS.aiSpeed;
+    S.cardSize = ['std', 'big', 'xbig'].indexOf(S.cardSize) >= 0 ? S.cardSize : 'std';
+    S.handSort = S.handSort === 'suit' ? 'suit' : 'rank';
+    S.quickChat = S.quickChat !== false;
+    if (!Array.isArray(S.rulePresets)) S.rulePresets = [];
+    S.rulePresets = S.rulePresets.filter(function (p) { return p && typeof p === 'object' && p.cfg && typeof p.cfg === 'object'; }).slice(0, 8).map(function (p) {
+      var c = p.cfg || {}, o = {};
+      var nm = String(p.name || '').replace(/[<>]/g, '').trim().slice(0, 12) || '未命名方案';
+      o.rule = c.rule === 'ting' ? 'ting' : 'standard';
+      if (['rank', 'single', 'public', 'super', 'tiandi'].indexOf(c.tingType) >= 0) o.tingType = c.tingType;
+      o.tingPublicMode = c.tingPublicMode === 'same' ? 'same' : 'card';
+      o.tingSoftBomb = c.tingSoftBomb !== false;
+      o.tingFiveBomb = c.tingFiveBomb !== false;
+      o.twoRule = c.twoRule === 'no34' ? 'no34' : 'simple';
+      o.optTriple2 = c.optTriple2 !== false;
+      o.optFour2 = c.optFour2 !== false;
+      o.optForceCall = c.optForceCall !== false;
+      o.opt4Triple1 = c.opt4Triple1 === true;
+      o.opt4Triple2 = c.opt4Triple2 !== false;
+      o.opt4Four2 = c.opt4Four2 === true;
+      o.opt4Plane1 = c.opt4Plane1 === true;
+      o.opt4Plane2 = c.opt4Plane2 !== false;
+      o.opt4Joker2 = c.opt4Joker2 === true;
+      o.opt4Joker3 = c.opt4Joker3 === true;
+      return { name: nm, cfg: o };
+    });
+    if (!S.dailyEnd || typeof S.dailyEnd !== 'object') S.dailyEnd = clone(DEFAULTS.dailyEnd);
+    ['date', 'lastDate', 'lastClearDate'].forEach(function (k) { S.dailyEnd[k] = String(S.dailyEnd[k] || '').slice(0, 10); });
+    ['streak', 'bestStreak', 'lastStars'].forEach(function (k) { S.dailyEnd[k] = Math.max(0, Math.round(Number(S.dailyEnd[k]) || 0)); });
     S.sound = !!S.sound;
     S.optTriple2 = S.optTriple2 !== false;
     S.optFour2 = S.optFour2 !== false;
@@ -127,8 +162,16 @@ var App = (function () {
       if (G.winner === 0) stats.endClears = (stats.endClears || 0) + 1;
     } else if (G.mode === 'hotseat') stats.hotGames = (stats.hotGames || 0) + 1;
     else {
-      var win0 = (G.count === 4 && G.fourMode === '2v2') ? (G.winner % 2 === 0) : ((G.landlord === 0) === (G.winner === G.landlord));
-      if (win0) stats.aiWins++; else stats.aiLosses++;
+      if (G.arena && G.arena.on) {
+        var s0 = Engine.seatOfIdentity(G, 0);
+        if (s0 >= 0) {
+          var winA = G.winSide === 'landlord' ? (G.landlord === s0) : (G.landlord !== s0);
+          if (winA) stats.aiWins++; else stats.aiLosses++;
+        }
+      } else {
+        var win0 = (G.count === 4 && G.fourMode === '2v2') ? (G.winner % 2 === 0) : ((G.landlord === 0) === (G.winner === G.landlord));
+        if (win0) stats.aiWins++; else stats.aiLosses++;
+      }
     }
     if (G.mult > (stats.bestMult || 1)) stats.bestMult = G.mult;
     saveStats();
@@ -139,8 +182,11 @@ var App = (function () {
     saveStats();
   }
   function resetSettings() {
+    var keepPresets = clone(S.rulePresets || []), keepDaily = clone(S.dailyEnd || DEFAULTS.dailyEnd);
     Object.keys(S).forEach(function (k) { delete S[k]; });
     Object.assign(S, clone(DEFAULTS));
+    S.rulePresets = keepPresets;
+    S.dailyEnd = keepDaily;
     saveSet();
   }
 
