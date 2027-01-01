@@ -1309,7 +1309,8 @@ var UI = (function () {
     var sb = shareBanner();
     if (sb) app.innerHTML = sb + app.innerHTML;
     applyBrLayoutPref();
-    if (r.view === 'stage' && (r.st.type === 'single' || r.st.type === 'double' || r.st.type === 'triple' || r.st.type === 'quad' || r.st.type === 'ladder' || r.st.type === 'king' || r.st.type === 'crossover' || r.st.type === 'bridge')) {
+    if (r.view === 'stage' && (r.st.type === 'single' || r.st.type === 'double' || r.st.type === 'triple' || r.st.type === 'quad' || r.st.type === 'ladder' || r.st.type === 'king' || r.st.type === 'crossover' || r.st.type === 'bridge' ||
+      (r.st.type === 'revive' && r.st.config.reviveType !== 'rr'))) {
       // crossover：第二阶段对阵图与淘汰赛同管线（crossBody→bracketPanel），漏掉则 brwrap 绝对定位不生效→整块 0 高空白
       drawBrackets(r.t, previewPV || r.st); // 预览开启时按克隆阶段布局
       drawExConnects(previewPV || r.st);    // 精确赛区（.exrounds）结构连线，随渲染同批绘制
@@ -1331,7 +1332,19 @@ var UI = (function () {
   /* ================= 赛事列表 ================= */
   /* ================= 关于 / 更新日志 ================= */
   var CHANGELOG = [
-    { v: 'Beta V1.1.13.59', date: '2027-01-01', cur: true, items: [
+    { v: 'Beta V1.1.17.1', date: '2027-01-01', cur: true, items: [
+      '新增独立赛制「⌗ 全员名次排定赛」：开赛前可选主干单败/双败，每轮淘汰队按轮次进入「名次桥」分档排位，档内小型淘汰树递归定出具体名次，打完直接产出完整 1~N 名（不用手工建附加赛）',
+      '新增独立赛制「♻ 复活赛 / 外卡池」：可跨多个已完成阶段勾选名次段汇总淘汰队（去重），赛制可选单败/循环/全员名次排定，结束后前 N 名胜者挤占目标草稿阶段常规末位门票（总数不变、只回插一次）；与现有附加赛阶段、LCQ 大阶段完全独立',
+      '新增「🎯 海选漏斗」新建赛事模板：填报名队数与正赛队数（可选正赛赛制），自动递归生成海选→入围→正赛阶段链与 perGroupTopN / topN 配额，带实时预览；模板库同步补「全员名次排定赛」',
+      '分组阶段新增「自动编织跨组附加赛」可选开关（默认关）：默认相邻组交叉（2 组 A2 vs B3、B2 vs A3），也支持自定义对位串；组完赛后由符号席位自动填队，独立赛区录分，胜者不改原有晋级名额',
+      '新增「📺 解说 / 导播大屏」只读大字视图（#/cast/<赛事ID>）：焦点场次大比分 + 下一场/近期场次 + 实时战绩榜，二级菜单入口，无任何录分按钮',
+      '新增「📊 跨赛事数据中心」（#/board 二级页切换）：跨赛事总榜（场次/胜率/冠军/最佳名次）支持筛选排序与 CSV 导出，另有队伍交手矩阵 H2H',
+      '新增「📦 赛制包」：导出阶段结构 + 来源配额 + 规则 JSON（不含队伍与比分），全局设置内可一键套用到当前赛事（自动留快照）',
+      '导入精细化：整库导入可选「整库覆盖 / 仅新增不覆盖同名赛事 / 只导入全局界面设置」，并修复旧备份缺 v:1 时重载被清空的问题',
+      '阶段结束后结果区新增「📈 晋级变化」（入阶段种子→名次升降表，一键复制）、「📋 复制队名」扩展与「🔒 封存/解封阶段」（已结束阶段锁为只读）；赛事页队伍面板新增「🔧 批量改名」（查找替换/前后缀增删、预览与防重名）',
+      '存在已结束的最终阶段时，赛事页队伍入口锁定：禁止添加队伍与 ↑↓ 切换全局种子顺位'
+    ] },
+    { v: 'Beta V1.1.13.59', date: '2027-01-01', items: [
       '修复非最终阶段「最终结果」队名显示过大/发黄的问题（此前海报功能引入了同名 .pname 全局样式，误将结果名单队名放大到 28px）：海报类改名 .poster-pname，结果名单恢复白色小字（前三 15px / 其余 13px）',
       '赛事页队伍入口锁定：存在已结束的最终阶段后，禁止添加队伍（单个/批量）与 ↑↓ 切换全局种子顺位，并给出锁定提示；未完赛赛事行为不变',
       '每个阶段结束后的队伍排名区新增「📋 复制队名」小选项：按当前名次顺序复制全部队名，可勾选数字排名序号、每行一个队伍名，不换行时可选逗号/顿号/空格分隔，带实时预览；最终阶段总排名同样提供'
@@ -2310,7 +2323,7 @@ var UI = (function () {
       '<a class="about-link" href="https://xiaoyan23.github.io/" target="_blank" rel="noopener">我的其他项目 · https://xiaoyan23.github.io/</a>' +
       '</section>' +
       '<section class="panel">' +
-      '<h2>更新日志 <span class="dim">当前版本 Beta V1.1.13.59（Beta 公测阶段）</span></h2>' +
+      '<h2>更新日志 <span class="dim">当前版本 Beta V1.1.17.1（Beta 公测阶段）</span></h2>' +
       '<div class="log">' + log + '</div>' +
       '</section>' +
       '</main>';
@@ -2603,6 +2616,42 @@ var UI = (function () {
       if (!s.config || typeof s.config !== 'object') return '第 ' + (i + 1) + ' 个阶段缺少 config';
     }
     return null;
+  }
+
+  /* ---------- ♻ 复活赛 / 外卡池：跨阶段汇总淘汰队名次段，胜者挤占目标阶段末位门票 ---------- */
+  function reviveCfgRows(t, st) {
+    var cfg = st.config || {};
+    var doneSt = (t.stages || []).filter(function (s) { return s.status === 'done' && s.id !== st.id; });
+    var draftSt = (t.stages || []).filter(function (s) { return s.status === 'draft' && s.id !== st.id; });
+    var slots = Array.isArray(cfg.reviveSlots) ? cfg.reviveSlots : [];
+    var doneOpts = doneSt.map(function (s) { return '<option value="' + s.id + '">' + esc(s.name) + '</option>'; }).join('');
+    var tgtOpts = '<option value="">（暂不回插）</option>' +
+      draftSt.map(function (s) {
+        return '<option value="' + s.id + '"' + (cfg.targetSid === s.id ? ' selected' : '') + '>' + esc(s.name) + '</option>';
+      }).join('');
+    var sRows = slots.map(function (it, i) {
+      var sOpts = doneSt.map(function (s) {
+        return '<option value="' + s.id + '"' + (s.id === it.sid ? ' selected' : '') + '>' + esc(s.name) + '</option>';
+      }).join('');
+      return '<div class="frow" style="margin:4px 0"><span class="flabel">来源 ' + (i + 1) + '</span><span class="fvalue">' +
+        '<select class="sel sm" data-rv-sid="' + i + '">' + sOpts + '</select> 第 ' +
+        '<input class="inp num" type="number" min="1" max="64" style="width:4em" data-rv-from="' + i + '" value="' + esc(it.from || 5) + '"> ~ ' +
+        '<input class="inp num" type="number" min="1" max="64" style="width:4em" data-rv-to="' + i + '" value="' + esc(it.to || 8) + '"> 名 ' +
+        (st.status === 'draft' ? '<button class="btn-mini danger" data-act="rv-del" data-i="' + i + '">✕</button>' : '') +
+        '</span></div>';
+    }).join('');
+    return row('复活赛制', '<select class="sel" data-cfg="reviveType">' +
+      [['single', '单败淘汰'], ['rr', '循环赛'], ['bridge', '全员名次排定赛']].map(function (x) {
+        return '<option value="' + x[0] + '"' + ((cfg.reviveType || 'single') === x[0] ? ' selected' : '') + '>' + x[1] + '</option>';
+      }).join('') + '</select><span class="hint-inline">仅开赛前可改</span>') +
+      row('外卡名额', '<input class="inp num" type="number" min="1" max="64" data-cfg="wildcard" value="' +
+        esc(cfg.wildcard || 2) + '"><span class="hint-inline">复活赛前 N 名胜者回到目标阶段</span>') +
+      row('回插目标阶段', '<select class="sel" data-cfg="targetSid"' + (st.status !== 'draft' ? ' disabled' : '') + '>' +
+        tgtOpts + '</select><span class="hint-inline">胜者挤占其常规末位门票（总数不变，不改签位来源口径）</span>') +
+      row('复活池来源（可跨阶段）', sRows +
+        (st.status === 'draft' ? '<button class="btn ghost" data-act="rv-add"' + (doneSt.length ? '' : ' disabled') + '>＋ 添加来源阶段</button> ' : '') +
+        '<button class="btn ghost" data-act="rv-pool">🔄 刷新复活池</button>' +
+        '<span class="hint-inline">' + st.teamIds.length + ' 支队伍在池中；跨阶段去重，不影响现有「附加赛阶段」与「LCQ 大阶段」</span>');
   }
 
   /* ---------- 📺 解说/导播大屏（#/cast/<tid>，只读大字视图；不提供任何录分/改设置入口） ---------- */
@@ -3451,6 +3500,8 @@ var UI = (function () {
         exactCfgHTML(st);
     } else if (st.type === 'king') {
       cfgHTML = kingCfgRows(st);
+    } else if (st.type === 'revive') {
+      cfgHTML = reviveCfgRows(t, st);
     } else if (st.type === 'bridge') {
       var bm = cfg.bridgeMain === 'double' ? 'double' : 'single';
       cfgHTML = row('主干淘汰赛制', '<select class="sel" data-cfg="bridgeMain"' + (st.status !== 'draft' ? ' disabled' : '') + '>' +
@@ -4928,7 +4979,8 @@ var UI = (function () {
     var main;
     if (showSim && simData && st.status === 'active' && st.type !== 'crossover') main = ''; // 🎲 模拟视图在 simArea 展示（克隆替换此处，关闭即恢复真实视图）
     else if (st.type === 'crossover') main = crossBody(t, st); // 两阶段合一：第一阶段榜单 + 第二阶段对阵图
-    else if (st.type === 'rr' || st.type === 'swiss' || st.type === 'swissko') main = (st.type === 'swiss' ? swissPreviewPanel(t, st) : '') + roundsPanel(t, st) + standingsPanel(t, st, viewRound);
+    else if (st.type === 'rr' || st.type === 'swiss' || st.type === 'swissko' || (st.type === 'revive' && st.config.reviveType === 'rr'))
+      main = (st.type === 'swiss' ? swissPreviewPanel(t, st) : '') + roundsPanel(t, st) + standingsPanel(t, st, viewRound);
     // 分级挑战赛（ladder）与单/双/三/四败同路：对阵图（WB 挑战链 + 双败 LB 级联/GF）+ 分组组内排名
     else {
       var rvE = elimReviewOf(st); // 淘汰赛时间轴回看（用户点子6）：null = 现状默认视图
@@ -5066,8 +5118,8 @@ var UI = (function () {
       body += exactCfgHTML(st);
     } else if (st.type === 'ladder') {
       // 分级挑战赛：双败模式是草稿期设置（开赛后改会作废比分），局内无结构开关
-    } else if (st.type === 'king' || st.type === 'bridge') {
-      // 擂台赛 / 全员名次排定赛：主干赛制为草稿期设置，局内无结构开关
+    } else if (st.type === 'king' || st.type === 'bridge' || st.type === 'revive') {
+      // 擂台赛 / 全员名次排定赛 / 复活赛：核心结构为草稿期设置，局内无结构开关
     } else {
       // 循环赛 / 瑞士轮：已创建的阶段也可改排名依据、积分规则与同分规则链
       body += '<div class="setsep"></div>' + rankCfgHTML(t, st);
@@ -9698,6 +9750,33 @@ var UI = (function () {
             }, '确认套用');
           break;
         }
+        case 'rv-add': {
+          if (!t || !st || st.type !== 'revive') break;
+          var done0 = (t.stages || []).filter(function (s0) { return s0.status === 'done' && s0.id !== st.id; });
+          if (!done0.length) break;
+          st.config.reviveSlots = st.config.reviveSlots || [];
+          st.config.reviveSlots.push({ sid: done0[0].id, from: 5, to: 8 });
+          save(); render();
+          break;
+        }
+        case 'rv-del': {
+          if (!st || st.type !== 'revive') break;
+          var rvi = parseInt(el.getAttribute('data-i'), 10);
+          if (Array.isArray(st.config.reviveSlots) && rvi >= 0 && rvi < st.config.reviveSlots.length) {
+            st.config.reviveSlots.splice(rvi, 1);
+            save(); render();
+          }
+          break;
+        }
+        case 'rv-pool': {
+          if (!t || !st || st.type !== 'revive' || Store.isViewer()) break;
+          var pool = Stage.revivePool(t, st);
+          if (st.status !== 'draft') { toast('已开赛，复活池阵容不可改', false); break; }
+          st.teamIds = pool; st.groups = null;
+          save(); render();
+          toast('已刷新复活池：' + pool.length + ' 支队伍');
+          break;
+        }
         case 'board-tab':
           boardTab = el.getAttribute('data-v') === 'data' ? 'data' : 'season';
           render();
@@ -11002,6 +11081,20 @@ var UI = (function () {
         return;
       }
       // 创建阶段弹窗的类型/来源选择 → 联动显隐（不依赖当前阶段）
+      if (el.hasAttribute('data-rv-sid') || el.hasAttribute('data-rv-from') || el.hasAttribute('data-rv-to')) {
+        if (st && st.type === 'revive' && st.status === 'draft') {
+          var rvi2 = parseInt(el.getAttribute('data-rv-sid') || el.getAttribute('data-rv-from') || el.getAttribute('data-rv-to'), 10);
+          var slot2 = (st.config.reviveSlots || [])[rvi2];
+          if (slot2) {
+            if (el.hasAttribute('data-rv-sid')) slot2.sid = el.value;
+            else if (el.hasAttribute('data-rv-from')) slot2.from = Math.max(1, parseInt(el.value, 10) || 1);
+            else slot2.to = Math.max(1, parseInt(el.value, 10) || 1);
+            save();
+            if (el.hasAttribute('data-rv-sid')) render();
+          }
+        }
+        return;
+      }
       if (el.id === 'mtTpl' || el.id === 'fnN' || el.id === 'fnT' || el.id === 'fnFinal') {
         syncNewTpl($('modalBody'));
         return;
