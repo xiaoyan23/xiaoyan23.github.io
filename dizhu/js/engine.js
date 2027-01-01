@@ -57,6 +57,7 @@ var Engine = (function () {
   function replaySnap(g) {
     return clone({
       v: g.v, ts: g.ts, mode: g.mode, endgame: g.endgame || null, count: g.count, fourMode: g.fourMode, startTeam: g.startTeam, startSeat: g.startSeat, names: g.names,
+      arena: g.arena || null, seatPlayer: g.seatPlayer || null, benchPlayer: g.benchPlayer,
       aiLevel: g.aiLevel, rule: g.rule, tingType: g.tingType, twoRule: g.twoRule, ting: g.ting, opts: g.opts,
       hands: g.hands, bottom: g.bottom, bottomCount: g.bottomCount,
       phase: g.phase, bid: g.bid, landlord: g.landlord, turn: g.turn, last: g.last, passes: g.passes,
@@ -96,12 +97,14 @@ var Engine = (function () {
   function rulesLabel(g) {
     var s = (g.rule === 'ting' ? '听用模式 · ' + (TING_NAME[g.tingType] || '') : '标准模式');
     if (g.count === 2) s += ' · ' + (g.twoRule === 'no34' ? '二人去 3 和 4' : '二人简化版');
+    if (isArena(g)) s += ' · 擂台赛 第 ' + ((g.arena.round || 1)) + ' 局';
     if (matchOn(g)) s += (g.match.format === '2v2' ? ' · 比赛 2V2 搭档赛' : ' · 比赛 3 人个人赛');
     else if (g.count === 4) s += ' · 四人 ' + ((g.fourMode === '2v2') ? '2 打 2' : '1 打 3');
     return s;
   }
   function isMatch2v2(g) { return !!(g && g.match && g.match.on && g.match.format === '2v2'); }
   function matchOn(g) { return !!(g && g.match && g.match.on); }
+  function isArena(g) { return !!(g && g.arena && g.arena.on); }
   function identityOfSeat(g, seat) {
     if (g && g.seatPlayer && g.seatPlayer[seat] != null) return g.seatPlayer[seat];
     return seat;
@@ -109,7 +112,7 @@ var Engine = (function () {
   function seatOfIdentity(g, id) {
     if (g && g.seatPlayer) {
       for (var i = 0; i < g.seatPlayer.length; i++) if (g.seatPlayer[i] === id) return i;
-      if (isMatch2v2(g)) return -1;   /* 2V2 比赛：不在场上（观战位）的身份不能操作，不能回落到同号座位 */
+      if (isMatch2v2(g) || isArena(g)) return -1;   /* 2V2 / 擂台赛：不在场上（观战 / 候场）的身份不能操作，不能回落到同号座位 */
     }
     return (id >= 0 && id < (g ? g.count : 0)) ? id : -1;
   }
@@ -155,6 +158,7 @@ var Engine = (function () {
   /* 2V2 观战位：返回该身份应看到手牌的座位（自己的座位；若下场观战则看队友的牌） */
   function viewSeatOfIdentity(g, id) {
     if (!g) return -1;
+    if (isArena(g)) return g.seatPlayer ? g.seatPlayer.indexOf(id) : -1;
     if (!isMatch2v2(g)) return (id >= 0 && id < g.count) ? id : -1;
     if (g.seatPlayer && g.seatPlayer.indexOf(id) >= 0) return g.seatPlayer.indexOf(id);
     var team = teamOfIdentity(g, id);
@@ -163,6 +167,93 @@ var Engine = (function () {
       if (oid !== id && teamOfIdentity(g, oid) === team) return s;
     }
     return -1;
+  }
+  function recordArenaRound(g) {
+    if (!isArena(g)) return;
+    var a = g.arena, i;
+    if (!a.players || a.players.length < 4) return;
+    var activeIds = g.seatPlayer.slice();
+    var winIds = [], wonSet = {};
+    for (i = 0; i < 3; i++) {
+      var idw = identityOfSeat(g, i);
+      var won = (g.winSide === 'landlord') ? (i === g.landlord) : (i !== g.landlord);
+      if (won) { winIds.push(idw); wonSet[idw] = 1; }
+    }
+    /* 统计：连胜 / 最高连胜 / 守擂成功次数（以连胜身份再次获胜 = 成功守擂） */
+    for (i = 0; i < a.players.length; i++) {
+      var p = a.players[i];
+      var onField = activeIds.indexOf(i) >= 0;
+      if (!onField) { p.streak = 0; continue; }
+      p.rounds = (p.rounds || 0) + 1;
+      if (wonSet[i]) {
+        var prevStreak = p.streak || 0;
+        p.streak = prevStreak + 1;
+        p.wins = (p.wins || 0) + 1;
+        if (prevStreak >= 1) p.defends = (p.defends || 0) + 1;
+        p.bestStreak = Math.max(p.bestStreak || 0, p.streak);
+      } else {
+        p.streak = 0;
+      }
+    }
+    /* 轮换：胜方留场；败方下场，由候场者补位。
+       4 人轮换只有 1 名候场：
+       - 农民胜（2 名赢家留场，地主 1 人下场）：候场者直接补地主空位；
+       - 地主胜（1 名赢家留场，2 名农民都输）：候场者补 1 个农民位，另一个农民位由剩余手牌更少（表现更好）的农民留下继续挑战，
+         另一名农民下场候场。 */
+    var nextActive = activeIds.slice();
+    var benchId = g.benchPlayer;
+    var nextBench = benchId;
+    var outNames = [], inName = a.players[benchId] ? a.players[benchId].name : '';
+    if (winIds.length >= 2) {
+      for (i = 0; i < 3; i++) {
+        var sid = identityOfSeat(g, i);
+        if (!wonSet[sid]) {
+          nextActive[i] = benchId;
+          nextBench = sid;
+          outNames.push(a.players[sid].name);
+          break;
+        }
+      }
+    } else {
+      var loseSeats = [];
+      for (i = 0; i < 3; i++) { var lsi = identityOfSeat(g, i); if (!wonSet[lsi]) loseSeats.push(i); }
+      loseSeats.sort(function (s1, s2) {
+        var c1 = g.hands[s1] ? g.hands[s1].length : 99, c2 = g.hands[s2] ? g.hands[s2].length : 99;
+        return c1 - c2 || s1 - s2;
+      });
+      var staySeat = loseSeats[0], outSeat = loseSeats[1];
+      var outId = identityOfSeat(g, outSeat);
+      nextActive[outSeat] = benchId;
+      nextBench = outId;
+      outNames.push(a.players[outId].name);
+    }
+    a.nextSeatPlayer = nextActive;
+    a.nextBench = nextBench;
+    a.roundDone = true;
+    a.lastWinIds = winIds;
+    var champNames = winIds.map(function (x) { return a.players[x].name; }).join('、');
+    var stayNames = nextActive.map(function (x) { return a.players[x].name; }).join('、');
+    addLog(g, '擂台赛第 ' + a.round + ' 局：' + champNames + ' 守擂成功；' + outNames.join('、') + ' 下场候场，' + inName + ' 补位。下局上场：' + stayNames + '，候场：' + a.players[nextBench].name);
+  }
+  function arenaNextOpts(g) {
+    if (!isArena(g)) return null;
+    var a = clone(g.arena);
+    var sp = (a.nextSeatPlayer || g.seatPlayer || [0, 1, 2]).slice();
+    var bn = a.nextBench != null ? a.nextBench : g.benchPlayer;
+    a.seatPlayer = sp.slice();
+    a.bench = bn;
+    a.round = (a.round || 1) + 1;
+    a.roundDone = false;
+    delete a.nextSeatPlayer; delete a.nextBench;
+    var op = g.opts || {};
+    return {
+      mode: g.mode, count: 3, fourMode: '', rule: g.rule, tingType: g.tingType, twoRule: g.twoRule,
+      aiLevel: g.aiLevel, arena: a, seatPlayerInit: sp, benchInit: bn,
+      triple1: op.triple1, triple2: op.triple2, four2: op.four2,
+      plane1: op.plane1, plane2: op.plane2, joker2: op.joker2, joker3: op.joker3,
+      forceCall: op.forceCall, softBomb: op.softBomb, fiveBomb: op.fiveBomb,
+      publicMode: (g.ting && g.ting.publicMode) || 'card'
+    };
   }
   function refreshSeatNames(g) {
     if (!isMatch2v2(g)) return;
@@ -532,7 +623,9 @@ var Engine = (function () {
     opts = opts || {};
     var matchInput = (opts.match && opts.match.on) ? newRoundFromMatch(opts.match, opts.names, opts.mode === 'hotseat' ? 'hotseat' : (opts.mode === 'online' ? 'online' : 'ai')) : null;
     var isM22 = !!(matchInput && matchInput.format === '2v2');
-    var count = isM22 ? 3 : (opts.count === 4 ? 4 : (opts.count === 2 ? 2 : 3));
+    var arenaInput = (opts.arena && opts.arena.on) ? clone(opts.arena) : null;
+    if (arenaInput && isM22) { arenaInput = null; matchInput = null; isM22 = false; }
+    var count = arenaInput ? 3 : (isM22 ? 3 : (opts.count === 4 ? 4 : (opts.count === 2 ? 2 : 3)));
     var four = count === 4;
     var fourMode = four ? (opts.fourMode === '2v2' ? '2v2' : '1v3') : '';
     var is22 = fourMode === '2v2';
@@ -541,7 +634,7 @@ var Engine = (function () {
     var twoRule = (count === 2 && opts.twoRule === 'no34') ? 'no34' : 'simple';
     var mode = opts.mode === 'hotseat' ? 'hotseat' : (opts.mode === 'online' ? 'online' : 'ai');
     var names = [], i;
-    var nameCount = isM22 ? 4 : count;
+    var nameCount = arenaInput ? 3 : (isM22 ? 4 : count);
     /* 规则选项：2/3 人保留原有默认全开；4 人标准默认只开三带二 / 飞机带对 / 必叫地主 */
     var ruleOpts;
     if (four) {
@@ -680,12 +773,28 @@ var Engine = (function () {
       delete matchInput.seatPlayerInit; delete matchInput.benchInit;
       for (i = 0; i < 3; i++) names[i] = matchInput.players[seatPlayer[i]].name;
       matchInput.benchName = matchInput.players[benchPlayer].name;
+    } else if (arenaInput) {
+      var aSp = (opts.seatPlayerInit || arenaInput.seatPlayer || [0, 1, 2]).slice(0, 3);
+      var aBn = opts.benchInit != null ? opts.benchInit : (arenaInput.bench != null ? arenaInput.bench : 3);
+      seatPlayer = aSp.slice();
+      benchPlayer = aBn;
+      arenaInput.seatPlayer = aSp.slice();
+      arenaInput.bench = aBn;
+      arenaInput.round = Math.max(1, Math.round(Number(arenaInput.round) || 1));
+      arenaInput.roundDone = false;
+      for (i = 0; i < 3; i++) {
+        var ap = arenaInput.players[aSp[i]];
+        names[i] = ap ? ap.name : ('玩家' + (aSp[i] + 1));
+      }
+      var abp = arenaInput.players[aBn];
+      arenaInput.benchName = abp ? abp.name : ('玩家' + (aBn + 1));
+      delete arenaInput.nextSeatPlayer; delete arenaInput.nextBench;
     }
 
     G = {
       v: 1, ts: Date.now(), mode: mode, count: count, fourMode: fourMode, startTeam: startTeam, startSeat: startSeat, names: names, aiLevel: opts.aiLevel || 'normal',
       rule: rule, tingType: tingType, twoRule: twoRule, ting: ting, opts: ruleOpts,
-      match: matchInput, seatPlayer: seatPlayer, benchPlayer: benchPlayer,
+      match: matchInput, arena: arenaInput, seatPlayer: seatPlayer, benchPlayer: benchPlayer,
       hands: hands, bottom: bottom, bottomCount: bottomCount,
       phase: is22 ? 'play' : 'bid',
       bid: is22
@@ -704,6 +813,9 @@ var Engine = (function () {
     };
     if (isM22) G.startSeat = 0;
     addLog(G, '开始发牌：' + count + ' 人局 · ' + rulesLabel(G));
+    if (arenaInput) {
+      addLog(G, '擂台赛第 ' + arenaInput.round + ' 局：上场 ' + names.slice(0, 3).join('、') + '；候场 ' + arenaInput.benchName);
+    }
     if (isM22) {
       addLog(G, '2V2 抽签：' + G.names[0] + '（' + teamLabel(G, teamOf(G, 0)) + '）与 ' + G.names[2] + '（' + teamLabel(G, teamOf(G, 2)) + '）坐 1、3 号位；' + G.names[1] + ' 坐 2 号位，队友 ' + matchInput.players[benchPlayer].name + ' 观战看牌');
       if (G.match.round === 1) addLog(G, '2V2 规则：叫分顺序 1→2→3 号位，最高分者当地主；若 1 或 3 号位叫到地主，其队友下场观战、对方观战者顶上农民位；按红蓝双方计分，底分为叫分，每个炸弹 / 春天 / 反春各加一份底分（不翻倍，农民不双倍）');
@@ -1095,6 +1207,7 @@ var Engine = (function () {
     addLog(g, '地主 ' + g.names[g.landlord] + (ll ? ' 先出完手牌 —— 地主胜！' : ' 的对手先出完手牌 —— 农民胜！'));
     if (g.spring) addLog(g, '春天：农民一张没出，倍数 ×2');
     if (g.antiSpring) addLog(g, '反春：地主只出了第一手，倍数 ×2');
+    if (isArena(g)) recordArenaRound(g);
   }
 
   /* ---------------- 存档 ---------------- */
@@ -1114,7 +1227,7 @@ var Engine = (function () {
     SUIT: SUIT, TYPE_NAME: TYPE_NAME, TING_NAME: TING_NAME,
     rankName: rankName, cardLabel: cardLabel, playDesc: playDesc, rulesLabel: rulesLabel, tingDesc: tingDesc,
     teamOf: teamOf, teamOfIdentity: teamOfIdentity, sameTeam: sameTeam, teamNames: teamNames,
-    teamColor: teamColor, teamLabel: teamLabel, isMatch2v2: isMatch2v2, matchOn: matchOn,
+    teamColor: teamColor, teamLabel: teamLabel, isMatch2v2: isMatch2v2, matchOn: matchOn, isArena: isArena, arenaNextOpts: arenaNextOpts,
     identityOfSeat: identityOfSeat, seatOfIdentity: seatOfIdentity, viewSeatOfIdentity: viewSeatOfIdentity,
     newGame: newGame, state: state, snapshot: snapshot, restore: restore, clear: clear,
     resetReplay: resetReplay,
