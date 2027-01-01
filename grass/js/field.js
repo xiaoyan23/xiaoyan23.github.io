@@ -1,8 +1,8 @@
 /* 割草 · 草田：整片草丛用单个 InstancedBufferGeometry + 自定义 ShaderMaterial 绘制
-   （风摆、割倒贴地、割后变草茬、金草发光、远处雾化都在顶点/片元着色器里完成）。
-   JS 侧只维护每株草的硬度、累计伤害与倒伏动画。 */
+   （风摆、割倒贴地、割后变草茬、发光草、远处雾化都在顶点/片元着色器里完成）。
+   JS 侧维护每株草的硬度、累计伤害与倒伏动画；另建一组有独立低模造型的「道具草」。 */
 import * as THREE from 'three';
-import { KINDS } from './config.js';
+import { KINDS, PROPS, PROP_DENSITY } from './config.js';
 
 export const MAX_TUFTS = 12000;
 
@@ -100,18 +100,25 @@ varying float vCut;
 varying float vFogZ;
 void main() {
   vec3 base, tip;
-  if (vKind < 0.5) { base = vec3(0.05, 0.20, 0.08); tip = vec3(0.25, 0.62, 0.20); }
-  else if (vKind < 1.5) { base = vec3(0.08, 0.26, 0.08); tip = vec3(0.50, 0.80, 0.25); }
-  else if (vKind < 2.5) { base = vec3(0.04, 0.14, 0.16); tip = vec3(0.24, 0.54, 0.52); }
-  else { base = vec3(0.40, 0.27, 0.04); tip = vec3(1.00, 0.85, 0.32); }
+  float glow = 0.0;
+  float shimmer = 0.0;
+  if (vKind < 0.5)       { base = vec3(0.05, 0.20, 0.08); tip = vec3(0.25, 0.62, 0.20); }
+  else if (vKind < 1.5)  { base = vec3(0.08, 0.26, 0.08); tip = vec3(0.50, 0.80, 0.25); }
+  else if (vKind < 2.5)  { base = vec3(0.04, 0.14, 0.16); tip = vec3(0.24, 0.54, 0.52); }
+  else if (vKind < 3.5)  { base = vec3(0.40, 0.27, 0.04); tip = vec3(1.00, 0.85, 0.32); glow = 1.0; }
+  else if (vKind < 4.5)  { base = vec3(0.14, 0.08, 0.26); tip = vec3(0.68, 0.50, 0.95); }
+  else if (vKind < 5.5)  { base = vec3(0.06, 0.18, 0.24); tip = vec3(0.55, 0.86, 0.98); shimmer = 1.0; }
+  else if (vKind < 6.5)  { base = vec3(0.20, 0.06, 0.04); tip = vec3(0.72, 0.30, 0.16); }
+  else                   { base = vec3(0.24, 0.22, 0.12); tip = vec3(1.00, 0.96, 0.78); glow = 1.4; }
   float k = smoothstep(0.0, 1.0, vT);
   vec3 col = mix(base, tip, k);
   col *= 0.80 + vTint * 0.40;
   vec3 straw = mix(vec3(0.46, 0.42, 0.20), vec3(0.74, 0.68, 0.38), k);
-  if (vKind > 2.5) straw = vec3(0.92, 0.78, 0.34);
-  float cAmt = vKind > 2.5 ? 0.50 : 0.82;
+  if (glow > 0.9) straw = vec3(0.92, 0.78, 0.34);
+  float cAmt = glow > 0.9 ? 0.50 : 0.82;
   col = mix(col, straw, vCut * cAmt);
-  if (vKind > 2.5) col += vec3(0.30, 0.22, 0.04) * (0.5 + 0.5 * sin(uTime * 4.0 + vTint * 30.0)) * (1.0 - vCut * 0.6);
+  if (glow > 0.0) col += vec3(0.30, 0.22, 0.04) * glow * (0.5 + 0.5 * sin(uTime * 4.0 + vTint * 30.0)) * (1.0 - vCut * 0.6);
+  if (shimmer > 0.0) col += vec3(0.10, 0.16, 0.20) * (0.5 + 0.5 * sin(uTime * 5.0 + vTint * 24.0 + vT * 6.0)) * (1.0 - vCut);
   col *= 0.68 + 0.45 * k;
   float fogF = smoothstep(uFogNear, uFogFar, vFogZ);
   col = mix(col, uFogColor, fogF);
@@ -121,7 +128,113 @@ void main() {
 
 export const FOG_COLOR = 0x0c1512;
 
-export function createField({ scene, mapW, sizeMul = 1, yieldMul = 1, mode = 'coin', mapIdx = 1, seed = 20270101, regrowMin = 5.5, regrowMax = 9 }) {
+/* ---------- 道具草的独立低模建模（每种造型不同） ---------- */
+function lam(c) { return new THREE.MeshLambertMaterial({ color: c, flatShading: true }); }
+
+export function createPropMesh(propDef) {
+  const g = new THREE.Group();
+  g.userData.prop = propDef.id;
+  const col = propDef.color;
+  const mMain = lam(col);
+  const mDark = lam(new THREE.Color(col).multiplyScalar(0.45).getHex());
+  const mLight = new THREE.MeshLambertMaterial({ color: 0xffffff, emissive: col, emissiveIntensity: 0.35, flatShading: true });
+  const body = new THREE.Group();               /* 会自转 / 摆动的部分 */
+  g.add(body);
+  g.userData.body = body;
+  g.userData.spin = 0;
+  g.userData.parts = [];
+
+  if (propDef.id === 'rush') {
+    /* 疾风草：一根青绿长茎 + 三叶风车 */
+    const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.05, 0.72, 5), mDark);
+    stem.position.y = 0.36; body.add(stem);
+    const hub = new THREE.Mesh(new THREE.SphereGeometry(0.075, 6, 5), mLight);
+    hub.position.y = 0.74; body.add(hub);
+    const wheel = new THREE.Group(); wheel.position.y = 0.74; body.add(wheel);
+    for (let i = 0; i < 3; i++) {
+      const blade = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.42, 0.02), i === 0 ? mLight : mMain);
+      blade.position.set(Math.sin(i * 2.094) * 0.2, 0.05 + Math.cos(i * 2.094) * 0.2, 0);
+      blade.rotation.z = -i * 2.094 + 0.5;
+      blade.rotation.y = 0.35;
+      wheel.add(blade);
+    }
+    g.userData.spin = 5.2; g.userData.wheel = wheel;
+  } else if (propDef.id === 'feather') {
+    /* 轻羽草：细白茎 + 绒球 + 两片羽毛 */
+    const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.028, 0.86, 5), mDark);
+    stem.position.y = 0.43; body.add(stem);
+    const puff = new THREE.Mesh(new THREE.IcosahedronGeometry(0.2, 0), mLight);
+    puff.position.y = 0.9; body.add(puff);
+    for (const s of [-1, 1]) {
+      const fe = new THREE.Mesh(new THREE.ConeGeometry(0.08, 0.44, 4), mMain);
+      fe.scale.z = 0.3;
+      fe.position.set(s * 0.16, 0.62, 0);
+      fe.rotation.z = s * 1.05;
+      body.add(fe);
+    }
+    g.userData.spin = 1.1; g.userData.bob = 0.09;
+  } else if (propDef.id === 'chili') {
+    /* 赤焰椒草：三根红辣椒果 + 火焰尖 + 绿蒂 */
+    for (const [ox, oz, tilt, sc] of [[0, 0, 0, 1], [0.13, 0.05, 0.42, 0.78], [-0.11, -0.04, -0.5, 0.7]]) {
+      const pod = new THREE.Mesh(new THREE.ConeGeometry(0.11 * sc, 0.52 * sc, 5), mMain);
+      pod.position.set(ox, 0.42 * sc + 0.1, oz);
+      pod.rotation.z = tilt;
+      body.add(pod);
+      const tip = new THREE.Mesh(new THREE.ConeGeometry(0.055 * sc, 0.2 * sc, 5), mLight);
+      tip.position.set(ox + Math.sin(tilt) * 0.22 * sc, 0.42 * sc + 0.3 * sc, oz);
+      tip.rotation.z = tilt; body.add(tip);
+    }
+    const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.13, 0.08, 6), mDark);
+    cap.position.y = 0.72; body.add(cap);
+    const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.045, 0.34, 5), mDark);
+    stem.position.y = 0.17; body.add(stem);
+    g.userData.spin = 0.9; g.userData.bob = 0.05;
+  } else if (propDef.id === 'fan') {
+    /* 巨镰草：底部莲座 + 三片展开的大扇叶 + 金边 */
+    const base = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.28, 0.1, 6), mDark);
+    base.position.y = 0.05; body.add(base);
+    for (let i = 0; i < 3; i++) {
+      const leaf = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.86, 0.05), i === 1 ? mLight : mMain);
+      const a = (i - 1) * 0.68;
+      leaf.position.set(Math.sin(a) * 0.38, 0.46, Math.cos(a) * 0.12 - 0.06);
+      leaf.rotation.z = -a;
+      leaf.rotation.x = -0.22;
+      body.add(leaf);
+      const edge = new THREE.Mesh(new THREE.BoxGeometry(0.52, 0.07, 0.07), lam(0xfde68a));
+      edge.position.set(Math.sin(a) * 0.38 + Math.sin(a) * 0.02, 0.9, Math.cos(a) * 0.12 - 0.06 - 0.02);
+      edge.rotation.z = -a; body.add(edge);
+    }
+    g.userData.spin = 0.7; g.userData.bob = 0.04;
+  } else {
+    /* 招财草：方孔铜钱立在草茎上 */
+    const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.055, 0.44, 5), mDark);
+    stem.position.y = 0.22; body.add(stem);
+    const disc = new THREE.Group(); disc.position.y = 0.78; body.add(disc);
+    const rim = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.32, 0.07, 12), mMain);
+    rim.rotation.x = Math.PI / 2; disc.add(rim);
+    const inner = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.22, 0.085, 12), mLight);
+    inner.rotation.x = Math.PI / 2; disc.add(inner);
+    for (let i = 0; i < 4; i++) {
+      const bar = new THREE.Mesh(new THREE.BoxGeometry(0.085, 0.085, 0.1), mDark);
+      bar.position.set(i < 2 ? (i === 0 ? 0.085 : -0.085) : 0, i < 2 ? 0 : (i === 2 ? 0.085 : -0.085), 0);
+      disc.add(bar);
+    }
+    g.userData.spin = 2.4; g.userData.bob = 0.1; g.userData.disc = disc;
+  }
+
+  /* 脚下柔光圈：颜色随道具草类型 */
+  const ring = new THREE.Mesh(
+    new THREE.RingGeometry(0.36, 0.5, 24),
+    new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.5, side: THREE.DoubleSide, depthWrite: false, blending: THREE.AdditiveBlending })
+  );
+  ring.rotation.x = -Math.PI / 2; ring.position.y = 0.06;
+  g.add(ring);
+  g.userData.ring = ring;
+  return g;
+}
+
+export function createField({ scene, mapW, sizeMul = 1, yieldMul = 1, mode = 'coin', mapIdx = 1, seed = 20270101,
+  regrowMin = 5.5, regrowMax = 9, toughMul = 1, dropMul = 1, propRespawnMin = 26, propRespawnMax = 44 }) {
   const rng = mulberry32(seed + Math.round(mapW * 37) + Math.round(sizeMul * 100) + mapIdx * 13);
   const { spacing, cols, rows } = computeLayout(mapW, sizeMul);
   const count = cols * rows;
@@ -142,15 +255,17 @@ export function createField({ scene, mapW, sizeMul = 1, yieldMul = 1, mode = 'co
   const iData = new Float32Array(count * 4);
   const iPhase = new Float32Array(count);
 
-  /* 种类权重：地图越大，铁线草/金草略多 */
-  const weights = KINDS.map(k => k.weight);
-  weights[2] += mapIdx * 2;
-  weights[3] += mapIdx;
+  /* 种类权重：小田少些硬草，大田多些硬草与稀有草 */
+  const weights = KINDS.map((k, i) => {
+    if (i <= 1) return k.weight;
+    if (i <= 5) return Math.max(2, Math.round(k.weight * (0.7 + mapIdx * 0.16)));
+    return Math.max(1, Math.round(k.weight * (0.35 + mapIdx * 0.4)));
+  });
   const wSum = weights.reduce((a, b) => a + b, 0);
 
   const margin = spacing * 0.6;
   const span = mapW - margin * 2;
-  const kindCounts = [0, 0, 0, 0];
+  const kindCounts = new Array(KINDS.length).fill(0);
 
   for (let gy = 0; gy < rows; gy++) {
     for (let gx = 0; gx < cols; gx++) {
@@ -160,7 +275,8 @@ export function createField({ scene, mapW, sizeMul = 1, yieldMul = 1, mode = 'co
       let roll = rng() * wSum, k = 0;
       for (let j = 0; j < KINDS.length; j++) { if (roll < weights[j]) { k = j; break; } roll -= weights[j]; }
       const kd = KINDS[k];
-      const t = kd.toughMin + Math.floor(rng() * (kd.toughMax - kd.toughMin + 1));
+      const baseT = kd.toughMin + Math.floor(rng() * (kd.toughMax - kd.toughMin + 1));
+      const t = Math.max(1, Math.round(baseT * toughMul));
       const sc = sizeMul * kd.scaleMul * (0.82 + rng() * 0.42);
       const rot = rng() * Math.PI * 2;
       const tint = rng();
@@ -236,7 +352,32 @@ export function createField({ scene, mapW, sizeMul = 1, yieldMul = 1, mode = 'co
     post.position.set(sx * edge, 0.21, sz * edge);
     group.add(post);
   }
-  scene.add(group);
+
+  /* ---------- 道具草（随机落点，各有独立模型） ---------- */
+  const propGroup = new THREE.Group();
+  group.add(propGroup);
+  const props = [];
+  const propBase = Math.max(3, Math.round(count * PROP_DENSITY));
+  const propTarget = Math.max(1, Math.min(160, Math.round(propBase * Math.max(0.2, dropMul))));
+  const order = PROPS.map((_, i) => i);
+  for (let i = order.length - 1; i > 0; i--) { const j = Math.floor(rng() * (i + 1)); const t = order[i]; order[i] = order[j]; order[j] = t; }
+  const placed = [];
+  for (let tries = 0; tries < propTarget * 40 && props.length < propTarget; tries++) {
+    const ti = Math.floor(rng() * count);
+    const x = px[ti], z = pz[ti];
+    if (Math.abs(x) > half - 1.2 || Math.abs(z) > half - 1.2) continue;
+    let ok = true;
+    for (const q of placed) { const dx = q.x - x, dz = q.z - z; if (dx * dx + dz * dz < 12) { ok = false; break; } }
+    if (!ok) continue;
+    placed.push({ x, z });
+    const def = PROPS[order[props.length % order.length]];
+    const m = createPropMesh(def);
+    m.position.set(x, 0, z);
+    m.rotation.y = rng() * Math.PI * 2;
+    propGroup.add(m);
+    props.push({ index: props.length, type: def.id, prop: def, x, z, mesh: m, active: true, respawnAt: 0, phase: rng() * 6.28 });
+  }
+  let activeProps = props.length;
 
   function startCut(i) {
     if (state[i] !== 0) return false;
@@ -250,9 +391,10 @@ export function createField({ scene, mapW, sizeMul = 1, yieldMul = 1, mode = 'co
     active.push(i);
   }
 
-  /* 一次挥割：对圆内所有站立的草造成 power 点伤害，累计达到硬度即割断 */
+  /* 一次挥割：对圆内所有站立的草造成 power 点伤害，累计达到硬度即割断；同时收走圆内的道具草 */
   function harvest(x, z, r, power) {
     const cut = [];
+    const collected = [];
     let partial = 0, golds = 0;
     const R = r / spacing, r2 = r * r;
     const cx = (x + half - margin) / span * (cols - 1);
@@ -272,7 +414,17 @@ export function createField({ scene, mapW, sizeMul = 1, yieldMul = 1, mode = 'co
         } else partial++;
       }
     }
-    return { cut, partial, golds };
+    const pr = r + 0.5, pr2 = pr * pr;
+    for (const p of props) {
+      if (!p.active) continue;
+      const dx = p.x - x, dz = p.z - z;
+      if (dx * dx + dz * dz > pr2) continue;
+      p.active = false; activeProps--;
+      p.respawnAt = fieldTime + propRespawnMin + rng() * Math.max(0.01, propRespawnMax - propRespawnMin);
+      p.mesh.visible = false;
+      collected.push(p.index);
+    }
+    return { cut, partial, golds, props: collected };
   }
 
   function update(dt) {
@@ -314,6 +466,22 @@ export function createField({ scene, mapW, sizeMul = 1, yieldMul = 1, mode = 'co
         }
       }
     }
+    /* 道具草：待机轻晃 + 复生 */
+    for (const p of props) {
+      if (!p.active) {
+        if (fieldTime >= p.respawnAt) { p.active = true; activeProps++; p.mesh.visible = true; }
+        continue;
+      }
+      const m = p.mesh, ud = m.userData;
+      const body = ud.body;
+      const t = fieldTime + p.phase;
+      if (ud.wheel) ud.wheel.rotation.z += dt * ud.spin;
+      else body.rotation.y += dt * (ud.spin || 1);
+      if (ud.disc) ud.disc.rotation.z = Math.sin(t * 1.6) * 0.25;
+      body.position.y = (ud.bob || 0.05) * (0.5 + 0.5 * Math.sin(t * 2.2));
+      const s = 1 + 0.05 * Math.sin(t * 3.4);
+      ud.ring.scale.setScalar(s);
+    }
     if (changed) iCutAttr.needsUpdate = true;
   }
 
@@ -322,20 +490,26 @@ export function createField({ scene, mapW, sizeMul = 1, yieldMul = 1, mode = 'co
     geo.dispose(); mat.dispose();
     outer.geometry.dispose(); matOuter.dispose();
     soil.geometry.dispose(); matSoil.dispose();
-    group.traverse(o => { if (o.isMesh && o.geometry && o.geometry !== geo && o.geometry !== outer.geometry && o.geometry !== soil.geometry) o.geometry.dispose(); });
+    group.traverse(o => {
+      if (o.isMesh && o.geometry && o.geometry !== geo && o.geometry !== outer.geometry && o.geometry !== soil.geometry) o.geometry.dispose();
+      if (o.isMesh && o.material && o.material !== mat && o.material !== matOuter && o.material !== matSoil && o.material !== matWood && o.material !== matPost && o.material.dispose) o.material.dispose();
+    });
     matWood.dispose(); matPost.dispose();
   }
 
   return {
     group, mesh, material: mat,
     W: mapW, half, spacing, cols, rows, count, total: count, mode,
-    sizeMul, yieldMul,
+    sizeMul, yieldMul, toughMul, dropMul,
     px, pz, scale, kind, tough, hp, state, cutArr,
+    props, propGroup,
+    get propCount() { return props.length; },
+    get activeProps() { return activeProps; },
     get standing() { return standing; },
     get remaining() { return standing; },
     get cutTotal() { return count - standing; },
     get time() { return fieldTime; },
-    get kindCounts() { return kindCounts; },
+    get kindCounts() { return kindCounts.slice(); },
     harvest, update, dispose,
     setWind(v) { uniforms.uWind.value = v; },
     setFog(near, far, color) { uniforms.uFogNear.value = near; uniforms.uFogFar.value = far; if (color) uniforms.uFogColor.value.set(color); }
