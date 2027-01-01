@@ -9,13 +9,14 @@ import {
 } from './save.js';
 import { audio } from './audio.js';
 import { createField, createPropMesh, FOG_COLOR } from './field.js';
+import { qualityParams, resolveQuality, normalizeQuality, applyQualityClass, isTouchDevice } from './quality.js';
 import { createPlayer } from './player.js';
 import { createFx } from './fx.js';
 import { createInput } from './input.js';
 import { createLoop, TICK_DT } from './loop.js';
 import {
   fmtNum, createGame, buyOrUpgradeTool, equipTool, buyAttr, buyOrSelectMap, buyOrPickXpTool,
-  buyItem as buyItemAction, assignItemSlot as assignItemAction
+  buyItem as buyItemAction, assignItemSlot as assignItemAction, lightSkillAction, resetSkillAction, skillTreeView
 } from './game.js';
 import { createUi } from './ui.js';
 
@@ -77,6 +78,24 @@ const persistXp = () => saveXpSave(xpSave);
 audio.setEnabled(settings.sfx);
 audio.setVolume(settings.volume);
 
+/* ---------- 画质（quality.js）：自动 / 高 / 低 ----------
+   auto：检测到软件渲染（SwiftShader / llvmpipe）或触屏设备 → low；否则 high。
+   低画质：关阴影、草叶实例密度 ×0.6（逻辑株数/收益不变）、像素比上限 1。 */
+let effectiveQuality = resolveQuality(settings.quality, { softwareGL });
+let qParams = qualityParams(effectiveQuality);
+function applyQuality() {
+  effectiveQuality = resolveQuality(settings.quality, { softwareGL });
+  qParams = qualityParams(effectiveQuality);
+  applyQualityClass(effectiveQuality);
+  try {
+    renderer.shadowMap.enabled = !!qParams.shadows;
+    sun.castShadow = !!qParams.shadows;
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, qParams.pixelRatioCap));
+    renderer.setSize(window.innerWidth, window.innerHeight, false);
+  } catch (e) {}
+}
+applyQuality();
+
 /* ---------- 场景状态 ---------- */
 let previewField = null;
 let previewKey = '';
@@ -85,6 +104,9 @@ let view = 'start';         /* start | coin | xp | shop | hud | result */
 let shopCtx = 'coin';
 let lastResult = null;
 let aiming = null;          /* 小型割草机等待选方向：{ slot, id } */
+let skillCtx = 'coin';      /* 技能树当前作用的存档：coin | xp */
+let skillTool = 'sickle';   /* 技能树当前查看/加点的工具 id */
+let statsCtx = 'coin';      /* 统计成就面板当前查看的存档 */
 const camFocus = { x: 0, z: 0 };
 let orbitAngle = 0.6, camTime = 0, shakeT = 0;
 
@@ -122,7 +144,8 @@ function rebuildPreview(ctx, force) {
   previewKey = key;
   previewField = createField({
     scene, mapW: sp.map.w, sizeMul: sp.grass.mul, yieldMul: sp.grass.yieldMul, mode: 'coin',
-    mapIdx: sp.mapIdx, seed: 20270101, dropMul: sp.dropMul, propRespawnMin: 9999, propRespawnMax: 99999
+    mapIdx: sp.mapIdx, seed: 20270101, dropMul: sp.dropMul, propRespawnMin: 9999, propRespawnMax: 99999,
+    densityMul: 1   /* 菜单预览保持满密度，首屏观感优先 */
   });
   previewField.setFog(26 + sp.map.w * 0.15, 60 + sp.map.w * 0.5, FOG_COLOR);
 }
@@ -155,7 +178,8 @@ function beginRun(mode) {
     runField = createField({
       scene, mapW: map.w, sizeMul: grass.mul, yieldMul: grass.yieldMul, mode: 'coin',
       mapIdx: MAPS.indexOf(map), seed, dropMul: computeCoinStats(cs).drop,
-      propRespawnMin: 24, propRespawnMax: 42
+      propRespawnMin: 24, propRespawnMax: 42,
+      densityMul: qParams.densityMul   /* 低画质只降渲染密度（×0.6），逻辑株数与收益不变 */
     });
   } else {
     const map = findMap(xpSave.mapId);
@@ -164,7 +188,8 @@ function beginRun(mode) {
       scene, mapW: map.w, sizeMul: grass.mul, yieldMul: grass.yieldMul, mode: 'xp',
       mapIdx: MAPS.indexOf(map), seed, dropMul: dropMulOf(xpSave), toughMul: diff.toughMul,
       regrowMin: XP_MODE.regrowMin * diff.regrowMul, regrowMax: XP_MODE.regrowMax * diff.regrowMul,
-      propRespawnMin: 14 * diff.regrowMul, propRespawnMax: 24 * diff.regrowMul
+      propRespawnMin: 14 * diff.regrowMul, propRespawnMax: 24 * diff.regrowMul,
+      densityMul: qParams.densityMul
     });
   }
   const f = runField;
@@ -199,6 +224,8 @@ const G = {
   game, audioClick: () => { audio.unlock(); audio.click(); },
   coinSave, xpSave: () => xpSave, settings: () => settings,
   activeSlot: () => activeSlotId,
+  qualityInfo: () => ({ setting: settings.quality, effective: effectiveQuality, params: qParams, softwareGL, touch: isTouchDevice() }),
+  statsCtx: () => statsCtx,
   playerPos: () => ({ x: player.pos.x, z: player.pos.z }),
   coinStats: () => computeCoinStats(coinSave()),
   shopCtx: () => shopCtx,
@@ -266,6 +293,10 @@ const G = {
     if (key === 'sfx') { settings.sfx = !!val; audio.setEnabled(settings.sfx); }
     else if (key === 'volume') { settings.volume = Math.max(0, Math.min(1, Number(val) || 0)); audio.setVolume(settings.volume); }
     else if (key === 'shake') { settings.shake = !!val; }
+    else if (key === 'quality') {
+      settings.quality = normalizeQuality(val);
+      applyQuality();
+    }
     else if (key === 'grassId') {
       if (!GRASS_SIZES.some(g => g.id === val)) return;
       settings.grassId = val;
@@ -377,6 +408,73 @@ const G = {
     return r;
   },
 
+  /* ---- 技能树（工具 Lv52 · 3 路 × 17 节点 + 6/12/17 特性二选一 + 终极节点） ---- */
+  skillTarget() {
+    const save = skillCtx === 'xp' ? xpSave : coinSave();
+    return { ctx: skillCtx, toolId: skillTool, save };
+  },
+  openSkillTree(ctx, toolId) {
+    const c = ctx === 'xp' ? 'xp' : 'coin';
+    const save = c === 'xp' ? xpSave : coinSave();
+    let tid = toolId;
+    if (!tid) tid = c === 'xp' ? (xpSave.tool || 'sickle') : (coinSave().tool || 'sickle');
+    /* 只有在存档里已解锁（有等级）的工具才允许进技能树 */
+    const okTool = c === 'xp' ? (xpSave.unlocked[tid] || tid === (xpSave.tool || 'sickle')) : !!save.unlocked[tid];
+    if (!okTool) { audio.deny(); ui.toast('这把工具还没解锁'); return; }
+    skillCtx = c; skillTool = tid;
+    audio.unlock(); audio.click();
+    view = 'skill';
+    ui.openSkillTree();
+  },
+  lightSkill(path, index, choice) {
+    const save = skillCtx === 'xp' ? xpSave : coinSave();
+    const r = lightSkillAction(save, skillTool, path, index, choice);
+    if (r.ok) {
+      if (skillCtx === 'xp') persistXp(); else persistCoin();
+      audio.buy();
+    } else audio.deny();
+    ui.toast(r.msg);
+    ui.openSkillTree();
+    return r;
+  },
+  resetSkill() {
+    const save = skillCtx === 'xp' ? xpSave : coinSave();
+    const r = resetSkillAction(save, skillTool);
+    if (r.ok) {
+      if (skillCtx === 'xp') persistXp(); else persistCoin();
+      audio.buff();
+    }
+    ui.toast(r.msg);
+    ui.openSkillTree();
+    return r;
+  },
+  closeSkillTree() {
+    ui.closeSheet();
+    if (skillCtx === 'xp') { if (shopCtx === 'xp' && view === 'skill') { view = 'shop'; ui.setScreen('shop'); ui.refreshShop(); } else G.showXpHub(); }
+    else if (view === 'skill') { view = 'coin'; ui.setScreen('coin'); ui.refreshCoinHub(); }
+  },
+
+  /* ---- 统计与成就 ---- */
+  openStats(ctx) {
+    statsCtx = ctx === 'xp' ? 'xp' : 'coin';
+    audio.unlock(); audio.click();
+    view = 'stats';
+    ui.openStats();
+  },
+  closeStats() {
+    ui.closeSheet();
+    if (statsCtx === 'xp') { view = 'xp'; ui.setScreen('xp'); ui.refreshXpHub(); }
+    else { view = 'coin'; ui.setScreen('coin'); ui.refreshCoinHub(); }
+  },
+
+  /* ---- 主动技能（HUD 技能按钮 / 键盘 E） ---- */
+  useSkill() {
+    const r = game.useSkill();
+    if (!r.ok) { audio.deny(); ui.toast(r.msg); } else audio.unlock();
+    ui.updateHud();
+    return r;
+  },
+
   choose(i) {
     const ok = game.chooseUpgrade(i);
     if (!ok) return;
@@ -432,6 +530,8 @@ const G = {
     for (const s of COIN_SLOTS) coinSaves[s.id] = loadCoinSave(s.id);
     activeSlotId = settings.coinSlot;
     audio.setEnabled(settings.sfx); audio.setVolume(settings.volume);
+    applyQuality();
+    skillCtx = 'coin'; skillTool = coinSave().tool; statsCtx = 'coin';
     ui.closeSheet();
     leaveRun();
     disposePreview();
@@ -517,7 +617,7 @@ const loop = createLoop({ tick, render });
 loop.start();
 
 window.addEventListener('resize', () => {
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.75));
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, qParams.pixelRatioCap));
   renderer.setSize(window.innerWidth, window.innerHeight, false);
   camera.aspect = window.innerWidth / window.innerHeight;
   camera.updateProjectionMatrix();
@@ -610,7 +710,36 @@ window.GRASS = {
     clearAllSaves: () => G.clearAllSaves(),
     buffs: () => game.activeBuffs(),
     updateHud: () => ui.updateHud(),
-    worldToScreen
+    worldToScreen,
+    /* V0.1.1.2 新增测试入口 */
+    useSkill: () => G.useSkill(),
+    activeSkill: () => game.activeSkill(),
+    combosNow: () => game.combosNow().map(c => c.id),
+    lightSkill: (toolId, path, index, choice) => {
+      const save = coinSave();
+      const r = lightSkillAction(save, toolId, path, index, choice);
+      if (r.ok) persistCoin();
+      return r;
+    },
+    lightSkillXp: (toolId, path, index, choice) => {
+      const r = lightSkillAction(xpSave, toolId, path, index, choice);
+      if (r.ok) persistXp();
+      return r;
+    },
+    resetSkills: toolId => {
+      const r = resetSkillAction(coinSave(), toolId);
+      if (r.ok) persistCoin();
+      return r;
+    },
+    openSkillTree: (ctx, toolId) => G.openSkillTree(ctx, toolId),
+    closeSkillTree: () => G.closeSkillTree(),
+    openStats: ctx => G.openStats(ctx),
+    closeStats: () => G.closeStats(),
+    skillView: () => requireSkillView(),
+    unlockToolDebug: (toolId, lv) => { /* 测试辅助：直接设置金币存档工具等级 */ const cs = coinSave(); cs.unlocked[toolId] = true; cs.tools[toolId] = lv; persistCoin(); return cs.tools[toolId]; },
+    persist: () => { persistCoin(); persistXp(); },
+    setQuality: v => { G.setSetting('quality', v); return { setting: settings.quality, effective: effectiveQuality, params: qParams }; },
+    qualityInfo: () => ({ setting: settings.quality, effective: effectiveQuality, params: qParams, softwareGL, touch: isTouchDevice() })
   },
   get settings() { return settings; },
   get coinSave() { return coinSave(); },
@@ -619,8 +748,19 @@ window.GRASS = {
   get previewField() { return previewField; },
   get runField() { return runField; },
   get logicPos() { return player.pos; },
-  get confirmInfo() { return null; }
+  get confirmInfo() { return null; },
+  get quality() { return { setting: settings.quality, effective: effectiveQuality, params: qParams, softwareGL, touch: isTouchDevice() }; },
+  get qParams() { return qParams; },
+  get skillState() { return { ctx: skillCtx, toolId: skillTool }; },
+  get statsCtx() { return statsCtx; }
 };
+
+/* 技能树视图（ui 与测试共用） */
+function requireSkillView() {
+  const save = skillCtx === 'xp' ? xpSave : coinSave();
+  return skillTreeView(save, skillTool);
+}
+window.GRASS.skillView = () => requireSkillView();
 
 /* confirmOk / confirmCancel 由 ui 闭包持有，这里通过按钮触发更可靠 */
 window.GRASS.api.confirmOk = () => { const b = document.querySelector('#sheet [data-act="confirm-ok"]'); if (b) b.click(); };
