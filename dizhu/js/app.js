@@ -33,7 +33,8 @@ var App = (function () {
     theme: 'amber',        /* amber | celadon | moss | clay | mauve | slate */
     hotNames: ['', '', '', ''], /* 同屏作战：上次填的名字（最多 4 人） */
     onlineName: '',         /* 联机对战：上次填的昵称 */
-    endRecords: {}          /* 残局挑战最佳记录：{ 关卡id: { stars, time, plays } } */
+    endRecords: {},         /* 残局挑战最佳记录：{ 关卡id: { stars, time, plays } } */
+    pdk: (typeof Pdk !== 'undefined' ? JSON.parse(JSON.stringify(Pdk.DEFAULTS)) : { deck: '16', aiLevel: 'normal' }) /* 跑得快（三人）规则选项 */
   };
   var STAT_DEF = { games: 0, aiWins: 0, aiLosses: 0, hotGames: 0, bestMult: 1, endGames: 0, endClears: 0 };
 
@@ -72,6 +73,7 @@ var App = (function () {
     S.hotNames = S.hotNames.map(function (x) { return String(x || '').slice(0, 8); });
     S.onlineName = String(S.onlineName || '').replace(/[<>]/g, '').trim().slice(0, 8);
     if (!S.endRecords || typeof S.endRecords !== 'object' || Array.isArray(S.endRecords)) S.endRecords = {};
+    if (typeof Pdk !== 'undefined') S.pdk = Pdk.normOpts(S.pdk || {});
   }
 
   function load() {
