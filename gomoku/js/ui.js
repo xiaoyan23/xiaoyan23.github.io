@@ -333,7 +333,7 @@ var UI = (function () {
     var mSize = multiSizeNow();
     var mIsElim = (mSize === 4 || mSize === 6);
 
-    return topbar('五子棋', '小严23 · 人机 / 双人 / 多人 · V0.3.1.6',
+    return topbar('五子棋', '小严23 · 人机 / 双人 / 多人 · V0.3.1.8',
       '<button class="btn ghost" data-nav="settings">⚙ 设置</button>' +
       '<button class="btn ghost" data-nav="about">ⓘ 关于</button>', false) +
       '<div class="wrap narrow">' +
@@ -440,7 +440,14 @@ var UI = (function () {
   /* ---------------- 关于页 ---------------- */
   var CHANGELOG = [
     {
-      v: 'V0.3.1.6', date: '2027-01-01', cur: true, items: [
+      v: 'V0.3.1.8', date: '2027-01-01', cur: true, items: [
+        '顶栏进一步去边界化：取消底部横线与投影，柔光玻璃层向下多延伸约 14px 做渐隐过渡',
+        '背景透明度与背景模糊继续自上而下衰减到零，顶栏底部与页面背景 / 对局画面几乎无缝融合',
+        '渐变与按键适配仍自动跟随 6 套界面配色主题；不支持背景模糊的旧浏览器保留不透明顶栏回退'
+      ]
+    },
+    {
+      v: 'V0.3.1.6', date: '2027-01-01', items: [
         '顶栏柔光玻璃升级为纵向渐变玻璃：顶部更实、模糊更强，向下逐渐更透明、模糊更轻，整条顶栏作为整体自然过渡',
         '顶栏按钮单独适配：设置 / 关于 / 返回首页与左上角图标按钮采用更明显的通透玻璃底、柔光高光描边与轻微文字阴影，文字保持清晰可读',
         '渐变与按钮适配自动跟随 6 套界面配色主题；不支持背景模糊的旧浏览器仍回退为不透明顶栏'
@@ -551,14 +558,14 @@ var UI = (function () {
       '可以单机挑战三档 AI，也可以和身边的朋友同屏双人对弈，或 3 / 4 人轮流、淘汰对战。' +
       '纯本地运行、不联网、数据只存浏览器——不上传任何数据。</p>' +
       '<div class="row wrap mt" style="gap:16px">' +
-      '<span class="hint">版本 <b class="gold-t">V0.3.1.6</b></span>' +
+      '<span class="hint">版本 <b class="gold-t">V0.3.1.8</b></span>' +
       '<span class="hint">作者 ID：<b class="about-id">小严23</b></span>' +
       '<span class="hint">类型：单机 / 同屏双人 / 多人对战 · 纯本地存档</span>' +
       '</div></section>' +
       '<section class="panel"><h2>联系我</h2>' +
       '<a class="about-link" href="https://b23.tv/B35VmGK" target="_blank" rel="noopener">【小严23的个人空间-哔哩哔哩】 https://b23.tv/B35VmGK</a>' +
       '</section>' +
-      '<section class="panel"><h2>更新日志 <span class="dim">当前版本 V0.3.1.6（0.x 为公测阶段）</span></h2>' +
+      '<section class="panel"><h2>更新日志 <span class="dim">当前版本 V0.3.1.8（0.x 为公测阶段）</span></h2>' +
       '<div class="log">' + log + '</div></section>' +
       '<footer class="foot"><a class="foot-link" href="#/">← 回到开始菜单</a>' +
       ' · <a class="foot-link" href="../games/">← 返回小游戏列表</a></footer>' +
