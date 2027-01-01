@@ -877,3 +877,98 @@ body.about-open { overflow: hidden; }
 .sku-line .sku-name { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: baseline; margin-bottom: 4px; }
 .sku-line .sku-nums { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 12.5px; color: var(--muted, #8b98aa); align-items: center; }
 .sku-line .sku-nums b { color: var(--text, #e6edf5); font-weight: 600; }
+
+/* ---------------- V3.13.9+ 柔光玻璃二次扩展：更多界面 ---------------- */
+/* 思路：不改文字颜色、不覆盖选中/主按钮，只给原本实心或裸底的容器补半透明玻璃底 + 背景模糊 + 顶部高光；不支持 backdrop-filter 的浏览器自动保持原样 */
+@media (min-width: 721px) {
+  @supports ((-webkit-backdrop-filter: blur(1px)) or (backdrop-filter: blur(1px))) {
+    /* 已进入的地区卡：保留绿色调，改为磨砂玻璃 */
+    .region.in {
+      background-color: rgba(13, 26, 22, .55);
+      background-image: linear-gradient(180deg, rgba(120,255,200,.07), rgba(255,255,255,.01) 55%, rgba(255,255,255,0));
+      border-color: rgba(61, 220, 151, .30);
+      -webkit-backdrop-filter: blur(16px) saturate(140%);
+      backdrop-filter: blur(16px) saturate(140%);
+      box-shadow: inset 0 1px 0 rgba(255,255,255,.07), 0 12px 26px -18px rgba(0,0,0,.55);
+    }
+    /* 对手动作应对卡（保留左侧红条） */
+    .rival-card {
+      background-color: rgba(22, 15, 19, .52);
+      background-image: linear-gradient(180deg, rgba(255,120,120,.07), rgba(255,255,255,.012) 50%, rgba(255,255,255,0));
+      border-color: var(--glass-line);
+      border-left-color: var(--bad, #ff5d5d);
+      -webkit-backdrop-filter: blur(14px) saturate(140%);
+      backdrop-filter: blur(14px) saturate(140%);
+      box-shadow: inset 0 1px 0 rgba(255,255,255,.06), 0 10px 22px -16px rgba(0,0,0,.5);
+    }
+    .rival-banner {
+      background-color: rgba(24, 15, 18, .52);
+      background-image: linear-gradient(180deg, rgba(255,120,120,.06), rgba(255,255,255,.01) 50%, rgba(255,255,255,0));
+      border-color: rgba(255, 93, 93, .34);
+    }
+    /* SKU 档位小块 */
+    .sku-line {
+      background-color: rgba(255,255,255,.04);
+      background-image: linear-gradient(180deg, rgba(255,255,255,.05), rgba(255,255,255,.01));
+      border-color: var(--glass-line);
+      -webkit-backdrop-filter: blur(10px) saturate(130%);
+      backdrop-filter: blur(10px) saturate(130%);
+      box-shadow: inset 0 1px 0 rgba(255,255,255,.05);
+    }
+    /* 生命周期体检建议条（保留 warn / bad 色调） */
+    .life-tip {
+      background-color: rgba(38, 30, 12, .50);
+      background-image: linear-gradient(180deg, rgba(255,180,84,.10), rgba(255,180,84,.02));
+      border-color: rgba(255, 180, 84, .34);
+      -webkit-backdrop-filter: blur(12px) saturate(135%);
+      backdrop-filter: blur(12px) saturate(135%);
+      box-shadow: inset 0 1px 0 rgba(255,255,255,.05);
+    }
+    .life-tip.bad {
+      background-color: rgba(40, 16, 22, .52);
+      background-image: linear-gradient(180deg, rgba(255,93,93,.11), rgba(255,93,93,.02));
+      border-color: rgba(255, 93, 93, .38);
+    }
+    /* 玩家聊天气泡：保留蓝色调 */
+    .bubble.me {
+      background-color: rgba(28, 62, 110, .42);
+      background-image: linear-gradient(180deg, rgba(160,210,255,.10), rgba(160,210,255,.01));
+      border-color: rgba(78, 161, 255, .32);
+      -webkit-backdrop-filter: blur(12px) saturate(140%);
+      backdrop-filter: blur(12px) saturate(140%);
+      box-shadow: inset 0 1px 0 rgba(255,255,255,.06);
+    }
+    /* 顾问页建议条目：从裸文字改为玻璃小卡，左侧保留彩色竖条 */
+    .advice {
+      background-color: rgba(255,255,255,.035);
+      background-image: linear-gradient(180deg, rgba(255,255,255,.045), rgba(255,255,255,.008));
+      border: 1px solid var(--glass-line);
+      border-left: 2px solid var(--accent);
+      border-radius: 9px;
+      padding: 10px 12px;
+      -webkit-backdrop-filter: blur(12px) saturate(135%);
+      backdrop-filter: blur(12px) saturate(135%);
+      box-shadow: inset 0 1px 0 rgba(255,255,255,.05);
+    }
+    .advice.warn { border-left-color: var(--warn); }
+    .advice.bad { border-left-color: var(--bad); }
+    .advice.good { border-left-color: var(--good); }
+  }
+}
+
+/* 不依赖模糊的细节统一：标签与图表区域改半透明细描边，和玻璃面板更协调 */
+.tag { background: rgba(255,255,255,.055); border-color: var(--glass-line); }
+.tag.good { background: rgba(61,220,151,.11); border-color: rgba(61,220,151,.30); }
+.tag.warn { background: rgba(255,180,84,.11); border-color: rgba(255,180,84,.32); }
+.tag.bad { background: rgba(255,93,93,.11); border-color: rgba(255,93,93,.32); }
+.chart-box { border-radius: 10px; background: rgba(255,255,255,.022); box-shadow: inset 0 0 0 1px rgba(255,255,255,.045); }
+table.tbl th { background: rgba(255,255,255,.03); }
+.sku-row .sku-alias, .color-custom input[type="color"] { background: rgba(255,255,255,.055); border-color: var(--glass-line); }
+
+/* 手机端：新增玻璃元素同样降低模糊半径 */
+@media (max-width: 720px) {
+  @supports ((-webkit-backdrop-filter: blur(1px)) or (backdrop-filter: blur(1px))) {
+    .region.in, .rival-card, .life-tip { -webkit-backdrop-filter: blur(10px) saturate(130%); backdrop-filter: blur(10px) saturate(130%); }
+    .sku-line, .bubble.me, .advice { -webkit-backdrop-filter: blur(8px) saturate(125%); backdrop-filter: blur(8px) saturate(125%); }
+  }
+}
