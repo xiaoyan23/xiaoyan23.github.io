@@ -1125,3 +1125,109 @@ input[type="text"], select, .net-input {
   .br-bench { max-width: 100%; margin-left: 0; flex-basis: 100%; }
   .match-panel { padding: 8px 9px; }
 }
+
+/* ============ Beta V1.2.3.6 新功能样式（每日残局 / 记牌器高亮 / 出牌记录 / 预设 / 字号 / 长按 / 擂台赛 / 跑得快比赛 / 联机快捷互动） ============ */
+/* ---- 手牌牌面大小三档 ---- */
+.hand.size-big .card { width: 64px; height: 90px; border-radius: 9px; padding: 5px 0 0 6px; }
+.hand.size-big .card .cr { font-size: 23px; }
+.hand.size-big .card .cs { font-size: 16px; }
+.hand.size-xbig .card { width: 72px; height: 100px; border-radius: 10px; padding: 6px 0 0 7px; }
+.hand.size-xbig .card .cr { font-size: 26px; }
+.hand.size-xbig .card .cs { font-size: 18px; }
+.hand.size-big.many.xxmany .card { width: 56px; height: 78px; }
+.hand.size-xbig.many.xxmany .card { width: 62px; height: 86px; }
+@media (max-width: 560px) {
+  .hand.size-big .card { width: 56px; height: 78px; }
+  .hand.size-big .card .cr { font-size: 21px; }
+  .hand.size-big .card .cs { font-size: 14px; }
+  .hand.size-xbig .card { width: 62px; height: 86px; }
+  .hand.size-xbig .card .cr { font-size: 23px; }
+  .hand.size-xbig .card .cs { font-size: 15px; }
+  .hand.size-big.many.xxmany .card { width: 52px; height: 72px; }
+  .hand.size-xbig.many.xxmany .card { width: 56px; height: 78px; }
+}
+
+/* ---- 记牌器点选高亮 / 最近出牌记录 ---- */
+.card.hl:not(.sel) { box-shadow: 0 0 0 2px var(--blue), 0 0 12px rgba(78, 161, 255, .42); }
+.ctr-item { cursor: pointer; transition: background .12s, border-color .12s, box-shadow .12s; }
+.ctr-item.hl { background: var(--accent-soft); border-color: var(--gold); box-shadow: 0 0 0 1px var(--gold) inset; color: var(--text); }
+.ctr-item.hl .ctr-n { color: var(--gold-hi); }
+.ctr-hl-tip { margin-top: 5px; font-size: 11.5px; color: var(--dim); text-align: center; }
+.play-hist { margin: 8px auto 0; max-width: 760px; border-radius: 10px; border: 1px solid var(--line); background: var(--panel-2); padding: 6px 10px; font-size: 12.5px; }
+.play-hist > summary { cursor: pointer; color: var(--dim); line-height: 1.5; outline: none; }
+.play-hist > summary .ph-last { color: var(--text); }
+.play-hist .ph-list { margin-top: 6px; max-height: 170px; overflow-y: auto; display: flex; flex-direction: column; gap: 3px; }
+.play-hist .ph-row { padding: 3px 6px; border-radius: 6px; color: var(--dim); line-height: 1.45; }
+.play-hist .ph-row.now { background: var(--accent-soft); color: var(--text); }
+
+/* ---- 长按看牌 ---- */
+.card-peek { position: fixed; inset: 0; z-index: 9999; display: none; align-items: center; justify-content: center; flex-direction: column; gap: 10px; background: rgba(0, 0, 0, .55); pointer-events: none; }
+.card-peek.show { display: flex; }
+.card-peek .peek-card .card { transform: scale(2.2); transform-origin: center; box-shadow: 0 14px 40px rgba(0, 0, 0, .7); }
+.card-peek .peek-tip { margin-top: 34px; padding: 4px 12px; border-radius: 999px; background: rgba(0, 0, 0, .62); color: #fff; font-size: 13px; }
+
+/* ---- 规则预设方案 ---- */
+.preset-box { margin-top: 10px; padding: 10px 12px; border-radius: 12px; background: var(--panel-2); border: 1px solid var(--line); }
+.preset-box .ro-h { margin: 0 0 8px; font-size: 13px; font-weight: 700; color: var(--text); }
+.preset-row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.preset-chip { display: inline-flex; align-items: center; border-radius: 999px; border: 1px solid var(--line-2); background: var(--panel); overflow: hidden; }
+.preset-chip .preset-use { border: 0; border-radius: 999px 0 0 999px; padding: 5px 10px; font-size: 12.5px; background: transparent; color: var(--text); }
+.preset-chip .preset-use:hover { background: var(--accent-soft); }
+.preset-chip .preset-del { border: 0; border-left: 1px solid var(--line); border-radius: 0 999px 999px 0; padding: 5px 8px; background: transparent; color: var(--dim); cursor: pointer; }
+.preset-chip .preset-del:hover { color: var(--red); }
+.preset-save { display: flex; gap: 8px; margin-top: 8px; }
+.preset-save input { flex: 1 1 0; min-width: 0; padding: 7px 9px; border-radius: 8px; border: 1px solid var(--line-2); background: var(--input-bg); color: var(--text); font-size: 13px; }
+.preset-save .btn { flex: none; padding: 7px 11px; font-size: 12.5px; }
+.net-preset-box .preset-use { padding: 6px 12px; border-radius: 999px; font-size: 13px; }
+@media (max-width: 560px) { .preset-save { flex-direction: column; } .preset-save .btn { width: 100%; } }
+
+/* ---- 每日残局挑战 ---- */
+.daily-eg { margin: 10px 0 4px; padding: 12px; border-radius: 14px; background: linear-gradient(180deg, var(--panel-2), var(--panel)); border: 1px solid var(--accent-line); box-shadow: 0 0 0 1px rgba(255, 255, 255, .02) inset; }
+.daily-eg .de-head { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 6px; align-items: baseline; }
+.daily-eg .de-title { font-size: 15px; font-weight: 800; color: var(--gold-hi); }
+.daily-eg .de-streak { font-size: 12px; color: var(--dim); }
+.daily-eg .de-streak b { color: var(--text); }
+.daily-eg .de-name { margin-top: 7px; font-size: 13.5px; font-weight: 700; }
+.daily-eg .de-desc { margin-top: 2px; font-size: 12px; color: var(--dim); line-height: 1.5; }
+.daily-eg .de-hands { margin-top: 8px; }
+.daily-eg .de-foot { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; margin-top: 9px; }
+.daily-eg .de-foot .eg-best { font-size: 12.5px; color: var(--dim); }
+.daily-eg .de-foot .eg-best b { color: var(--text); }
+
+/* ---- 三人擂台赛 ---- */
+.arena-board .arena-row { flex-wrap: wrap; gap: 6px 8px; }
+.arena-board .arena-st { flex: none; font-size: 11.5px; font-weight: 700; padding: 2px 7px; border-radius: 999px; background: var(--panel-2); color: var(--dim); border: 1px solid var(--line); }
+.arena-board .arena-st.on { background: var(--accent-soft); color: var(--gold-hi); border-color: var(--accent-line); }
+.arena-board .arena-row.bench { opacity: .82; }
+.arena-board .mb-name { min-width: 56px; font-weight: 700; }
+.arena-board .arena-stat { font-size: 11.5px; color: var(--dim); white-space: nowrap; }
+.arena-board .arena-stat b { color: var(--text); font-size: 12.5px; }
+.arena-board .arena-rule-tip { margin-top: 8px; font-size: 11.5px; color: var(--dim); line-height: 1.5; }
+.dz-table.arena-watch .seat-top { width: min(100%, 240px); justify-self: center; }
+
+/* ---- 跑得快比赛模式 ---- */
+.match-box { margin-top: 12px; padding-top: 10px; border-top: 1px dashed var(--line); }
+.match-round-row { align-items: center; gap: 6px; }
+.match-round-row .btn { padding: 6px 11px; font-size: 13px; }
+.match-custom { display: inline-flex; align-items: center; gap: 5px; font-size: 12.5px; color: var(--dim); }
+.match-custom input { width: 64px; padding: 6px 7px; border-radius: 8px; border: 1px solid var(--line-2); background: var(--input-bg); color: var(--text); font-size: 13px; text-align: center; }
+@media (max-width: 560px) { .match-custom { flex-basis: 100%; } }
+
+/* ---- 联机：快捷短语与表情 ---- */
+.net-chat-bar { max-width: 760px; margin: 8px auto 0; padding: 8px 10px; border-radius: 12px; border: 1px solid var(--line); background: var(--panel-2); }
+.net-chat-bar.compact { margin-top: 6px; padding: 6px 8px; }
+.net-chat-log { display: flex; flex-direction: column; gap: 4px; max-height: 150px; overflow-y: auto; }
+.net-chat-bar.compact .net-chat-log { max-height: 96px; }
+.net-chat-empty { font-size: 12px; color: var(--dim); padding: 2px 2px 4px; }
+.nc-row { display: flex; align-items: baseline; gap: 6px; padding: 3px 7px; border-radius: 8px; background: var(--panel); font-size: 12.5px; line-height: 1.45; }
+.nc-row.me { background: var(--accent-soft); border: 1px solid var(--accent-line); }
+.nc-row .nc-who { flex: none; max-width: 96px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--gold-hi); font-weight: 700; font-size: 12px; }
+.nc-row .nc-text { color: var(--text); word-break: break-word; }
+.nc-row.emoji .nc-text { font-size: 19px; line-height: 1.2; }
+.net-chat-bar .nc-btns { display: flex; gap: 6px; margin-top: 7px; }
+.net-chat-bar .nc-btns .btn { padding: 6px 10px; font-size: 12.5px; }
+.qc-list { display: flex; flex-direction: column; gap: 6px; max-height: 52vh; overflow-y: auto; }
+.qc-list .qc-phrase { text-align: left; justify-content: flex-start; padding: 9px 12px; font-size: 13.5px; }
+.qc-grid.emoji { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+.qc-grid.emoji .qc-emoji { font-size: 26px; padding: 8px 0; line-height: 1.2; }
+@media (max-width: 560px) { .qc-grid.emoji { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
