@@ -1072,3 +1072,15 @@ body.viewer [data-act="sc-swap"], body.viewer .scfoot { display: none !important
 .snapitem { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 9px 12px; background: var(--panel2); border: 1px solid var(--line); border-radius: 8px; font-size: 12px; }
 .snapitem .smeta { flex: 1; color: var(--dim); }
 .snapitem b { color: var(--txt); }
+
+/* ================= 精确排名赛区：自适应列宽，避免无谓横向滑动 =================
+ * 少量场次不出现滚动条；多列时列宽收缩尽量一屏展示；超出最小列宽才横向滚动。
+ * 录分按钮改为场次盒下方居中，不横向外伸挤占列宽、手机端不误触邻场。 */
+.exrounds { gap: 8px; padding: 2px 2px 6px; }
+.excol { flex: 1 1 0; min-width: 96px; max-width: var(--br-w, 196px); }
+.exrounds .matchlist.col .mtch { width: 100%; }
+.exarrow { flex: 0 0 14px; padding-top: 24px; font-size: 14px; text-align: center; }
+.exrounds .mok, .exrounds .mok.edit, .exrounds .mok.cancel {
+  left: 50%; right: auto; top: 100%; margin-top: 3px;
+  transform: translateX(-50%); width: 22px; height: 22px; font-size: 11px;
+}
