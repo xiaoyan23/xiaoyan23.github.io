@@ -142,7 +142,7 @@ html, body {
 .mode-btn.xp .mb-go { color: var(--blue); }
 .mode-btn.shop b { color: #c9f59a; }
 .mode-btn.shop:hover { border-color: rgba(155, 225, 93, .5); }
-.start-records { text-align: center; font-size: 12.5px; color: #cfd8e3; font-variant-numeric: tabular-nums; }
+.start-records { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px 12px; text-align: center; font-size: 12.5px; color: #cfd8e3; font-variant-numeric: tabular-nums; }
 .start-meta { text-align: center; font-size: 12px; color: var(--dim); }
 .start-hint { text-align: center; font-size: 11.5px; color: #6f8278; line-height: 1.6; }
 
