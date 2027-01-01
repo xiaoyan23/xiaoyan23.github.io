@@ -4,11 +4,13 @@
    - 经验玩法：xy23grass.xp（自己的星屑、商店、初始工具、限时 / 难度 / 场地设置与纪录 / 工具等级与技能树 / 统计成就） */
 import { ATTRS, XP_ATTRS, TOOLS, MAPS, XP_DURATIONS, XP_DIFFS, ITEMS, ITEM_BAR_SLOTS, ITEM_BAR_BASE_SLOTS, TOOL_MAX_LV, SKILL_NODES_PER_PATH, REBIRTH, THEMES } from './config.js';
 import { normalizeQuality } from './quality.js';
+import { defaultMeta, normalizeMeta } from './meta.js';
 
 const PREFIX = 'xy23grass.';
 const K_SETTINGS = PREFIX + 'settings';
 const K_XP = PREFIX + 'xp';
 const K_COIN = PREFIX + 'coin';
+const K_META = PREFIX + 'meta';   /* V0.1.3：草灵 / 设施 / 订单声望 / 工坊（账号级共享） */
 
 /* 金币玩法的 4 个存档槽：自动存档（旧版一直用的那份）+ 3 个独立槽位 */
 export const COIN_SLOTS = [
@@ -268,11 +270,15 @@ export function loadXpSave() {
 }
 export function saveXpSave(s) { return write(K_XP, s); }
 
-/* 清空全部存档（设置 + 金币 4 个槽位 + 经验玩法），并把默认进度写回 */
+export function loadMeta() { return normalizeMeta(read(K_META)); }
+export function saveMeta(m) { return write(K_META, m); }
+
+/* 清空全部存档（设置 + 金币 4 个槽位 + 经验玩法 + 账号养成），并把默认进度写回 */
 export function clearAllSaves() {
-  remove(K_SETTINGS); remove(K_XP);
+  remove(K_SETTINGS); remove(K_XP); remove(K_META);
   for (const s of COIN_SLOTS) remove(s.key);
   write(K_SETTINGS, defaultSettings());
   write(K_XP, defaultXpSave());
   write(K_COIN, defaultCoinSave());
+  write(K_META, defaultMeta());
 }
