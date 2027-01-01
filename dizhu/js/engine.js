@@ -589,12 +589,11 @@ var Engine = (function () {
       if (Math.random() < 0.5) teamBench.reverse();
       var seatP = [teamSeats[0], teamBench[0], teamSeats[1]];
       var benchP = teamBench[1];
-      /* 人机对战：玩家（身份 0，红方）每局都上场，不当观战；若红方抽到 2 号位+观战，则玩家坐 2 号位、电脑队友观战 */
+      /* 人机对战：玩家（身份 0，红方）固定坐 1 号位（座位 0），电脑队友坐 3 号位，蓝方 1 人坐 2 号位、1 人观战；
+         固定座位既保证玩家每局都上场，也让玩家固定先叫分，避免人机对局开局席位随机带来的不确定体验 */
       if (mode === 'ai') {
-        if (seatP.indexOf(0) < 0) {
-          seatP = [teamSeats[0], 0, teamSeats[1]];
-          benchP = 2;
-        }
+        seatP = [0, 1, 2];
+        benchP = 3;
       }
       matchInput.seatPlayerInit = seatP;
       matchInput.benchInit = benchP;
