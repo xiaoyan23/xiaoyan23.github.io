@@ -43,7 +43,9 @@ var Pdk = (function () {
     base: 1,               /* 底分 1 / 2 / 5 */
     bombDouble: true,      /* 每个炸弹全局翻倍 */
     allOutDouble: true,    /* 全关（一张未出）翻倍 */
-    oneCardFree: false     /* 剩 1 张不扣分 */
+    oneCardFree: false,    /* 剩 1 张不扣分 */
+    matchOn: false,        /* 跑得快比赛模式（多局积分赛，默认关闭） */
+    matchRounds: 10        /* 比赛局数：5 / 10 / 15 / 20 或自定义 1~99 */
   };
   var RANK_KEYS = [3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15];
   var G = null;
@@ -93,6 +95,8 @@ var Pdk = (function () {
         o[k] = ['15', '16', '17'].indexOf(String(raw[k])) >= 0 ? String(raw[k]) : '16';
       } else if (k === 'aiLevel') {
         o[k] = ['easy', 'normal', 'hard'].indexOf(raw[k]) >= 0 ? raw[k] : 'normal';
+      } else if (k === 'matchRounds') {
+        o[k] = Math.max(1, Math.min(99, Math.round(Number(raw[k]) || DEFAULTS.matchRounds)));
       } else {
         o[k] = raw[k] === undefined ? DEFAULTS[k] : raw[k];
       }
@@ -360,7 +364,17 @@ var Pdk = (function () {
     var hands = [[], [], []];
     for (var i = 0; i < deck.length; i++) hands[i % 3].push(deck[i]);
     hands = hands.map(sortHand);
+    var match = (opts && opts.match && opts.match.on) ? clone(opts.match) : null;
     var round = (opts && opts.round) ? Number(opts.round) : 1;
+    if (match) {
+      match.round = Math.max(1, Math.round(Number(match.round) || round));
+      match.total = Math.max(1, Math.round(Number(match.total) || o.matchRounds || 10));
+      if (!match.scores || match.scores.length !== 3) match.scores = [0, 0, 0];
+      if (!match.history) match.history = [];
+      match.roundDone = false;
+      match.over = false;
+      round = match.round;
+    }
     var starter = -1;
     if (opts && typeof opts.starter === 'number' && opts.starter >= 0 && opts.starter < 3) starter = opts.starter;
     else if (round > 1 && !o.everySpade3 && lastWinner >= 0) starter = lastWinner;
@@ -377,7 +391,8 @@ var Pdk = (function () {
       phase: 'play', turn: starter, starter: starter,
       hands: hands, last: null, passes: 0, shown: [null, null, null],
       played: [], playedCount: [0, 0, 0], bombCount: 0, mult: 1, base: o.base,
-      log: [], winner: -1, deltas: [0, 0, 0], delta: 0, foul: null, over: false
+      log: [], winner: -1, deltas: [0, 0, 0], delta: 0, foul: null, over: false,
+      match: match
     };
     addLog(G, '第 ' + round + ' 局开始 · ' + deckInfo(o.deck).desc + ' · ' + G.names[starter] + '（' + (starter === 0 ? '你' : '电脑') + '）先出');
     save();
@@ -531,6 +546,22 @@ var Pdk = (function () {
     g.turn = -1;
     g.last = null;
     g.shown = [null, null, null];
+    if (g.match && g.match.on) {
+      /* 跑得快比赛：按每局名次计分（第 1 名 +3、第 2 名 +2、第 3 名 +1），多局累加 */
+      var others = [], k;
+      for (k = 0; k < 3; k++) if (k !== winner) others.push(k);
+      others.sort(function (a, b) { return g.hands[a].length - g.hands[b].length || a - b; });
+      var rankOrder = [winner, others[0], others[1]];
+      var rankPts = [3, 2, 1], pd = [0, 0, 0];
+      for (k = 0; k < 3; k++) { pd[rankOrder[k]] = rankPts[k]; g.match.scores[rankOrder[k]] = (Number(g.match.scores[rankOrder[k]]) || 0) + rankPts[k]; }
+      g.match.lastDeltas = pd.slice();
+      g.match.lastRank = rankOrder.slice();
+      g.match.round = g.handNo;
+      g.match.roundDone = true;
+      g.match.history.push({ round: g.handNo, winner: winner, rank: rankOrder.slice(), deltas: pd.slice(), scores: g.match.scores.slice() });
+      if ((g.match.round || 1) >= (g.match.total || 1)) g.match.over = true;
+      addLog(g, '比赛第 ' + g.match.round + '/' + g.match.total + ' 局名次：' + rankOrder.map(function (s, r) { return g.names[s] + ' 第' + (r + 1) + ' +' + rankPts[r]; }).join('，'));
+    }
     saveLastWinner(winner);
     addLog(g, g.names[winner] + ' 先出完手牌获胜！倍数 ×' + g.mult + '，得分：' + deltas.map(function (d, idx) { return g.names[idx] + ' ' + (d > 0 ? '+' : '') + d; }).join(' / '));
   }
@@ -780,7 +811,8 @@ var Pdk = (function () {
   }
   function rulesLabel(g) {
     var db = deckInfo(g.opts.deck);
-    return '牌库 ' + (g.opts.deck === '15' ? '15 张' : (g.opts.deck === '17' ? '17 张' : '16 张')) + '（' + db.count + ' 张）· ' + g.handNo + ' 局';
+    return '牌库 ' + (g.opts.deck === '15' ? '15 张' : (g.opts.deck === '17' ? '17 张' : '16 张')) + '（' + db.count + ' 张）· ' + g.handNo + ' 局' +
+      (g.match && g.match.on ? (' · 比赛 第 ' + g.match.round + '/' + g.match.total + ' 局') : '');
   }
 
   /* ---------------- 保存 / 恢复 ---------------- */
