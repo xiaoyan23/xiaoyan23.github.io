@@ -2,11 +2,11 @@
 
 export const APP = {
   name: '割草',
-  version: 'V0.1.2.1',
+  version: 'V0.1.3.2',
   subtitle: '3D 割草模拟 · 越割越快',
   author: '小严23',
   bilibili: 'https://b23.tv/B35VmGK',
-  buildDate: '2027-01-01'
+  buildDate: '2027-01-02'
 };
 
 /* 清空机制：已割比例达到 CLEAR_THRESHOLD 即自动清掉剩余草并按清场结算发清场奖励 CLEAR_BONUS_RATE；
