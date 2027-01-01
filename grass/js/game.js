@@ -311,6 +311,7 @@ export function createGame(env) {
       if (!S.active || S.blocks.size > 0) break;
     }
     if (r.swingTimer <= 0) r.swingTimer = 1 / st.rate;
+    if (S.active && S.mode === 'coin' && f.remaining <= 0) { f.update(dt); finish('clear'); return; }
     if (S.active) f.update(dt);
   }
 
