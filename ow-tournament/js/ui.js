@@ -439,6 +439,7 @@ var UI = (function () {
   var previewOrg = null;      // 预览席位组织标签：tid → 「上阶段 A组第1」
   var viewGroup = null;       // 循环/瑞士的单组视图（null = 全部组）
   var showBlocks = {};        // 赛事页大阶段分组行展开状态（blkid → false=收起；换路由复位）
+  var doneRows = {};          // 阶段最终结果队名顺序（sid → tid[]，供「复制队名」弹窗取用）
 
   /* ================= 基础 ================= */
   function $(id) { return document.getElementById(id); }
@@ -1316,7 +1317,12 @@ var UI = (function () {
   /* ================= 赛事列表 ================= */
   /* ================= 关于 / 更新日志 ================= */
   var CHANGELOG = [
-    { v: 'Beta V1.1.12.57', date: '2027-01-01', cur: true, items: [
+    { v: 'Beta V1.1.13.59', date: '2027-01-01', cur: true, items: [
+      '修复非最终阶段「最终结果」队名显示过大/发黄的问题（此前海报功能引入了同名 .pname 全局样式，误将结果名单队名放大到 28px）：海报类改名 .poster-pname，结果名单恢复白色小字（前三 15px / 其余 13px）',
+      '赛事页队伍入口锁定：存在已结束的最终阶段后，禁止添加队伍（单个/批量）与 ↑↓ 切换全局种子顺位，并给出锁定提示；未完赛赛事行为不变',
+      '每个阶段结束后的队伍排名区新增「📋 复制队名」小选项：按当前名次顺序复制全部队名，可勾选数字排名序号、每行一个队伍名，不换行时可选逗号/顿号/空格分隔，带实时预览；最终阶段总排名同样提供'
+    ] },
+    { v: 'Beta V1.1.12.57', date: '2027-01-01', items: [
       '整库导出/导入现在连同全局界面设置一起备份与恢复：导出 JSON 新增 uiPrefs（主题色、背景色、自定义色、玻璃透度、布局、配色分享码等），整库导入与自动快照恢复后即时生效；单赛事导出保持不变，旧版备份无全局设置时不覆盖本机设置',
       '顶栏改为与页面背景无缝过渡的整块柔光玻璃：透明无底边线，由 ::before 承载自上而下渐隐的主题色渐变与 28px 背景模糊（向下多延伸 14px 柔化衔接），标题加深色文字阴影保证可读，保留原有按钮与图标样式；不支持背景模糊时回退为深色渐隐'
     ] },
@@ -2290,7 +2296,7 @@ var UI = (function () {
       '<a class="about-link" href="https://xiaoyan23.github.io/" target="_blank" rel="noopener">我的其他项目 · https://xiaoyan23.github.io/</a>' +
       '</section>' +
       '<section class="panel">' +
-      '<h2>更新日志 <span class="dim">当前版本 Beta V1.1.12.57（Beta 公测阶段）</span></h2>' +
+      '<h2>更新日志 <span class="dim">当前版本 Beta V1.1.13.59（Beta 公测阶段）</span></h2>' +
       '<div class="log">' + log + '</div>' +
       '</section>' +
       '</main>';
@@ -2592,17 +2598,26 @@ var UI = (function () {
       '</main>';
   }
 
+  /* 赛事已完赛（存在最终阶段且已结束）：队伍名单与全局种子顺位锁定 */
+  function tourCompleted(t) {
+    return !!(t && (t.stages || []).some(function (s2) {
+      return s2.kind === 'final' && s2.status === 'done';
+    }));
+  }
+
   /* ================= 赛事页 ================= */
   function viewTour(t) {
     var pzSumT = 0; // 各阶段奖金池合计（只读展示，V1.0.2.67）
     t.stages.forEach(function (s2) { if (s2.prize) pzSumT += s2.prize.total || 0; });
+    var tourDone = tourCompleted(t);
     var teamRows = t.teams.map(function (tm, i) {
       return '<div class="trow" data-tid="' + tm.id + '">' +
         '<span class="seed">' + (i + 1) + '</span>' +
         teamLink(tm.id, '<span class="tn">' + esc(tm.name) + '</span>') +
         '<span class="row-acts">' +
-        '<button class="btn-mini" data-act="team-up" data-tid="' + tm.id + '" title="上移"' + (i === 0 ? ' disabled' : '') + '>↑</button>' +
-        '<button class="btn-mini" data-act="team-down" data-tid="' + tm.id + '" title="下移"' + (i === t.teams.length - 1 ? ' disabled' : '') + '>↓</button>' +
+        (tourDone ? '' :
+          '<button class="btn-mini" data-act="team-up" data-tid="' + tm.id + '" title="上移"' + (i === 0 ? ' disabled' : '') + '>↑</button>' +
+          '<button class="btn-mini" data-act="team-down" data-tid="' + tm.id + '" title="下移"' + (i === t.teams.length - 1 ? ' disabled' : '') + '>↓</button>') +
         '<button class="btn-mini" data-act="team-entry" data-tid="' + tm.id + '" title="出场阶段（该队首次出场的阶段）">' + (tm.entry ? '⚙*' : '⚙') + '</button>' +
         '<button class="btn-mini" data-act="team-ren" data-tid="' + tm.id + '">改名</button>' +
         '<button class="btn-mini danger" data-act="team-del" data-tid="' + tm.id + '">✕</button>' +
@@ -2676,18 +2691,20 @@ var UI = (function () {
       '<main class="wrap two-col">' +
       '<section class="panel">' +
       '<h2>队伍 <span class="dim">' + t.teams.length + ' 支</span></h2>' +
-      '<div class="seg">' +
-      '<button class="segbtn' + (teamMode === 'single' ? ' on' : '') + '" data-act="team-mode" data-mode="single">单个添加</button>' +
-      '<button class="segbtn' + (teamMode === 'bulk' ? ' on' : '') + '" data-act="team-mode" data-mode="bulk">批量粘贴</button>' +
-      '</div>' +
-      (teamMode === 'bulk'
-        ? '<div class="addbar col">' +
-          '<textarea class="inp area" id="teamBulkIn" rows="7" placeholder="每行一个队伍名，一次性粘贴，例如：&#10;龙之队&#10;休斯泰坦&#10;首尔王朝"></textarea>' +
-          '<div class="addbar"><button class="btn primary" data-act="team-bulk-add">全部加入</button>' +
-          '<span class="hint-inline">按行拆分全部加入；与已有队名重复的行自动跳过</span></div></div>'
-        : '<div class="addbar">' +
-          '<input class="inp" id="teamNameIn" placeholder="输入队伍名称，回车添加" maxlength="24">' +
-          '<button class="btn primary" data-act="team-add">添加</button></div>') +
+      (tourDone
+        ? '<div class="addbar"><span class="dim">🏁 赛事已完赛，队伍名单与种子顺位已锁定，不能添加或调整。</span></div>'
+        : '<div class="seg">' +
+          '<button class="segbtn' + (teamMode === 'single' ? ' on' : '') + '" data-act="team-mode" data-mode="single">单个添加</button>' +
+          '<button class="segbtn' + (teamMode === 'bulk' ? ' on' : '') + '" data-act="team-mode" data-mode="bulk">批量粘贴</button>' +
+          '</div>' +
+          (teamMode === 'bulk'
+            ? '<div class="addbar col">' +
+              '<textarea class="inp area" id="teamBulkIn" rows="7" placeholder="每行一个队伍名，一次性粘贴，例如：&#10;龙之队&#10;休斯泰坦&#10;首尔王朝"></textarea>' +
+              '<div class="addbar"><button class="btn primary" data-act="team-bulk-add">全部加入</button>' +
+              '<span class="hint-inline">按行拆分全部加入；与已有队名重复的行自动跳过</span></div></div>'
+            : '<div class="addbar">' +
+              '<input class="inp" id="teamNameIn" placeholder="输入队伍名称，回车添加" maxlength="24">' +
+              '<button class="btn primary" data-act="team-add">添加</button></div>')) +
       '<div class="list">' + (teamRows || '<div class="empty sm">还没有队伍，先添加 2 支以上。</div>') + '</div>' +
       '</section>' +
       '<section class="panel">' +
@@ -4301,7 +4318,11 @@ var UI = (function () {
     var rows = FT.overallStandings(t);
     var medals = ['🥇', '🥈', '🥉'];
     var pzA = st && st.prize ? stagePrizeAwards(t, st) : null;
-    return '<div class="plbox overall"><h4>🏁 总排名（含全部阶段）</h4>' +
+    var ovKey = st ? st.id : 'overall';
+    doneRows[ovKey] = rows.map(function (r) { return r.tid; });
+    return '<div class="plbox overall"><h4>🏁 总排名（含全部阶段）' +
+      '<button class="btn-mini" data-act="copy-teamnames" data-sid="' + ovKey +
+      '" title="按总排名顺序复制全部队伍名（可选编号/换行/分隔符）">📋 复制队名</button></h4>' +
       '<table class="stand overall"><thead><tr><th>#</th><th>队伍</th><th>总战绩</th><th>来源</th></tr></thead><tbody>' +
       rows.map(function (r) {
         var tm = findTeam(t, r.tid);
@@ -4650,7 +4671,10 @@ var UI = (function () {
           }
           return null;
         };
-        doneBanner += '<div class="plbox"><h4>最终结果 · 晋级关系优先</h4><ol class="plist">' +
+        doneRows[st.id] = plRows.map(function (rr0) { return rr0.tid; });
+        doneBanner += '<div class="plbox"><h4>最终结果 · 晋级关系优先' +
+          '<button class="btn-mini" data-act="copy-teamnames" data-sid="' + st.id +
+          '" title="按当前名次顺序复制全部队伍名（可选编号/换行/分隔符）">📋 复制队名</button></h4><ol class="plist">' +
           plRows.map(function (row, i) {
             var tid = row.tid;
             var tm = findTeam(t, tid);
@@ -9113,6 +9137,37 @@ var UI = (function () {
           copyText(repTxt);
           break;
         }
+        case 'copy-teamnames': { // 阶段结果区「📋 复制队名」：按当前名次顺序自定义格式复制
+          var cnTids = doneRows[el.getAttribute('data-sid')] || [];
+          var cnNames = cnTids.map(function (x0) { var m0 = findTeam(t, x0); return m0 ? m0.name : '—'; });
+          if (!cnNames.length) { toast('当前没有可复制的队伍名', false); break; }
+          var cnBuild = function () {
+            var num = $('cpNum') && $('cpNum').checked;
+            var one = $('cpLine') && $('cpLine').checked;
+            var sep = ($('cpSep') || {}).value || ', ';
+            return cnNames.map(function (n0, i0) { return (num ? (i0 + 1) + '. ' : '') + n0; })
+              .join(one ? '\n' : sep);
+          };
+          var cnSync = function () {
+            if ($('cpPreview')) $('cpPreview').value = cnBuild();
+            if ($('cpSepRow')) $('cpSepRow').style.opacity = ($('cpLine') && $('cpLine').checked) ? '.45' : '1';
+          };
+          openModal('复制当前队伍名（' + cnNames.length + ' 支）',
+            '<p class="hint">按本阶段最终结果顺序输出，可勾选编号、换行与分隔符。</p>' +
+            '<label class="ck" style="display:flex;margin:6px 0"><input type="checkbox" id="cpNum" checked> 加上数字排名序号（1. …）</label>' +
+            '<label class="ck" style="display:flex;margin:6px 0"><input type="checkbox" id="cpLine" checked> 每行只放一个队伍名</label>' +
+            '<div id="cpSepRow" class="frow" style="margin:6px 0;opacity:.45"><span class="flabel">分隔符</span><span class="fvalue">' +
+            '<select class="sel" id="cpSep"><option value=", ">逗号（, ）</option><option value="、">顿号（、）</option><option value=" ">空格</option></select>' +
+            '<span class="hint-inline">不换行时生效</span></span></div>' +
+            '<textarea class="inp area" id="cpPreview" rows="7" readonly style="margin-top:8px"></textarea>',
+            function () { copyText(cnBuild(), '队伍名列表'); }, '复制并关闭');
+          ['cpNum', 'cpLine', 'cpSep'].forEach(function (id0) {
+            var n0 = $(id0);
+            if (n0) n0.addEventListener('change', cnSync);
+          });
+          cnSync();
+          break;
+        }
         case 'stage-more': // 阶段页「⋯ 更多」二级菜单：本阶段战报（V1.0.28.264）
           if (t && st) openMoreMenu(t, st);
           break;
@@ -9465,6 +9520,7 @@ var UI = (function () {
         }
 
         case 'team-add': {
+          if (tourCompleted(t)) { toast('赛事已完赛，队伍名单与种子顺位已锁定', false); break; }
           var inp = $('teamNameIn');
           var v = inp.value.trim();
           if (!v) { toast('请输入队伍名称', false); break; }
@@ -9478,6 +9534,7 @@ var UI = (function () {
           render();
           break;
         case 'team-bulk-add': {
+          if (tourCompleted(t)) { toast('赛事已完赛，队伍名单与种子顺位已锁定', false); break; }
           var ta = $('teamBulkIn');
           if (!ta) break;
           var lines = ta.value.split(/\r?\n/).map(function (s) { return s.trim(); })
@@ -9511,6 +9568,7 @@ var UI = (function () {
           break;
         }
         case 'team-up': case 'team-down': {
+          if (tourCompleted(t)) { toast('赛事已完赛，队伍名单与种子顺位已锁定', false); break; }
           var tid = el.getAttribute('data-tid');
           moveInArray(t.teams, tid, act === 'team-up' ? -1 : 1);
           t.teams.forEach(function (x, i) { x.seed = i + 1; });
