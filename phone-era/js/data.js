@@ -1325,7 +1325,22 @@
   // 第一项是默认蓝（开局品牌主色 #4aa3ff）
   D.PHONE_COLORS = [
     '#4aa3ff', '#3ddc97', '#ff8f5c', '#c58cff', '#ff5d7a',
-    '#e8c15a', '#8fb3d9', '#9fc76a', '#e8c37a', '#8b95a5'
+    '#e8c15a', '#8fb3d9', '#9fc76a', '#e8c37a', '#8b95a5',
+    '#6fd6e0', '#b0e07a', '#9a8cff', '#ffb38a'
+  ];
+
+  /* ---------------- 界面主题色（8 套：默认蓝保持原版配色不变 + 7 套低饱和色系） ----------------
+   * 实际色值在 css/styles.css 的 html[data-theme="…"] 里，这里给设置页卡片用的名称与预览色（bg / accent / accent2）。
+   * 只影响界面强调色、背景光晕与玻璃底色，不改机身配色、不影响存档与数值。 */
+  D.THEMES = [
+    { id: 'blue',    name: '默认蓝',   bg: '#0f141d', accent: '#4ea1ff', accent2: '#8ecbff', desc: '原版配色（默认）' },
+    { id: 'celadon', name: '青瓷雾蓝', bg: '#121a1e', accent: '#8fc0d4', accent2: '#b6d8e4', desc: '低饱和青灰蓝' },
+    { id: 'moss',    name: '苔绿',     bg: '#121a13', accent: '#a6c489', accent2: '#c6dcae', desc: '低饱和草木绿' },
+    { id: 'amber',   name: '暖木琥珀', bg: '#1a1410', accent: '#e0a458', accent2: '#f0c784', desc: '温暖琥珀棕' },
+    { id: 'clay',    name: '豆沙赤陶', bg: '#1b1413', accent: '#d19a86', accent2: '#e7bca9', desc: '低饱和豆沙红' },
+    { id: 'mauve',   name: '藕荷紫灰', bg: '#17131d', accent: '#bfa8d6', accent2: '#d7c3e8', desc: '灰调藕荷紫' },
+    { id: 'rose',    name: '樱霞玫红', bg: '#1c1318', accent: '#e295ae', accent2: '#f2b9cb', desc: '柔和樱霞粉' },
+    { id: 'slate',   name: '墨玉青灰', bg: '#161a1d', accent: '#9fb4c2', accent2: '#bfd2dd', desc: '冷淡墨玉灰' }
   ];
 
   /* ---------------- 卖点定位（V3.5.0） ----------------
