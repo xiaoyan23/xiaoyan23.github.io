@@ -12,7 +12,7 @@ var Store = (function () {
   var viewer = false;  // 只读共享模式：不读写 localStorage
 
   function blank() {
-    return { v: 1, rev: 0, tournaments: {}, order: [] };
+    return { v: 1, rev: 0, tournaments: {}, order: [], leagues: {} };
   }
 
   function valid(o) {
@@ -235,11 +235,19 @@ var Store = (function () {
           names[cp.name] = 1;
           added++;
         }
+        // 联赛数据随整库合并：本地没有的联赛直接带入（同 id 不覆盖）
+        if (d.leagues && typeof d.leagues === 'object' && !Array.isArray(d.leagues)) {
+          if (!db.leagues || typeof db.leagues !== 'object' || Array.isArray(db.leagues)) db.leagues = {};
+          Object.keys(d.leagues).forEach(function (lk) {
+            if (!db.leagues[lk] && d.leagues[lk]) db.leagues[lk] = d.leagues[lk];
+          });
+        }
         save();
         return { merge: true, added: added, skipped: skipped };
       }
       db = { v: 1, rev: d.rev || 0, tournaments: d.tournaments,
-        order: d.order.filter(function (id0) { return !!d.tournaments[id0]; }) };
+        order: d.order.filter(function (id0) { return !!d.tournaments[id0]; }),
+        leagues: (d.leagues && typeof d.leagues === 'object' && !Array.isArray(d.leagues)) ? d.leagues : {} };
       save();
       // 整库导入默认一并恢复全局界面设置（旧版备份无 uiPrefs 时保持本机不变）
       if (o.uiPrefs && typeof o.uiPrefs === 'object' && !Array.isArray(o.uiPrefs)) writeUiPrefs(o.uiPrefs);
