@@ -205,6 +205,26 @@ export function createPropMesh(propDef) {
       edge.rotation.z = -a; body.add(edge);
     }
     g.userData.spin = 0.7; g.userData.bob = 0.04;
+  } else if (propDef.id === 'wide') {
+    /* 扩幅草：低矮阔叶莲座 + 向两侧张开的宽叶 + 中央薄荷绿圆球 */
+    const base = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.26, 0.09, 6), mDark);
+    base.position.y = 0.045; body.add(base);
+    for (let i = 0; i < 3; i++) {
+      const a = i * 2.094;
+      const leaf = new THREE.Mesh(new THREE.ConeGeometry(0.34, 0.72, 4), i === 0 ? mLight : mMain);
+      leaf.scale.set(1.0, 1.0, 0.22);
+      leaf.position.set(Math.sin(a) * 0.34, 0.12 + i * 0.05, Math.cos(a) * 0.34);
+      leaf.rotation.set(Math.PI / 2 - 0.18, a, 0, 'YXZ');
+      body.add(leaf);
+      const rim = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.05, 0.05), lam(0xbbf7d0));
+      rim.position.set(Math.sin(a) * 0.6, 0.2 + i * 0.05, Math.cos(a) * 0.6);
+      rim.rotation.y = a; body.add(rim);
+    }
+    const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.04, 0.36, 5), mDark);
+    stem.position.y = 0.22; body.add(stem);
+    const orb = new THREE.Mesh(new THREE.IcosahedronGeometry(0.15, 0), mLight);
+    orb.position.y = 0.44; body.add(orb);
+    g.userData.spin = 1.4; g.userData.bob = 0.06;
   } else {
     /* 招财草：方孔铜钱立在草茎上 */
     const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.055, 0.44, 5), mDark);
@@ -428,6 +448,58 @@ export function createField({ scene, mapW, sizeMul = 1, yieldMul = 1, mode = 'co
     return { cut, partial, golds, props: collected };
   }
 
+  /* 矩形挥割（强力镰光等道具）：从 (x,z) 沿方向 (dx,dz) 长 len、宽 width 的矩形内全部受伤；同时收走矩形内的道具草 */
+  function harvestRect(x, z, dx, dz, len, width, power) {
+    const cut = [];
+    const collected = [];
+    let partial = 0, golds = 0;
+    const hw = width / 2;
+    /* 粗筛：矩形四个角 + 起点，换算成网格包围盒 */
+    const xs = [x, x + dx * len], zs = [z, z + dz * len];
+    const px0 = Math.min(xs[0], xs[1]) - hw, px1 = Math.max(xs[0], xs[1]) + hw;
+    const pz0 = Math.min(zs[0], zs[1]) - hw, pz1 = Math.max(zs[0], zs[1]) + hw;
+    const gx0 = Math.max(0, Math.floor((px0 + half - margin) / span * (cols - 1)) - 1);
+    const gx1 = Math.min(cols - 1, Math.ceil((px1 + half - margin) / span * (cols - 1)) + 1);
+    const gy0 = Math.max(0, Math.floor((pz0 + half - margin) / span * (rows - 1)) - 1);
+    const gy1 = Math.min(rows - 1, Math.ceil((pz1 + half - margin) / span * (rows - 1)) + 1);
+    for (let gy = gy0; gy <= gy1; gy++) {
+      const row = gy * cols;
+      for (let gx = gx0; gx <= gx1; gx++) {
+        const i = row + gx;
+        if (state[i] !== 0) continue;
+        const rx = px[i] - x, rz = pz[i] - z;
+        const along = rx * dx + rz * dz;
+        const side = Math.abs(rx * -dz + rz * dx);
+        if (along < -0.3 || along > len || side > hw) continue;
+        hp[i] -= power;
+        if (hp[i] <= 1e-4) {
+          if (startCut(i)) { cut.push(i); if (kind[i] === 3) golds++; }
+        } else partial++;
+      }
+    }
+    for (const p of props) {
+      if (!p.active) continue;
+      const rx = p.x - x, rz = p.z - z;
+      const along = rx * dx + rz * dz;
+      const side = Math.abs(rx * -dz + rz * dx);
+      if (along < -0.5 || along > len + 0.5 || side > hw + 0.5) continue;
+      p.active = false; activeProps--;
+      p.respawnAt = fieldTime + propRespawnMin + rng() * Math.max(0.01, propRespawnMax - propRespawnMin);
+      p.mesh.visible = false;
+      collected.push(p.index);
+    }
+    return { cut, partial, golds, props: collected };
+  }
+
+  /* 清场阈值触发：把剩余站立的草全部放倒（不额外算草币），返回清掉的丛数 */
+  function clearRest() {
+    let n = 0;
+    for (let i = 0; i < count; i++) {
+      if (state[i] === 0 && startCut(i)) n++;
+    }
+    return n;
+  }
+
   function update(dt) {
     fieldTime += dt;
     uniforms.uTime.value = fieldTime;
@@ -511,7 +583,7 @@ export function createField({ scene, mapW, sizeMul = 1, yieldMul = 1, mode = 'co
     get cutTotal() { return count - standing; },
     get time() { return fieldTime; },
     get kindCounts() { return kindCounts.slice(); },
-    harvest, update, dispose,
+    harvest, harvestRect, clearRest, update, dispose,
     setWind(v) { uniforms.uWind.value = v; },
     setFog(near, far, color) { uniforms.uFogNear.value = near; uniforms.uFogFar.value = far; if (color) uniforms.uFogColor.value.set(color); }
   };
