@@ -4350,6 +4350,100 @@ var FT = (function () {
     return out;
   }
 
+  /* ---------------- 全员名次排定赛（主干单败/双败 + 按淘汰轮次分档名次桥） ----------------
+   * 每轮被淘汰的队伍进入同一档，档内打小型单败排位树，递归把各子轮败者再分档，
+   * 直到每个具体名次都有一场决胜；每场预挂 bridge={winPlace,losePlace}，
+   * 全部打完后 bridgePlacements 直接给出完整 1~N 名，无需手工建附加赛。 */
+  function bridgeTier(sides, lo, tag, roundNo, out, bo) {
+    var k = sides.length;
+    if (k < 2) return roundNo;
+    if (k === 2) {
+      var m2 = mkMatch({ round: roundNo, stage: tag, s1: sides[0], s2: sides[1] });
+      m2.bridge = { winPlace: lo, losePlace: lo + 1 };
+      if (bo) m2.bo = bo;
+      out.push(m2);
+      return roundNo + 1;
+    }
+    var tierMs = [], rounds = buildElimRounds(sides, tag, tierMs);
+    rounds.forEach(function (rr, ri) {
+      var cnt = rr.length;
+      rr.forEach(function (m, j) {
+        m.round = roundNo + ri;
+        m.bridge = { winPlace: lo + j, losePlace: lo + k - cnt + j };
+        if (bo) m.bo = bo;
+      });
+    });
+    out.push.apply(out, tierMs);
+    roundNo += rounds.length;
+    for (var ri2 = 0; ri2 < rounds.length - 1; ri2++) {
+      var cnt2 = rounds[ri2].length;
+      var sub = rounds[ri2].map(function (m0) { return side(null, m0.id, 'l'); });
+      roundNo = bridgeTier(sub, lo + k - cnt2, tag + 'x' + ri2, roundNo, out, bo);
+    }
+    return roundNo;
+  }
+  function genBridge(tids, cfg) {
+    cfg = cfg || {};
+    var mainType = cfg.bridgeMain === 'double' ? 'double' : 'single';
+    var mainCfg = Object.assign({}, cfg, { exact: null, exactCross: 0 });
+    var main = mainType === 'double' ? genDouble(tids, mainCfg) : genSingle(tids, mainCfg);
+    var ms = main.matches, N = tids.length;
+    var tiers = [], finalM = null, maxRound = 0;
+    ms.forEach(function (m) { if (m.round > maxRound) maxRound = m.round; });
+    if (mainType === 'single') {
+      var wbs = roundGroups(ms, 'wb');
+      if (wbs.length) finalM = wbs[wbs.length - 1][0];
+      for (var r = 0; r < wbs.length - 1; r++) {
+        tiers.push(wbs[r].map(function (m0) { return side(null, m0.id, 'l'); }));
+      }
+    } else {
+      var gfs = ms.filter(function (m) { return m.stage === 'gf'; });
+      if (gfs.length) finalM = gfs[gfs.length - 1];
+      roundGroups(ms, 'lb').forEach(function (rg) {
+        tiers.push(rg.map(function (m0) { return side(null, m0.id, 'l'); }));
+      });
+    }
+    if (finalM) finalM.bridge = { winPlace: 1, losePlace: 2 };
+    // 奇数档把末尾一侧并入上一档，保证每档成对、1~N 名无空档
+    for (var ti = tiers.length - 2; ti >= 0; ti--) {
+      if (tiers[ti].length % 2 && tiers[ti + 1]) tiers[ti + 1].unshift(tiers[ti].pop());
+    }
+    var cum = 0, rnd = maxRound + 1;
+    tiers.forEach(function (sds, idx) {
+      cum += sds.length;
+      var lo = N + 1 - cum;
+      if (sds.length === 1) {
+        var src = sds[0];
+        if (src && src.fm) {
+          var sm = ms.filter(function (x) { return x.id === src.fm; })[0];
+          if (sm) sm.directBridge = lo;
+        }
+        return;
+      }
+      rnd = bridgeTier(sds, lo, 'br' + idx, rnd, ms, cfg.bo);
+    });
+    resolve(ms, null);
+    return { matches: ms, size: pow2(N), mainType: mainType };
+  }
+  function bridgePlacements(stage) {
+    var ms = stage.matches || [], n = stage.teamIds.length;
+    var places = new Array(n).fill(null);
+    ms.forEach(function (m) {
+      if (m.status !== 'done' || m.sa == null || m.sb == null) return;
+      var w = winnerOf(m), l = w === m.t1 ? m.t2 : m.t1;
+      if (m.bridge) {
+        if (w && m.bridge.winPlace >= 1 && m.bridge.winPlace <= n) places[m.bridge.winPlace - 1] = w;
+        if (l && m.bridge.losePlace >= 1 && m.bridge.losePlace <= n) places[m.bridge.losePlace - 1] = l;
+      } else if (m.directBridge && l && m.directBridge >= 1 && m.directBridge <= n) {
+        places[m.directBridge - 1] = l;
+      }
+    });
+    var out = places.filter(Boolean), seen = {};
+    out.forEach(function (x) { seen[x] = 1; });
+    stage.teamIds.forEach(function (x) { if (!seen[x]) out.push(x); });
+    return out;
+  }
+
   /* ---------------- 精确排名（名次战） ----------------
    * 结构层级自底向上统计真实淘汰数（排除轮空/跳过），推出每个批次的名次区间：
    *   覆盖 5-8 的批次 → 第5名战（4队：R1 两场 + 决胜；第7名战 = R1 负方加赛）
@@ -5512,6 +5606,7 @@ var FT = (function () {
 
   /* 总名次（用于晋级 / 展示） */
   function placements(stage) {
+    if (stage.type === 'bridge') return bridgePlacements(stage);
     // 交叉淘汰赛：整体名次 = 阶段二淘汰结果；阶段二未生成 → 当前出线序（交叉签位）
     if (stage.type === 'crossover') {
       if (crossHasP2(stage)) return elimPlacements(crossP2(stage));
@@ -6078,6 +6173,7 @@ var FT = (function () {
     seriesInfo: seriesInfo,
     gfAxes: gfAxes, lfAxes: lfAxes, qfAxes: qfAxes, // 双轴读取（reset+让分，含旧键回退）
     genSingle: genSingle, genDouble: genDouble, genTriple: genTriple, genQuad: genQuad, genLadder: genLadder,
+    genBridge: genBridge, bridgePlacements: bridgePlacements,
     genKing: genKing, kingState: kingState, kingPlacements: kingPlacements, kingProgress: kingProgress,
     kingLBOn: kingLBOn, kingStateLB: kingStateLB, genKingLB: genKingLB,
     KING_CONDS: KING_CONDS, kingOrder: kingOrder, kingConds: kingConds,
