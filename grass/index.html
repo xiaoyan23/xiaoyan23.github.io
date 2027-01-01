@@ -1,0 +1,108 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<title>割草 · 小严23</title>
+<link rel="stylesheet" href="styles.css">
+<script type="importmap">
+{ "imports": { "three": "./js/vendor/three.module.min.js" } }
+</script>
+</head>
+<body>
+<canvas id="scene" aria-label="3D 草田"></canvas>
+<div id="floats" aria-hidden="true"></div>
+
+<!-- 右上角：设置 / 关于 / 返回合集（柔光玻璃） -->
+<nav id="topLinks">
+  <button id="btnSettings" class="glass-btn" type="button">⚙ 设置</button>
+  <button id="btnAbout" class="glass-btn" type="button">ⓘ 关于</button>
+  <a id="linkBack" class="glass-btn" href="../games/">← 合集</a>
+</nav>
+
+<!-- 开始界面 -->
+<section id="screenStart" class="screen">
+  <div class="start-card glass-panel">
+    <div class="brand">
+      <div class="brand-title">割草</div>
+      <div class="brand-sub">3D 割草模拟 · 越割越快</div>
+    </div>
+    <div class="start-btns">
+      <button id="btnCoin" class="mode-btn coin" type="button">
+        <span class="mb-ico">💰</span>
+        <span class="mb-main"><b>金币玩法</b><em>割草赚草币，永久升级工具与各项属性</em></span>
+        <span class="mb-go">进入农田 →</span>
+      </button>
+      <button id="btnXp" class="mode-btn xp" type="button">
+        <span class="mb-ico">⭐</span>
+        <span class="mb-main"><b>经验玩法</b><em>限时 3 分钟，割草升级三选一，冲刺最高分</em></span>
+        <span class="mb-go">开始试炼 →</span>
+      </button>
+      <button id="btnShop" class="mode-btn shop" type="button">
+        <span class="mb-ico">🔧</span>
+        <span class="mb-main"><b>升级与工具</b><em id="startToolLine">小镰刀 Lv1 · 草币 0</em></span>
+        <span class="mb-go">打开 →</span>
+      </button>
+    </div>
+    <div class="start-records" id="startRecords">草币 0 · 经验最高分 0</div>
+    <div class="start-meta" id="startMeta">地图 标准田 · 草 标准草</div>
+    <div class="start-hint">WASD / 方向键移动，手机用左下摇杆 · 走到草丛里自动挥割</div>
+  </div>
+</section>
+
+<!-- 升级与工具（金币玩法 · 永久存档） -->
+<section id="screenShop" class="screen" hidden>
+  <div class="shop-card glass-panel">
+    <div class="shop-head">
+      <div>
+        <h2>升级与工具</h2>
+        <div class="sub">金币玩法 · 永久存档</div>
+      </div>
+      <div class="coin-pill">💰 <b id="shopCoins">0</b> 草币</div>
+    </div>
+    <div class="tabs seg" id="shopTabs">
+      <button class="btn on" data-tab="tools" type="button">工具</button>
+      <button class="btn" data-tab="attrs" type="button">属性</button>
+    </div>
+    <div id="shopList" class="shop-list"></div>
+    <div class="shop-foot">
+      <span class="hint" id="shopHint">当前工具：小镰刀 Lv1</span>
+      <button id="btnShopBack" class="btn" type="button">← 返回</button>
+    </div>
+  </div>
+</section>
+
+<!-- 游戏内 HUD -->
+<div id="hud" hidden>
+  <div id="hudTopLeft" class="hud-card">
+    <div class="hud-mode" id="hudMode">金币玩法</div>
+    <div class="hud-main" id="hudMain">💰 0</div>
+    <div class="hud-sub" id="hudSub">🌾 0 / 0</div>
+    <div class="xp-bar" id="xpBarWrap" hidden><i id="xpBar"></i></div>
+  </div>
+  <div id="hudTimer" class="timer-pill" hidden>⏱ <b id="timerText">03:00</b></div>
+  <div id="hudCombo" class="combo-pill" hidden>连斩 <b id="comboN">0</b> · 收益 ×<span id="comboMul">1.0</span></div>
+  <div id="hudTool" class="tool-pill"><span id="toolIcon">🌾</span> <b id="toolName">小镰刀</b> <span id="toolLv">Lv1</span></div>
+  <div id="stickZone" aria-label="移动摇杆"><div id="stickKnob"></div></div>
+  <div id="hudActs">
+    <button id="btnPause" class="glass-btn" type="button">⏸ 暂停</button>
+    <button id="btnFinish" class="glass-btn gold" type="button" hidden>收工结算</button>
+  </div>
+  <div id="runHint" class="run-hint" hidden>走到草丛里就会自动挥镰收割</div>
+</div>
+
+<!-- 弹窗面板（设置 / 关于 / 暂停 / 升级三选一 / 结算 / 确认） -->
+<div id="sheetMask" class="sheet-mask" hidden>
+  <div id="sheet" class="sheet glass-panel" role="dialog" aria-modal="true"></div>
+</div>
+
+<div id="toast" class="toast" hidden></div>
+
+<div id="fallback" hidden>
+  <h2>此设备不支持 WebGL</h2>
+  <p>3D 草田需要浏览器开启 WebGL（WebGL2）。请换用 Chrome / Edge / 支持 WebGL 的浏览器，或在设置中打开硬件加速后重试。</p>
+</div>
+
+<script type="module" src="./js/main.js"></script>
+</body>
+</html>
