@@ -216,7 +216,7 @@ var Extras = (function () {
       (t.stages || []).length + ' 个阶段 · ' + done + '/' + ms.length + ' 场已完赛</div></div>' +
       '<div class="poster-mid"><div class="poster-champ">' +
       '<div class="pcrown">👑</div><div class="plabel">冠军</div>' +
-      '<div class="pname">' + esc(ranks[0] ? ranks[0].name : '待定') + '</div></div>' +
+      '<div class="poster-pname">' + esc(ranks[0] ? ranks[0].name : '待定') + '</div></div>' +
       '<div class="poster-podium">' + top3 + '</div></div>' +
       '<div class="poster-foot"><div><span>总奖金池</span><b>¥ ' + prize.toLocaleString('zh-CN') + '</b></div>' +
       '<div><span>总场次</span><b>' + ms.length + '</b></div>' +
