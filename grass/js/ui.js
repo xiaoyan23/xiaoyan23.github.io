@@ -26,6 +26,7 @@ export function createUi(G) {
     'startRecords', 'startMeta', 'coinPillNum', 'slotList', 'coinHubSummary', 'btnCoinStart', 'btnCoinShop', 'btnCoinBack',
     'btnCoinSkill', 'btnCoinStats', 'btnXpSkill', 'btnXpStats',
     'btnCoinCodex', 'btnCoinTheme', 'btnCoinReborn', 'btnXpCodex', 'btnXpTheme',
+    'btnCoinSpirits', 'btnCoinFacilities', 'btnCoinOrders', 'btnCoinWorkshop', 'btnXpSpirits', 'btnXpOrders',
     'dustPillNum', 'xpOpts', 'btnXpStart', 'btnXpShop', 'btnXpBack',
     'shopTitle', 'shopSub', 'shopWallet', 'shopTabs', 'shopList', 'shopNote', 'btnShopBack',
     'hudMode', 'hudMain', 'hudSub', 'xpBarWrap', 'hudLevel', 'xpBarFill', 'hudTimer', 'timerText',
@@ -37,9 +38,13 @@ export function createUi(G) {
   let confirmInfo = null;
   let shopTab = 'tools';
   let choices = [];
+  let secretChoices = [];
   let toastTimer = 0;
   let lastCombo = 0;
   let lastSheetHtml = '';
+  let wsEdit = null;      /* 工坊编辑器状态：{ id, name, w, grid, palette } */
+  let wsShare = null;     /* 正在展开分享码的地图 id */
+  const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, m => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[m]));
 
   /* ================= 小工具 ================= */
   function toast(msg) {
@@ -112,7 +117,19 @@ export function createUi(G) {
       `<div class="hub-line"><span class="hub-k">当前工具</span><b>${t.icon} ${t.name} Lv${cs.tools[t.id] || 1}</b> <span class="dim">技能点 ${spent}/${pts}${sk.ult ? ' · 终极已点亮' : ''} · 割力 ${st.power.toFixed(1)} · 攻速 ${st.rate.toFixed(2)}/秒 · 割幅 ${st.range.toFixed(2)}</span></div>` +
       `<div class="hub-line"><span class="hub-k">已解锁</span><span class="dim">${TOOLS.filter(x => cs.unlocked[x.id]).map(x => x.name).join('、')} ｜ 田地：${MAPS.filter(x => cs.maps[x.id]).map(x => x.name).join('、')}</span></div>` +
       `<div class="hub-line"><span class="hub-k">田契 / 季节</span><span class="dim">🌾 田契 ×${rb.tickets}/${rb.max}（收益 ×${rb.coinMul.toFixed(1)} · 割力 ×${rb.powerMul.toFixed(1)} · 攻速 ×${rb.rateMul.toFixed(2)}${rb.can ? ' · 可转生' : ''}）｜ ${se.icon}${se.name}季：${se.desc}</span></div>` +
-      `<div class="hub-line"><span class="hub-k">道具栏</span><span class="dim">${barSummary(cs)}</span></div>`;
+      `<div class="hub-line"><span class="hub-k">道具栏</span><span class="dim">${barSummary(cs)}</span></div>` +
+      metaSummaryLine();
+  }
+  function metaSummaryLine() {
+    if (!G.spiritList || !G.facilityList || !G.ordersInfo) return '';
+    const sp = G.spiritList().map(x => `${x.icon}${x.name}Lv${x.lv}`).join(' ');
+    const fac = G.facilityList();
+    const facLv = fac.reduce((s, f) => s + f.lv, 0), facMax = fac.length * 12;
+    const oi = G.ordersInfo();
+    const ready = oi.orders.filter(o => o.done && !o.claimed).length;
+    const wi = G.workshopInfo ? G.workshopInfo() : { maps: [], max: 5 };
+    const rep = oi.npcs.map(n => `${n.icon}Lv${n.rep.lv}`).join(' ');
+    return `<div class="hub-line"><span class="hub-k">田庄养成</span><span class="dim">${sp} ｜ 设施 ${facLv}/${facMax} 级 ｜ 村庄声望 ${rep} ｜ 待领订单 ${ready} ｜ 工坊地图 ${wi.maps.length}/${wi.max}</span></div>`;
   }
   function barSummary(save) {
     const bar = Array.isArray(save.itemBar) ? save.itemBar : [];
@@ -147,7 +164,8 @@ export function createUi(G) {
       `<div class="set-group"><div class="set-label">初始工具 <span class="dim">🔒 需先在经验商店用星屑解锁；局内升级三选一到进化等级会出现该工具的两张专属进化分支卡（二选一本局锁定），每次升级本存档里该工具等级 +1（技能点 +1）</span></div>${seg('tool', tools, xs.tool)}</div>` +
       `<div class="hub-summary"><div class="hub-line"><span class="hub-k">最高纪录</span><b>${fmtNum(xs.bestScore)} 分</b> <span class="dim">最高等级 Lv${xs.bestLevel} · 最高连斩 ${xs.bestCombo} · 已试炼 ${xs.runs} 次</span></div>` +
       `<div class="hub-line"><span class="hub-k">工具技能树</span><b>${findTool(tid).name} Lv${xs.tools[tid] || 1}</b> <span class="dim">技能点 ${spent}/${pts}（经验存档独立记工具等级与加点）</span></div>` +
-      `<div class="hub-line"><span class="hub-k">道具栏</span><span class="dim">${barSummary(xs)}</span></div></div>`;
+      `<div class="hub-line"><span class="hub-k">道具栏</span><span class="dim">${barSummary(xs)}</span></div>` +
+      metaSummaryLine() + `</div>`;
   }
 
   /* ================= 升级与工具（金币 / 经验两套独立上下文） ================= */
@@ -319,6 +337,141 @@ export function createUi(G) {
   }
   function closeSheet() { confirmInfo = null; setSheet(null, null); }
 
+  /* ================= V0.1.3 田庄养成面板 ================= */
+  function openSpirits() { renderSpirits(); }
+  function renderSpirits() {
+    const list = G.spiritList(), cs = G.coinSave(), xs = G.xpSave();
+    const cards = list.map(s => {
+      const badge = s.lv > 0 ? `<span class="lv">${s.stageName} · Lv${s.lv}/${s.max}</span>` : `<span class="lv">未孵化 · 0/${s.max}</span>`;
+      let btns = '';
+      if (s.maxed) btns = '<span class="maxed">已满级</span>';
+      else {
+        const canCoin = cs.coins >= s.coin, canDust = xs.dust >= s.dust;
+        btns += `<button class="btn sm${canCoin ? ' primary' : ''}" data-act="spirit-up-coin" data-id="${s.id}" type="button" ${canCoin ? '' : 'disabled'}>花草币 🪙 ${fmtNum(s.coin)}</button>`;
+        if (s.dustUnlocked) btns += `<button class="btn sm${canDust ? ' primary' : ''}" data-act="spirit-up-dust" data-id="${s.id}" type="button" ${canDust ? '' : 'disabled'}>花星屑 ✦ ${fmtNum(s.dust)}</button>`;
+        else btns += `<span class="dim">Lv11 起可用星屑喂养</span>`;
+      }
+      return `<div class="shop-item meta-card"><div class="si-ico">${s.icon}</div><div class="si-main">
+        <div class="si-name">${s.name}${badge}</div>
+        <div class="si-desc">${s.desc}</div>
+        <div class="si-desc dim">当前：${s.effect} · 阶段：1~6 幼生 / 7~13 成长（额外能力）/ 14~20 觉醒（再次强化）</div>
+      </div><div class="si-btns">${btns}</div></div>`;
+    }).join('');
+    setSheet(`<div class="sheet-head"><h2>🐾 草灵伙伴</h2><button class="btn ghost" data-act="close-sheet" type="button">✕</button></div>
+      <div class="hint">金币与经验玩法通用；每系最高 Lv20。Lv1~10 只用草币喂养，Lv11 起可改用星屑（二选一）。当前：🪙 ${fmtNum(cs.coins)} 草币 · ✦ ${fmtNum(xs.dust)} 星屑</div>
+      <div class="shop-list">${cards}</div>`, 'spirits');
+  }
+  function refreshSpirits() { if (sheetType === 'spirits') renderSpirits(); }
+
+  function openFacilities() { renderFacilities(); }
+  function renderFacilities() {
+    const list = G.facilityList(), cs = G.coinSave();
+    const total = list.reduce((s, f) => s + f.lv, 0), maxTotal = list.length * 12;
+    const cards = list.map(f => {
+      const can = cs.coins >= f.cost;
+      const btn = f.maxed ? '<span class="maxed">已满级</span>'
+        : `<button class="btn sm${can ? ' primary' : ''}" data-act="buy-facility" data-id="${f.id}" type="button" ${can ? '' : 'disabled'}>升级 🪙 ${fmtNum(f.cost)}</button>`;
+      return `<div class="shop-item meta-card"><div class="si-ico">${f.icon}</div><div class="si-main">
+        <div class="si-name">${f.name}<span class="lv">Lv${f.lv}/${f.max}</span></div>
+        <div class="si-desc">${f.desc}</div>
+        <div class="si-desc dim">当前加成：${f.lv > 0 ? facilityEffectText(f.id, f.lv) : '尚未建造'}</div>
+      </div><div class="si-btns">${btn}</div></div>`;
+    }).join('');
+    setSheet(`<div class="sheet-head"><h2>🏡 田埂设施</h2><button class="btn ghost" data-act="close-sheet" type="button">✕</button></div>
+      <div class="hint">金币玩法专属，10 种设施 × 最高 Lv12（已建 ${total}/${maxTotal} 级）；全部用草币升级，匠人声望每级减价 1%（最高 -10%）。当前：🪙 ${fmtNum(cs.coins)} 草币</div>
+      <div class="shop-list">${cards}</div>`, 'facilities');
+  }
+  function facilityEffectText(id, lv) {
+    const map = {
+      whetstone: `割力 +${(lv * 1.5).toFixed(1)}%`, compost: `草币收益 +${lv * 2}%`,
+      irrigation: `道具草复生 -${lv * 3}%`, barn: `连斩保持 +${(lv * 0.2).toFixed(1)} 秒`,
+      lantern: `割幅 +${(lv * 1.2).toFixed(1)}%`, cart: `道具草时长 +${lv * 2}%`,
+      windmill: `每 ${(42 - 1.5 * lv).toFixed(1)} 秒吹割一次`, beehive: `道具草数量 +${lv * 3}%`,
+      scaretape: `草王赏金 +${lv * 3}%`, threshing: `清场奖励 +${(lv * 0.5).toFixed(1)}%`
+    };
+    return map[id] || '';
+  }
+  function refreshFacilities() { if (sheetType === 'facilities') renderFacilities(); }
+
+  function openOrders() { renderOrders(); }
+  function renderOrders() {
+    const info = G.ordersInfo(), cs = G.coinSave(), xs = G.xpSave();
+    const npcsHtml = info.npcs.map(n => {
+      const ri = n.rep, pct = ri.lv >= ri.max ? 100 : Math.round(ri.cur / ri.need * 100);
+      return `<div class="meta-rep"><div class="mr-head"><b>${n.icon} ${n.name}</b><span class="tag">Lv${ri.lv}/${ri.max}</span></div>
+        <div class="rep-bar"><i style="width:${pct}%"></i></div>
+        <div class="si-desc dim">${n.perk} · 声望 ${ri.rep}${ri.lv >= ri.max ? '（已满级）' : `（本级 ${ri.cur}/${ri.need}）`}</div></div>`;
+    }).join('');
+    const ordersHtml = info.orders.map(o => {
+      const npc = o.npcInfo, pct = Math.min(100, Math.round(o.progress / Math.max(1, o.target) * 100));
+      const btn = o.claimed ? '<span class="maxed">已领取</span>'
+        : o.done ? `<button class="btn sm primary" data-act="claim-order" data-idx="${o.idx}" type="button">领取奖励</button>`
+          : `<span class="dim">${o.progress}/${o.target}</span>`;
+      return `<div class="shop-item meta-card"><div class="si-ico">${npc ? npc.icon : '📜'}</div><div class="si-main">
+        <div class="si-name">${npc ? npc.name : '村民'} · ${esc(o.label)}${o.done && !o.claimed ? '<span class="tag eq">可领取</span>' : ''}</div>
+        <div class="si-desc">进度 ${o.progress}/${o.target} · 奖励 🪙 ${fmtNum(o.rewardCoin)} + ✦ ${fmtNum(o.rewardDust)} + ${o.rep} 声望</div>
+        <div class="rep-bar"><i style="width:${pct}%"></i></div>
+      </div><div class="si-btns">${btn}</div></div>`;
+    }).join('');
+    setSheet(`<div class="sheet-head"><h2>📜 村庄订单与声望</h2><button class="btn ghost" data-act="close-sheet" type="button">✕</button></div>
+      <div class="hint">每周 3 位村民各 1 个订单，按单局最高成绩结算；完成后手动领取。声望每 80 点升 1 级（最高 Lv10），被动加成自动生效。<br>本周 ${info.week} · 当前：🪙 ${fmtNum(cs.coins)} 草币 · ✦ ${fmtNum(xs.dust)} 星屑</div>
+      <div class="meta-sec">${npcsHtml}</div>
+      <div class="sheet-head sub-head"><h3>本周订单</h3><button class="btn sm${info.canRefresh ? '' : ' on'}" data-act="refresh-orders" type="button" ${info.canRefresh ? '' : 'disabled'}>${info.canRefresh ? '🔄 刷新订单（每日 1 次）' : '今日已刷新'}</button></div>
+      <div class="shop-list">${ordersHtml}</div>`, 'orders');
+  }
+  function refreshOrders() { if (sheetType === 'orders') renderOrders(); }
+
+  function openWorkshop() { wsEdit = null; wsShare = null; renderWorkshop(); }
+  function renderWorkshop(keepScroll) {
+    const info = G.workshopInfo();
+    const scroll = keepScroll ? el.sheet.scrollTop : 0;
+    if (!wsEdit) {
+      const cards = info.maps.map(m => {
+        const shareBox = wsShare === m.id
+          ? `<textarea id="wsShareOut" class="ws-code" readonly>${esc(G.encodeWorkshop(m.id) || '')}</textarea><div class="si-desc dim">复制上面分享码发给别人，对方在下方粘贴后点「导入分享码」即可</div>` : '';
+        return `<div class="shop-item meta-card"><div class="si-ico">🧱</div><div class="si-main">
+          <div class="si-name">${esc(m.name)}<span class="lv">${m.w} 格田 · 草 ${m.grass} 格${m.props ? ' · 道具 ' + m.props : ''}</span></div>
+          <div class="si-desc">${m.bestClear ? `最佳清场 ${m.bestClear}s` : '尚未清场'} · 12×12 网格</div>${shareBox}
+        </div><div class="si-btns">
+          <button class="btn sm primary" data-act="ws-play" data-id="${m.id}" type="button">▶ 开一局</button>
+          <button class="btn sm" data-act="ws-edit" data-id="${m.id}" type="button">✏ 编辑</button>
+          <button class="btn sm ghost" data-act="ws-share" data-id="${m.id}" type="button">🔗 分享码</button>
+          <button class="btn sm danger" data-act="ws-delete" data-id="${m.id}" type="button">删除</button>
+        </div></div>`;
+      }).join('');
+      setSheet(`<div class="sheet-head"><h2>🧱 草田工坊</h2><button class="btn ghost" data-act="close-sheet" type="button">✕</button></div>
+        <div class="hint">在 12×12 网格上自选 15 种格子（空地 / 8 种草 / 6 种道具草），可选 24 / 36 / 48 / 62 格田。最多保存 ${info.max} 张图（当前 ${info.maps.length}/${info.max}），用分享码导入导出；开一局沿用金币玩法规则与养成加成。</div>
+        <div class="sheet-btns"><button class="btn primary" data-act="ws-new" type="button" ${info.maps.length >= info.max ? 'disabled' : ''}>＋ 新建地图</button></div>
+        <div class="ws-import"><textarea id="wsImportInput" class="ws-code" placeholder="粘贴分享码（GR1. 开头）"></textarea><button class="btn sm" data-act="ws-import" type="button">导入分享码</button></div>
+        <div class="shop-list">${cards || '<div class="hint">还没有工坊地图，点「新建地图」开始画。</div>'}</div>`, 'workshop');
+    } else {
+      const e = wsEdit;
+      const pal = info.chars.split('').map(ch => {
+        const nm = info.charName(ch), cls = ch === '.' ? 'empty' : (ch >= 'a' ? 'prop' : 'grass');
+        return `<button class="ws-pal ${cls}${e.palette === ch ? ' on' : ''}" data-act="ws-palette" data-code="${ch}" type="button" title="${nm}">${ch === '.' ? '空' : ch.toUpperCase()}<small>${nm}</small></button>`;
+      }).join('');
+      const cells = e.grid.split('').map((ch, i) => {
+        const cls = ch === '.' ? 'empty' : (ch >= 'a' ? 'prop' : 'grass');
+        return `<button class="ws-cell ${cls}" data-act="ws-cell" data-i="${i}" type="button" title="${i}：${info.charName(ch)}">${ch === '.' ? '' : (ch >= 'a' ? ch.toUpperCase() : ch)}</button>`;
+      }).join('');
+      const grass = e.grid.split('').filter(c => c >= '0' && c <= '7').length;
+      const props = e.grid.split('').filter(c => c >= 'a' && c <= 'f').length;
+      setSheet(`<div class="sheet-head"><h2>🧱 草田工坊 · 编辑</h2><button class="btn ghost" data-act="ws-back" type="button">✕</button></div>
+        <div class="set-group"><div class="set-label">地图名称</div><input id="wsNameInput" class="ws-name" maxlength="12" value="${esc(e.name)}" placeholder="地图名称（12 字内）"></div>
+        <div class="set-group"><div class="set-label">田地尺寸</div><div class="seg">${info.sizes.map(s => `<button class="btn sm${e.w === s.w ? ' on' : ''}" data-act="ws-size" data-w="${s.w}" type="button">${s.name}</button>`).join('')}</div></div>
+        <div class="set-group"><div class="set-label">画笔 <span class="dim">先选格子类型，再点下方网格；当前：${info.charName(e.palette)}</span></div><div class="ws-palette">${pal}</div></div>
+        <div class="ws-grid">${cells}</div>
+        <div class="hint">草地 ${grass} 格 · 道具草 ${props} 格（至少 8 格草才能保存）· 剩余为空地 ${144 - grass - props} 格</div>
+        <div class="sheet-btns">
+          <button class="btn primary" data-act="ws-save" type="button">💾 保存</button>
+          <button class="btn" data-act="ws-save-play" type="button">💾 保存并开一局</button>
+          <button class="btn ghost" data-act="ws-fill" type="button">全填嫩草</button>
+          <button class="btn ghost" data-act="ws-back" type="button">← 返回列表</button>
+        </div>`, 'workshop');
+    }
+    if (keepScroll) el.sheet.scrollTop = scroll;
+  }
+
   function openSettings() {
     const s = G.settings();
     setSheet(
@@ -433,6 +586,15 @@ export function createUi(G) {
       <div class="about-block"><h3>道具草 <span class="dim">割到即触发短时增益，会在一段时间后重新长出来</span></h3><ul>${props}</ul></div>
       <div class="about-block"><h3>一次性道具 <span class="dim">共 ${ITEMS.length} 种 · 金币 / 经验各自独立商店与 3 → 5 格道具栏</span></h3><ul>${items}</ul></div>
       <div class="about-block"><h3>草的种类 <span class="dim">共 ${KINDS.length} 种普通草 + ${PROPS.length} 种道具草 + 草王</span></h3><ul>${kinds}</ul></div>
+      <div class="about-block"><h3>V0.1.3.2 新玩法说明</h3>
+        <ul>
+          <li><b>🐾 草灵伙伴</b>：青团 / 火团 / 风团 / 雷团 4 系，每系 3 阶（Lv1–6 幼生、7–13 成长、14–20 觉醒）、最高 Lv20；金币与经验玩法通用。Lv1–10 花草币喂养，Lv11 起可改用星屑。</li>
+          <li><b>🏡 田埂设施</b>：磨刀石 / 堆肥坑 / 灌溉渠 / 草料仓 / 石灯 / 运输车 / 风车 / 蜂箱 / 驱鸟幡 / 晒谷场共 10 种，最高 Lv12，用草币升级，仅金币玩法生效；风车按周期自动吹割前方草带，匠人声望可降低设施升级花费。</li>
+          <li><b>📜 村庄订单与声望</b>：粮商·老周 / 药师·阿青 / 匠人·老石 3 位村民每周围绕割草、连斩、道具草、草王、清场、技能各发 1 个订单；按单局最高成绩记录进度，完成后手动领取草币、星屑与声望；每日可免费刷新 1 次，声望每 80 点升 1 级（最高 Lv10）。</li>
+          <li><b>🧱 草田工坊</b>：12×12 网格自由摆放空地、8 种草与 6 种道具草，可选 24 / 36 / 48 / 62 格田，至少 8 格草，最多保存 5 张图；支持 GR1. 分享码导入导出，按工坊图开局沿用金币规则并记录最佳清场。</li>
+          <li><b>🌀 草丛秘境奇遇</b>：金币与经验玩法中每局最多出现 1 次传送门（持续 12 秒），进入后开启 30 秒小关（金草狂潮 / 限时清场 / 连斩试炼）；成功后三选一：丰收祝福（本局后续收益 +30%）、一笔草币 / 分数、40 星屑；失败或超时无惩罚。</li>
+        </ul>
+      </div>
       <div class="about-block"><h3>V0.1.2.1 新玩法说明</h3>
         <ul>
           <li><b>🌾 转生田契</b>：任意工具 Lv52 可转生，重置草币进度；每张田契收益 +20%、割力 +10%、攻速 +5%（上限 20 张），首次赠送 10 万草币与「田契金穗」田皮，保留统计 / 成就 / 图鉴 / 外观。</li>
@@ -449,6 +611,17 @@ export function createUi(G) {
         <h3>更新日志 <span class="dim">${APP.version}</span></h3>
         <div class="logentry cur">
           <div class="logver"><span class="ver">${APP.version}</span><span class="badge">当前</span><span class="dim">${APP.buildDate}</span></div>
+          <ul>
+            <li>新增草灵伙伴：青团 / 火团 / 风团 / 雷团 4 系，每系 3 阶（Lv1–6 幼生 / 7–13 成长 / 14–20 觉醒）、最高 Lv20；金币与经验玩法通用；Lv1–10 花草币喂养，Lv11 起可改用星屑，四系分别偏向收益、割力暴击、攻速移速与连斩/技能冷却。</li>
+            <li>新增田埂设施：10 种设施 × 最高 Lv12，用草币升级，仅金币玩法生效；覆盖割力、草币收益、道具草复生与时长、连斩保持、割幅、草王赏金、清场奖励、道具草数量，风车按周期自动吹割前方草带；匠人声望可降低设施升级花费。</li>
+            <li>新增村庄订单与声望：3 位村民每周各发 1 个订单，按单局最高成绩记录进度，完成后手动领取草币、星屑与声望；每日可免费刷新 1 次；声望每 80 点升 1 级（最高 Lv10），提供草币收益、道具草复生、设施折扣与订单奖励加成。</li>
+            <li>新增草田工坊：12×12 网格自由摆放空地 / 8 种草 / 6 种道具草，田可选 24 / 36 / 48 / 62，至少 8 格草，最多保存 5 张图；支持 GR1. 分享码导入导出；按工坊图开局沿用金币规则并记录最佳清场。</li>
+            <li>新增草丛秘境奇遇：每局最多出现 1 次传送门（12 秒），进入 30 秒小关（金草狂潮 / 限时清场 / 连斩试炼），成功后可三选一：丰收祝福（本局后续收益 +30%）、草币或分数、40 星屑；失败或超时无惩罚。</li>
+            <li>金币 / 经验主界面新增草灵伙伴、田埂设施、村庄订单、草田工坊入口与田庄养成摘要；修正工坊调色盘按钮样式，工坊地图草格与道具草格分开统计。</li>
+          </ul>
+        </div>
+        <div class="logentry">
+          <div class="logver"><span class="ver">V0.1.2.1</span><span class="dim">2027-01-01</span></div>
           <ul>
             <li>新增转生田契：任意工具满 Lv52 可转生，重置草币进度但保留统计 / 成就 / 图鉴 / 外观；每张田契永久提供收益 +20%、割力 +10%、攻速 +5%（上限 20 张），首次转生赠送 10 万草币与「田契金穗」田皮，并保留迷你田 / 小田解锁。</li>
             <li>新增图鉴收集册：草丛 / 道具草 / 草王词缀 / 一次性道具 / 道具草组合 / 进化分支共 ${CODEX_TOTAL} 项，金币与经验各自收录，首次收录奖励少量草币或星屑。</li>
@@ -696,6 +869,15 @@ export function createUi(G) {
     setSheet(`<div class="lvup-head"><h2>升级！Lv${level}</h2><div class="sub">三选一 · 点击卡片或按 1 / 2 / 3${choices.some(c => c.evo) ? ' · 本局出现两张专属进化分支卡（二选一后本局锁定）' : ''}</div></div><div class="lvup-cards">${cards}</div>`, 'levelup');
   }
 
+  /* V0.1.3 草丛秘境：30 秒小关成功后的三选一奖励 */
+  function showSecretReward(list, info) {
+    secretChoices = list || [];
+    const cards = secretChoices.map((c, i) =>
+      `<button class="lvup-card spec" data-act="choose-secret" data-idx="${i}" type="button">
+        <span class="lv-key">${i + 1}</span><span class="lv-ico">${c.icon}</span><b>${c.name}</b><em>${c.desc}</em></button>`).join('');
+    setSheet(`<div class="lvup-head"><h2>🌀 秘境奖励 · 三选一</h2><div class="sub">${info ? `${info.icon || '🌀'} ${info.name} 完成！` : '挑战成功！'}选择 1 项奖励，点击卡片或按 1 / 2 / 3</div></div><div class="lvup-cards">${cards}</div>`, 'secret');
+  }
+
   function achBlock(newAch, isXp) {
     if (!newAch || !newAch.length) return '';
     const unit = isXp ? '✦' : '🪙';
@@ -835,9 +1017,10 @@ export function createUi(G) {
     const fmap = MAPS.find(m => m.w === f.W) || MAPS[0];
     const se = S.season || seasonOf(new Date());
     const we = S.weather || findWeather('clear');
+    const fmapName = r.customMapName ? `工坊·${r.customMapName}` : fmap.name;
     el.hudMode.textContent = isXp
       ? `经验玩法 · ${findXpDiff(S.diff.id).name} · ${fmap.name} · ${se.icon}${se.name}季 · ${we.icon}${we.name}`
-      : `金币玩法 · ${fmap.name} · ${se.icon}${se.name}季 · ${we.icon}${we.name}`;
+      : `金币玩法 · ${fmapName} · ${se.icon}${se.name}季 · ${we.icon}${we.name}`;
     el.hudMain.className = 'hud-main' + (isXp ? ' xp' : '');
     if (isXp) {
       el.hudMain.textContent = `✦ ${fmtNum(r.totalYield)}`;
@@ -854,6 +1037,15 @@ export function createUi(G) {
       el.hudSub.textContent = `已割 ${fmtNum(r.cuts)} / ${fmtNum(f.total)} · 道具草 ${r.props} · 最高连斩 ${fmtNum(r.maxCombo)}${f.boss && f.boss.alive && f.boss.affix ? ` · 👑 ${f.boss.affix.icon}${f.boss.affix.name}草王 ${Math.max(1, Math.ceil(f.boss.hp / f.boss.maxHp * 100))}%` : (f.boss && f.boss.alive ? ' · 👑 草王在场' : '')}`;
       el.xpBarWrap.hidden = true;
       el.hudTimer.hidden = true;
+    }
+    /* V0.1.3 草丛秘境提示：传送门倒计时 / 小关目标与剩余秒数 */
+    const sec = r.secret;
+    if (sec) {
+      if (sec.phase === 'portal') el.hudSub.textContent += ` · 🌀 秘境传送门 ${Math.max(0, sec.left).toFixed(1)}s（靠近进入）`;
+      else if (sec.phase === 'active') {
+        const hv = sec.type === 'combo' ? Math.max(sec.have || 0, r.combo) : (sec.have || 0);
+        el.hudSub.textContent += ` · 🌀 秘境·${sec.name} ${hv}/${sec.need}（${Math.max(0, sec.left).toFixed(1)}s）`;
+      }
     }
     el.comboNum.textContent = fmtNum(r.combo);
     const mul = 1 + r.combo * (COMBO_STEP + (st.comboBonus || 0));
@@ -1022,6 +1214,65 @@ export function createUi(G) {
         G.setXpOpt(t.dataset.key, t.dataset.id);
         break;
       case 'choose': G.choose(Number(t.dataset.idx)); break;
+      case 'choose-secret': {
+        const idx = Number(t.dataset.idx);
+        setSheet(null, null);
+        const r = G.chooseSecret(idx);
+        if (r && r.ok) toast(r.msg);
+        break;
+      }
+      /* V0.1.3 田庄养成 */
+      case 'spirit-up-coin': G.upgradeSpirit(t.dataset.id, 'coin'); break;
+      case 'spirit-up-dust': G.upgradeSpirit(t.dataset.id, 'dust'); break;
+      case 'buy-facility': G.buyFacility(t.dataset.id); break;
+      case 'claim-order': G.claimOrder(Number(t.dataset.idx)); break;
+      case 'refresh-orders': G.refreshOrders(); break;
+      case 'ws-new': {
+        const info = G.workshopInfo();
+        if (info.maps.length >= info.max) { toast(`工坊最多保存 ${info.max} 张图，请先删除一张`); return; }
+        wsEdit = { id: null, name: '工坊草图' + (info.maps.length + 1), w: 36, grid: info.blankGrid, palette: '0' };
+        wsShare = null; renderWorkshop(); break;
+      }
+      case 'ws-edit': {
+        const info = G.workshopInfo();
+        const m = info.maps.find(x => x.id === t.dataset.id);
+        if (!m) return;
+        wsEdit = { id: m.id, name: m.name, w: m.w, grid: m.grid, palette: '0' };
+        wsShare = null; renderWorkshop(); break;
+      }
+      case 'ws-palette': if (wsEdit) { wsEdit.palette = t.dataset.code; renderWorkshop(true); } break;
+      case 'ws-cell': if (wsEdit) {
+        const i = Number(t.dataset.i), g = wsEdit.grid.split('');
+        g[i] = wsEdit.palette || '0'; wsEdit.grid = g.join(''); renderWorkshop(true);
+      } break;
+      case 'ws-size': if (wsEdit) { wsEdit.w = Number(t.dataset.w); renderWorkshop(true); } break;
+      case 'ws-fill': if (wsEdit) { wsEdit.grid = '0'.repeat(144); renderWorkshop(true); } break;
+      case 'ws-back': wsEdit = null; wsShare = null; renderWorkshop(); break;
+      case 'ws-share': wsShare = wsShare === t.dataset.id ? null : t.dataset.id; renderWorkshop(); break;
+      case 'ws-delete': {
+        G.deleteWorkshopMap(t.dataset.id);
+        if (wsShare === t.dataset.id) wsShare = null;
+        if (wsEdit && wsEdit.id === t.dataset.id) wsEdit = null;
+        renderWorkshop(); break;
+      }
+      case 'ws-save':
+      case 'ws-save-play': {
+        if (!wsEdit) return;
+        const raw = { id: wsEdit.id || ('w' + Date.now().toString(36) + Math.floor(Math.random() * 999)), name: (wsEdit.name || '未命名草田').trim().slice(0, 12), w: wsEdit.w, grid: wsEdit.grid };
+        const r = G.saveWorkshop(raw);
+        if (r.ok) {
+          wsEdit = null;
+          if (act === 'ws-save-play') G.startWorkshop(r.map.id);
+          else renderWorkshop();
+        }
+        break;
+      }
+      case 'ws-import': {
+        const inp = document.getElementById('wsImportInput');
+        const r = G.importWorkshopCode(inp ? inp.value : '');
+        if (r.ok) { wsShare = null; renderWorkshop(); }
+        break;
+      }
       case 'confirm-ok': confirmOk(); break;
       case 'confirm-cancel': confirmCancel(); break;
       case 'resume': G.resume(); break;
@@ -1040,6 +1291,7 @@ export function createUi(G) {
   });
   el.sheet.addEventListener('input', e => {
     const t = e.target;
+    if (t.id === 'wsNameInput' && wsEdit) { wsEdit.name = t.value; return; }
     if (t.dataset.act === 'volume') G.setSetting('volume', Number(t.value) / 100);
     else if (t.dataset.act === 'vibration') { G.setSetting('vibration', Number(t.value)); const lb = t.parentElement && t.parentElement.querySelector('.set-label .dim'); if (lb) lb.textContent = t.value + '%'; }
   });
@@ -1064,6 +1316,12 @@ export function createUi(G) {
   if (el.btnCoinReborn) el.btnCoinReborn.addEventListener('click', () => G.askRebirth());
   if (el.btnXpCodex) el.btnXpCodex.addEventListener('click', () => G.openCodex('xp'));
   if (el.btnXpTheme) el.btnXpTheme.addEventListener('click', () => G.openThemeShop('xp'));
+  if (el.btnCoinSpirits) el.btnCoinSpirits.addEventListener('click', () => G.openSpirits());
+  if (el.btnCoinFacilities) el.btnCoinFacilities.addEventListener('click', () => G.openFacilities());
+  if (el.btnCoinOrders) el.btnCoinOrders.addEventListener('click', () => G.openOrders());
+  if (el.btnCoinWorkshop) el.btnCoinWorkshop.addEventListener('click', () => G.openWorkshop());
+  if (el.btnXpSpirits) el.btnXpSpirits.addEventListener('click', () => G.openSpirits());
+  if (el.btnXpOrders) el.btnXpOrders.addEventListener('click', () => G.openOrders());
   el.btnShopBack.addEventListener('click', () => G.closeShop());
   const shopClick = e => {
     const t = e.target.closest('[data-act]');
@@ -1102,6 +1360,15 @@ export function createUi(G) {
       else if (e.code === 'Digit3') G.choose(2);
       return;
     }
+    if (sheetType === 'secret') {
+      if (e.code === 'Digit1' || e.code === 'Digit2' || e.code === 'Digit3') {
+        const idx = Number(e.code.slice(-1)) - 1;
+        setSheet(null, null);
+        const r = G.chooseSecret(idx);
+        if (r && r.ok) toast(r.msg);
+      }
+      return;
+    }
     if (sheetType === null && !el.hud.hidden) {
       if (e.code === 'KeyE') { G.useSkill(); return; }
       if (e.code === 'Digit1' || e.code === 'Digit2' || e.code === 'Digit3' || e.code === 'Digit4' || e.code === 'Digit5') {
@@ -1115,6 +1382,7 @@ export function createUi(G) {
       else if (sheetType === 'stats') G.closeStats();
       else if (sheetType === 'codex') G.closeCodex();
       else if (sheetType === 'themes') G.closeThemes();
+      else if (['spirits', 'facilities', 'orders', 'workshop'].includes(sheetType)) closeSheet();
       else if (sheetType === null && !el.hud.hidden) G.openPause();
       else if (sheetType === 'pause') G.resume();
     } else if (e.code === 'KeyP' && sheetType === null && !el.hud.hidden) G.openPause();
@@ -1124,7 +1392,9 @@ export function createUi(G) {
     setScreen, refreshStart, refreshCoinHub, refreshXpHub, refreshShop,
     openSettings, openAbout, openPause, closeSheet, askConfirm,
     openSkillTree, openStats, openCodex, openThemes,
-    showLevelUp, showResult, showHud, updateHud, toast,
+    openSpirits, openFacilities, openOrders, openWorkshop,
+    refreshSpirits, refreshFacilities, refreshOrders,
+    showLevelUp, showSecretReward, showResult, showHud, updateHud, toast,
     getSheetType() { return sheetType; },
     getShopTab() { return shopTab; },
     setShopTab(t) { shopTab = t; }
