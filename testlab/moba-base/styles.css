@@ -26,12 +26,15 @@ html, body {
 .hud-stats.score { color: #fcd34d; }
 
 @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
-  #hud, #back, #stickZone, #scoreboard, .skill { background-color: rgba(21,26,33,.96); }
+  #hud, #back, #aboutBtn, #stickZone, #scoreboard, .skill { background-color: rgba(21,26,33,.96); }
 }
 
-#back {
+#topLinks {
   position: fixed; right: 14px; top: 14px; z-index: 5;
-  color: #cfd8e3; text-decoration: none; font-size: 13px; padding: 8px 12px;
+  display: flex; align-items: center; gap: 8px;
+}
+#back, #aboutBtn {
+  color: #cfd8e3; text-decoration: none; font-size: 13px; padding: 8px 12px; white-space: nowrap;
   border: 1px solid rgba(255,255,255,.12); border-radius: 10px;
   background-color: rgba(22,27,35,.55);
   background-image: linear-gradient(180deg, rgba(255,255,255,.06), rgba(255,255,255,.01));
@@ -39,7 +42,7 @@ html, body {
   backdrop-filter: blur(14px) saturate(140%);
   transition: border-color .15s, color .15s;
 }
-#back:hover { border-color: rgba(255,255,255,.26); color: #fff; }
+#back:hover, #aboutBtn:hover { border-color: rgba(255,255,255,.26); color: #fff; }
 
 /* 顶部比分 */
 #scoreboard {
@@ -139,7 +142,8 @@ html, body {
 @media (max-width: 520px) {
   #hud { max-width: calc(100vw - 108px); padding: 8px 10px; }
   .hud-hint { display: none; }
-  #back { font-size: 12px; padding: 6px 9px; top: 12px; right: 10px; }
+  #topLinks { top: 12px; right: 10px; gap: 6px; }
+  #aboutBtn, #back { font-size: 12px; padding: 6px 9px; }
   #stickZone { width: 100px; height: 100px; left: 16px; bottom: 22px; }
   .skill { width: 60px; height: 60px; }
   #scoreboard { top: 62px; }
