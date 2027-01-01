@@ -12,6 +12,7 @@ import {
   KING_AFFIXES, findKingAffix, seasonOf, rollWeather, findSeason, findWeather,
   CODEX_CATS, CODEX_TOTAL, codexReward, REBIRTH, rebirthOf, THEMES, findTheme
 } from './config.js';
+import { SECRET_GAMES } from './meta.js';
 
 export function fmtNum(n) {
   n = Number(n) || 0;
@@ -367,7 +368,10 @@ export function createGame(env) {
     skillCd: 0, skillCdMax: 0, skillBuffs: [], skillsUsed: 0,
     bossSpawned: false, bossKills: 0, kings: 0, lastBossAt: -999, bossReward: 0,
     evo: null, pulse: null, pulseSwings: null, swingCount: 0,
-    powerMul: 1, critMult: 2, luckMul: 1, propDurMul: 1, dropAdd: 0, active: null
+    powerMul: 1, critMult: 2, luckMul: 1, propDurMul: 1, dropAdd: 0, active: null,
+    /* V0.1.3：田庄养成加成 / 草丛秘境 / 工坊自定义田 */
+    perks: null, secret: null, secretMilestone: 0, secretUsed: false, secretBless: false,
+    secretWins: 0, windmillTimer: 0, initialTotal: 0, customMapId: null, customMapName: null
   });
   let currentChoices = null;
 
@@ -396,6 +400,19 @@ export function createGame(env) {
     for (const sb of r.skillBuffs || []) if (sb.left > 0) applyMods(out, sb.mods);
     /* 道具草组合修正（三倍收益把 双倍×招财 的 ×4 压回 ×3 等） */
     for (const c of activeCombos(b)) applyMods(out, c.mods);
+    /* V0.1.3 田庄养成：设施 / 草灵 / 声望被动 */
+    const pk = r.perks;
+    if (pk) {
+      out.power *= pk.powerMul || 1;
+      out.rate *= pk.rateMul || 1;
+      out.speed *= pk.speedMul || 1;
+      out.range *= pk.rangeMul || 1;
+      out.luck *= pk.yieldMul || 1;
+      if (pk.critAdd) out.crit = Math.min(1, (out.crit || 0) + pk.critAdd);
+      if (pk.critMultAdd) out.critMult = (out.critMult || 2) + pk.critMultAdd;
+      out.comboHold = (out.comboHold || 0) + (pk.comboHoldAdd || 0);
+      out.propDurMul = (out.propDurMul || 1) * (pk.propDurMul || 1);
+    }
     return out;
   }
   function applyMods(out, m) {
@@ -473,7 +490,8 @@ export function createGame(env) {
       env.fx.burst(p.x, p.z, 16, 103, 1.2);
       applyHarvest({ cut: [], partial: 0, props: [] }, {});
     }
-    r.skillCd = a.cd; r.skillCdMax = a.cd; r.skillsUsed = (r.skillsUsed || 0) + 1;
+    const cdEff = a.cd * ((r.perks && r.perks.skillCdMul) || 1);
+    r.skillCd = cdEff; r.skillCdMax = cdEff; r.skillsUsed = (r.skillsUsed || 0) + 1;
     env.fx.floatText(p.x, 1.9, p.z, `${sk.icon} ${sk.name}！`, 'skill');
     env.audio.skill && env.audio.skill();
     return { ok: true, msg: `${sk.name} 释放！`, skill: sk.id };
@@ -582,6 +600,13 @@ export function createGame(env) {
       S.stats = computeXpStats(S.run, xs);
     }
     const f = field;
+    S.run.perks = opts.perks || null;
+    S.run.initialTotal = Math.max(1, f.total || f.count || 1);
+    S.run.customMapId = opts.customMapId || null;
+    S.run.customMapName = opts.customMapName || null;
+    S.run.secret = null; S.run.secretMilestone = 0; S.run.secretUsed = false; S.run.secretBless = false;
+    S.run.secretWins = 0;
+    S.run.windmillTimer = S.run.perks && S.run.perks.windmillEvery ? S.run.perks.windmillEvery : 0;
     env.player.setTool(S.stats.toolId);
     env.player.setRange(S.stats.range);
     env.player.setRangeVisible(true);
@@ -674,6 +699,8 @@ export function createGame(env) {
       const mult = 1 + r.combo * (COMBO_STEP + (st.comboBonus || 0));
       let gained = sum * mult * st.luck;
       if (isCrit) gained *= (st.critMult || 2);
+      if (r.secretBless) gained *= 1.3;
+      if (r.secret && r.secret.phase === 'active' && r.secret.type === 'gold') gained *= 2;
       if (S.mode === 'coin') {
         r.coins += gained;
         r.totalYield += gained;
@@ -687,6 +714,10 @@ export function createGame(env) {
       }
       if (res.golds > 0) env.audio.gold();
       if (isCrit) env.audio.crit();
+      if (r.secret && r.secret.phase === 'active') {
+        if (r.secret.type === 'gold' || r.secret.type === 'clear') r.secret.cuts = (r.secret.cuts || 0) + res.cut.length;
+        updateSecretProgress();
+      }
     }
 
     /* 草王：命中掉血/割倒发赏金 + 必掉 2 个道具草 */
@@ -696,7 +727,7 @@ export function createGame(env) {
         r.kings = (r.kings || 0) + 1; r.bossKills = (r.bossKills || 0) + 1;
         const affix = (f.boss && f.boss.affix) || null;
         const se = S.season || seasonOf(new Date());
-        const rewardMul = (affix ? affix.rewardMul : 1) * (se.kingRewardMul || 1);
+        const rewardMul = (affix ? affix.rewardMul : 1) * (se.kingRewardMul || 1) * ((r.perks && r.perks.kingRewardMul) || 1);
         let reward;
         if (S.mode === 'coin') {
           reward = Math.max(KING.rewardMin, Math.round(r.coins * KING.rewardRate * rewardMul));
@@ -912,6 +943,133 @@ export function createGame(env) {
     env.audio.boss && env.audio.boss();
   }
 
+  /* ---------- V0.1.3 草丛秘境奇遇 ---------- */
+  function spawnSecretPortal() {
+    if (!S.active || !S.run) return false;
+    const r = S.run, f = S.field, p = env.player.pos;
+    if (r.secretUsed || r.secret) return false;
+    const ang = Math.random() * Math.PI * 2;
+    const lim = f.half - 1;
+    let x = Math.max(-lim, Math.min(lim, p.x + Math.cos(ang) * 1.55));
+    let z = Math.max(-lim, Math.min(lim, p.z + Math.sin(ang) * 1.55));
+    /* 靠边时夹紧可能把门刷到脚下导致瞬间进入：距离过近就改放到朝田中心一侧 */
+    if (Math.hypot(x - p.x, z - p.z) < 1.4) {
+      x = Math.max(-lim, Math.min(lim, p.x + (p.x > 0 ? -1 : 1) * 1.65));
+      z = Math.max(-lim, Math.min(lim, p.z + (p.z > 0 ? -1 : 1) * 1.65));
+    }
+    r.secretUsed = true;
+    r.secret = { phase: 'portal', x, z, left: 12, fxT: 0 };
+    env.fx.flashRing(x, z, 1.3, 0xa78bfa, 0.6);
+    env.fx.sparkle(x, z, 0xa78bfa, 20, 1.4);
+    env.fx.floatText(x, 2.0, z, '🌀 秘境传送门开启！12 秒内靠近进入', 'boss');
+    env.audio.chain && env.audio.chain();
+    return true;
+  }
+  function enterSecret(forceType) {
+    const r = S.run, f = S.field, p = env.player.pos;
+    if (!S.active || !r) return null;
+    const def = (forceType && SECRET_GAMES.find(x => x.id === forceType)) || SECRET_GAMES[Math.floor(Math.random() * SECRET_GAMES.length)];
+    let need = def.need;
+    if (def.id === 'combo') need = Math.min(def.need, Math.max(20, Math.floor(r.initialTotal * 0.2)));
+    else need = Math.min(def.need, Math.max(10, Math.floor(r.initialTotal * 0.15)));
+    r.secret = { phase: 'active', type: def.id, name: def.name, icon: def.icon, need, have: 0, cuts: 0, left: def.time, time: def.time };
+    env.fx.flashRing(p.x, p.z, 2.6, 0xa78bfa, 0.65);
+    env.fx.sparkle(p.x, p.z, 0xa78bfa, 26, 1.5);
+    env.fx.floatText(p.x, 2.2, p.z, `🌀 秘境·${def.name}：${def.time} 秒内 ${def.id === 'combo' ? '连斩达到 ' + need : '割 ' + need + ' 丛'}`, 'boss');
+    env.audio.levelUp && env.audio.levelUp();
+    return r.secret;
+  }
+  function openSecretReward() {
+    const r = S.run;
+    if (!r || !r.secret) return;
+    const sec = r.secret;
+    sec.phase = 'reward'; sec.left = 0;
+    const coinChoice = S.mode === 'coin'
+      ? { id: 'coins', name: '草币宝藏', icon: '🪙', desc: '立刻获得 1500 草币' }
+      : { id: 'coins', name: '分数宝藏', icon: '✨', desc: '立刻获得 1500 分' };
+    sec.choices = [
+      { id: 'bless', name: '丰收祝福', icon: '🌟', desc: '本局后续收益 +30%' },
+      coinChoice,
+      { id: 'dust', name: '星屑结晶', icon: '✦', desc: '立刻获得 40 星屑（账号通用）' }
+    ];
+    S.blocks.add('secret');
+    env.fx.flashRing(env.player.pos.x, env.player.pos.z, 3.0, 0xffd75e, 0.7);
+    env.fx.sparkle(env.player.pos.x, env.player.pos.z, 0xffd75e, 28, 1.6);
+    env.audio.levelUp && env.audio.levelUp();
+    if (env.onSecretReward) env.onSecretReward(sec.choices, { type: sec.type, name: sec.name, icon: sec.icon, need: sec.need });
+  }
+  function chooseSecret(index) {
+    const r = S.run;
+    if (!S.active || !r || !r.secret || r.secret.phase !== 'reward') return { ok: false, msg: '当前没有待选的秘境奖励' };
+    const c = (r.secret.choices || [])[index];
+    if (!c) return { ok: false, msg: '没有这个奖励' };
+    const p = env.player.pos;
+    if (c.id === 'bless') {
+      r.secretBless = true;
+      env.fx.floatText(p.x, 2.0, p.z, '🌟 丰收祝福：本局后续收益 +30%', 'buff');
+    } else if (c.id === 'coins') {
+      if (S.mode === 'coin') { r.coins += 1500; r.totalYield += 1500; }
+      else { r.totalYield += 1500; }
+      env.fx.floatText(p.x, 2.0, p.z, `${c.icon} ${c.name}！+1500`, 'buff');
+    } else if (c.id === 'dust') {
+      const xs = getXpSave();
+      xs.dust = (xs.dust || 0) + 40;
+      if (env.persistXp) env.persistXp();
+      env.fx.floatText(p.x, 2.0, p.z, '✦ 星屑结晶！+40 星屑', 'buff');
+    }
+    r.secretWins = (r.secretWins || 0) + 1;
+    if (env.getMeta) {
+      const m = env.getMeta();
+      if (m && m.stats) m.stats.secretDone = (m.stats.secretDone || 0) + 1;
+      if (env.persistMeta) env.persistMeta();
+    }
+    S.blocks.delete('secret');
+    r.secret = null;
+    if (S.mode === 'xp') { if (env.persistXp) env.persistXp(); } else if (env.persistCoin) env.persistCoin();
+    env.audio.buff && env.audio.buff();
+    return { ok: true, msg: `秘境奖励：${c.name}`, choice: c.id };
+  }
+  function updateSecretProgress() {
+    const r = S.run;
+    if (!r || !r.secret || r.secret.phase !== 'active') return false;
+    const sec = r.secret;
+    if (sec.type === 'combo') sec.have = Math.max(sec.have, r.combo);
+    else sec.have = Math.min(sec.need, sec.cuts || 0);
+    if (sec.have >= sec.need) { openSecretReward(); return true; }
+    return false;
+  }
+  function handleSecretTimers(dt) {
+    const r = S.run, sec = r && r.secret, p = env.player.pos;
+    if (!sec) return;
+    if (sec.phase === 'portal') {
+      sec.left -= dt;
+      sec.fxT = (sec.fxT || 0) + dt;
+      if (sec.fxT >= 0.45) { sec.fxT = 0; env.fx.flashRing(sec.x, sec.z, 1.3, 0xa78bfa, 0.35); }
+      const dx = p.x - sec.x, dz = p.z - sec.z;
+      if (dx * dx + dz * dz < 1.35 * 1.35) { enterSecret(); return; }
+      if (sec.left <= 0) {
+        r.secret = null;
+        env.fx.floatText(p.x, 1.8, p.z, '🌀 秘境传送门消失了', 'lvup');
+      }
+    } else if (sec.phase === 'active') {
+      sec.left -= dt;
+      if (sec.left <= 0) {
+        r.secret = null;
+        env.fx.floatText(p.x, 1.9, p.z, '⌛ 秘境挑战超时（不扣原局收益）', 'lvup');
+        env.audio.comboBreak && env.audio.comboBreak();
+      }
+    }
+  }
+  function checkSecretMilestones() {
+    const f = S.field, r = S.run;
+    if (!f || !r || r.secretUsed || r.secret) return;
+    const ratio = (f.total - f.remaining) / Math.max(1, f.total);
+    while (r.secretMilestone < 6 && ratio >= (r.secretMilestone + 1) * 0.15 - 1e-9) {
+      r.secretMilestone++;
+      if (Math.random() < 0.4) { spawnSecretPortal(); break; }
+    }
+  }
+
   function step(dt, move) {
     if (!S.active || S.blocks.size > 0) return;
     const st = effStats(), f = S.field, r = S.run;
@@ -944,8 +1102,11 @@ export function createGame(env) {
       }
     }
     if (S.mode === 'xp') {
-      S.timeLeft -= dt;
-      if (S.timeLeft <= 0) { S.timeLeft = 0; finish('timeup'); return; }
+      /* 秘境小关与三选一期间暂停原局倒计时，避免双扣时间 */
+      if (!(r.secret && (r.secret.phase === 'active' || r.secret.phase === 'reward'))) {
+        S.timeLeft -= dt;
+        if (S.timeLeft <= 0) { S.timeLeft = 0; finish('timeup'); return; }
+      }
     }
     /* 连斩「割意」与技能增益倒计时 / 冷却 */
     if (r.embrace) { r.embrace.left -= dt; if (r.embrace.left <= 0) r.embrace = null; }
@@ -969,6 +1130,8 @@ export function createGame(env) {
     const lim = half - 0.55;
     p.x = Math.max(-lim, Math.min(lim, p.x + dx));
     p.z = Math.max(-lim, Math.min(lim, p.z + dz));
+    handleSecretTimers(dt);
+    if (!S.active || S.blocks.size > 0) return;
     if (r.combo > 0) {
       r.comboTimer -= dt;
       if (r.comboTimer <= 0) {
@@ -999,6 +1162,23 @@ export function createGame(env) {
       }
       if (!S.active) return;
     }
+    /* 风车设施：按周期吹倒前方一条草带 */
+    if (r.perks && r.perks.windmillEvery > 0 && S.active && S.blocks.size === 0) {
+      r.windmillTimer -= dt;
+      if (r.windmillTimer <= 0) {
+        r.windmillTimer = r.perks.windmillEvery;
+        const yaw = env.player.group ? env.player.group.rotation.y : 0;
+        const fxD = Math.sin(yaw), fzD = Math.cos(yaw);
+        const wlen = Math.min(f.half * 0.9, 9), wwid = 2.2;
+        const res = f.harvestRect(p.x, p.z, fxD, fzD, wlen, wwid, st.power * 0.95);
+        env.fx.flashRing(p.x + fxD * wlen * 0.4, p.z + fzD * wlen * 0.4, 2.2, 0x86efac, 0.45);
+        env.fx.burst(p.x + fxD * wlen * 0.4, p.z + fzD * wlen * 0.4, 16, 3, 1.2);
+        env.fx.floatText(p.x, 1.9, p.z, '🌬️ 风车吹割！', 'buff');
+        applyHarvest(res, { allowCrit: false });
+      }
+    }
+    if (!S.active || S.blocks.size > 0) { if (S.active) f.update(dt); return; }
+    checkSecretMilestones();
     /* 草王刷新检查（已割 ≥80%） */
     maybeSpawnBoss();
     /* 清空阈值：已割比例达 95% 即自动清掉剩余草并按清场结算发奖励；若草王还在场，先把它一并割倒（照常发赏金并掉道具草） */
@@ -1068,11 +1248,13 @@ export function createGame(env) {
     let result;
     if (S.mode === 'coin') {
       const cs = getCoinSave();
+      const mapKey = r.customMapId ? ('custom:' + r.customMapId) : cs.mapId;
+      const clearRate = CLEAR_BONUS_RATE + ((r.perks && r.perks.clearBonusAdd) || 0);
       const base = Math.floor(r.coins);
-      const bonus = reason === 'clear' ? Math.floor(base * CLEAR_BONUS_RATE) : 0;
+      const bonus = reason === 'clear' ? Math.floor(base * clearRate) : 0;
       const total = base + bonus;
       const prevBest = cs.bestHarvest || 0;
-      const prevMap = Object.assign({ time: 0, coins: 0, combo: 0 }, (cs.bestByMap && cs.bestByMap[cs.mapId]) || {});
+      const prevMap = Object.assign({ time: 0, coins: 0, combo: 0 }, (cs.bestByMap && cs.bestByMap[mapKey]) || {});
       const prevBestCombo = cs.maxCombo || 0;
       const rec = {};
       rec.bestHarvest = base > prevBest;
@@ -1089,22 +1271,24 @@ export function createGame(env) {
       cs.combos = (cs.combos || 0) + (r.comboTrig || 0);
       if (reason === 'clear') cs.clears = (cs.clears || 0) + 1;
       if (!cs.bestByMap) cs.bestByMap = {};
-      const mb = Object.assign({ time: 0, coins: 0, combo: 0 }, cs.bestByMap[cs.mapId] || {});
+      const mb = Object.assign({ time: 0, coins: 0, combo: 0 }, cs.bestByMap[mapKey] || {});
       mb.combo = Math.max(mb.combo || 0, r.maxCombo);
       mb.coins = Math.max(mb.coins || 0, base);
       if (reason === 'clear' && (mb.time <= 0 || S.t < mb.time)) mb.time = Math.round(S.t * 10) / 10;
-      cs.bestByMap[cs.mapId] = mb;
+      cs.bestByMap[mapKey] = mb;
       const timeline = (r.timeline || []).concat([{ t: Math.round(S.t), v: base, combo: r.maxCombo, cuts: r.cuts }]);
-      cs.history = (cs.history || []).concat([{ t: Date.now(), v: total, combo: r.maxCombo, time: S.t, mapId: cs.mapId, toolId: S.stats.toolId, kind: reason }]).slice(-10);
+      cs.history = (cs.history || []).concat([{ t: Date.now(), v: total, combo: r.maxCombo, time: S.t, mapId: mapKey, toolId: S.stats.toolId, kind: reason }]).slice(-10);
       const newAch = evalAchievements(cs, 'coin');
       env.persistCoin();
       result = {
         mode: 'coin', reason, runCoins: r.coins, base, bonus, total, coins: cs.coins,
         cuts: r.cuts, golds: r.golds, props: r.props, maxCombo: r.maxCombo, swings: r.swings,
-        time: S.t, mapId: cs.mapId, toolId: S.stats.toolId, remain: f.remaining,
-        autoCleared: reason === 'clear' ? (r.autoCleared || 0) : 0, itemsUsed: r.itemsUsed, bonusRate: CLEAR_BONUS_RATE,
+        time: S.t, mapId: mapKey, mapName: r.customMapName || null, customMapId: r.customMapId || null,
+        toolId: S.stats.toolId, remain: f.remaining,
+        autoCleared: reason === 'clear' ? (r.autoCleared || 0) : 0, itemsUsed: r.itemsUsed, bonusRate: clearRate,
         rec, prevBest, prevClearTime: prevMap.time || 0, fastestClear: mb.time || 0,
         newAch, kings: r.kings || 0, bossReward: r.bossReward || 0, combos: r.comboTrig || 0, skillsUsed: r.skillsUsed || 0,
+        secretWins: r.secretWins || 0,
         codexReward: r.codexReward || 0,
         timeline, history: cs.history, season: S.season || null, weather: S.weather || null
       };
@@ -1145,6 +1329,7 @@ export function createGame(env) {
         props: r.props, maxCombo: r.maxCombo, swings: r.swings, time: S.duration - S.timeLeft, duration: S.duration,
         toolId: r.toolId, diff: xs.diff, rec, prevBestScore, newAch, kings: r.kings || 0, bossReward: r.bossReward || 0,
         combos: r.comboTrig || 0, evo: r.evo || null, skillsUsed: r.skillsUsed || 0,
+        secretWins: r.secretWins || 0,
         codexDust: r.codexDust || 0,
         timeline, history: xs.history || [], season: S.season || null, weather: S.weather || null
       };
@@ -1167,6 +1352,7 @@ export function createGame(env) {
     state: S,
     startRun, step, doSwing, chooseUpgrade, finish, reset, useItem, useSkill,
     effStats, activeBuffs, addXp, combosNow, activeSkill,
+    chooseSecret, spawnSecretPortal, enterSecret,
     get paused() { return S.blocks.size > 0; },
     get blocks() { return S.blocks; },
     get choices() { return currentChoices; },
