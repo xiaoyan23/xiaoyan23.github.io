@@ -84,6 +84,27 @@
         <span class="field-label">难度</span>
         <div id="diffCards" class="cards three"></div>
       </div>
+
+      <div class="field full">
+        <label class="row" style="gap:10px;align-items:flex-start;cursor:pointer;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--panel-2)">
+          <input id="inputAdvanced" type="checkbox" style="margin-top:3px">
+          <span>
+            <b>进阶开局（时代剧本 / 挑战开局）</b>
+            <span class="hint" style="display:block">默认关闭。开启后展开二级菜单，可选择「时代剧本」或「挑战开局」，给这一局加上专属背景与目标。</span>
+          </span>
+        </label>
+      </div>
+      <div id="advancedStart" class="field full" hidden>
+        <div class="field full">
+          <span class="field-label">时代剧本 <em>可选一个，决定起始年份与阶段目标</em></span>
+          <div id="scenarioCards" class="cards three"></div>
+        </div>
+        <div class="field full">
+          <span class="field-label">挑战开局 <em>可选一个，难度更高、有专属目标</em></span>
+          <div id="challengeCards" class="cards three"></div>
+        </div>
+      </div>
+
       <div class="field" style="gap:10px">
         <label class="row" style="gap:10px;align-items:flex-start;cursor:pointer;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--panel-2)">
           <input id="inputAI" type="checkbox" checked style="margin-top:3px">
