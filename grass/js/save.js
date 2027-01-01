@@ -1,8 +1,9 @@
 /* 割草 · 本地存档
-   - 设置：xy23grass.settings（全局：音效 / 音量 / 草的大小 / 镜头震动 / 当前金币存档槽）
+   - 设置：xy23grass.settings（全局：音效 / 音量 / 草的大小 / 镜头震动 / 当前金币存档槽 / 画质）
    - 金币玩法：自动存档 xy23grass.coin + 3 个独立槽位 xy23grass.coin.s1 / s2 / s3（互不相通）
-   - 经验玩法：xy23grass.xp（自己的星屑、商店、初始工具、限时 / 难度 / 场地设置与纪录） */
-import { ATTRS, XP_ATTRS, TOOLS, MAPS, XP_DURATIONS, XP_DIFFS, ITEMS, ITEM_BAR_SLOTS } from './config.js';
+   - 经验玩法：xy23grass.xp（自己的星屑、商店、初始工具、限时 / 难度 / 场地设置与纪录 / 工具等级与技能树 / 统计成就） */
+import { ATTRS, XP_ATTRS, TOOLS, MAPS, XP_DURATIONS, XP_DIFFS, ITEMS, ITEM_BAR_SLOTS, TOOL_MAX_LV, SKILL_NODES_PER_PATH } from './config.js';
+import { normalizeQuality } from './quality.js';
 
 const PREFIX = 'xy23grass.';
 const K_SETTINGS = PREFIX + 'settings';
@@ -34,29 +35,37 @@ function remove(key) {
 }
 
 export function defaultSettings() {
-  return { sfx: true, volume: 0.7, grassId: 'm', shake: true, coinSlot: 'auto' };
+  return { sfx: true, volume: 0.7, grassId: 'm', shake: true, coinSlot: 'auto', quality: 'auto' };
 }
 export function defaultCoinSave() {
   const attrs = {};
   for (const a of ATTRS) attrs[a.id] = 0;
   return {
-    v: 3, coins: 0, tool: 'sickle',
+    v: 4, coins: 0, tool: 'sickle',
     unlocked: { sickle: true },
     tools: { sickle: 1 },
     attrs,
     maps: { xs: true, s: true }, mapId: 'xs',
     items: {}, itemBar: new Array(ITEM_BAR_SLOTS).fill(null),
-    harvests: 0, totalCut: 0, bestHarvest: 0, totalCoins: 0
+    harvests: 0, totalCut: 0, bestHarvest: 0, totalCoins: 0,
+    /* V0.1.1.2：工具技能树 + 统计 + 成就 */
+    skills: {},
+    totalTime: 0, totalProps: 0, totalItems: 0, totalKings: 0, maxCombo: 0, combos: 0, clears: 0,
+    bestByMap: {}, ach: []
   };
 }
 export function defaultXpSave() {
   const attrs = {};
   for (const a of XP_ATTRS) attrs[a.id] = 0;
   return {
-    v: 3, dust: 0, tool: 'sickle', unlocked: { sickle: true }, attrs,
+    v: 4, dust: 0, tool: 'sickle', unlocked: { sickle: true }, attrs,
     duration: 180, diff: 'std', mapId: 'm',
     items: {}, itemBar: new Array(ITEM_BAR_SLOTS).fill(null),
-    bestScore: 0, bestLevel: 1, bestCombo: 0, runs: 0, totalCut: 0
+    bestScore: 0, bestLevel: 1, bestCombo: 0, runs: 0, totalCut: 0,
+    /* V0.1.1.2：经验玩法自己的工具等级（初始 Lv1，局内每次升级 +1）、技能树、统计与成就 */
+    tools: {}, skills: {},
+    totalTime: 0, totalProps: 0, totalItems: 0, totalKings: 0, combos: 0,
+    bestByMap: {}, ach: []
   };
 }
 
@@ -75,17 +84,53 @@ function normalizeItems(raw, out) {
   out.itemBar = clean;
 }
 
+function nonNeg(v) { return Math.max(0, Math.floor(Number(v) || 0)); }
+function nonNegNum(v) { return Math.max(0, Number(v) || 0); }
+
+/* 规范化技能树存档（每把工具：3 路 17 节点 + 终极；旧存档没有则补空树，等点亮时再写入） */
+function normalizeSkills(raw) {
+  const out = {};
+  if (!raw || typeof raw !== 'object') return out;
+  for (const t of TOOLS) {
+    const s = raw[t.id];
+    if (!s || typeof s !== 'object') continue;
+    const one = { edge: [], gale: [], harvest: [], ult: s.ult ? 1 : 0 };
+    for (const p of ['edge', 'gale', 'harvest']) {
+      const a = Array.isArray(s[p]) ? s[p] : [];
+      for (let i = 0; i < SKILL_NODES_PER_PATH; i++) one[p].push(Math.max(0, Math.min(2, a[i] | 0)));
+    }
+    out[t.id] = one;
+  }
+  return out;
+}
+/* 各田最佳纪录：{ mapId: { time, coins, combo, score } } */
+function normalizeBestByMap(raw) {
+  const out = {};
+  if (!raw || typeof raw !== 'object') return out;
+  for (const m of MAPS) {
+    const b = raw[m.id];
+    if (!b || typeof b !== 'object') continue;
+    out[m.id] = { time: nonNegNum(b.time), coins: nonNeg(b.coins), combo: nonNeg(b.combo), score: nonNeg(b.score) };
+  }
+  return out;
+}
+function normalizeAch(raw) {
+  if (!Array.isArray(raw)) return [];
+  return raw.filter(x => typeof x === 'string').slice(0, 64);
+}
+
 export function loadSettings() {
   const s = Object.assign(defaultSettings(), read(K_SETTINGS) || {});
   s.volume = Math.min(1, Math.max(0, Number(s.volume) || 0));
   s.sfx = s.sfx !== false;
   s.shake = s.shake !== false;
+  s.quality = normalizeQuality(s.quality);
   if (!COIN_SLOTS.some(c => c.id === s.coinSlot)) s.coinSlot = 'auto';
   return s;
 }
 export function saveSettings(s) { return write(K_SETTINGS, s); }
 
-/* 规范化一份金币存档（兼容旧版 v1 存档） */
+/* 规范化一份金币存档（兼容旧版 v1/v2/v3 存档） */
 function normalizeCoinSave(raw) {
   const d = defaultCoinSave();
   const r = raw || {};
@@ -106,11 +151,20 @@ function normalizeCoinSave(raw) {
   out.unlocked.sickle = true;
   for (const t of TOOLS) {
     if (out.unlocked[t.id] && !(out.tools[t.id] >= 1)) out.tools[t.id] = 1;
+    if (out.tools[t.id]) out.tools[t.id] = Math.max(1, Math.min(TOOL_MAX_LV, Math.floor(Number(out.tools[t.id]) || 1)));
   }
   for (const a of ATTRS) out.attrs[a.id] = Math.max(0, Math.min(a.max, Math.floor(Number(out.attrs[a.id]) || 0)));
   if (!MAPS.some(m => m.id === out.mapId) || !out.maps[out.mapId]) out.mapId = 'xs';
   normalizeItems(r.items, out);
-  out.v = 3;
+  out.skills = normalizeSkills(r.skills);
+  out.harvests = nonNeg(out.harvests); out.totalCut = nonNeg(out.totalCut);
+  out.bestHarvest = nonNeg(out.bestHarvest); out.totalCoins = nonNeg(out.totalCoins);
+  out.totalTime = nonNegNum(out.totalTime); out.totalProps = nonNeg(out.totalProps);
+  out.totalItems = nonNeg(out.totalItems); out.totalKings = nonNeg(out.totalKings);
+  out.maxCombo = nonNeg(out.maxCombo); out.combos = nonNeg(out.combos); out.clears = nonNeg(out.clears);
+  out.bestByMap = normalizeBestByMap(r.bestByMap);
+  out.ach = normalizeAch(r.ach);
+  out.v = 4;
   return out;
 }
 
@@ -149,8 +203,20 @@ export function loadXpSave() {
   out.bestCombo = Math.max(0, Math.floor(Number(out.bestCombo) || 0));
   out.runs = Math.max(0, Math.floor(Number(out.runs) || 0));
   out.totalCut = Math.max(0, Math.floor(Number(out.totalCut) || 0));
+  /* 经验玩法自己的工具等级（初始 Lv1） */
+  out.tools = {};
+  const rt = r.tools && typeof r.tools === 'object' ? r.tools : {};
+  for (const t of TOOLS) {
+    if (out.unlocked[t.id] || rt[t.id]) out.tools[t.id] = Math.max(1, Math.min(TOOL_MAX_LV, Math.floor(Number(rt[t.id]) || 1)));
+  }
+  out.skills = normalizeSkills(r.skills);
+  out.totalTime = nonNegNum(out.totalTime); out.totalProps = nonNeg(out.totalProps);
+  out.totalItems = nonNeg(out.totalItems); out.totalKings = nonNeg(out.totalKings);
+  out.combos = nonNeg(out.combos);
+  out.bestByMap = normalizeBestByMap(r.bestByMap);
+  out.ach = normalizeAch(r.ach);
   normalizeItems(r.items, out);
-  out.v = 3;
+  out.v = 4;
   return out;
 }
 export function saveXpSave(s) { return write(K_XP, s); }
