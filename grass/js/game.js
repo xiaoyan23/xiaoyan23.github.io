@@ -364,7 +364,7 @@ export function createGame(env) {
       const xs = getXpSave();
       const score = Math.floor(r.totalYield);
       const abandon = reason === 'abandon';
-      const dust = abandon ? 0 : Math.floor(score / XP_DUST_DIV);
+      const dust = abandon ? 0 : (score > 0 ? Math.max(1, Math.floor(score / XP_DUST_DIV)) : 0);
       const rec = {};
       if (!abandon) {
         rec.bestScore = score > xs.bestScore; if (rec.bestScore) xs.bestScore = score;
