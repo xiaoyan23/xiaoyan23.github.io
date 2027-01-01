@@ -45,6 +45,7 @@ var Online = (function () {
   /* 单局某座位的积分变化：底分 × 倍数；3 人局地主输赢为农民的 2 倍，2 人局 1 倍；零和 */
   function roundDelta(G, seat) {
     if (!G) return 0;
+    if (Array.isArray(G.playerDeltas) && G.playerDeltas[seat] != null) return Number(G.playerDeltas[seat]) || 0;
     if (Array.isArray(G.deltas) && G.deltas[seat] != null) return Number(G.deltas[seat]) || 0;
     var stake = (G.base || 1) * (G.mult || 1);
     if (G.count === 4 && G.fourMode === '2v2') {
@@ -61,12 +62,27 @@ var Online = (function () {
     return isLL ? (llWin ? stake * 2 : -stake * 2) : (llWin ? -stake : stake);
   }
   function roundDeltas(G) {
-    var a = [], n = G ? G.count : 0;
+    var a = [], n = G ? ((G.match && G.match.on && G.match.format === '2v2') ? G.match.players.length : G.count) : 0;
     for (var i = 0; i < n; i++) a.push(roundDelta(G, i));
     return a;
   }
-  function makeBoard(names, scores, reason, title) {
+  function makeBoard(names, scores, reason, title, match) {
     var rows = [], i;
+    if (match && match.on && match.format === '2v2') {
+      var lab0 = match.side === 'blue' ? '蓝方' : '红方';
+      var lab1 = match.side === 'blue' ? '红方' : '蓝方';
+      var sc0 = (scores && scores[0] !== 0 && scores[0] != null) ? scores[0] : ((scores && scores[2]) || 0);
+      var sc1 = (scores && scores[1] !== 0 && scores[1] != null) ? scores[1] : ((scores && scores[3]) || 0);
+      var n0 = (match.players && match.players[0] && match.players[0].name) || names[0] || '玩家1';
+      var n1 = (match.players && match.players[1] && match.players[1].name) || names[1] || '玩家2';
+      var n2 = (match.players && match.players[2] && match.players[2].name) || names[2] || '玩家3';
+      var n3 = (match.players && match.players[3] && match.players[3].name) || names[3] || '玩家4';
+      rows.push({ seat: 0, name: lab0 + '（' + n0 + ' & ' + n2 + '）', score: Number(sc0) || 0 });
+      rows.push({ seat: 1, name: lab1 + '（' + n1 + ' & ' + n3 + '）', score: Number(sc1) || 0 });
+      rows.sort(function (a, b) { return b.score - a.score || a.seat - b.seat; });
+      for (i = 0; i < rows.length; i++) rows[i].rank = i + 1;
+      return { title: title || '积分榜', reason: reason || '', rows: rows, at: now(), team: true };
+    }
     for (i = 0; i < names.length; i++) {
       if (!names[i]) continue;
       rows.push({ seat: i, name: names[i], score: Number(scores && scores[i]) || 0 });
@@ -101,8 +117,22 @@ var Online = (function () {
     for (var i = 0; i < 4; i++) a.push(R && R.seats[i] && R.seats[i].token ? (R.seats[i].name || ('玩家' + (i + 1))) : '');
     return a;
   }
+  function hostMatchForBoard() {
+    var G = null; try { G = Engine.state(); } catch (e) {}
+    if (G && G.match && G.match.on) return G.match;
+    if (R && R.pendingMatch && R.pendingMatch.on) return R.pendingMatch;
+    if (R && R.config && R.config.matchOn && R.config.matchFormat === '2v2') return { on: true, format: '2v2', side: R.config.matchSide };
+    return null;
+  }
+  function guestMatchForBoard() {
+    var G = null; try { G = Engine.state(); } catch (e) {}
+    if (G && G.match && G.match.on) return G.match;
+    if (G && G.pubG && G.pubG.match && G.pubG.match.on) return G.pubG.match;
+    if (R && R.pubG && R.pubG.match && R.pubG.match.on) return R.pubG.match;
+    return null;
+  }
   function hostMakeBoard(reason, title) {
-    return makeBoard(hostNames(), (R && R.scores) || [0, 0, 0, 0], reason, title);
+    return makeBoard(hostNames(), (R && R.scores) || [0, 0, 0, 0], reason, title, hostMatchForBoard());
   }
   function guestNames() {
     var a = [];
@@ -114,14 +144,17 @@ var Online = (function () {
     return a;
   }
   function guestMakeBoard(reason, title) {
-    return makeBoard(guestNames(), (R && R.scores) || [0, 0, 0, 0], reason, title);
+    return makeBoard(guestNames(), (R && R.scores) || [0, 0, 0, 0], reason, title, guestMatchForBoard());
   }
   function roomScoresHTML() {
     if (!R || !R.config) return '';
     var names = R.role === 'host' ? hostNames() : guestNames();
-    var b = makeBoard(names, R.scores || [0, 0, 0, 0], '', '');
+    var m = R.role === 'host' ? hostMatchForBoard() : guestMatchForBoard();
+    var b = makeBoard(names, R.scores || [0, 0, 0, 0], '', '', m);
     if (!b.rows.length) return '<div class="fhint">暂无玩家积分</div>';
-    return boardHTML(b) + '<div class="fhint">每局按「底分 × 倍数」增减：2/3 人局按地主农民倍数结算；四人 1 打 3 地主 3 份、农民各 1 份；四人 2 打 2 赢队各 +stake、输队各 -stake；选择「继续」会沿用并累加当前积分。</div>';
+    return boardHTML(b) + '<div class="fhint">' + (b.team
+      ? '比赛 2V2：按红蓝双方累计积分；底分为叫分，每个炸弹 / 春天 / 反春各加 1 份叫分（农民不双倍，不 ×2 翻倍）。'
+      : '每局按「底分 × 倍数」增减：2/3 人局按地主农民倍数结算；四人 1 打 3 地主 3 份、农民各 1 份；四人 2 打 2 赢队各 +stake、输队各 -stake；选择「继续」会沿用并累加当前积分。') + '</div>';
   }
   function fmtClock(ts) {
     try {
@@ -137,18 +170,24 @@ var Online = (function () {
     for (var i = 0; i < list.length; i++) {
       var r = list[i] || {};
       var winTxt = r.winLabel || (r.winSide === 'landlord' ? '地主胜' : (r.winSide === 'farmer' ? '农民胜' : (r.winSide === 'team' ? ((Number(r.winTeam) === 0 ? '甲队' : '乙队') + '胜') : '对局结束')));
-      var tags = (r.spring ? ' · 春天' : '') + (r.antiSpring ? ' · 反春' : '');
+      var tags = (r.spring ? ' · 春天' : '') + (r.antiSpring ? ' · 反春' : '') + (r.format === '2v2' ? ' · 2V2 比赛' : '');
       var names = r.names || [];
       var deltas = r.deltas || [];
       var scores = r.scores || [];
       var parts = [];
-      for (var s = 0; s < names.length; s++) {
+      if (r.format === '2v2' && names.length >= 4) {
+        var side0 = (R.config && R.config.matchSide) === 'blue' ? '蓝方' : '红方';
+        var side1 = side0 === '红方' ? '蓝方' : '红方';
+        var d0 = Number(deltas[0]) || 0, d1 = Number(deltas[1]) || 0;
+        parts.push(side0 + '（' + esc(names[0]) + ' & ' + esc(names[2]) + '）<b class="' + (d0 > 0 ? 'pos' : (d0 < 0 ? 'neg' : '')) + '">' + (d0 > 0 ? '+' : '') + d0 + '</b>');
+        parts.push(side1 + '（' + esc(names[1]) + ' & ' + esc(names[3]) + '）<b class="' + (d1 > 0 ? 'pos' : (d1 < 0 ? 'neg' : '')) + '">' + (d1 > 0 ? '+' : '') + d1 + '</b>');
+      } else for (var s = 0; s < names.length; s++) {
         var d = Number(deltas[s]) || 0;
         var dTxt = d > 0 ? ('+' + d) : String(d);
         parts.push(esc(names[s] || ('玩家' + (s + 1))) + ' <b class="' + (d > 0 ? 'pos' : (d < 0 ? 'neg' : '')) + '">' + dTxt + '</b>' +
           '（累计 ' + (Number(scores[s]) || 0) + '）');
       }
-      h += '<div class="hist-row"><div class="hist-top"><span>' + winTxt + ' · 底分 ' + (r.base || 1) + ' × 倍数 ' + (r.mult || 1) + tags + '</span>' +
+      h += '<div class="hist-row"><div class="hist-top"><span>' + winTxt + ' · ' + (r.format === '2v2' ? ('叫分 ' + (r.bidScore || r.base || 1) + ' × ' + (r.mult || 1) + ' 份（每份 ' + (r.bidScore || r.base || 1) + ' 分）') : ('底分 ' + (r.base || 1) + ' × 倍数 ' + (r.mult || 1))) + tags + '</span>' +
         '<span class="dim">' + fmtClock(r.at || r.ts) + '</span></div>' +
         '<div class="hist-detail">' + parts.join(' · ') + '</div></div>';
     }
@@ -169,8 +208,14 @@ var Online = (function () {
   /* ---------------- 房间配置 ---------------- */
   function defaultConfig() {
     var S = (window.App && App.S) || {};
+    var mOn = Number(S.count) === 3 && S.matchOn === true;
+    var mFmt = S.matchFormat === '2v2' ? '2v2' : '3p';
     return {
-      count: Number(S.count) === 4 ? 4 : (Number(S.count) === 2 ? 2 : 3),
+      count: mOn ? (mFmt === '2v2' ? 4 : 3) : (Number(S.count) === 4 ? 4 : (Number(S.count) === 2 ? 2 : 3)),
+      matchOn: mOn,
+      matchFormat: mFmt,
+      matchRounds: Math.max(1, Math.min(99, Math.round(Number(S.matchRounds) || 10))),
+      matchSide: S.matchSide === 'blue' ? 'blue' : 'red',
       fourMode: S.fourMode === '2v2' ? '2v2' : '1v3',
       rule: S.rule === 'ting' ? 'ting' : 'standard',
       tingType: ['rank', 'single', 'public', 'super', 'tiandi'].indexOf(S.tingType) >= 0 ? S.tingType : 'rank',
@@ -198,7 +243,11 @@ var Online = (function () {
   function sanitizeConfig(c) {
     c = c || {};
     var o = {};
-    o.count = Number(c.count) === 4 ? 4 : (Number(c.count) === 2 ? 2 : 3);
+    o.matchOn = c.matchOn === true;
+    o.matchFormat = c.matchFormat === '2v2' ? '2v2' : '3p';
+    o.matchRounds = Math.max(1, Math.min(99, Math.round(Number(c.matchRounds) || 10)));
+    o.matchSide = c.matchSide === 'blue' ? 'blue' : 'red';
+    o.count = o.matchOn ? (o.matchFormat === '2v2' ? 4 : 3) : (Number(c.count) === 4 ? 4 : (Number(c.count) === 2 ? 2 : 3));
     o.fourMode = c.fourMode === '2v2' ? '2v2' : '1v3';
     o.rule = c.rule === 'ting' ? 'ting' : 'standard';
     o.tingType = ['rank', 'single', 'public', 'super', 'tiandi'].indexOf(c.tingType) >= 0 ? c.tingType : 'rank';
@@ -223,12 +272,32 @@ var Online = (function () {
     o.offlineAI = c.offlineAI !== false;
     return o;
   }
-  function configToOpts(cfg, names) {
-    var four = cfg.count === 4;
+  function buildOnlineMatch(cfg, names, prev) {
+    if (!cfg || !cfg.matchOn) return null;
+    var fmt = cfg.matchFormat === '2v2' ? '2v2' : '3p';
+    var n = fmt === '2v2' ? 4 : 3;
+    var m = prev ? clone(prev) : { on: true, format: fmt, total: cfg.matchRounds, round: 1, side: cfg.matchSide === 'blue' ? 'blue' : 'red',
+      players: [], scores: fmt === '2v2' ? [0, 0, 0, 0] : [0, 0, 0], lastDeltas: fmt === '2v2' ? [0, 0, 0, 0] : [0, 0, 0], history: [], over: false, roundDone: false };
+    m.on = true; m.format = fmt; m.total = Math.max(1, Math.min(99, Number(cfg.matchRounds) || 10));
+    m.side = cfg.matchSide === 'blue' ? 'blue' : 'red';
+    if (!m.players || m.players.length !== n) m.players = [];
+    for (var i = 0; i < n; i++) {
+      var old = m.players[i] || {};
+      var nm = names && names[i] ? names[i] : (old.name || ('玩家' + (i + 1)));
+      m.players[i] = { id: i, name: String(nm).slice(0, 8), team: fmt === '2v2' ? i % 2 : i, ai: false };
+    }
+    if (!Array.isArray(m.scores) || m.scores.length !== n) m.scores = new Array(n).fill(0);
+    if (!Array.isArray(m.lastDeltas) || m.lastDeltas.length !== n) m.lastDeltas = new Array(n).fill(0);
+    if (!Array.isArray(m.history)) m.history = [];
+    return m;
+  }
+  function configToOpts(cfg, names, match) {
+    var isM22 = cfg.matchOn && cfg.matchFormat === '2v2';
+    var four = cfg.count === 4 && !cfg.matchOn;
     return {
-      mode: 'online', count: cfg.count, fourMode: cfg.fourMode, rule: cfg.rule, tingType: cfg.tingType,
+      mode: 'online', count: isM22 ? 3 : (cfg.matchOn ? 3 : cfg.count), fourMode: isM22 ? '' : cfg.fourMode, rule: cfg.rule, tingType: cfg.tingType,
       publicMode: cfg.publicMode, softBomb: cfg.softBomb, fiveBomb: cfg.fiveBomb, twoRule: cfg.twoRule,
-      aiLevel: cfg.aiLevel, names: names,
+      aiLevel: cfg.aiLevel, names: names, match: match || null,
       triple1: four ? cfg.opt4Triple1 : true,
       triple2: four ? cfg.opt4Triple2 : cfg.optTriple2 !== false,
       four2: four ? cfg.opt4Four2 : cfg.optFour2 !== false,
@@ -402,10 +471,12 @@ var Online = (function () {
       v: g.v, ts: g.ts, mode: 'online', count: g.count, fourMode: g.fourMode, startTeam: g.startTeam, startSeat: g.startSeat,
       names: g.names, aiLevel: g.aiLevel,
       rule: g.rule, tingType: g.tingType, twoRule: g.twoRule, ting: g.ting, opts: g.opts,
+      match: g.match || null, seatPlayer: g.seatPlayer || null, benchPlayer: g.benchPlayer != null ? g.benchPlayer : -1,
       handCnt: g.hands.map(function (h) { return h.length; }),
       bottom: g.landlord >= 0 ? g.bottom : [], bottomCount: g.bottomCount,
       phase: g.phase, bid: g.bid, landlord: g.landlord, turn: g.turn, last: g.last, passes: g.passes,
-      shown: g.shown, mult: g.mult, base: g.base, log: g.log.slice(-30),
+      shown: g.shown, mult: g.mult, base: g.base, bidScore: g.bidScore || 0, bonusCount: g.bonusCount || 0,
+      teamDeltas: g.teamDeltas || [], playerDeltas: g.playerDeltas || [], log: g.log.slice(-30),
       teamPlays: g.teamPlays || [0, 0],
       winner: g.winner, winSide: g.winSide, winTeam: g.winTeam, spring: g.spring, antiSpring: g.antiSpring,
       delta: g.delta, deltas: g.deltas || [], replay: null
@@ -422,9 +493,13 @@ var Online = (function () {
   function sendPrivTo(seat) {
     if (!R || !R.G || !R.seats[seat] || !R.seats[seat].token) return;
     var remain = R.deadlineAt ? Math.max(0, R.deadlineAt - now()) : 0;
+    var vs = seat;
+    try { if (Engine.viewSeatOfIdentity) vs = Engine.viewSeatOfIdentity(R.G, seat); } catch (e) {}
+    if (vs == null || vs < 0) vs = seat;
     sendSeat(seat, {
       t: 'priv', ts: R.G.ts, seq: R.seq || 0,
-      hand: clone(R.G.hands[seat]), ctr: Engine.counter(R.G, seat),
+      hand: clone((R.G.hands[vs] || []).slice()), ctr: Engine.counter(R.G, vs),
+      spectator: (R.G.match && R.G.match.on && R.G.match.format === '2v2' && Engine.seatOfIdentity(R.G, seat) < 0) || false,
       deadlineRemain: remain, over: overPub(), scores: (R.scores || [0, 0, 0, 0]).slice(), history: (R.history || []).slice(-30)
     });
   }
@@ -441,7 +516,9 @@ var Online = (function () {
     });
     for (var i = 1; i < R.config.count; i++) if (R.seats[i].token) sendPrivTo(i);
     /* 房主自己的视图也带上在线信息（含自己的记牌器 / 超时倒计时） */
-    R.G.online = { mySeat: 0, ctr: Engine.counter(R.G, 0), deadlineAt: R.deadlineAt || 0, seq: R.seq || 0 };
+    var hvs = 0; try { if (Engine.viewSeatOfIdentity) hvs = Engine.viewSeatOfIdentity(R.G, 0); } catch (e) {}
+    if (hvs == null || hvs < 0) hvs = 0;
+    R.G.online = { mySeat: 0, ctr: Engine.counter(R.G, hvs), deadlineAt: R.deadlineAt || 0, seq: R.seq || 0 };
   }
   function broadcastConfig() {
     if (!R || R.role !== 'host') return;
@@ -499,7 +576,8 @@ var Online = (function () {
           s.online = false; changed = true;
           if (R.G && (R.G.phase === 'bid' || R.G.phase === 'play') && R.config.offlineAI) {
             var actor = R.G.phase === 'bid' ? R.G.bid.turn : R.G.turn;
-            if (actor === i && !R.offlineActAt) R.offlineActAt = t + 900;
+            var actorId = (R.G.match && R.G.match.on && Engine.identityOfSeat) ? Engine.identityOfSeat(R.G, actor) : actor;
+            if (actorId === i && !R.offlineActAt) R.offlineActAt = t + 900;
           }
         }
       }
@@ -512,9 +590,10 @@ var Online = (function () {
     }
     if (!R.G || (R.G.phase !== 'bid' && R.G.phase !== 'play')) return;
     var actorSeat = R.G.phase === 'bid' ? R.G.bid.turn : R.G.turn;
-    var seatObj = R.seats[actorSeat];
+    var actorId = (R.G.match && R.G.match.on && Engine.identityOfSeat) ? Engine.identityOfSeat(R.G, actorSeat) : actorSeat;
+    var seatObj = R.seats[actorId];
     /* 掉线 AI 托管 */
-    if (actorSeat !== 0 && seatObj && !seatObj.online && R.config.offlineAI) {
+    if (actorId !== 0 && seatObj && !seatObj.online && R.config.offlineAI) {
       if (!R.offlineActAt) R.offlineActAt = t + 900;
       if (t >= R.offlineActAt) {
         R.offlineActAt = 0;
@@ -539,11 +618,21 @@ var Online = (function () {
     if (!R.config.timeoutAI && !R.config.timeoutAutoPass) return 0;
     return now() + R.config.timeoutSec * 1000;
   }
-  function hostNewGame(reason) {
+  function hostNewGame(reason, keepMatchRound) {
     var names = [];
     for (var i = 0; i < R.config.count; i++) names.push((R.seats[i] && R.seats[i].name) || ('玩家' + (i + 1)));
-    var g = Engine.newGame(configToOpts(R.config, names));
+    var match = null;
+    if (R.config.matchOn) {
+      if (keepMatchRound && R.G && R.G.match && R.G.match.on) match = clone(R.G.match);
+      else if (R.pendingMatch && R.pendingMatch.on) { match = clone(R.pendingMatch); R.pendingMatch = null; }
+      else match = buildOnlineMatch(R.config, names, null);
+    }
+    var g = Engine.newGame(configToOpts(R.config, names, match));
     R.G = g; R.seq = 0; R.overState = null; R.offlineActAt = 0;
+    if (g.match && g.match.on) {
+      R.scores = [0, 0, 0, 0];
+      for (var mi = 0; mi < g.match.scores.length && mi < 4; mi++) R.scores[mi] = Number(g.match.scores[mi]) || 0;
+    }
     R.deadlineAt = computeDeadline();
     if (reason) pushLog(reason);
   }
@@ -552,6 +641,7 @@ var Online = (function () {
     R.G = null;
     R.overState = null;
     R.lastBoard = null;
+    if (R.config.matchOn && !(R.pendingMatch && R.pendingMatch.on)) { R.scores = [0, 0, 0, 0]; R.scoredTs = 0; }
     hostNewGame('');
     saveHost();
     try { UI.closeModal(); } catch (e) {}
@@ -561,7 +651,13 @@ var Online = (function () {
   }
   function hostAfterChange(evt) {
     if (!R || !R.G) return;
-    R.G.online = { mySeat: 0, ctr: Engine.counter(R.G, 0), deadlineAt: 0, seq: R.seq || 0 };
+    if (R.G.match && R.G.match.on) {
+      R.scores = [0, 0, 0, 0];
+      for (var mi = 0; mi < R.G.match.scores.length && mi < 4; mi++) R.scores[mi] = Number(R.G.match.scores[mi]) || 0;
+    }
+    var hvs = 0; try { if (Engine.viewSeatOfIdentity) hvs = Engine.viewSeatOfIdentity(R.G, 0); } catch (e) {}
+    if (hvs == null || hvs < 0) hvs = 0;
+    R.G.online = { mySeat: 0, ctr: Engine.counter(R.G, hvs), deadlineAt: 0, seq: R.seq || 0 };
     if (R.G.phase === 'over') { hostEnterOver(); return; }
     R.seq = (R.seq || 0) + 1;
     R.deadlineAt = computeDeadline();
@@ -575,17 +671,37 @@ var Online = (function () {
     if (!R.scores) R.scores = [0, 0, 0, 0];
     if (R.G && R.scoredTs !== R.G.ts) {
       var deltas = roundDeltas(R.G);
-      for (var si = 0; si < R.config.count; si++) R.scores[si] = (R.scores[si] || 0) + roundDelta(R.G, si);
-      R.scoredTs = R.G.ts;
-      if (!Array.isArray(R.history)) R.history = [];
-      R.history.push({
-        ts: R.G.ts, at: now(), count: R.config.count, fourMode: R.config.fourMode,
-        base: R.G.base || 1, mult: R.G.mult || 1, landlord: R.G.landlord,
-        winSide: R.G.winSide, winTeam: R.G.winTeam, winLabel: R.G.winSide === 'team' ? (Engine.teamNames(R.G, R.G.winTeam) + ' 队胜') : (R.G.winSide === 'landlord' ? '地主胜' : '农民胜'),
-        spring: !!R.G.spring, antiSpring: !!R.G.antiSpring,
-        names: R.G.names.slice(0, R.config.count), deltas: deltas,
-        scores: R.scores.slice(0, R.config.count)
-      });
+      var mmOver = (R.G.match && R.G.match.on) ? R.G.match : null;
+      if (mmOver) {
+        R.scores = [0, 0, 0, 0];
+        for (var ms = 0; ms < mmOver.scores.length && ms < 4; ms++) R.scores[ms] = Number(mmOver.scores[ms]) || 0;
+        R.scoredTs = R.G.ts;
+        if (!Array.isArray(R.history)) R.history = [];
+        var hNames = mmOver.players.map(function (p) { return p.name; });
+        R.history.push({
+          ts: R.G.ts, at: now(), count: mmOver.players.length, format: mmOver.format, teams: mmOver.players.map(function (p) { return p.team; }),
+          base: R.G.base || 1, mult: R.G.mult || 1, bidScore: R.G.bidScore || 0, landlord: R.G.landlord,
+          winSide: R.G.winSide, winTeam: R.G.winTeam,
+          winLabel: mmOver.format === '2v2'
+            ? (Engine.teamLabel(R.G, R.G.winTeam) + '（' + Engine.teamNames(R.G, R.G.winTeam) + '）胜')
+            : (R.G.winSide === 'landlord' ? '地主胜' : '农民胜'),
+          spring: !!R.G.spring, antiSpring: !!R.G.antiSpring,
+          names: hNames, deltas: (R.G.playerDeltas || deltas).slice(), scores: R.scores.slice(0, mmOver.players.length),
+          round: mmOver.round, total: mmOver.total, over: !!mmOver.over
+        });
+      } else {
+        for (var si = 0; si < R.config.count; si++) R.scores[si] = (R.scores[si] || 0) + roundDelta(R.G, si);
+        R.scoredTs = R.G.ts;
+        if (!Array.isArray(R.history)) R.history = [];
+        R.history.push({
+          ts: R.G.ts, at: now(), count: R.config.count, fourMode: R.config.fourMode,
+          base: R.G.base || 1, mult: R.G.mult || 1, landlord: R.G.landlord,
+          winSide: R.G.winSide, winTeam: R.G.winTeam, winLabel: R.G.winSide === 'team' ? (Engine.teamNames(R.G, R.G.winTeam) + ' 队胜') : (R.G.winSide === 'landlord' ? '地主胜' : '农民胜'),
+          spring: !!R.G.spring, antiSpring: !!R.G.antiSpring,
+          names: R.G.names.slice(0, R.config.count), deltas: deltas,
+          scores: R.scores.slice(0, R.config.count)
+        });
+      }
       if (R.history.length > 50) R.history = R.history.slice(-50);
     }
     R.overState = { ts: R.G.ts, rev: 0, choices: [null, null, null, null], deadlineAt: now() + OVER_SEC * 1000 };
@@ -602,7 +718,7 @@ var Online = (function () {
       if (!r.ok) { r = Engine.bid(G, seat, Engine.legalBids(G)[0]); }
       if (r.ok && r.redeal) {
         R.deadlineAt = 0;
-        hostNewGame('都不叫，流局 —— 自动重新发牌');
+        hostNewGame('都不叫，流局 —— 自动重新发牌', true);
         R.seq = 0; saveHost();
         broadcastGame('redeal');
         try { UI.render(); } catch (e) {}
@@ -630,7 +746,7 @@ var Online = (function () {
       if (r.ok && r.redeal) {
         R.deadlineAt = 0;
         var whoPass = G.names[seat] || ('玩家' + (seat + 1));
-        hostNewGame('都不叫，流局 —— 自动重新发牌');
+        hostNewGame('都不叫，流局 —— 自动重新发牌', true);
         pushLog(whoPass + ' 超时，自动过牌');
         R.seq = 0; saveHost();
         broadcastGame('redeal');
@@ -916,21 +1032,26 @@ var Online = (function () {
     if (!R.G || (R.G.phase !== 'bid' && R.G.phase !== 'play')) { sendAuthoritative(seat); return; }
     if (Number(msg.baseSeq) !== Number(R.seq || 0)) { sendAuthoritative(seat); return; }   /* 过期/重复指令 */
     var G = R.G, r = null;
+    var actSeat = seat;
+    if (G.match && G.match.on && G.match.format === '2v2') {
+      actSeat = Engine.seatOfIdentity(G, seat);
+      if (actSeat < 0) { sendAuthoritative(seat); return; }   /* 观战位只读，不能操作 */
+    }
     if (msg.kind === 'bid') {
-      if (G.phase !== 'bid' || seat !== G.bid.turn) { sendAuthoritative(seat); return; }
-      r = Engine.bid(G, seat, String(msg.act || ''));
+      if (G.phase !== 'bid' || actSeat !== G.bid.turn) { sendAuthoritative(seat); return; }
+      r = Engine.bid(G, actSeat, String(msg.act || ''));
     } else if (msg.kind === 'play') {
-      if (G.phase !== 'play' || seat !== G.turn) { sendAuthoritative(seat); return; }
-      r = Engine.play(G, seat, Array.isArray(msg.ids) ? msg.ids.map(Number) : []);
+      if (G.phase !== 'play' || actSeat !== G.turn) { sendAuthoritative(seat); return; }
+      r = Engine.play(G, actSeat, Array.isArray(msg.ids) ? msg.ids.map(Number) : []);
     } else if (msg.kind === 'pass') {
-      if (G.phase !== 'play' || seat !== G.turn) { sendAuthoritative(seat); return; }
-      r = Engine.pass(G, seat);
+      if (G.phase !== 'play' || actSeat !== G.turn) { sendAuthoritative(seat); return; }
+      r = Engine.pass(G, actSeat);
     } else { sendAuthoritative(seat); return; }
     if (!r || !r.ok) { sendAuthoritative(seat); return; }       /* 非法指令：忽略并回发权威状态 */
     try { UI.resetSel(); } catch (e) {}
     if (r.redeal) {
       R.deadlineAt = 0;
-      hostNewGame('都不叫，流局 —— 自动重新发牌');
+      hostNewGame('都不叫，流局 —— 自动重新发牌', true);
       R.seq = 0; saveHost();
       broadcastGame('redeal');
       try { UI.render(); } catch (e) {}
@@ -970,7 +1091,7 @@ var Online = (function () {
       if (seat === 0) { hostDissolve('房主结束了比赛，房间已解散'); return; }
       var names = hostNames();
       var nm = names[seat] || ('玩家' + (seat + 1));
-      var board = makeBoard(names, R.scores || [0, 0, 0, 0], '玩家「' + nm + '」离开了比赛', '积分榜 · 玩家退出');
+      var board = hostMakeBoard('玩家「' + nm + '」离开了比赛', '积分榜 · 玩家退出');
       R.lastBoard = board;
       boardInfo = board;
       R.seats[seat] = emptySeat(seat);
@@ -988,7 +1109,19 @@ var Online = (function () {
     }
     var allC = true;
     for (var i = 0; i < R.config.count; i++) if (R.overState.choices[i] !== 'continue') { allC = false; break; }
-    if (allC) { hostStartGame(); return; }
+    if (allC) {
+      if (R.G && R.G.match && R.G.match.on) {
+        if (R.G.match.over) { R.pendingMatch = null; R.scores = [0, 0, 0, 0]; R.scoredTs = 0; }
+        else {
+          var nmNext = clone(R.G.match);
+          nmNext.round = Math.min(nmNext.total, (Number(nmNext.round) || 1) + 1);
+          nmNext.roundDone = false; nmNext.over = false;
+          R.pendingMatch = nmNext;
+        }
+      }
+      hostStartGame();
+      return;
+    }
     saveHost();
     broadcastGame('overchoice');
     try { UI.render(); } catch (e) {}
@@ -1003,8 +1136,7 @@ var Online = (function () {
       }
     }
     if (removed.length) {
-      var names = hostNames();
-      var board = makeBoard(names, R.scores || [0, 0, 0, 0], '有玩家超时未选择，视为离开比赛', '积分榜 · 玩家退出');
+      var board = hostMakeBoard('有玩家超时未选择，视为离开比赛', '积分榜 · 玩家退出');
       R.lastBoard = board;
       boardInfo = board;
       for (i = 0; i < removed.length; i++) {
@@ -1025,7 +1157,34 @@ var Online = (function () {
   function hostChangeConfig(key, val) {
     if (!R || R.role !== 'host') return;
     var cfg = R.config;
-    if (key === 'count') {
+    if ((R.G || R.overState) && ['matchOn', 'matchFormat', 'matchRounds', 'matchSide'].indexOf(key) >= 0) {
+      toast(R.G && R.G.phase === 'over' ? '本局已结束，等待结算选择完成后再修改比赛设置' : '比赛进行中不能修改比赛设置，请等本场结束后再改');
+      return;
+    }
+    if (key === 'matchOn') {
+      var on = val === true;
+      var occ = occupiedCount();
+      if (on) {
+        cfg.matchOn = true;
+        if (occ >= 4) { cfg.matchFormat = '2v2'; cfg.count = 4; }
+        else { cfg.matchFormat = '3p'; cfg.count = 3; }
+      } else {
+        cfg.matchOn = false;
+        cfg.count = occ >= 4 ? 4 : 3;
+      }
+    } else if (key === 'matchFormat') {
+      var fmt = val === '2v2' ? '2v2' : '3p';
+      var occF = occupiedCount();
+      if (fmt === '3p' && occF > 3) { toast('当前已有 ' + occF + ' 人入座；标准 3 人个人赛只能 3 人，请先移出多出的玩家再切换'); return; }
+      cfg.matchFormat = fmt;
+      cfg.count = fmt === '2v2' ? 4 : 3;
+    } else if (key === 'matchRounds') {
+      var nr = Math.round(Number(val));
+      if (!isNaN(nr)) cfg.matchRounds = Math.max(1, Math.min(99, nr));
+    } else if (key === 'matchSide') {
+      cfg.matchSide = val === 'blue' ? 'blue' : 'red';
+    } else if (key === 'count') {
+      if (cfg.matchOn) return;   /* 比赛模式人数由赛制固定：3 人个人赛 / 2V2 为 4 人房 */
       var n = Number(val) === 4 ? 4 : (Number(val) === 2 ? 2 : 3);
       var occ = occupiedCount();
       if (n < occ) { toast('当前已有 ' + occ + ' 人入座，人数不能小于入座人数'); return; }
@@ -1211,7 +1370,12 @@ var Online = (function () {
     var placeholders = function (n) { var a = []; for (var i = 0; i < n; i++) a.push({ id: -1, r: 0, s: 0 }); return a; };
     var G = clone(p);
     G.hands = [];
-    for (var s = 0; s < p.count; s++) G.hands.push(s === mySeat ? hand : placeholders(p.handCnt[s] || 0));
+    var vs = mySeat;
+    if (G.match && G.match.on && G.match.format === '2v2' && G.seatPlayer && Engine.viewSeatOfIdentity) {
+      var vv = Engine.viewSeatOfIdentity(G, mySeat);
+      if (vv != null && vv >= 0) vs = vv;
+    }
+    for (var s = 0; s < p.count; s++) G.hands.push(s === vs ? hand : placeholders(p.handCnt[s] || 0));
     G.bottom = (p.bottom && p.bottom.length) ? p.bottom.slice() : placeholders(p.bottomCount || 0);
     G.hs = null;
     G.mode = 'online';
@@ -1232,7 +1396,12 @@ var Online = (function () {
     var G = null; try { G = Engine.state(); } catch (e) {}
     if (!G || G.mode !== 'online' || G.phase === 'over') return;
     var actor = G.phase === 'bid' ? G.bid.turn : G.turn;
-    if (actor !== R.mySeat) return;
+    var myAct = R.mySeat;
+    if (G.match && G.match.on && G.match.format === '2v2' && Engine.seatOfIdentity) {
+      myAct = Engine.seatOfIdentity(G, R.mySeat);
+      if (myAct < 0) return;   /* 观战位只能看队友牌，不能操作 */
+    }
+    if (actor !== myAct) return;
     sendSeat(R.mySeat, {
       t: 'intent', token: R.token, connId: R.connId, kind: kind,
       act: payload && payload.act, ids: payload && payload.ids, baseSeq: R.seq || 0
@@ -1529,7 +1698,14 @@ var Online = (function () {
     }
     var ap = { easy: '轻松', normal: '普通', hard: '老手' }[cfg.aiLevel] || cfg.aiLevel;
     var opts = [];
-    if (cfg.count === 4) {
+    var isM = !!cfg.matchOn;
+    var isM22 = isM && cfg.matchFormat === '2v2';
+    var isFourReal = cfg.count === 4 && !isM;
+    if (isM) {
+      opts.push(isM22 ? ('比赛 2V2 搭档赛 · ' + cfg.matchRounds + ' 局 · 房主' + (cfg.matchSide === 'blue' ? '蓝方' : '红方')) : ('比赛 标准 3 人个人赛 · ' + cfg.matchRounds + ' 局'));
+      if (isM22) opts.push('红蓝各 2 人 · 每局抽签 1/3 号位与 2 号位+观战 · 叫分 1→2→3 号位 · 按红蓝计分不双倍不翻倍');
+    }
+    if (isFourReal) {
       opts.push('四人 ' + (cfg.fourMode === '2v2' ? '2 打 2' : '1 打 3'));
       opts.push('三带一：' + (cfg.opt4Triple1 ? '开' : '关'));
       opts.push('三带对：' + (cfg.opt4Triple2 !== false ? '开' : '关'));
@@ -1542,7 +1718,7 @@ var Online = (function () {
     } else {
       opts.push(cfg.optTriple2 ? '三带对：开' : '三带对：关');
       opts.push(cfg.optFour2 ? '四带二：开' : '四带二：关');
-      opts.push(cfg.optForceCall ? '必叫地主：开' : '必叫地主：关');
+      if (!isM22) opts.push(cfg.optForceCall ? '必叫地主：开' : '必叫地主：关');
     }
     var to = [];
     to.push('超时时长：' + cfg.timeoutSec + ' 秒');
@@ -1550,7 +1726,7 @@ var Online = (function () {
     to.push('超时自动过牌：' + (cfg.timeoutAutoPass ? '开' : '关'));
     to.push('断线 AI 托管：' + (cfg.offlineAI ? '开' : '关'));
     return '<div class="cfg-sum">' +
-      '<div><span class="dim">人数</span> ' + cfg.count + ' 人' + (cfg.count === 4 ? (' · ' + (cfg.fourMode === '2v2' ? '2 打 2' : '1 打 3')) : '') + ' · <span class="dim">规则</span> ' + rl + (cfg.count === 2 ? (' · ' + (cfg.twoRule === 'no34' ? '二人去 3 和 4' : '二人简化版')) : '') + '</div>' +
+      '<div><span class="dim">人数</span> ' + (isM ? (isM22 ? '4 人（2V2 红蓝各 2 人）' : '3 人（个人赛）') : (cfg.count + ' 人' + (cfg.count === 4 ? (' · ' + (cfg.fourMode === '2v2' ? '2 打 2' : '1 打 3')) : ''))) + ' · <span class="dim">规则</span> ' + rl + (cfg.count === 2 ? (' · ' + (cfg.twoRule === 'no34' ? '二人去 3 和 4' : '二人简化版')) : '') + '</div>' +
       '<div><span class="dim">AI 难度</span> ' + ap + '（用于超时 / 掉线托管）</div>' +
       '<div class="cfg-tags">' + opts.map(function (x) { return '<span class="chip">' + x + '</span>'; }).join('') + '</div>' +
       '<div class="cfg-tags">' + to.map(function (x) { return '<span class="chip">' + x + '</span>'; }).join('') + '</div>' +
@@ -1574,7 +1750,26 @@ var Online = (function () {
     if (!R || !R.config) return '';
     var cfg = R.config;
     if (!editable) return configSummaryHTML(cfg);
-    var isTing = cfg.rule === 'ting', isTwo = cfg.count === 2, isFour = cfg.count === 4, is22 = isFour && cfg.fourMode === '2v2';
+    var isM = cfg.matchOn === true, isM22 = isM && cfg.matchFormat === '2v2';
+    var isTing = cfg.rule === 'ting', isTwo = cfg.count === 2 && !isM, isFour = cfg.count === 4 && !isM, is22 = isFour && cfg.fourMode === '2v2';
+    var matchPanel = '';
+    if (isM) {
+      matchPanel = '<div class="match-opts"><div class="rule-opts"><h3 class="ro-h">比赛模式 <span class="dim">（三人模式可选 · 联机）</span></h3>' +
+        nswitch('matchOn', '启用比赛模式', '2V2 为 4 人房（红蓝各 2 人），标准 3 人个人赛为 3 人房', true) +
+        '<div class="match-panel">' +
+        nfield('比赛赛制', '<div class="seg">' + nseg('matchFormat', [['3p', '标准 3 人个人赛（3 人）'], ['2v2', '2V2 搭档赛（红 / 蓝）']], cfg.matchFormat) + '</div>',
+          isM22 ? '4 人房 · 红蓝各 2 人（1&3 号座位一队、2&4 号座位一队）；每局抽签：一队 2 人坐 1、3 号位当农民，另一队 1 人坐 2 号位、1 人观战看队友牌；叫分顺序 1→2→3 号位，最高分当地主；若 1 或 3 号位叫到地主，队友下场观战、对方观战者顶上农民位；按红蓝双方计分，叫分为底分，每个炸弹 / 春天 / 反春各加 1 份叫分（农民不双倍、不 ×2 翻倍）'
+            : '3 人房 · 标准 3 人斗地主个人赛：正常叫地主 / 抢地主，按地主双倍结算每人各自累计积分，共 ' + cfg.matchRounds + ' 局') +
+        (isM22 ? nfield('选择队伍方位（房主所在队）', '<div class="seg">' + nseg('matchSide', [['red', '红方'], ['blue', '蓝方']], cfg.matchSide) + '</div>', '房主选择自己所在队伍的红 / 蓝颜色；座位 1&3 一队、2&4 一队，每局抽签决定哪队坐 1、3 号位；所有玩家按红蓝双方累计积分') : '') +
+        nfield('比赛局数', '<div class="row wrap match-round-row">' + nseg('matchRounds', [[5, '5 局'], [10, '10 局'], [15, '15 局'], [20, '20 局']], cfg.matchRounds) +
+          '<span class="match-custom"><input type="number" min="1" max="99" step="1" data-rmatch-rounds="1" value="' + cfg.matchRounds + '" aria-label="自定义比赛局数"> 局（自定义 1～99）</span></div>',
+          '共进行 ' + cfg.matchRounds + ' 局；每局结束房主全员选择继续后沿用当前积分进入下一局，全部结束后显示总积分榜（继续则重置积分开始新比赛）') +
+        '</div></div></div>';
+    } else if (cfg.count === 3) {
+      matchPanel = '<div class="match-opts"><div class="rule-opts"><h3 class="ro-h">比赛模式</h3>' +
+        nswitch('matchOn', '启用比赛模式', '三人模式可选（默认不选）：开启后可选标准 3 人个人赛（5/10/15/20 或自定义局数），或 2V2 红蓝搭档赛（联机自动改为 4 人房，红蓝各 2 人）', false) +
+        '</div></div>';
+    }
     var ruleSw = '';
     if (isFour) {
       ruleSw = nswitch('opt4Triple1', '启用三带一', '默认关闭；开启后「三张 + 单张」可以出', cfg.opt4Triple1) +
@@ -1588,11 +1783,14 @@ var Online = (function () {
     } else {
       ruleSw = nswitch('optTriple2', '启用三带对（三带二）', '关闭后「三张 + 一对」不再算合法牌型', cfg.optTriple2) +
         nswitch('optFour2', '启用四带二', '关闭后「四张 + 两单」「四张 + 两对」不再算合法牌型', cfg.optFour2) +
-        nswitch('optForceCall', '王炸或四个二必叫地主', '手里有王炸或四个 2 时必须叫地主、不能选「不叫」（万能牌算一张 2；超级万能牌还能算一张王）', cfg.optForceCall);
+        (isM22 ? '<div class="fhint">2V2 叫分制不启用「必叫地主 / 必叫分」开关：叫分阶段可以直接选择不叫。</div>' : nswitch('optForceCall', '王炸或四个二必叫地主', '手里有王炸或四个 2 时必须叫地主、不能选「不叫」（万能牌算一张 2；超级万能牌还能算一张王）', cfg.optForceCall));
     }
     return '<div class="room-cfg">' +
+      matchPanel +
       '<div class="form-grid">' +
-      nfield('对战人数', '<div class="seg">' + nseg('count', [[2, '2 人'], [3, '3 人'], [4, '4 人']], cfg.count) + '</div>', '房主决定；对局中修改只对下一局生效' + (cfg.count === 4 ? '；四人为两副牌' : '')) +
+      (isM
+        ? '<div class="fhint">比赛模式人数固定：' + (isM22 ? '2V2 搭档赛为 4 人房（红蓝各 2 人）' : '标准 3 人个人赛为 3 人房') + '，关闭比赛模式后可自由修改人数。</div>'
+        : nfield('对战人数', '<div class="seg">' + nseg('count', [[2, '2 人'], [3, '3 人'], [4, '4 人']], cfg.count) + '</div>', '房主决定；对局中修改只对下一局生效' + (cfg.count === 4 ? '；四人为两副牌' : ''))) +
       (isFour ? nfield('四人玩法', '<div class="seg">' + nseg('fourMode', [['1v3', '1 打 3'], ['2v2', '2 打 2']], cfg.fourMode) + '</div>', is22 ? '2 打 2：每人 27 张无底牌 · 对家一队 · 随机先手' : '1 打 3：每人 25 张 + 8 张底牌 · 叫分 1/2/3 定地主') : '') +
       nfield('规则模式', '<div class="seg">' + nseg('rule', [['standard', '标准模式'], ['ting', '听用模式']], cfg.rule) + '</div>', isTing ? '听用模式：二级规则见下' : '标准斗地主牌型与大小') +
       nfield('听用牌规则', '<div class="seg">' + nseg('tingType', [['rank', '点数癞子'], ['single', '单张万能牌'], ['public', '公共听用牌'], ['super', '超级万能牌'], ['tiandi', '天地癞子']], cfg.tingType, !isTing) + '</div>', isTing ? '' : '仅听用模式生效（已置灰）') +
@@ -1728,12 +1926,19 @@ var Online = (function () {
     if (!G || G.mode !== 'online' || !R) return '';
     var seat = R.mySeat;
     var role = seat === 0 ? '房主' : '玩家';
-    var s = '房间 <b>' + esc(R.code) + '</b> · ' + role + '（座位 ' + (seat + 1) + ' · ' + esc(G.names[seat] || '') + '）';
+    var bench = false, myAct = seat;
+    if (G.match && G.match.on && G.match.format === '2v2') {
+      var sN = Engine.seatOfIdentity(G, seat);
+      if (sN < 0) bench = true; else myAct = sN;
+    }
+    var myNm = (G.match && G.match.on && G.match.players && G.match.players[seat]) ? G.match.players[seat].name : (G.names[seat] || '');
+    var s = '房间 <b>' + esc(R.code) + '</b> · ' + role + '（座位 ' + (seat + 1) + ' · ' + esc(myNm) + (G.match && G.match.on && G.match.players ? ' · ' + Engine.teamLabel(G, G.match.players[seat].team) : '') + '）';
     if (R.scores && R.scores[seat] != null) s += ' · 积分 <b>' + R.scores[seat] + '</b>';
     if (G.phase === 'over') s += ' · 本局结束';
     else {
       var actor = G.phase === 'bid' ? G.bid.turn : G.turn;
-      s += ' · ' + (actor === seat ? '轮到你了' : ('等待 ' + esc(G.names[actor] || '') + '…'));
+      var viewS = Engine.viewSeatOfIdentity ? Engine.viewSeatOfIdentity(G, seat) : myAct;
+      s += ' · ' + (bench ? ('观战看队友 ' + esc(G.names[viewS] || '') + ' 的牌') : (actor === myAct ? '轮到你了' : ('等待 ' + esc(G.names[actor] || '') + '…')));
       s += ' <span id="netCd" class="net-cd"></span>';
     }
     return '<div class="net-bar"><div class="net-bar-main">' + s + '</div>' +
@@ -1770,37 +1975,60 @@ var Online = (function () {
     if (!force && overModalOpen && sig === overSig) return;
     overSig = sig;
     overModalOpen = true;
+    var mm = (G.match && G.match.on) ? G.match : null;
+    var m22 = !!(mm && mm.format === '2v2');
     var ll = G.winSide === 'landlord';
-    var title = (G.count === 4 && G.fourMode === '2v2')
-      ? ('🏆 ' + esc(Engine.teamNames(G, G.winTeam)) + ' 队胜！')
+    var title = m22
+      ? ('🏆 ' + Engine.teamLabel(G, G.winTeam) + '（' + Engine.teamNames(G, G.winTeam) + '）获胜！')
       : (ll ? '👑 地主胜！' : '🌾 农民胜！');
-    var tags = (G.spring ? '<span class="tag tg-good">春天 ×2</span>' : '') + (G.antiSpring ? '<span class="tag tg-good">反春 ×2</span>' : '');
+    if (mm && mm.over) title = '🏁 比赛结束 · 第 ' + mm.total + ' 局结束 — ' + title;
+    else if (mm) title = '第 ' + mm.round + ' / ' + mm.total + ' 局结束 — ' + title;
+    var tags = m22
+      ? ((G.spring ? '<span class="tag tg-good">春天 +' + G.bidScore + ' 分</span>' : '') + (G.antiSpring ? '<span class="tag tg-good">反春 +' + G.bidScore + ' 分</span>' : ''))
+      : ((G.spring ? '<span class="tag tg-good">春天 ×2</span>' : '') + (G.antiSpring ? '<span class="tag tg-good">反春 ×2</span>' : ''));
     var logTail = G.log.slice(-4).map(function (t) { return '<div class="res-log">· ' + esc(t) + '</div>'; }).join('');
     var rows = '';
     var deltas = roundDeltas(G);
-    for (var i = 0; i < G.count; i++) {
+    var rowCount = mm ? mm.players.length : G.count;
+    var teamLine = '';
+    if (m22) {
+      var tmScores = Engine.teamLabel(G, 0) + ' <b>' + ((R.scores && R.scores[0] > 0 ? '+' : '') + ((R.scores && R.scores[0]) || 0)) + '</b>' +
+        ' · ' + Engine.teamLabel(G, 1) + ' <b>' + ((R.scores && R.scores[1] > 0 ? '+' : '') + ((R.scores && R.scores[1]) || 0)) + '</b>';
+    }
+    for (var i = 0; i < rowCount; i++) {
       var ch = info.choices[i];
-      var nm = G.names[i] || ('玩家' + (i + 1));
-      var st = ch === 'continue' ? '<span class="tag tg-good">已选继续</span>' : (ch === 'leave' ? '<span class="tag tg-off">已选离开</span>' : '<span class="tag">等待选择…</span>');
+      var nm = mm ? (mm.players[i] ? mm.players[i].name : ('玩家' + (i + 1))) : (G.names[i] || ('玩家' + (i + 1)));
+      var st = ch === 'continue' ? ('<span class="tag tg-good">' + (mm && mm.over ? '已选再来一场' : '已选继续') + '</span>') : (ch === 'leave' ? '<span class="tag tg-off">已选离开</span>' : '<span class="tag">等待选择…</span>');
       var d = deltas[i] || 0;
       var dTxt = d > 0 ? ('+' + d) : String(d);
       var total = (R.scores && R.scores[i] != null) ? R.scores[i] : 0;
-      rows += '<div class="ov-row' + (i === R.mySeat ? ' me' : '') + '"><span class="ov-name">' + esc(nm) + (i === R.mySeat ? '（你）' : '') + (i === 0 ? ' · 房主' : '') +
-        '<span class="ov-score">本局 ' + dTxt + ' · 累计 ' + total + ' 分</span></span>' + st + '</div>';
+      var teamTag = (mm && m22 && mm.players[i]) ? ('[' + Engine.teamLabel(G, mm.players[i].team) + '] ') : '';
+      rows += '<div class="ov-row' + (i === R.mySeat ? ' me' : '') + '"><span class="ov-name">' + teamTag + esc(nm) + (i === R.mySeat ? '（你）' : '') + (i === 0 ? ' · 房主' : '') +
+        '<span class="ov-score">本局 ' + dTxt + ' · ' + (m22 ? '队伍累计 ' : '累计 ') + total + ' 分</span></span>' + st + '</div>';
     }
     var my = info.choices[R.mySeat];
     var btns = '';
     if (my === null || my === undefined) {
-      btns = '<div class="ov-btns"><button class="btn primary big" data-oact="over-continue">继续（再来一局）</button>' +
+      var contLabel = (mm && mm.over) ? '再来一场（重置积分）' : (mm ? '继续（进入下一局）' : '继续（再来一局）');
+      btns = '<div class="ov-btns"><button class="btn primary big" data-oact="over-continue">' + contLabel + '</button>' +
         '<button class="btn danger" data-oact="over-leave">离开</button></div>';
     } else if (my === 'continue') {
-      btns = '<div class="ov-wait">你已选择继续，等待其他玩家选择…</div>';
+      btns = '<div class="ov-wait">' + (mm && mm.over ? '你已选择再来一场，等待其他玩家选择…' : '你已选择继续，等待其他玩家选择…') + '</div>';
     }
-    var body = '<div class="res-row"><span>底分 ' + G.base + ' × 倍数 <b>' + G.mult + '</b></span>' + tags + '</div>' +
+    var headLine = m22
+      ? ('<div class="res-row"><span>叫分 <b>' + G.bidScore + '</b> 分 × <b>' + G.mult + '</b> 份 = <b>' + (G.bidScore * G.mult) + '</b> 分</span>' + tags + '</div>' +
+         '<div class="res-row"><span>每份 ' + G.bidScore + ' 分（炸弹 / 春天 / 反春各 +1 份；农民不双倍、不 ×2）</span></div>')
+      : ('<div class="res-row"><span>' + (mm ? ('比赛第 ' + mm.round + ' / ' + mm.total + ' 局 · ') : '') + '底分 ' + G.base + ' × 倍数 <b>' + G.mult + '</b></span>' + tags + '</div>');
+    var body = headLine +
       '<div class="res-log-box">' + logTail + '</div>' +
+      (teamLine ? '<div class="res-row"><span>总积分：' + teamLine + '</span></div>' : '') +
       '<div class="ov-list">' + rows + '</div>' +
       '<div class="ov-cd">距离自动处理还剩 <b id="overCd">' + Math.ceil(info.remain / 1000) + '</b> 秒：倒计时结束后未选择的玩家视为「离开」（房主未选择则房间自动解散）</div>' +
-      '<div class="fhint">全员点「继续」后，房间沿用当前全部设置自动开始下一局（座位、凭证和当前积分保留并继续累加）；任何人点「离开」则该玩家离开房间、座位回收并展示积分榜，房主点「离开」则结束比赛、房间解散并展示积分榜。</div>' +
+      '<div class="fhint">' + (mm
+        ? (mm.over
+          ? '全部 ' + mm.total + ' 局比赛已结束，上面即最终积分榜。全员点「再来一场」将清零积分开始一场新比赛；任何人离开或房主离开时会展示积分榜。'
+          : '全员点「继续」后沿用当前积分进入第 ' + Math.min(mm.total, mm.round + 1) + ' / ' + mm.total + ' 局（2V2 每局重新抽签分座位）；任何人离开或房主结束会展示当前积分榜。')
+        : '全员点「继续」后，房间沿用当前全部设置自动开始下一局（座位、凭证和当前积分保留并继续累加）；任何人点「离开」则该玩家离开房间、座位回收并展示积分榜，房主点「离开」则结束比赛、房间解散并展示积分榜。') + '</div>' +
       ((G.replay && G.replay.steps && G.replay.steps.length) ? '<div class="ov-btns"><button class="btn ghost" data-oact="over-replay">🃏 复盘回放</button></div>' : '') +
       btns;
     try { UI.showModal(title, body, [], true); } catch (e) {}
@@ -2118,6 +2346,14 @@ var Online = (function () {
       try { App.saveSet(); } catch (e2) {}
     }
   }
+  function onDocumentChange(e) {
+    var t = e.target;
+    if (!t || !t.getAttribute) return;
+    if (t.hasAttribute('data-rmatch-rounds') && R && R.role === 'host') {
+      var v = parseInt(String(t.value || '').replace(/[^\d]/g, ''), 10);
+      if (!isNaN(v)) hostChangeConfig('matchRounds', v);
+    }
+  }
 
   /* ================= 启动 / 恢复 ================= */
   function init() {
@@ -2127,6 +2363,7 @@ var Online = (function () {
     Net.onStatus(onNetStatus);
     document.addEventListener('click', onDocumentClick);
     document.addEventListener('input', onDocumentInput);
+    document.addEventListener('change', onDocumentChange);
     document.addEventListener('keydown', function (e) {
       var t = e.target;
       if (e.key === 'Enter' && t && t.hasAttribute && t.hasAttribute('data-rname')) {
