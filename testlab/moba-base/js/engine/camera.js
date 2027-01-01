@@ -1,26 +1,60 @@
-/* MOBA 斜俯视固定相机 + 屏幕↔地面坐标换算。
-   视角：相机在目标点南侧上空、向下俯视，只锁定观察，不做旋转。 */
+/* MOBA 斜俯视固定相机 + 屏幕↔地面换算 + 相机操控（跟随 / 平移 / 缩放）。
+   视角锁定不旋转：俯角 pitch 固定，只动观察点与距离。 */
 import * as THREE from 'three';
 
 export const CAMERA_PRESET = {
   fov: 36,
-  pitchDeg: 52,       /* 俯角：越大越接近俯视，越小越“贴地” */
+  pitchDeg: 52,
   distance: 26,
-  target: [0, 0, 0]
+  minDistance: 15,
+  maxDistance: 38,
+  panLimit: 6,       /* 键盘平移最大偏移 */
+  mapHalf: 10.5      /* 相机观察点活动半径 */
 };
 
 export function createMobaCamera(aspect) {
   const cam = new THREE.PerspectiveCamera(CAMERA_PRESET.fov, aspect, 0.1, 200);
-  const pitch = THREE.MathUtils.degToRad(CAMERA_PRESET.pitchDeg);
-  const t = new THREE.Vector3().fromArray(CAMERA_PRESET.target);
-  cam.position.set(
-    t.x,
-    t.y + Math.sin(pitch) * CAMERA_PRESET.distance,
-    t.z + Math.cos(pitch) * CAMERA_PRESET.distance
-  );
-  cam.lookAt(t);
-  cam.updateMatrixWorld();
+  cam.rig = {
+    base: new THREE.Vector3(0, 0, 0),   /* 跟随点（一般跟英雄） */
+    offset: new THREE.Vector3(0, 0, 0), /* 手动平移偏移 */
+    cur: new THREE.Vector3(0, 0, 0),    /* 最终观察点 */
+    distance: CAMERA_PRESET.distance,
+    pitch: THREE.MathUtils.degToRad(CAMERA_PRESET.pitchDeg)
+  };
+  applyRig(cam);
   return cam;
+}
+
+const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+
+export function applyRig(cam) {
+  const r = cam.rig, h = CAMERA_PRESET.mapHalf;
+  r.cur.x = clamp(r.base.x + r.offset.x, -h, h);
+  r.cur.z = clamp(r.base.z + r.offset.z, -h, h);
+  cam.position.set(r.cur.x, Math.sin(r.pitch) * r.distance, r.cur.z + Math.cos(r.pitch) * r.distance);
+  cam.lookAt(r.cur.x, 0, r.cur.z);
+  cam.updateMatrixWorld();
+}
+
+export function zoomBy(cam, factor) {
+  const r = cam.rig;
+  r.distance = clamp(r.distance * factor, CAMERA_PRESET.minDistance, CAMERA_PRESET.maxDistance);
+  applyRig(cam);
+}
+
+export function panBy(cam, dx, dz) {
+  const r = cam.rig, L = CAMERA_PRESET.panLimit;
+  r.offset.x = clamp(r.offset.x + dx, -L, L);
+  r.offset.z = clamp(r.offset.z + dz, -L, L);
+  applyRig(cam);
+}
+
+/* 相机平滑跟随观察点 */
+export function followTo(cam, x, z, alpha) {
+  const r = cam.rig;
+  r.base.x += (x - r.base.x) * alpha;
+  r.base.z += (z - r.base.z) * alpha;
+  applyRig(cam);
 }
 
 const _ray = new THREE.Raycaster();
@@ -34,7 +68,7 @@ function toNdc(clientX, clientY, rect) {
   return _ndc;
 }
 
-/* 屏幕坐标 → 地面(y=0)世界坐标；射线平行于地面或在地平线以上时返回 null */
+/* 屏幕坐标 → 地面(y=0)世界坐标；射线打不到地面时返回 null */
 export function screenToGround(camera, clientX, clientY, rect, out) {
   _ray.setFromCamera(toNdc(clientX, clientY, rect), camera);
   const hit = _ray.ray.intersectPlane(_plane, _hit);
@@ -42,7 +76,7 @@ export function screenToGround(camera, clientX, clientY, rect, out) {
   return (out || new THREE.Vector3()).copy(hit);
 }
 
-/* 拾取场景里的物体（单位等），返回第一个命中的 object.userData.unit，没有则 null */
+/* 拾取单位：返回第一个命中的 object.userData.unit */
 export function pickUnit(camera, clientX, clientY, rect, objects) {
   _ray.setFromCamera(toNdc(clientX, clientY, rect), camera);
   const hits = _ray.intersectObjects(objects, true);
@@ -52,8 +86,7 @@ export function pickUnit(camera, clientX, clientY, rect, objects) {
   return o ? o.userData.unit : null;
 }
 
-/* 摇杆（屏幕 x 右 / y 下，[-1,1]）→ 地面方向（世界 XZ 单位向量，乘上摇杆幅度后使用）。
-   屏幕“上”对应地面远离相机的方向。 */
+/* 摇杆（屏幕 x 右 / y 下，[-1,1]）→ 地面方向（世界 XZ，乘幅度使用） */
 export function stickToWorldDir(camera, sx, sy, out) {
   const right = new THREE.Vector3().setFromMatrixColumn(camera.matrixWorld, 0); right.y = 0; right.normalize();
   const up = new THREE.Vector3().setFromMatrixColumn(camera.matrixWorld, 1); up.y = 0; up.normalize();
