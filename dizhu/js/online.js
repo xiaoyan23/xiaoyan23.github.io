@@ -26,6 +26,15 @@ var Online = (function () {
   var pubChain = Promise.resolve();   /* 广播串行队列：保证同一房间的广播按调用顺序发出，不因加密异步而乱序 */
   var boardInfo = null;           /* 最近一次积分榜（房主结束比赛 / 有玩家退出比赛时展示） */
   var inviteCode = '';            /* 分享链接带来的房间码（?join=123456） */
+  var QUICK_PHRASES = [
+    '快点吧，等得花儿都谢了', '打得漂亮！', '队友顶住，别急', '不要走，决战到天亮',
+    '稳住，我们能赢', '你这牌出得有点东西', '哈哈哈', '辛苦啦，再来一局', '抱歉，刚才手滑了', '好牌！'
+  ];
+  var QUICK_EMOJIS = ['😀', '😂', '🤔', '👍', '👏', '😅', '😎', '😭', '🔥', '🎉', '🙏', '🐶'];
+  var CHAT_MAX = 40;
+  var CHAT_GAP_MS = 450;
+  function chatAllowed() { return !(window.App && App.S && App.S.quickChat === false); }
+  function cleanChatText(s) { return String(s || '').replace(/[\u0000-\u001f<>]/g, '').trim().slice(0, CHAT_MAX); }
 
   function clone(o) { return JSON.parse(JSON.stringify(o)); }
   function esc(s) {
@@ -237,7 +246,8 @@ var Online = (function () {
       timeoutSec: 30,
       timeoutAI: true,
       timeoutAutoPass: false,
-      offlineAI: true
+      offlineAI: true,
+      presetName: ''
     };
   }
   function sanitizeConfig(c) {
@@ -270,6 +280,7 @@ var Online = (function () {
     o.timeoutAI = c.timeoutAI !== false;
     o.timeoutAutoPass = c.timeoutAutoPass === true;
     o.offlineAI = c.offlineAI !== false;
+    o.presetName = String(c.presetName || '').replace(/[<>]/g, '').trim().slice(0, 12);
     return o;
   }
   function buildOnlineMatch(cfg, names, prev) {
@@ -462,7 +473,7 @@ var Online = (function () {
   }
   function broadcastLobby() {
     if (!R || R.role !== 'host') return;
-    pubMsg({ t: 'lobby', seats: seatsPub(), config: R.config, hostSeat: 0, started: false, scores: (R.scores || [0, 0, 0, 0]).slice(), board: R.lastBoard || null, history: (R.history || []).slice(-30) });
+    pubMsg({ t: 'lobby', seats: seatsPub(), config: R.config, hostSeat: 0, started: false, scores: (R.scores || [0, 0, 0, 0]).slice(), board: R.lastBoard || null, history: (R.history || []).slice(-30), chat: (R.chat || []).slice(-20) });
   }
   function buildPubG() {
     var g = R.G;
@@ -512,7 +523,8 @@ var Online = (function () {
       t: 'pub', evt: evt || 'state', seq: R.seq || 0, g: buildPubG(), deadlineRemain: remain,
       replay: withReplay ? R.G.replay : null,
       over: overPub(), seats: seatsPub(), config: R.config, hostSeat: 0, started: true,
-      scores: (R.scores || [0, 0, 0, 0]).slice(), history: (R.history || []).slice(-30)
+      scores: (R.scores || [0, 0, 0, 0]).slice(), history: (R.history || []).slice(-30),
+      chat: (R.chat || []).slice(-20)
     });
     for (var i = 1; i < R.config.count; i++) if (R.seats[i].token) sendPrivTo(i);
     /* 房主自己的视图也带上在线信息（含自己的记牌器 / 超时倒计时） */
@@ -522,7 +534,7 @@ var Online = (function () {
   }
   function broadcastConfig() {
     if (!R || R.role !== 'host') return;
-    pubMsg({ t: 'config', config: R.config, seats: seatsPub(), hostSeat: 0, started: !!R.G, scores: (R.scores || [0, 0, 0, 0]).slice(), board: R.lastBoard || null, history: (R.history || []).slice(-30) });
+    pubMsg({ t: 'config', config: R.config, seats: seatsPub(), hostSeat: 0, started: !!R.G, scores: (R.scores || [0, 0, 0, 0]).slice(), board: R.lastBoard || null, history: (R.history || []).slice(-30), chat: (R.chat || []).slice(-20) });
   }
   function hostPublishJoined(reqId, seat) {
     pubMsg({ t: 'joined', reqId: reqId, seat: seat, name: R.seats[seat].name });
@@ -1214,11 +1226,41 @@ var Online = (function () {
     else if (key === 'timeoutAI') cfg.timeoutAI = val !== false;
     else if (key === 'timeoutAutoPass') cfg.timeoutAutoPass = val !== false;
     else if (key === 'offlineAI') cfg.offlineAI = val !== false;
+    cfg.presetName = '';   /* 手动调整规则后不再标记为某个预设方案 */
     saveHost();
     if (R.G || R.overState) broadcastConfig(); else broadcastLobby();
     try { UI.render(); } catch (e) {}
     if (settingsModalOpen) renderSettingsModal();
   }
+  var PRESET_CFG_MAP = {
+    rule: 'rule', tingType: 'tingType', tingPublicMode: 'publicMode', tingSoftBomb: 'softBomb', tingFiveBomb: 'fiveBomb',
+    twoRule: 'twoRule', optTriple2: 'optTriple2', optFour2: 'optFour2', optForceCall: 'optForceCall',
+    opt4Triple1: 'opt4Triple1', opt4Triple2: 'opt4Triple2', opt4Four2: 'opt4Four2', opt4Plane1: 'opt4Plane1',
+    opt4Plane2: 'opt4Plane2', opt4Joker2: 'opt4Joker2', opt4Joker3: 'opt4Joker3'
+  };
+  function hostApplyPreset(index) {
+    if (!R || R.role !== 'host') return;
+    var p = (window.App && App.S && App.S.rulePresets || [])[Number(index)];
+    if (!p || !p.cfg) { toast('没有找到这个规则方案'); return; }
+    var cfg = R.config;
+    Object.keys(PRESET_CFG_MAP).forEach(function (sk) {
+      if (p.cfg[sk] === undefined) return;
+      var ck = PRESET_CFG_MAP[sk], val = p.cfg[sk];
+      if (ck === 'rule') cfg.rule = val === 'ting' ? 'ting' : 'standard';
+      else if (ck === 'tingType') { if (['rank', 'single', 'public', 'super', 'tiandi'].indexOf(val) >= 0) cfg.tingType = val; }
+      else if (ck === 'publicMode') cfg.publicMode = val === 'same' ? 'same' : 'card';
+      else if (ck === 'twoRule') cfg.twoRule = val === 'no34' ? 'no34' : 'simple';
+      else cfg[ck] = val !== false;
+    });
+    cfg.presetName = String(p.name || '').slice(0, 12);
+    saveHost();
+    if (R.G || R.overState) broadcastConfig(); else broadcastLobby();
+    beepSafe();
+    try { UI.render(); } catch (e) {}
+    if (settingsModalOpen) renderSettingsModal();
+    toast('已套用规则方案：' + cfg.presetName + '（已同步所有玩家）');
+  }
+  function beepSafe() { try { if (typeof beep === 'function') beep(560, 0.04, 'triangle', 0.035); } catch (e) {} }
 
   /* ================= 访客 ================= */
   function startGuestJoin(name, code, isReauth) {
@@ -1307,6 +1349,7 @@ var Online = (function () {
     R.scores = Array.isArray(msg.scores) ? msg.scores.slice(0, 4) : [0, 0, 0, 0];
     R.lastBoard = msg.board || null;
     if (Array.isArray(msg.history)) R.history = msg.history.slice(-30);
+    if (Array.isArray(msg.chat)) R.chat = msg.chat.slice(-30);
     R.pubG = null; R.priv = null; R.overState = null; R.over = null;
     R.G = null;
     if (R.mySeat >= 0 && R.seats && R.seats[R.mySeat] && R.seats[R.mySeat].name) {
@@ -1331,6 +1374,7 @@ var Online = (function () {
     R.seats = msg.seats; R.config = sanitizeConfig(msg.config);
     if (Array.isArray(msg.scores)) R.scores = msg.scores.slice(0, 4);
     if (Array.isArray(msg.history)) R.history = msg.history.slice(-30);
+    if (Array.isArray(msg.chat)) R.chat = msg.chat.slice(-30);
     R.pubDeadlineAt = msg.deadlineRemain ? now() + msg.deadlineRemain : 0;
     if (msg.over) {
       var prevOver = R.over;
@@ -1462,6 +1506,70 @@ var Online = (function () {
     toast('正在改名…');
   }
 
+  /* ---- 快捷短语 / 表情（房主校验后广播，带节流与白名单） ---- */
+  function pushChat(item) {
+    if (!R || !item) return;
+    if (!Array.isArray(R.chat)) R.chat = [];
+    R.chat.push({ id: item.id || (now() + '-' + Math.floor(Math.random() * 1e6)), seat: Number(item.seat) || 0, name: String(item.name || '').slice(0, 8), kind: item.kind === 'emoji' ? 'emoji' : 'phrase', text: String(item.text || '').slice(0, CHAT_MAX), ts: Number(item.ts) || now() });
+    if (R.chat.length > 30) R.chat = R.chat.slice(-30);
+  }
+  function sendChat(kind, text) {
+    if (!R) return;
+    if (!chatAllowed()) { toast('已关闭快捷短语与表情（可在「我的设置」中重新开启）'); return; }
+    var k = kind === 'emoji' ? 'emoji' : 'phrase';
+    var tx = cleanChatText(text);
+    if (k === 'emoji' && QUICK_EMOJIS.indexOf(tx) < 0) return;
+    if (k === 'phrase' && QUICK_PHRASES.indexOf(tx) < 0) return;
+    var t = now();
+    if (R._chatLast && t - R._chatLast < CHAT_GAP_MS) { toast('发送太快了，稍等一下'); return; }
+    R._chatLast = t;
+    if (R.role === 'host') {
+      var nm0 = (R.seats && R.seats[0] && R.seats[0].name) || R.name || '房主';
+      var item = { id: String(t) + '-0', seat: 0, name: nm0, kind: k, text: tx, ts: t };
+      pushChat(item);
+      pubMsg({ t: 'chatmsg', msg: item });
+      try { UI.closeModal(); UI.render(); } catch (e) {}
+    } else if (R.role === 'guest' && R.mySeat >= 0) {
+      pubMsg({ t: 'chat', seat: R.mySeat, token: R.token, connId: R.connId, kind: k, text: tx });
+    }
+  }
+  function hostHandleChat(msg) {
+    if (!R || R.role !== 'host') return;
+    var seat = Number(msg.seat);
+    if (!(seat >= 1 && seat < 4)) return;
+    var s = R.seats[seat];
+    if (!s || !s.token || s.token !== String(msg.token || '')) return;
+    if (msg.connId && s.connId && s.connId !== String(msg.connId || '')) return;
+    var k = msg.kind === 'emoji' ? 'emoji' : 'phrase';
+    var tx = cleanChatText(msg.text);
+    if (k === 'emoji' && QUICK_EMOJIS.indexOf(tx) < 0) return;
+    if (k === 'phrase' && QUICK_PHRASES.indexOf(tx) < 0) return;
+    var t = now();
+    if (!R._chatLastBySeat) R._chatLastBySeat = {};
+    if (R._chatLastBySeat[seat] && t - R._chatLastBySeat[seat] < CHAT_GAP_MS) return;
+    R._chatLastBySeat[seat] = t;
+    var item = { id: String(t) + '-' + seat, seat: seat, name: s.name || ('玩家' + (seat + 1)), kind: k, text: tx, ts: t };
+    pushChat(item);
+    pubMsg({ t: 'chatmsg', msg: item });
+    try { if (curView() === 'room' || curView() === 'game') UI.render(); } catch (e) {}
+  }
+  function chatLogHTML(limit) {
+    var list = (R && Array.isArray(R.chat)) ? R.chat.slice(-(limit || 6)) : [];
+    if (!list.length) return '<div class="net-chat-empty">还没有快捷消息，点下方按钮发一条吧</div>';
+    return '<div class="net-chat-log">' + list.map(function (m) {
+      return '<div class="nc-row' + (m.seat === (R && R.mySeat) ? ' me' : '') + (m.kind === 'emoji' ? ' emoji' : '') + '">' +
+        '<span class="nc-who">' + esc(m.name || ('玩家' + ((Number(m.seat) || 0) + 1))) + '</span>' +
+        '<span class="nc-text">' + esc(m.text) + '</span></div>';
+    }).join('') + '</div>';
+  }
+  function chatBarHTML(compact) {
+    if (!R) return '';
+    if (!chatAllowed()) return '';
+    return '<div class="net-chat-bar' + (compact ? ' compact' : '') + '">' + chatLogHTML(compact ? 3 : 8) +
+      '<div class="nc-btns"><button class="btn ghost" data-oact="quick-chat">💬 快捷短语</button>' +
+      '<button class="btn ghost" data-oact="quick-emoji">😀 表情</button></div></div>';
+  }
+
   /* ---- 房主收到 ready（走 pub） ---- */
   function hostHandleReady(msg) {
     if (!R || R.role !== 'host') return;
@@ -1532,6 +1640,7 @@ var Online = (function () {
       else if (msg.t === 'choice') hostHandleChoice(msg);
       else if (msg.t === 'leave') hostHandleLeaveMsg(msg);
       else if (msg.t === 'rename') hostHandleRename(msg);
+      else if (msg.t === 'chat') hostHandleChat(msg);
       return;
     }
     /* guest */
@@ -1566,12 +1675,22 @@ var Online = (function () {
     }
     if (msg.t === 'lobby') { guestApplyLobby(msg); return; }
     if (msg.t === 'pub') { guestApplyPub(msg); return; }
+    if (msg.t === 'chatmsg') {
+      var cm = msg.msg;
+      if (cm && R) {
+        if (!Array.isArray(R.chat)) R.chat = [];
+        var dup = R.chat.some(function (x) { return String(x.id) === String(cm.id); });
+        if (!dup) { pushChat(cm); if (curView() === 'room' || curView() === 'game') { try { UI.render(); } catch (e) {} } }
+      }
+      return;
+    }
     if (msg.t === 'config') {
       if (msg.config) R.config = sanitizeConfig(msg.config);
       if (msg.seats) R.seats = msg.seats;
       if (Array.isArray(msg.scores)) R.scores = msg.scores.slice(0, 4);
       if (msg.board !== undefined) R.lastBoard = msg.board || null;
       if (Array.isArray(msg.history)) R.history = msg.history.slice(-30);
+      if (Array.isArray(msg.chat)) R.chat = msg.chat.slice(-30);
       if (settingsModalOpen) renderSettingsModal();
       if (curView() === 'room') { try { UI.render(); } catch (e) {} }
       return;
@@ -1730,6 +1849,7 @@ var Online = (function () {
       '<div><span class="dim">AI 难度</span> ' + ap + '（用于超时 / 掉线托管）</div>' +
       '<div class="cfg-tags">' + opts.map(function (x) { return '<span class="chip">' + x + '</span>'; }).join('') + '</div>' +
       '<div class="cfg-tags">' + to.map(function (x) { return '<span class="chip">' + x + '</span>'; }).join('') + '</div>' +
+      (cfg.presetName ? '<div class="cfg-tags"><span class="chip gold-t">📌 规则方案：' + esc(cfg.presetName) + '</span></div>' : '') +
       '<div class="fhint">' + (cfg.timeoutAI && cfg.timeoutAutoPass ? '超时 AI 托管与自动过牌同时开启时，优先由 AI 托管代打。' : (!cfg.timeoutAI && !cfg.timeoutAutoPass ? '超时两个开关都关闭：超时不会自动操作，会一直等待当前玩家。' : '')) + '</div>' +
       '</div>';
   }
@@ -1785,7 +1905,18 @@ var Online = (function () {
         nswitch('optFour2', '启用四带二', '关闭后「四张 + 两单」「四张 + 两对」不再算合法牌型', cfg.optFour2) +
         (isM22 ? '<div class="fhint">2V2 叫分制不启用「必叫地主 / 必叫分」开关：叫分阶段可以直接选择不叫。</div>' : nswitch('optForceCall', '王炸或四个二必叫地主', '手里有王炸或四个 2 时必须叫地主、不能选「不叫」（万能牌算一张 2；超级万能牌还能算一张王）', cfg.optForceCall));
     }
+    var presetHtml = '';
+    var preList = (window.App && App.S && App.S.rulePresets) || [];
+    if (preList.length) {
+      presetHtml = '<div class="preset-box net-preset-box"><h3 class="ro-h">规则预设方案 <span class="dim">（房主一键套用本机保存的方案，同步给所有玩家）</span></h3>' +
+        (cfg.presetName ? '<div class="cfg-tags"><span class="chip gold-t">当前方案：' + esc(cfg.presetName) + '</span></div>' : '') +
+        '<div class="preset-row">' + preList.map(function (p, i) {
+          return '<button type="button" class="btn preset-use" data-opreset="' + i + '" title="套用规则方案">' + esc(p.name) + '</button>';
+        }).join('') + '</div>' +
+        '<div class="fhint">点击方案会一次性套用规则模式、听用牌规则、二人发牌与牌型开关（不含人数 / 模式 / 难度 / 超时）；手动再改任意规则后方案标记会清除。方案保存在房主本机。</div></div>';
+    }
     return '<div class="room-cfg">' +
+      presetHtml +
       matchPanel +
       '<div class="form-grid">' +
       (isM
@@ -1884,6 +2015,9 @@ var Online = (function () {
       '<div class="row wrap"><input class="net-input" type="text" maxlength="8" data-rname placeholder="输入新名字" value="' + esc(R.name || '') + '">' +
       '<button class="btn primary" data-oact="rename-me">改名</button></div>' +
       '<div class="fhint">房间大厅内（含结算后回到房间时）可随时改名；对局进行中暂不能改名。</div></section>' +
+      '<section class="panel"><h2>快捷互动 <span class="dim">（快捷短语 / 表情 · 房主校验后全员可见）</span></h2>' +
+      (chatAllowed() ? chatBarHTML(false) : '<div class="fhint">你已在「我的设置」关闭快捷短语与表情，重新开启后这里会显示按钮（其他玩家仍可发送）。</div>') +
+      '</section>' +
       '<section class="panel"><h2>玩家座位 <span class="dim">（' + cfg.count + ' 人局）</span></h2>' +
       '<div class="rs-grid' + (cfg.count === 2 ? ' two' : (cfg.count === 4 ? ' four' : '')) + '">' + seatCards + '</div>' +
       '<div class="hint mt">' + esc(statusLine) + '</div>' + actions + '</section>' +
@@ -1942,7 +2076,7 @@ var Online = (function () {
       s += ' <span id="netCd" class="net-cd"></span>';
     }
     return '<div class="net-bar"><div class="net-bar-main">' + s + '</div>' +
-      '<div id="netBanner" class="net-banner-inline">' + esc(bannerText()) + '</div></div>';
+      '<div id="netBanner" class="net-banner-inline">' + esc(bannerText()) + '</div></div>' + chatBarHTML(true);
   }
   function updateBanner() {
     var b = bannerText();
@@ -2174,6 +2308,19 @@ var Online = (function () {
     }
     copyPlain(url, '已复制加入链接：好友点开可直接进入房间');
   }
+  function openQuickModal(kind) {
+    if (!R) return;
+    if (!chatAllowed()) { toast('已关闭快捷短语与表情（可在「我的设置」中重新开启）'); return; }
+    var isEmoji = kind === 'emoji';
+    var body = isEmoji
+      ? '<div class="qc-grid emoji">' + QUICK_EMOJIS.map(function (e) {
+          return '<button type="button" class="btn qc-emoji" data-oact="send-quick" data-kind="emoji" data-text="' + esc(e) + '">' + e + '</button>';
+        }).join('') + '</div><div class="fhint">点表情立即发送给房间内所有玩家（房主校验后广播）。</div>'
+      : '<div class="qc-list">' + QUICK_PHRASES.map(function (t) {
+          return '<button type="button" class="btn qc-phrase" data-oact="send-quick" data-kind="phrase" data-text="' + esc(t) + '">' + esc(t) + '</button>';
+        }).join('') + '</div><div class="fhint">点短语立即发送；短时间连发会节流（约 0.45 秒一条）。</div>';
+    try { UI.showModal(isEmoji ? '😀 发送表情' : '💬 快捷短语', body + '<div class="row wrap mt"><button class="btn ghost" data-oact="close-quick">关闭</button></div>', [], true); } catch (e) {}
+  }
   function onShareClick() {
     if (!R) return;
     openShareModal();
@@ -2235,6 +2382,17 @@ var Online = (function () {
         if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(R.code);
         toast('已复制房间码：' + R.code);
       } catch (e) { toast('房间码：' + R.code); }
+      return;
+    }
+    if (act === 'quick-chat') { openQuickModal('phrase'); return; }
+    if (act === 'quick-emoji') { openQuickModal('emoji'); return; }
+    if (act === 'close-quick') { try { UI.closeModal(); } catch (e) {} return; }
+    if (act === 'send-quick') {
+      var qk = el && el.getAttribute ? el.getAttribute('data-kind') : 'phrase';
+      var qt = el && el.getAttribute ? el.getAttribute('data-text') : '';
+      try { UI.closeModal(); } catch (e) {}
+      sendChat(qk, qt);
+      try { UI.render(); } catch (e) {}
       return;
     }
     if (act === 'toggle-ready') {
@@ -2333,6 +2491,8 @@ var Online = (function () {
     if (!t || !t.closest) return;
     var el = t.closest('[data-oact]');
     if (el) { if (!el.disabled) onOact(el.getAttribute('data-oact'), el); return; }
+    var opre = t.closest('[data-opreset]');
+    if (opre) { if (!opre.disabled) hostApplyPreset(Number(opre.getAttribute('data-opreset'))); return; }
     var sg = t.closest('[data-rseg]');
     if (sg) { if (!sg.disabled) onRseg(sg.getAttribute('data-rseg'), sg.getAttribute('data-rval')); return; }
     var sw = t.closest('[data-rtoggle]');
