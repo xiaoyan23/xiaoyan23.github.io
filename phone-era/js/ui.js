@@ -60,6 +60,123 @@
     t._tm = setTimeout(function () { t.hidden = true; }, 2600);
   }
 
+  /* ---------------- V3.27.16：名人堂 / 传承 localStorage 与健壮工具 ---------------- */
+  var HALL_KEY = 'phone_era_hall_v1';
+  var LEGACY_KEY = 'phone_era_legacy_v1';
+
+  function hallLoad() {
+    var h = { runs: [], best: null, unlockedTemplates: [] };
+    try {
+      var raw = localStorage.getItem(HALL_KEY);
+      if (raw) {
+        var p = JSON.parse(raw);
+        if (p && typeof p === 'object') {
+          if (Array.isArray(p.runs)) h.runs = p.runs;
+          if (p.best && typeof p.best === 'object') h.best = p.best;
+          if (Array.isArray(p.unlockedTemplates)) h.unlockedTemplates = p.unlockedTemplates;
+        }
+      }
+    } catch (e) {}
+    if (simHas('hallEnsure')) {
+      try { var eh = S.hallEnsure(h); if (eh && typeof eh === 'object') h = eh; } catch (e2) {}
+    }
+    if (!Array.isArray(h.runs)) h.runs = [];
+    if (!h.best || typeof h.best !== 'object') h.best = null;
+    if (!Array.isArray(h.unlockedTemplates)) h.unlockedTemplates = [];
+    return h;
+  }
+  function hallSave(h) {
+    try { localStorage.setItem(HALL_KEY, JSON.stringify(h || { runs: [], best: null, unlockedTemplates: [] })); } catch (e) {}
+  }
+  function legacyLoad() {
+    try {
+      var raw = localStorage.getItem(LEGACY_KEY);
+      if (!raw) return null;
+      var o = JSON.parse(raw);
+      return (o && typeof o === 'object') ? o : null;
+    } catch (e) { return null; }
+  }
+  function legacySave(o) {
+    try { localStorage.setItem(LEGACY_KEY, JSON.stringify(o || {})); } catch (e) {}
+  }
+  function legacyClear() {
+    try { localStorage.removeItem(LEGACY_KEY); } catch (e) {}
+  }
+  function fnum(v, d) {
+    var n = Number(v);
+    if (!isFinite(n)) n = (d == null ? 0 : d);
+    return n;
+  }
+  function clampN(v, lo, hi) {
+    v = fnum(v, lo);
+    return Math.max(lo, Math.min(hi, v));
+  }
+  function mdDate(day) {
+    if (!simHas('dateString')) return '—';
+    try {
+      return String(S.dateString(day)).replace(/ 年 | 月 /g, '.').replace(' 日', '');
+    } catch (e) { return '—'; }
+  }
+  function kpiHtml(k, v, s, cls) {
+    return '<div class="kpi"><div class="k">' + esc(k) + '</div>' +
+      '<div class="v ' + (cls || '') + '">' + v + '</div>' +
+      (s != null && s !== '' ? '<div class="s">' + s + '</div>' : '') + '</div>';
+  }
+  // 并行开发期：sim 新接口尚未就绪时，UI 不抛错（返回 fallback）
+  function simCall(name, args, fb) {
+    if (!simHas(name)) return fb;
+    try {
+      var r = S[name].apply(S, args || []);
+      return (r === undefined) ? fb : r;
+    } catch (e) { return fb; }
+  }
+  function ensureSys(name) {
+    if (!simHas(name)) return null;
+    try { return S[name](st); } catch (e) { return null; }
+  }
+  // 统一处理写操作：成功保存/重绘/提示，失败只提示
+  function doSim(name, args) {
+    return simCall(name, args, null);
+  }
+  function afterSim(r, okMsg) {
+    if (!r || r.ok === false) { toast((r && r.msg) || '操作失败'); return false; }
+    save();
+    renderAll();
+    var msg = r.msg || okMsg || '';
+    if (msg) toast(msg);
+    return true;
+  }
+  function osDefOf(y) {
+    var list = (D.OS_PROMISE || []);
+    y = Number(y) || 0;
+    for (var i = 0; i < list.length; i++) {
+      if (Number(list[i].years) === y) return list[i];
+    }
+    return list[0] || { years: 0, name: '不承诺', cost: 0, rating: 0, perYear: 0, desc: '' };
+  }
+  function tierNameOf(lv) {
+    var tiers = D.SERIES_TIERS || [
+      { lv: 1, name: '入门' }, { lv: 2, name: '中端' }, { lv: 3, name: '中高端' },
+      { lv: 4, name: '高端' }, { lv: 5, name: '旗舰' }
+    ];
+    var t = tiers.filter(function (x) { return Number(x.lv) === Number(lv); })[0];
+    return t ? t.name : '';
+  }
+  function seriesPrefixOf(seriesId) {
+    if (!seriesId || !simHas('seriesFind')) return '';
+    try {
+      var f = S.seriesFind(st, seriesId);
+      if (f && f.ok && f.series && f.series.prefix) return f.series.prefix;
+    } catch (e) {}
+    return '';
+  }
+  function dimBarHtml(label, v) {
+    var n = Math.round(clampN(v, 0, 100));
+    return '<div class="hr-dim"><span class="hr-dim-lab">' + esc(label) + '</span>' +
+      '<span class="bar-track"><i class="bar-fill" style="width:' + n + '%"></i></span>' +
+      '<span class="hr-dim-val">' + n + '</span></div>';
+  }
+
   /* ---------------- 界面主题色（默认蓝为原版配色，其余为低饱和色系；色值在 styles.css 的 html[data-theme]） ---------------- */
   var DEFAULT_THEME = 'blue';
   function themeList() {
@@ -310,6 +427,11 @@
     { id: 'market', ico: '◎', name: '市场' },
     { id: 'brand', ico: '◈', name: '品牌' },
     { id: 'reviews', ico: '✎', name: '口碑' },
+    { id: 'finance', ico: '▣', name: '财务' },
+    { id: 'supply', ico: '⇄', name: '供应链' },
+    { id: 'community', ico: '♡', name: '社区' },
+    { id: 'team', ico: '♞', name: '团队' },
+    { id: 'hall', ico: '★', name: '名人堂' },
     { id: 'advisor', ico: '✦', name: '顾问' },
     { id: 'settings', ico: '⚙', name: '设置' },
     { id: 'about', ico: 'ⓘ', name: '关于' },
@@ -764,10 +886,18 @@
     var stat = S.phoneStats(spec, st.year, S.modifiers(st, 'main'));
     var rec = stat ? Math.round((stat.bom * 1.55 + 260) / 100) * 100 - 1 : 1999;
     var list = S.buildSkus(st, spec, rec, true);
+    var firstSeries = null;
+    if (simHas('seriesList')) {
+      try {
+        var sl0 = S.seriesList(st, 'main');
+        if (sl0 && sl0.length) firstSeries = sl0[0].id;
+      } catch (e) {}
+    }
     ui.draft = {
       spec: spec, name: autoModelName(),
       price: Math.min.apply(null, list.map(function (s) { return s.price; })),
-      extras: { warranty: 1, care: false, accessories: [] },
+      extras: { warranty: 1, care: false, accessories: [], osYears: 0 },
+      seriesId: firstSeries,
       buzz: 0.5, brandId: 'main', skus: list
     };
     clearUndo();
@@ -965,8 +1095,9 @@
     if (!ui.draft) makeDraft();
     var d = ui.draft;
     if (!d.skus || !d.skus.length) d.skus = S.buildSkus(st, d.spec, d.price || 1999, true);
-    if (!d.extras) d.extras = { warranty: 1, care: false };
+    if (!d.extras) d.extras = { warranty: 1, care: false, accessories: [] };
     if (!d.extras.accessories) d.extras.accessories = [];
+    if (d.extras.osYears === undefined) d.extras.osYears = 0;   // V3.27.16 系统更新承诺
     if (d.spec && !d.spec.lenses) d.spec.lenses = [];
     if (d.spec && !d.spec.lightness) d.spec.lightness = 'std';
     if (d.spec && !d.spec.cutout) d.spec.cutout = 'none';
@@ -976,6 +1107,25 @@
     if (!spec.form) spec.form = 'bar';
     if (!spec.tune) spec.tune = 'std';
     if (!d.brandId) d.brandId = 'main';
+
+    // V3.27.16 系列：确保属于当前归属品牌；无效则回退该品牌第一个系列
+    if (simHas('seriesEnsure')) { try { S.seriesEnsure(st); } catch (eSe) {} }
+    var dSeriesList = simCall('seriesList', [st, d.brandId], []);
+    if (!Array.isArray(dSeriesList)) dSeriesList = [];
+    if (d.seriesId) {
+      var seriesValid = false;
+      if (simHas('seriesFind')) {
+        try {
+          var sf0 = S.seriesFind(st, d.seriesId);
+          seriesValid = !!(sf0 && sf0.ok && (sf0.brandId == null || sf0.brandId === d.brandId));
+        } catch (eSf) { seriesValid = false; }
+      } else {
+        seriesValid = dSeriesList.some(function (s) { return s.id === d.seriesId; });
+      }
+      if (!seriesValid) d.seriesId = dSeriesList.length ? dSeriesList[0].id : null;
+    } else if (dSeriesList.length) {
+      d.seriesId = dSeriesList[0].id;
+    }
     var pool = screenPool(spec.form);
     if (pool.length && !pool.some(function (c) { return c.id === spec.scr; })) spec.scr = pool[0].id;
 
@@ -995,6 +1145,13 @@
       return '<button class="opt' + (d.brandId === b.id ? ' selected' : '') + '" data-action="pick-brand" data-id="' + b.id + '">' +
         '<span class="o-name">' + esc(b.name) + '</span>' +
         '<span class="o-meta">品牌值 ' + S.brandValue(st, b.id).toFixed(0) + '</span></button>';
+    }).join('');
+
+    var seriesPickHtml = dSeriesList.map(function (s) {
+      var on = d.seriesId === s.id;
+      return '<button type="button" class="btn small series-pick' + (on ? ' primary on' : '') +
+        '" data-action="pick-series" data-id="' + esc(s.id) + '">' +
+        esc(s.name) + ' · Lv.' + Number(s.tier || 3) + '</button>';
     }).join('');
 
     function optListHtml(groupKey, list, metaFn) {
@@ -1173,7 +1330,14 @@
         '</div>' +
         comparePanelHTML() +
         '<div class="panel">' +
-          '<label class="field"><span class="field-label">机型名称</span>' +
+          '<div class="field" id="dSeries" style="margin-top:2px">' +
+            '<span class="field-label">产品系列 <em>决定命名前缀与系列资产加成</em></span>' +
+            '<div class="row wrap" style="gap:6px">' +
+              (seriesPickHtml || '<span class="hint">暂无可用系列，可在「品牌 → 产品系列管理」中添加</span>') +
+            '</div>' +
+            '<span class="hint">等级与价位段在「品牌 → 产品系列管理」调整；除数字系列/标准系列外自动给机型名加系列前缀；系列资产来自历代销量。</span>' +
+          '</div>' +
+          '<label class="field" style="margin-top:10px"><span class="field-label">机型名称</span>' +
             '<input id="dName" type="text" maxlength="18" value="' + esc(d.name) + '"></label>' +
           '<label class="field" style="margin-top:10px"><span class="field-label">起售价（元）<em>即版本里最低的那一档</em></span>' +            '<input id="dPrice" type="number" min="199" step="100" value="' + d.price + '"></label>' +
           '<div class="row" style="margin-top:-4px;gap:8px"><button class="btn small good" data-action="ai-price">AI 定价建议</button>' +
@@ -1208,6 +1372,23 @@
               D.ACCESSORIES.map(function (ac) {
                 return esc(ac.name) + ' 成本 +¥' + ac.cost + ' · 单台 +¥' + ac.income + ' · 口碑 +' + ac.rating;
               }).join('；') + '</span>' +
+            (function () {
+              var os = osDefOf(d.extras.osYears);
+              return '<div class="field" id="dOsPromise" style="margin-top:10px">' +
+                '<span class="field-label">系统更新承诺 <em>每年维护费换口碑与留存，超期停更伤老用户</em></span>' +
+                '<div class="row wrap" style="gap:6px">' +
+                  [0, 2, 3, 5].map(function (y) {
+                    var on = Number(d.extras.osYears || 0) === y;
+                    var nm = y === 0 ? '不承诺' : y + ' 年更新';
+                    return '<button type="button" class="btn small' + (on ? ' primary' : '') +
+                      '" data-action="extras-os" data-n="' + y + '">' + nm + '</button>';
+                  }).join('') +
+                '</div>' +
+                '<span class="hint os-hint" style="margin-top:4px">单台成本 +¥' + fnum(os.cost) +
+                  ' · 发布口碑 +' + fnum(os.rating).toFixed(1) +
+                  ' · 每年维护 ¥' + fnum(os.perYear) + '/台（按在用设备计）· 改款可继承</span>' +
+              '</div>';
+            })() +
           '</div>' +
           '<button class="btn primary big" style="width:100%;margin-top:14px" data-action="launch">' + (d.editId ? '确认改款' : '发布这款手机') + '</button>' +
         '</div>' +
@@ -1876,6 +2057,8 @@
     var myRank = rows.findIndex(function (r) { return r.me; }) + 1;
 
     return '<div class="grid" style="gap:16px">' +
+      promoPanelHtml() +
+      rivalSandboxHtml() +
       '<div class="panel"><div class="panel-title"><span class="t">渠道策略</span><span class="hint">影响首发热度、单台成本和固定开支</span></div>' +
         '<div class="grid g-3">' + D.CHANNELS.map(function (c) {
           var on = (st.channel || 'online') === c.id;
@@ -2381,6 +2564,8 @@
         '<div class="grid g-3">' + tplCards + '</div>' +
         '<div class="hint" style="margin-top:10px">创建后可在上方卡片推进「独立化 Lv.1–4」，让子品牌逐步脱离主品牌调性、渠道与品牌体系。</div>' +
       '</div>' +
+      tradeinPanelHtml() +
+      seriesPanelHtml() +
     '</div>';
   }
 
@@ -4116,6 +4301,29 @@
       C: '还在牌桌上，但桌子越来越挤。',
       D: '坚持到了最后一天，虽然规模不大，但至少没倒下。'
     }[grade];
+
+    // V3.27.16：首次进入结算页自动收录名人堂（st.hallSaved 幂等；不在此触发 renderAll）
+    if (!st.hallSaved && simHas('hallArchive') && simHas('hallRecord')) {
+      try {
+        var arch0 = S.hallArchive(st);
+        var hall0 = hallLoad();
+        S.hallRecord(hall0, arch0);
+        hallSave(hall0);
+        st.hallSaved = true;
+        save();
+      } catch (eHall) { /* 收录失败不阻断结算，下次进入再试 */ }
+    }
+
+    var archiveHtml = '<div class="panel" id="finArchive"><div class="hint">品牌档案生成中……</div></div>';
+    try {
+      if (simHas('hallArchive')) {
+        var arch = S.hallArchive(st);
+        if (arch) archiveHtml = finArchiveHtml(arch);
+      }
+    } catch (eArch) {}
+    var carryHtml = '';
+    try { carryHtml = hallCarryHtml(); } catch (eCarry) {}
+
     return '<div class="over-screen"><div>' +
       '<div class="start-kicker">2027 · 收官</div>' +
       '<h2>品牌评级 ' + grade + '</h2>' +
@@ -4130,8 +4338,655 @@
         statLine('最高单月销量', un(st.stats.bestMonth) + ' 台', '') +
         statLine('达成成就', st.milestones.length + ' / ' + D.MILESTONES.length, '') +
       '</div>' +
+      '<div class="finish-extra">' + archiveHtml + carryHtml + '</div>' +
       '<div style="margin-top:20px"><button class="btn primary" data-action="newgame">再来一局</button></div>' +
     '</div></div>';
+  }
+
+  function finArchiveHtml(a) {
+    var gradeCls = { S: 'good', A: 'good', B: '', C: 'warn', D: 'bad' }[a.grade] || '';
+    var dims = a.dims || {};
+    return '<div class="panel" id="finArchive">' +
+      '<div class="panel-title"><span class="t">品牌档案 · 四维评分</span>' +
+        '<span class="hint">综合 ' + Math.round(fnum(a.total)) + ' 分 · 评级 ' +
+        '<b class="tag ' + gradeCls + '">' + esc(a.grade || 'D') + '</b></span></div>' +
+      '<div class="hr-dims" style="margin:6px 0 12px">' +
+        dimBarHtml('市场份额', dims.share) +
+        dimBarHtml('盈利能力', dims.profit) +
+        dimBarHtml('创新能力', dims.innovation) +
+        dimBarHtml('用户口碑', dims.rating) +
+      '</div>' +
+      '<div class="stat-list">' +
+        statLine('累计销量', un(a.units)) +
+        statLine('累计营收', m(a.revenue)) +
+        statLine('累计利润', m(a.profit), fnum(a.profit) >= 0 ? 'good' : 'bad') +
+        statLine('最高份额', pct(fnum(a.bestShare))) +
+        statLine('发布机型', fnum(a.launched) + ' 款') +
+      '</div></div>';
+  }
+
+  function hallTemplateOptions(h) {
+    var tpls = [];
+    if (simHas('hallUnlockedTemplates')) {
+      try { tpls = S.hallUnlockedTemplates(h) || []; } catch (e) { tpls = []; }
+    }
+    if (!tpls.length) {
+      var ids = h.unlockedTemplates || [];
+      tpls = (D.START_TEMPLATES || []).filter(function (t) { return ids.indexOf(t.id) >= 0; });
+    }
+    return tpls;
+  }
+
+  function hallCarryHtml() {
+    var h = hallLoad();
+    var techN = 0;
+    if (simHas('hallTechCarry')) {
+      try { techN = Math.floor(fnum(S.hallTechCarry(st))); } catch (e) {}
+    }
+    var legs = D.LEGACIES || [];
+    var legHtml = '<label class="legacy-opt"><input type="radio" name="hallLegacy" value="" checked>' +
+      '<span><b>不带走品牌遗产</b><span class="hint">只保留名人堂档案，不附加开局加成</span></span></label>';
+    legs.forEach(function (lg) {
+      legHtml += '<label class="legacy-opt"><input type="radio" name="hallLegacy" value="' + esc(lg.id) + '">' +
+        '<span><b>' + esc(lg.name) + '</b><span class="hint">' + esc(lg.desc || '') + '</span></span></label>';
+    });
+    var tpls = hallTemplateOptions(h);
+    var tplOpts = '<option value="">不使用开局模板</option>' + tpls.map(function (t) {
+      return '<option value="' + esc(t.id) + '">' + esc(t.name) + '（' + esc(t.need || '') + '）</option>';
+    }).join('');
+    return '<div class="panel" id="hallCarry">' +
+      '<div class="panel-title"><span class="t">传承选择</span>' +
+      '<span class="hint">结算后可带走 25% 技术点（上限 20）、一项品牌遗产与已解锁开局模板</span></div>' +
+      '<label class="legacy-opt"><input type="checkbox" id="hallTechCarry" ' + (techN <= 0 ? 'disabled' : '') + '>' +
+        '<span><b>技术传承：带走 25% 技术点（+' + techN + ' 点，上限 20）</b>' +
+        (techN <= 0 ? '<span class="hint">当前没有可传承的技术点</span>' : '') + '</span></label>' +
+      '<div class="field-label" style="margin:12px 0 6px">品牌遗产（单选）</div>' +
+      '<div class="legacy-list">' + legHtml + '</div>' +
+      '<div class="field" style="margin-top:12px"><span class="field-label">开局模板</span>' +
+        '<select id="hallTemplate" class="pace-select">' + tplOpts + '</select>' +
+        '<span class="hint">模板由名人堂历史最佳成绩解锁；不满足解锁条件时不可选。</span></div>' +
+      '<div class="sub-actions" style="margin-top:12px">' +
+        '<button type="button" class="btn primary" data-action="hall-restart">带着传承开启下一局</button>' +
+        '<span class="hint">将进入新局确认；未选择传承时与普通重开一致。</span>' +
+      '</div></div>';
+  }
+
+  /* ---------------- V3.27.16 财务 / 供应链 / 社区 / 团队 / 名人堂 视图 ---------------- */
+  function finTable(rows) {
+    return '<table class="fin-table"><thead><tr><th>项目</th><th class="num">金额</th></tr></thead><tbody>' +
+      rows.map(function (r) {
+        var val = (r.value == null || !isFinite(Number(r.value))) ? '—' : m(Number(r.value));
+        return '<tr class="' + (r.rowCls || '') + '"><td class="' + (r.sub ? 'fin-sub' : '') + '">' +
+          esc(r.label) + '</td><td class="num ' + (r.cls || '') + '">' + val + '</td></tr>';
+      }).join('') + '</tbody></table>';
+  }
+
+  function viewFinance() {
+    ensureSys('finEnsure');
+    var fm = simCall('finMetrics', [st], null);
+    if (!fm) {
+      fm = {
+        cash: st.cash, debt: st.debt || 0, fixedDaily: 0, avgGross: null,
+        breakevenUnits: null, avgDailySales: 0, breakevenOk: null,
+        burnRate: 0, runwayDays: 9999, forecast: [], forecast90: st.cash,
+        warn: null, warnText: '', quarters: []
+      };
+    }
+    var warnHtml = fm.warn
+      ? '<div id="finWarn" class="alert ' + fm.warn + '"><span>' + esc(fm.warnText || '') + '</span></div>'
+      : '<div id="finWarn" hidden></div>';
+
+    var beTxt = (fm.breakevenUnits == null || !isFinite(fm.breakevenUnits))
+      ? '无法估算（单台毛利为负）' : comma(fm.breakevenUnits) + ' 台/天';
+    var beCls = fm.breakevenOk == null ? '' : (fm.breakevenOk ? 'good' : 'bad');
+    var runwayTxt = (!isFinite(fm.runwayDays) || fm.runwayDays >= 9999) ? '安全' : Math.round(fm.runwayDays) + ' 天';
+    var burnPos = fnum(fm.burnRate) >= 0;
+    var kpis = '<div class="kpis" id="finSummary">' +
+      kpiHtml('账上现金', m(fm.cash), '负债 ' + m(fm.debt || 0)) +
+      kpiHtml('盈亏平衡销量', beTxt, '当前日均 ' + comma(fm.avgDailySales) + ' 台', beCls) +
+      kpiHtml('近 30 天净现金流', (burnPos ? '+' : '') + m(fm.burnRate) + '/天',
+        burnPos ? '现金在增加' : '处于烧钱阶段', burnPos ? 'good' : 'bad') +
+      kpiHtml('现金安全垫', runwayTxt, fnum(fm.runwayDays) < 0 ? '现金已为负' : '按近 30 天烧钱速度') +
+      kpiHtml('90 天预测现金', m(fm.forecast90),
+        fm.warn === 'bad' ? '预警：预测现金可能转负' : (fm.warn === 'warn' ? '安全垫偏薄' : '线性外推'),
+        fm.warn === 'bad' ? 'bad' : (fm.warn === 'warn' ? 'warn' : 'good')) +
+      '</div>';
+
+    var chart = '<div class="panel"><div class="panel-title"><span class="t">90 天现金预测</span>' +
+      '<span class="hint">按近 30 天日均净现金流线性外推</span></div>' +
+      '<div class="chart-box"><canvas id="finChart"></canvas></div>' +
+      '<div class="hint">预测不包含未来融资、借款、大促预算、备料与并购等一次性收支。</div></div>';
+
+    var qs = (fm.quarters || []).slice(0, 4);
+    var tables = '<div id="finTables">';
+    if (!qs.length) {
+      tables += '<div class="panel"><div class="hint">首份季报将在下一个季度开始时自动生成（每季末自动出表）。</div></div>';
+    }
+    qs.forEach(function (q) {
+      tables += '<div class="panel fin-q"><div class="panel-title"><span class="t">' +
+        esc(q.label || ('第 ' + (q.q || '?') + ' 季度')) + '</span>' +
+        '<span class="hint">截至 ' + mdDate(q.endDay) + ' · 经营 ' + comma(q.days) + ' 天</span></div>' +
+        '<div class="fin-grid">' +
+          '<div><div class="fin-sub-title">利润表</div>' + finTable([
+            { label: '营业收入', value: q.revenue },
+            { label: '其中：手机收入', value: q.phoneRev, sub: true },
+            { label: '配件与服务收入', value: fnum(q.accRev) + fnum(q.svcRev), sub: true },
+            { label: '营业成本（BOM）', value: q.bom },
+            { label: '营销费用', value: q.marketing },
+            { label: '经营费用（含地区固定开支）', value: q.opex },
+            { label: '薪资', value: q.salary },
+            { label: '其他费用（更新维护/以旧换新/减值/促销等）', value: q.extra },
+            { label: '利息支出', value: q.interest },
+            { label: '净利润', value: q.profit, rowCls: 'fin-total', cls: fnum(q.profit) >= 0 ? 'good' : 'bad' }
+          ]) + '</div>' +
+          '<div><div class="fin-sub-title">资产负债表</div>' + finTable([
+            { label: '现金及等价物', value: q.cashEnd },
+            { label: '存货', value: q.assets && q.assets.inventory },
+            { label: '固定资产', value: q.assets && q.assets.fixed },
+            { label: '总资产', value: q.assets && q.assets.total, rowCls: 'fin-total' },
+            { label: '负债（借款）', value: q.liab && q.liab.debt },
+            { label: '所有者权益', value: q.equity, rowCls: 'fin-total' }
+          ]) + '</div>' +
+          '<div><div class="fin-sub-title">现金流量表</div>' + finTable([
+            { label: '经营活动现金流', value: q.op },
+            { label: '投资活动现金流（研发/产能）', value: q.inv },
+            { label: '筹资活动现金流（借款/融资/备料等）', value: q.fin },
+            { label: '现金净变动', value: q.net, rowCls: 'fin-total' },
+            { label: '期末现金', value: q.cashEnd }
+          ]) + '</div>' +
+        '</div></div>';
+    });
+    tables += '</div>';
+    return '<div class="grid" style="gap:14px">' + warnHtml + kpis + chart + tables + '</div>';
+  }
+
+  function drawFinChart() {
+    var cv = $('finChart');
+    if (!cv) return;
+    var fm = simCall('finMetrics', [st], null);
+    if (!fm || !Array.isArray(fm.forecast) || fm.forecast.length < 2) return;
+    var pts = fm.forecast.map(function (p) { return { d: p.d, y: fnum(p.y) }; });
+    drawChart(cv, pts, themeAccentColor(), { zero: false, fmt: function (v) { return m(v); } });
+  }
+
+  function viewSupply() {
+    ensureSys('supplyEnsure');
+    var cfg = D.SUPPLY || {};
+    var idx = simCall('supplyIndex', [st], null) || { mult: 1, pct: 0, forecast30: 0, saving: 0 };
+    var parts = cfg.parts || [];
+    var sup = st.supply || {};
+    var stock = sup.stock || {}, stockCost = sup.stockCost || {}, contracts = sup.contracts || {}, dual = sup.dual || {};
+    var lot = fnum(cfg.stockLot, 10000);
+    var maxStock = fnum(cfg.stockMax, 300000);
+    var contractDays = fnum(cfg.contractDays, 180);
+    var premium = fnum(cfg.contractPremium, 0.015);
+    var phaseTxt = { low: '低价', mid: '正常', high: '高价' };
+
+    var cards = parts.map(function (p) {
+      var id = p.id;
+      var cyc = simCall('supplyCycle', [st, id], null);
+      var eff = simCall('supplyEffMult', [st, id], 1);
+      var fc = simCall('supplyForecast', [st, id, 30], null);
+      var phase = (cyc && cyc.phase) || 'mid';
+      var trend = (cyc && cyc.trend) || 'flat';
+      var qty = fnum(stock[id]);
+      var avg = fnum(stockCost[id], 1);
+      var con = contracts[id];
+      var isDual = !!dual[id];
+      var unit = fnum(p.unit);
+      var est1 = Math.round(lot * unit * fnum(eff, 1));
+      var est5 = Math.round(lot * 5 * unit * fnum(eff, 1));
+
+      var contractHtml = (con && fnum(con.daysLeft) > 0)
+        ? '<span class="tag good">锁价 ×' + fnum(con.lockMult).toFixed(2) + ' · 剩余 ' + Math.ceil(fnum(con.daysLeft)) + ' 天</span>'
+        : '<button type="button" class="btn small" data-action="sup-contract" data-id="' + esc(id) + '">锁价长约 ' +
+          contractDays + ' 天（升水 ' + (premium * 100).toFixed(1) + '%）</button>';
+      var dualHtml = isDual
+        ? '<span class="tag good">已认证双供应商（波动 -40%）</span>'
+        : '<button type="button" class="btn small" data-action="sup-dual" data-id="' + esc(id) + '">认证双供应商（' +
+          m(fnum(p.dualCost)) + '）</button>';
+
+      return '<div class="panel sup-card" data-part="' + esc(id) + '">' +
+        '<div class="panel-title"><span class="t">' + esc(p.name) + '</span>' +
+          '<span class="hint">' + esc(p.desc || '') + '</span></div>' +
+        '<div class="supply-price">' +
+          '<b>×' + fnum(eff, 1).toFixed(2) + '</b>' +
+          (cyc ? '<span class="hint">当前 ' + (fnum(cyc.pct) > 0 ? '+' : '') + fnum(cyc.pct) + '%</span>' : '') +
+          '<span class="tag ' + phase + '">' + (phaseTxt[phase] || '正常') + '</span>' +
+          (trend === 'up' ? '<span class="tag warn">↑ 上涨</span>' : trend === 'down' ? '<span class="tag good">↓ 下跌</span>' : '') +
+          (fc ? '<span class="hint">30 天预测 ×' + (1 + fnum(fc.pct) / 100).toFixed(2) + '</span>' : '') +
+        '</div>' +
+        '<div class="stat-list" style="margin:8px 0">' +
+          statLine('库存', comma(qty) + ' 台份（上限 ' + comma(maxStock) + '）') +
+          statLine('库存成本均价', '×' + avg.toFixed(2)) +
+        '</div>' +
+        '<div class="sub-actions">' + contractHtml + dualHtml +
+          '<button type="button" class="btn small" data-action="sup-stock" data-id="' + esc(id) + '" data-n="' + lot + '">备料 ' +
+            comma(lot) + ' 台份（约 ' + m(est1) + '）</button>' +
+          '<button type="button" class="btn small" data-action="sup-stock" data-id="' + esc(id) + '" data-n="' + (lot * 5) + '">备料 ' +
+            comma(lot * 5) + ' 台份（约 ' + m(est5) + '）</button>' +
+        '</div></div>';
+    }).join('');
+
+    var summary = '<div class="kpis" id="supSummary">' +
+      kpiHtml('综合 BOM 指数', '×' + fnum(idx.mult, 1).toFixed(3), '按各物料权重加权') +
+      kpiHtml('30 天预测', '×' + (1 + fnum(idx.forecast30) / 100).toFixed(3),
+        '价格变动 ' + (fnum(idx.forecast30) > 0 ? '+' : '') + fnum(idx.forecast30) + '%') +
+      kpiHtml('累计物料降本', m(fnum(idx.saving)), fnum(idx.saving) >= 0 ? '备料/锁价/双供应/团队共同效果' : '物料成本高于预期',
+        fnum(idx.saving) >= 0 ? 'good' : 'bad') +
+      '</div>';
+
+    return '<div class="grid" style="gap:14px">' + summary +
+      '<div class="sup-grid" id="supParts">' + cards + '</div>' +
+      '<div class="panel"><div class="hint">周期价格由确定性模型驱动；锁价长约在有效期内锁定采购系数，双供应商与供应链专家可压低波动或成本。提前备料按加权均价结转 BOM，采购付款不直接进当期利润表。</div></div>' +
+      '</div>';
+  }
+
+  function viewCommunity() {
+    ensureSys('communityEnsure');
+    var CFG = D.COMMUNITY || {};
+    var cs = simCall('communityStats', [st], null);
+    if (!cs) {
+      cs = {
+        level: 0, name: '未建社区', members: 0, membersCap: 0, loyalty: 0, loyaltyCap: 0,
+        betaUsers: 0, betaBonus: 0, vote: null, voteDaysLeft: 0, voteCooldownLeft: 0,
+        fansDayLeft: 0, brandGrowth: 0, demandMult: 1, ecoBonus: 0, ratingBonus: 0, buzzBonus: 0
+      };
+    }
+    var sent = cs.sentiment || simCall('communitySentiment', [st], { score: 62, risk: 'low', msg: '' });
+    var sentCls = sent.risk === 'bad' ? 'bad' : (sent.risk === 'warn' ? 'warn' : 'good');
+
+    var summary = '<div class="kpis" id="comSummary">' +
+      kpiHtml('社区等级', esc(cs.name || ('Lv.' + fnum(cs.level))),
+        '成员 ' + comma(cs.members) + ' / ' + comma(cs.membersCap)) +
+      kpiHtml('用户忠诚度', Math.round(fnum(cs.loyalty)) + ' / ' + Math.round(fnum(cs.loyaltyCap)),
+        '影响复购、需求与生态留存') +
+      kpiHtml('内测用户', comma(cs.betaUsers), '下次发布口碑加成 +' + fnum(cs.betaBonus).toFixed(1)) +
+      kpiHtml('综合需求加成', '×' + fnum(cs.demandMult, 1).toFixed(2),
+        '品牌成长 +' + (fnum(cs.brandGrowth) * 100).toFixed(1) + '% · 生态 +' + (fnum(cs.ecoBonus) * 100).toFixed(1) + '%') +
+      kpiHtml('新机口碑/热度', '+' + fnum(cs.ratingBonus).toFixed(1) + ' / +' + fnum(cs.buzzBonus).toFixed(2),
+        '投票与内测在发布时结算') +
+      '</div>';
+
+    var sentiment = '<div class="panel" id="comSentiment"><div class="panel-title"><span class="t">社区情绪</span>' +
+      '<span class="tag ' + sentCls + '">' + (sent.risk === 'bad' ? '舆情危机' : sent.risk === 'warn' ? '预警' : '平稳') +
+      ' · ' + Math.round(fnum(sent.score, 62)) + '</span></div>' +
+      '<div class="hint">' + esc(sent.msg || '') + '</div></div>';
+
+    var bi = simCall('communityBuildInfo', [st], null);
+    var next = bi && bi.next;
+    var buildDisabled = !next || (bi && bi.ok === false);
+    var buildBtn = '<button type="button" class="btn small primary" data-action="com-build"' +
+      (buildDisabled ? ' disabled title="' + esc((bi && bi.msg) || '已达最高等级') + '"' : '') + '>' +
+      (next ? '升级社区：' + esc(next.name) + '（' + m(fnum(next.cost)) + '）' : '社区已满级') + '</button>';
+    var buildReason = (bi && bi.ok === false) ? '<span class="hint">' + esc(bi.msg) + '</span>' : '';
+
+    var betaCost = fnum(CFG.betaCost, 3e6), betaCount = fnum(CFG.betaCount, 500), betaMax = fnum(CFG.betaMax, 2000);
+    var betaBlocked = fnum(cs.betaUsers) >= betaMax || st.cash < betaCost;
+    var betaTitle = fnum(cs.betaUsers) >= betaMax ? '内测名额已满' : '现金不足';
+    var betaBtn = '<button type="button" class="btn small" data-action="com-beta"' +
+      (betaBlocked ? ' disabled title="' + betaTitle + '"' : '') + '>招募内测用户 ' +
+      comma(betaCount) + ' 人（' + m(betaCost) + '）</button>';
+
+    var votes = D.COMMUNITY_VOTES || [];
+    var voteHtml = votes.map(function (v) {
+      var blocked = !!cs.vote || fnum(cs.voteCooldownLeft) > 0 || fnum(cs.level) < 1;
+      var title = cs.vote ? '已有进行中的投票'
+        : (fnum(cs.voteCooldownLeft) > 0 ? '投票冷却中（还需 ' + Math.ceil(fnum(cs.voteCooldownLeft)) + ' 天）' : '需先建立官方社区');
+      return '<button type="button" class="btn small" data-action="com-vote" data-id="' + esc(v.id) + '"' +
+        (blocked ? ' disabled title="' + esc(title) + '"' : '') + '>' + esc(v.name) + '</button>';
+    }).join('');
+    var voteStatus = cs.vote
+      ? '进行中：' + esc(cs.vote.name || '') + '（剩 ' + Math.ceil(fnum(cs.voteDaysLeft)) + ' 天）'
+      : (fnum(cs.voteCooldownLeft) > 0 ? '投票冷却中，还需 ' + Math.ceil(fnum(cs.voteCooldownLeft)) + ' 天' : '暂无进行中的投票');
+
+    var fansCost = fnum(CFG.fansDayCost, 1.5e7);
+    var fansBlocked = fnum(cs.level) < 1 || fnum(cs.fansDayLeft) > 0 || st.cash < fansCost;
+    var fansTitle = fnum(cs.level) < 1 ? '需先建立官方社区'
+      : (fnum(cs.fansDayLeft) > 0 ? '粉丝节冷却中（还需 ' + Math.ceil(fnum(cs.fansDayLeft)) + ' 天）' : '现金不足');
+    var fansBtn = '<button type="button" class="btn small" data-action="com-fansday"' +
+      (fansBlocked ? ' disabled title="' + esc(fansTitle) + '"' : '') + '>举办粉丝节（' + m(fansCost) + '）</button>';
+
+    return '<div class="grid" style="gap:14px">' + summary + sentiment +
+      '<div class="panel"><div class="panel-title"><span class="t">社区运营</span>' +
+        '<span class="hint">等级、忠诚度、功能投票与粉丝节共同影响需求、口碑、品牌成长与生态留存</span></div>' +
+        '<div class="com-actions">' +
+          '<div class="action-row">' + buildBtn + buildReason + '</div>' +
+          '<div class="action-row">' + betaBtn + '</div>' +
+          '<div class="action-row"><span class="hint">功能投票：</span>' + voteHtml + '</div>' +
+          '<div class="hint">' + voteStatus + '</div>' +
+          '<div class="action-row">' + fansBtn +
+            '<span class="hint">' + (fnum(cs.fansDayLeft) > 0
+              ? '粉丝节冷却剩余 ' + Math.ceil(fnum(cs.fansDayLeft)) + ' 天'
+              : '粉丝节可提升品牌、忠诚与短期需求') + '</span></div>' +
+        '</div></div></div>';
+  }
+
+  function fallbackTeamInfo() {
+    var cfg = D.TEAM || {};
+    var t = st.team || {};
+    var skill = t.skill || {};
+    var stars = t.stars || [];
+    var defEng = 3, defDesign = 2, defSupply = 1;
+    var roles = (cfg.roles || []).map(function (r) {
+      var fallbackCount = r.id === 'eng' ? defEng : r.id === 'design' ? defDesign : defSupply;
+      var count = fnum(t[r.id], fallbackCount);
+      var sk = fnum(skill[r.id], 1);
+      var star = false;
+      for (var i = 0; i < stars.length; i++) {
+        if (stars[i] && stars[i].id === 'star_' + r.id) { star = true; break; }
+      }
+      return {
+        id: r.id, name: r.name, desc: r.desc, count: count, skill: sk,
+        maxSkill: fnum(cfg.maxSkill, 5),
+        eff: count * (1 + (sk - 1) * 0.15) + (star ? 0.5 : 0),
+        salary: r.salary, hireCost: r.hireCost,
+        trainCost: fnum(cfg.trainBaseCost, 4e5) * sk,
+        trainMaxed: sk >= fnum(cfg.maxSkill, 5), star: star, starName: r.starName
+      };
+    });
+    return {
+      eff: { eng: defEng, design: defDesign, supply: defSupply },
+      speed: 1, success: 0, designBonus: 0, supplyMult: 1,
+      salaryDaily: 0, salaryMonth: 0, stars: stars, retainDaysLeft: 0,
+      roles: roles, teamMax: fnum(cfg.teamMax, 30)
+    };
+  }
+
+  function viewTeam() {
+    ensureSys('teamEnsure');
+    var ti = simCall('teamInfo', [st], null) || fallbackTeamInfo();
+    var salaryMonth = fnum(ti.salaryMonth, fnum(ti.salaryDaily) * 30);
+    var summary = '<div class="kpis" id="teamSummary">' +
+      kpiHtml('月度薪资', m(salaryMonth), '日均 ' + m(ti.salaryDaily)) +
+      kpiHtml('研发速度', '×' + fnum(ti.speed, 1).toFixed(2), '影响在研项目推进') +
+      kpiHtml('研发成功率', (fnum(ti.success) >= 0 ? '+' : '') + (fnum(ti.success) * 100).toFixed(1) + '%', '叠加到研发成功率') +
+      kpiHtml('设计口碑加成', '+' + fnum(ti.designBonus).toFixed(1), '发布时计入口碑') +
+      kpiHtml('供应链成本', '-' + ((1 - fnum(ti.supplyMult, 1)) * 100).toFixed(1) + '%', '计入 BOM 成本系数') +
+      kpiHtml('留人保护', fnum(ti.retainDaysLeft) > 0 ? Math.ceil(fnum(ti.retainDaysLeft)) + ' 天' : '未开启', '股权激励后 180 天不被挖角') +
+      '</div>';
+
+    var cards = (ti.roles || []).map(function (r) {
+      var hireMaxed = fnum(r.count) >= fnum(ti.teamMax, 30);
+      var trainDisabled = !!r.trainMaxed;
+      var hireTitle = hireMaxed ? '该岗位已满编' : '招聘 1 名' + r.name;
+      var trainTitle = r.trainMaxed ? '已培养到满级' : ('培养费用 ' + m(r.trainCost));
+      return '<div class="panel team-card"><div class="tc-head"><b>' + esc(r.name) + '</b>' +
+        '<span class="tag">' + Math.round(fnum(r.count)) + ' 人 · Lv.' + Math.round(fnum(r.skill)) +
+        '/' + Math.round(fnum(r.maxSkill, 5)) + '</span></div>' +
+        '<div class="hint">' + esc(r.desc || '') + '</div>' +
+        '<div class="stat-list" style="margin:8px 0">' +
+          statLine('实际效能', fnum(r.eff).toFixed(2) + (r.star ? ' · 含骨干加成' : '')) +
+          statLine('单人月薪', m(r.salary)) +
+          (r.star ? statLine('骨干', esc(r.starName || '已成长')) : '') +
+        '</div>' +
+        '<div class="sub-actions">' +
+          '<button type="button" class="btn small" data-action="team-hire" data-role="' + esc(r.id) + '"' +
+            (hireMaxed ? ' disabled title="' + hireTitle + '"' : ' title="' + esc(hireTitle) + '"') +
+          '>招聘 1 人（' + m(r.hireCost) + '）</button>' +
+          '<button type="button" class="btn small" data-action="team-train" data-role="' + esc(r.id) + '"' +
+            (trainDisabled ? ' disabled title="' + trainTitle + '"' : ' title="' + esc(trainTitle) + '"') +
+          '>' + (trainDisabled ? '已满级' : '培养（' + m(r.trainCost) + '）') + '</button>' +
+        '</div></div>';
+    }).join('');
+
+    var stars = ti.stars || [];
+    var starHtml = stars.length
+      ? '<div class="team-stars">' + stars.map(function (s) {
+          return '<span class="tag good">★ ' + esc(s.name || '骨干') + '（' + esc(s.role || '') + '）</span>';
+        }).join('') + '</div>'
+      : '<div class="hint">暂无骨干；岗位培养到 Lv.3 后会成长出首席骨干。</div>';
+    var retainCost = fnum(D.TEAM && D.TEAM.retainCost, 2e7);
+
+    return '<div class="grid" style="gap:14px">' + summary +
+      '<div class="team-grid" id="teamRoles">' + cards + '</div>' +
+      '<div class="panel"><div class="panel-title"><span class="t">骨干与留人</span>' +
+        '<span class="hint">友商每 90 天可能挖角一名骨干；股权激励可保护 180 天</span></div>' +
+        starHtml +
+        '<div class="sub-actions" style="margin-top:10px">' +
+          '<button type="button" class="btn small primary" data-action="team-retain">股权激励 · 留人 180 天（' + m(retainCost) + '）</button>' +
+          (fnum(ti.retainDaysLeft) > 0 ? '<span class="tag good">保护中 · 剩 ' + Math.ceil(fnum(ti.retainDaysLeft)) + ' 天</span>' : '') +
+        '</div></div></div>';
+  }
+
+  function viewHall() {
+    var h = hallLoad();
+    var runs = h.runs || [];
+    var best = h.best || null;
+    var gradeCls = { S: 'good', A: 'good', B: '', C: 'warn', D: 'bad' };
+    var runHtml = runs.length ? runs.map(function (r) {
+      var isBest = best && fnum(r.total) === fnum(best.total) &&
+        r.day === best.day && String(r.brandName || '') === String(best.brandName || '');
+      var dims = r.dims || {};
+      return '<div class="hall-run' + (isBest ? ' best' : '') + '">' +
+        '<div class="hr-head"><b>' + esc(r.brandName || '未知品牌') + '</b>' +
+          '<span class="hint">' + esc(r.date || mdDate(r.day)) + ' · ' + fnum(r.year) + ' 年</span>' +
+          (isBest ? '<span class="tag good">最佳档案</span>' : '') +
+          '<span class="tag ' + (gradeCls[r.grade] || '') + '">' + esc(r.grade || 'D') + ' · ' + Math.round(fnum(r.total)) + ' 分</span></div>' +
+        '<div class="hr-dims">' +
+          dimBarHtml('份额', dims.share) + dimBarHtml('利润', dims.profit) +
+          dimBarHtml('创新', dims.innovation) + dimBarHtml('口碑', dims.rating) +
+        '</div>' +
+        '<div class="hr-meta hint"><span>销量 ' + un(r.units) + '</span><span>营收 ' + m(r.revenue) +
+          '</span><span>利润 ' + m(r.profit) + '</span><span>发布 ' + fnum(r.launched) + ' 款</span></div>' +
+      '</div>';
+    }).join('') : '<div class="hint">还没有品牌档案：先打完一局到 2027 年。</div>';
+
+    var unlocked = h.unlockedTemplates || [];
+    var allTpls = D.START_TEMPLATES || [];
+    var tplCards = allTpls.length ? allTpls.map(function (t) {
+      var ok = unlocked.indexOf(t.id) >= 0;
+      return '<div class="tpl-card' + (ok ? '' : ' locked') + '">' +
+        '<div class="pc-head"><b>' + esc(t.name) + '</b>' +
+        '<span class="tag ' + (ok ? 'good' : '') + '">' + (ok ? '已解锁' : '未解锁') + '</span></div>' +
+        '<div class="hint">' + esc(t.desc || '') + '</div>' +
+        '<div class="pc-budget">解锁条件：' + esc(t.need || '') + '</div></div>';
+    }).join('') : '<div class="hint">暂无开局模板配置。</div>';
+
+    return '<div class="grid" style="gap:14px">' +
+      '<div class="panel" id="hallPanel"><div class="panel-title"><span class="t">名人堂 · 品牌档案</span>' +
+        '<span class="hint">最近 ' + runs.length + ' 局；最佳成绩会用于解锁开局模板</span></div>' +
+        '<div class="hall-list">' + runHtml + '</div></div>' +
+      '<div class="panel" id="hallTemplates"><div class="panel-title"><span class="t">开局模板</span>' +
+        '<span class="hint">模板按历史最佳评级与指标解锁，新局传承时可选择</span></div>' +
+        '<div class="template-grid">' + tplCards + '</div></div>' +
+      '<div class="panel"><div class="hint">传承规则：通关结算时可带走 25% 技术点（上限 20）、一项品牌遗产，以及已解锁的开局模板；传承选择保存在本机浏览器，不进入存档。</div></div>' +
+      '</div>';
+  }
+
+  /* ---------------- V3.27.16 品牌页：以旧换新 + 产品系列 ---------------- */
+  function tradeinPanelHtml() {
+    ensureSys('tradeinEnsure');
+    var tr = st.tradein || { on: false, totalUnits: 0, recycled: 0 };
+    var rr = simCall('brandResaleRate', [st], null);
+    var tm = simCall('tradeinMult', [st], null);
+    var stats = st.stats || {};
+    var on = !!tr.on;
+    return '<div class="panel" id="tradeinPanel"><div class="panel-title"><span class="t">以旧换新与保值率</span>' +
+      '<span class="hint">保值率始终影响新机销量；开启以旧换新后再叠加复购与回收设备</span></div>' +
+      '<div class="stat-list">' +
+        statLine('品牌保值率', rr == null ? '—' : (fnum(rr) * 100).toFixed(1) + '%') +
+        statLine('当前销量系数', tm == null ? '—' : '×' + fnum(tm, 1).toFixed(3)) +
+        statLine('累计以旧换新', comma(stats.tradeinUnits != null ? stats.tradeinUnits : tr.totalUnits) + ' 台') +
+        statLine('回收设备', comma(tr.recycled) + ' 台（计入生态活跃设备）') +
+      '</div>' +
+      '<div class="sub-actions" style="margin-top:10px">' +
+        '<button type="button" class="btn small' + (on ? ' primary' : '') + '" data-action="tradein-toggle">' +
+          (on ? '关闭以旧换新' : '开启以旧换新') + '</button>' +
+        '<span class="hint">更新承诺、口碑、品牌值与减少降价次数都会提高保值率。</span>' +
+      '</div></div>';
+  }
+
+  function seriesBlockHtml(brandId, title) {
+    ensureSys('seriesEnsure');
+    var list = simCall('seriesList', [st, brandId], []);
+    if (!Array.isArray(list)) list = [];
+    var products = st.products || [];
+    var tierOpts = [1, 2, 3, 4, 5].map(function (lv) {
+      return '<option value="' + lv + '">' + lv + ' · ' + esc(tierNameOf(lv)) + '</option>';
+    }).join('');
+
+    var rows = list.map(function (s) {
+      var mods = simCall('seriesMods', [st, s.id], null);
+      var priceTxt = '';
+      if (mods && isFinite(Number(mods.priceLo)) && isFinite(Number(mods.priceHi))) {
+        priceTxt = '价位段 ¥' + comma(mods.priceLo) + '–¥' + comma(mods.priceHi);
+      }
+      var bonusTxt = mods
+        ? '设计 +' + fnum(mods.designAdd).toFixed(2) + ' · 口碑 +' + fnum(mods.ratingAdd).toFixed(2) +
+          ' · 销量 ×' + fnum(mods.sellBias, 1).toFixed(3)
+        : '';
+      var count = 0;
+      for (var i = 0; i < products.length; i++) {
+        var p = products[i];
+        if ((p.brandId || 'main') === brandId && p.seriesId === s.id) count++;
+      }
+      var tierBtns = [1, 2, 3, 4, 5].map(function (lv) {
+        var on = Number(s.tier || 3) === lv;
+        return '<button type="button" class="btn small' + (on ? ' primary' : '') +
+          '" data-action="series-tier" data-id="' + esc(s.id) + '" data-tier="' + lv + '" title="Lv.' + lv + ' ' +
+          esc(tierNameOf(lv)) + '">Lv.' + lv + ' ' + esc(tierNameOf(lv)) + '</button>';
+      }).join('');
+      return '<div class="series-row">' +
+        '<div class="sr-main"><b>' + esc(s.name) + '</b> ' +
+          (s.builtin ? '<span class="tag">内置</span>' : '<span class="tag good">自定义</span>') +
+          '<span class="hint">' + (s.prefix ? '前缀「' + esc(s.prefix) + '」' : '无前缀') +
+            ' · 资产 ' + Math.round(fnum(s.asset)) + '/100 · ' + fnum(s.gens) + ' 代机型 · 关联 ' + count + ' 款</span>' +
+          '<div class="sr-mods hint">' + priceTxt + (priceTxt && bonusTxt ? ' · ' : '') + bonusTxt + '</div>' +
+        '</div>' +
+        '<div class="sr-tiers">' + tierBtns + '</div></div>';
+    }).join('');
+
+    return '<div class="series-block" data-brand="' + esc(brandId) + '">' +
+      '<div class="panel-title" style="margin-bottom:8px"><span class="t">' + esc(title) + '</span>' +
+        '<span class="hint">独立命名与等级，每个品牌最多 8 个系列</span></div>' +
+      '<div class="series-rows">' + (rows || '<div class="hint">暂无系列。</div>') + '</div>' +
+      '<div class="series-add">' +
+        '<input id="seriesName_' + esc(brandId) + '" type="text" maxlength="10" placeholder="新系列名称（如 游戏系列）">' +
+        '<select id="seriesTier_' + esc(brandId) + '" class="pace-select">' + tierOpts + '</select>' +
+        '<button type="button" class="btn small" data-action="series-add" data-brand="' + esc(brandId) + '">＋ 添加系列</button>' +
+      '</div></div>';
+  }
+
+  function seriesPanelHtml() {
+    var blocks = [seriesBlockHtml('main', st.brandName + ' · 主品牌系列')];
+    (st.subBrands || []).forEach(function (sb) {
+      blocks.push(seriesBlockHtml(sb.id, sb.name + ' · 子品牌独立系列'));
+    });
+    return '<div class="panel" id="seriesPanel"><div class="panel-title"><span class="t">产品系列管理</span>' +
+      '<span class="hint">系列前缀自动加入新机命名；等级决定价位段、资产加成与销量系数</span></div>' +
+      blocks.join('') + '</div>';
+  }
+
+  /* ---------------- V3.27.16 市场页：促销日历 + 友商沙盘 ---------------- */
+  function promoPanelHtml() {
+    ensureSys('promoEnsure');
+    var cal = simCall('promoCalendar', [st], null);
+    var evs = D.PROMO_EVENTS || [];
+    if (!Array.isArray(cal) || !cal.length) {
+      cal = evs.map(function (ev) {
+        return {
+          id: ev.id, name: ev.name, desc: ev.desc, year: st.year,
+          startDay: null, endDay: null, daysToStart: null, status: 'upcoming',
+          demandMult: ev.demandMult, prepDays: ev.prepDays, recBudget: ev.recBudget,
+          prepared: false, budget: 0, canPrep: false, daysLeft: 0
+        };
+      });
+    }
+    var budgets = [[8e6, '800 万'], [15e6, '1500 万'], [3e7, '3000 万']];
+    var cards = cal.map(function (it) {
+      var stCls = it.status === 'active' ? 'good' : (it.status === 'prep' ? 'warn' : '');
+      var stTxt = it.status === 'active' ? '进行中' : (it.status === 'prep' ? '备战期' : '未开始');
+      var dateTxt = (isFinite(Number(it.startDay)) && isFinite(Number(it.endDay)))
+        ? mdDate(it.startDay) + ' – ' + mdDate(it.endDay) : '日期待计算';
+      var btns = '';
+      if (it.prepared) {
+        btns = '<div class="action-row"><span class="tag good">已备战 · 预算 ' + m(fnum(it.budget)) + '</span>' +
+          budgets.map(function (b) {
+            return '<button type="button" class="btn small" disabled>备战 ¥' + b[1] + '</button>';
+          }).join('') + '</div>';
+      } else if (it.canPrep) {
+        btns = '<div class="action-row">' + budgets.map(function (b) {
+          return '<button type="button" class="btn small" data-action="promo-prep" data-id="' + esc(it.id) +
+            '" data-budget="' + b[0] + '">备战 ¥' + b[1] + '</button>';
+        }).join('') + '</div>';
+      } else {
+        var reason = '本届大促暂不可备战';
+        if (it.status === 'active') reason = '大促进行中，已来不及备战';
+        else if (fnum(it.daysToStart) > fnum(it.prepDays)) {
+          reason = '距开始还有 ' + Math.ceil(fnum(it.daysToStart)) + ' 天；进入备战窗口（前 ' +
+            fnum(it.prepDays) + ' 天）后可提前备货';
+        } else if (fnum(it.daysLeft) > 0) reason = '大促进行中，剩余 ' + Math.ceil(fnum(it.daysLeft)) + ' 天';
+        btns = '<div class="hint">' + reason + '</div>';
+      }
+      return '<div class="promo-card" data-event="' + esc(it.id) + '">' +
+        '<div class="pc-head"><b>' + esc(it.name) + '</b><span class="tag ' + stCls + '">' + stTxt + '</span></div>' +
+        '<div class="hint">' + dateTxt + ' · 需求 ×' + fnum(it.demandMult, 1).toFixed(2) +
+          ' · 备战窗口 ' + fnum(it.prepDays) + ' 天</div>' +
+        '<div class="hint">' + esc(it.desc || '') + '</div>' +
+        '<div class="pc-budget">推荐预算 ' + m(fnum(it.recBudget)) +
+          (it.daysToStart != null ? ' · 距开始 ' + Math.max(0, Math.ceil(fnum(it.daysToStart))) + ' 天' : '') +
+        '</div>' + btns + '</div>';
+    }).join('');
+
+    return '<div class="panel" id="promoPanel"><div class="panel-title"><span class="t">促销日历与大促战役</span>' +
+      '<span class="hint">备战预算在开始前支付、活动期间按天摊销；大促需求提升，友商同步降价</span></div>' +
+      '<div class="promo-grid">' + cards + '</div></div>';
+  }
+
+  function rivalSandboxHtml() {
+    ensureSys('rivalsEnsure');
+    var cfg = D.RIVAL_SANDBOX || {};
+    var comps = st.competitors || [];
+    var cards = comps.map(function (c) {
+      var fin = c.fin || {};
+      var acquired = !!fin.acquired;
+      var dead = !!(fin.dead || fin.alive === false);
+      var notEntered = c.entryYear && Number(c.entryYear) > Number(st.year);
+      var stateTxt = '健康', cls = 'good';
+      if (acquired) { stateTxt = '已收购'; cls = 'good'; }
+      else if (dead) { stateTxt = '已退出'; cls = 'bad'; }
+      else if (notEntered) { stateTxt = '未进入'; cls = ''; }
+      else if (fnum(fin.health, 65) <= fnum(cfg.distressAt, 40)) { stateTxt = '困境'; cls = 'warn'; }
+
+      var ai = simCall('rivalAcquireInfo', [st, c.id], null);
+      var acqCost = (ai && isFinite(Number(ai.cost))) ? Number(ai.cost) : fnum(cfg.acquireMinCost, 5e8);
+      var acqDisabled = !ai || ai.ok === false || acquired || dead;
+      var acqTitle = acqDisabled
+        ? ((ai && ai.msg) || (acquired ? '该友商已被收购' : dead ? '该友商已退出市场' : '暂不可收购'))
+        : '预计收购花费 ' + m(acqCost);
+      var poachCost = fnum(cfg.poachCost, 8e7);
+      var cdDays = fnum(cfg.poachCooldownDays, 180);
+      var poachLeft = fin.poachDay != null ? cdDays - (st.day - fnum(fin.poachDay)) : 0;
+      var poachDisabled = acquired || dead || poachLeft > 0;
+      var poachTitle = acquired ? '该友商已被收购'
+        : dead ? '该友商已退出市场'
+        : (poachLeft > 0 ? '挖角冷却中（还需 ' + Math.ceil(poachLeft) + ' 天）' : '挖走一支核心团队');
+      var health = clampN(fin.health == null ? 65 : fin.health, 0, 100);
+
+      return '<div class="rival-card" data-rival="' + esc(c.id) + '">' +
+        '<div class="rc-head"><b>' + esc(c.name) + '</b><span class="tag ' + cls + '">' + stateTxt + '</span>' +
+          '<span class="hint">份额 ' + pct(fnum(fin.share)) + '</span></div>' +
+        '<div class="rival-metrics">' +
+          '<div class="rival-metric"><span class="rm-k">现金</span><span class="rm-v">' + (fnum(fin.cash) / 1e8).toFixed(1) + ' 亿</span></div>' +
+          '<div class="rival-metric"><span class="rm-k">月营收</span><span class="rm-v">' + m(fin.revenue || 0) + '</span></div>' +
+          '<div class="rival-metric"><span class="rm-k">月利润</span><span class="rm-v ' + (fnum(fin.profit) >= 0 ? 'good' : 'bad') + '">' + m(fin.profit || 0) + '</span></div>' +
+          '<div class="rival-metric"><span class="rm-k">健康度</span><span class="rm-v">' + Math.round(health) + '</span></div>' +
+        '</div>' +
+        '<div class="rival-health"><span class="bar-track"><i class="bar-fill" style="width:' + health + '%"></i></span></div>' +
+        '<div class="rival-actions">' +
+          '<button type="button" class="btn small" data-action="rival-acquire" data-id="' + esc(c.id) + '"' +
+            (acqDisabled ? ' disabled' : '') + ' title="' + esc(acqTitle) + '">收购（' + m(acqCost) + '）</button>' +
+          '<button type="button" class="btn small" data-action="rival-poach" data-id="' + esc(c.id) + '"' +
+            (poachDisabled ? ' disabled' : '') + ' title="' + esc(poachTitle) + '">挖角团队（' + m(poachCost) + '）</button>' +
+        '</div>' +
+        (acqDisabled && ai && ai.msg ? '<div class="hint" style="margin-top:6px">' + esc(ai.msg) + '</div>' : '') +
+      '</div>';
+    }).join('');
+
+    return '<div class="panel" id="rivalSandbox"><div class="panel-title"><span class="t">友商经营沙盘与并购</span>' +
+      '<span class="hint">友商按现金、利润、份额与健康度经营；亏损会掉队、破产，健康度较低时可收购或挖角团队</span></div>' +
+      '<div class="rival-grid">' + (cards || '<div class="hint">暂无友商数据。</div>') + '</div></div>';
   }
 
   /* ---------------- 渲染 ---------------- */
@@ -4149,6 +5004,11 @@
       else if (ui.view === 'market') html = viewMarket();
       else if (ui.view === 'brand') html = viewBrand();
       else if (ui.view === 'reviews') html = viewReviews();
+      else if (ui.view === 'finance') html = viewFinance();
+      else if (ui.view === 'supply') html = viewSupply();
+      else if (ui.view === 'community') html = viewCommunity();
+      else if (ui.view === 'team') html = viewTeam();
+      else if (ui.view === 'hall') html = viewHall();
       else if (ui.view === 'advisor') html = viewAdvisor();
       else if (ui.view === 'settings') html = viewSettings();
       else if (ui.view === 'about') html = viewAbout();
@@ -4173,6 +5033,7 @@
   }
 
   function drawCharts() {
+    if (ui.view === 'finance') { drawFinChart(); return; }   // V3.27.16 财务预测
     if (ui.view === 'designer') { drawPriceChart(); return; }   // V3.8.0 价格模拟器
     if (ui.view === 'brand') { drawIpoChart(); return; }
     if (ui.view !== 'dash' || !st) return;
@@ -4382,6 +5243,15 @@
       renderAll();
       return;
     }
+    if (a === 'extras-os') {
+      if (!ui.draft) return;
+      if (!ui.draft.extras) ui.draft.extras = { warranty: 1, care: false, accessories: [] };
+      pushUndo();
+      ui.draft.extras.osYears = Number(el.dataset.n) || 0;
+      save();
+      renderAll();
+      return;
+    }
     if (a === 'pick-color') {                      // 自定义配色（V3.5.0）
       if (!ui.draft || !el.dataset.id) return;
       pushUndo();
@@ -4481,10 +5351,45 @@
     }
     if (a === 'pick-brand') {
       if (!ui.draft) return;
-      pushUndo();
+      var nameElB = $('dName');
+      if (nameElB) ui.draft.name = nameElB.value;
       var beforeBrand = draftStat();
+      var oldSeriesId = ui.draft.seriesId;
+      var oldPrefix = seriesPrefixOf(oldSeriesId);
+      pushUndo();
       ui.draft.brandId = el.dataset.id;
+      var newList = simCall('seriesList', [st, ui.draft.brandId], []);
+      if (!Array.isArray(newList)) newList = [];
+      var firstId = newList.length ? newList[0].id : null;
+      if (oldPrefix && ui.draft.name && ui.draft.name.indexOf(oldPrefix) === 0) {
+        ui.draft.name = ui.draft.name.slice(oldPrefix.length);
+      }
+      ui.draft.seriesId = firstId;
+      if (firstId && simHas('seriesProductName')) {
+        try { ui.draft.name = S.seriesProductName(st, firstId, ui.draft.name); } catch (eName) {}
+      }
+      var nameInputB = $('dName');
+      if (nameInputB) nameInputB.value = ui.draft.name;
       applyDelta('品牌变更', beforeBrand);
+      renderAll();
+      return;
+    }
+    if (a === 'pick-series') {
+      if (!ui.draft) return;
+      var nameElS = $('dName');
+      if (nameElS) ui.draft.name = nameElS.value;
+      var prevPrefix = seriesPrefixOf(ui.draft.seriesId);
+      pushUndo();
+      if (prevPrefix && ui.draft.name && ui.draft.name.indexOf(prevPrefix) === 0) {
+        ui.draft.name = ui.draft.name.slice(prevPrefix.length);
+      }
+      ui.draft.seriesId = el.dataset.id;
+      if (simHas('seriesProductName')) {
+        try { ui.draft.name = S.seriesProductName(st, ui.draft.seriesId, ui.draft.name); } catch (eSn) {}
+      }
+      var nameInputS = $('dName');
+      if (nameInputS) nameInputS.value = ui.draft.name;
+      save();
       renderAll();
       return;
     }
@@ -4932,6 +5837,106 @@
     if (a === 'import-code-open') { openImportCode(); return; }
     if (a === 'export') { exportSave(); return; }
     if (a === 'import') { importSave(); return; }
+    /* ---------------- V3.27.16 财务/供应链/社区/团队/品牌/市场/传承 actions ---------------- */
+    if (a === 'tradein-toggle') {
+      var trOn = st.tradein && st.tradein.on;
+      var rTr = doSim('tradeInToggle', [st, !trOn]);
+      afterSim(rTr);
+      return;
+    }
+    if (a === 'series-tier') {
+      var rTier = doSim('setSeriesTier', [st, el.dataset.id, Number(el.dataset.tier)]);
+      afterSim(rTier);
+      return;
+    }
+    if (a === 'series-add') {
+      var sBrand = el.dataset.brand || 'main';
+      var nameInput = $('seriesName_' + sBrand);
+      var tierInput = $('seriesTier_' + sBrand);
+      var sName = nameInput ? nameInput.value : '';
+      var sTier = tierInput ? Number(tierInput.value) : 3;
+      var rAdd = doSim('addSeries', [st, sBrand, sName, sTier]);
+      afterSim(rAdd);
+      return;
+    }
+    if (a === 'promo-prep') {
+      var rPromo = doSim('promoPrep', [st, el.dataset.id, Number(el.dataset.budget)]);
+      afterSim(rPromo);
+      return;
+    }
+    if (a === 'rival-acquire') {
+      var rAcq = doSim('acquireRival', [st, el.dataset.id]);
+      afterSim(rAcq);
+      return;
+    }
+    if (a === 'rival-poach') {
+      var rPoach = doSim('poachRivalTeam', [st, el.dataset.id]);
+      afterSim(rPoach);
+      return;
+    }
+    if (a === 'sup-contract') {
+      var rCon = doSim('signSupplyContract', [st, el.dataset.id]);
+      afterSim(rCon);
+      return;
+    }
+    if (a === 'sup-dual') {
+      var rDual = doSim('enableDualSupply', [st, el.dataset.id]);
+      afterSim(rDual);
+      return;
+    }
+    if (a === 'sup-stock') {
+      var rStock = doSim('buySupplyStock', [st, el.dataset.id, Number(el.dataset.n)]);
+      afterSim(rStock);
+      return;
+    }
+    if (a === 'com-build') {
+      var rBuild = doSim('communityBuild', [st]);
+      afterSim(rBuild);
+      return;
+    }
+    if (a === 'com-beta') {
+      var rBeta = doSim('recruitBeta', [st]);
+      afterSim(rBeta);
+      return;
+    }
+    if (a === 'com-vote') {
+      var rVote = doSim('runFeatureVote', [st, el.dataset.id]);
+      afterSim(rVote);
+      return;
+    }
+    if (a === 'com-fansday') {
+      var rFans = doSim('holdFansDay', [st]);
+      afterSim(rFans);
+      return;
+    }
+    if (a === 'team-hire') {
+      var rHire = doSim('teamHire', [st, el.dataset.role]);
+      afterSim(rHire);
+      return;
+    }
+    if (a === 'team-train') {
+      var rTrain = doSim('teamTrain', [st, el.dataset.role]);
+      afterSim(rTrain);
+      return;
+    }
+    if (a === 'team-retain') {
+      var rRetain = doSim('teamRetain', [st]);
+      afterSim(rRetain);
+      return;
+    }
+    if (a === 'hall-restart') {
+      var techEl = $('hallTechCarry');
+      var legacyRadio = document.querySelector('input[name="hallLegacy"]:checked');
+      var tplEl = $('hallTemplate');
+      legacySave({
+        techCarry: !!(techEl && techEl.checked),
+        legacyId: legacyRadio ? (legacyRadio.value || null) : null,
+        templateId: tplEl ? (tplEl.value || null) : null,
+        day: st.day
+      });
+      confirmNewGame();
+      return;
+    }
     if (a === 'newgame') { confirmNewGame(); return; }
     if (a === 'save-llm') { saveLLM(); return; }
     if (a === 'resolve') { resolveEvent(Number(el.dataset.idx)); return; }
@@ -4983,9 +5988,12 @@
     draftName();
     takeSnapshot(d.editId ? '改款前 · ' + d.name : '发布前 · ' + d.name);
     if (d.editId) {
+      var refitExtras = d.extras || { warranty: 1, care: false, accessories: [], osYears: 0 };
+      if (refitExtras.osYears === undefined) refitExtras.osYears = 0;
       var r2 = S.refit(st, d.editId, {
         spec: d.spec, price: Number(d.price), name: d.name,
-        extras: d.extras || { warranty: 1, care: false, accessories: [] }
+        seriesId: d.seriesId || null,
+        extras: refitExtras
       });
       closeModal();
       if (!r2.ok) { toast(r2.msg); return; }
@@ -4999,9 +6007,12 @@
       toast('改款完成，花了 ' + m(r2.cost));
       return;
     }
+    var launchExtras = d.extras || { warranty: 1, care: false, accessories: [], osYears: 0 };
+    if (launchExtras.osYears === undefined) launchExtras.osYears = 0;
     var r = S.launch(st, {
       spec: d.spec, price: Number(d.price), name: d.name, buzz: d.buzz,
-      brandId: d.brandId, skus: d.skus, extras: d.extras || { warranty: 1, care: false }
+      brandId: d.brandId, skus: d.skus, seriesId: d.seriesId || null,
+      extras: launchExtras
     });
     closeModal();
     if (!r.ok) { toast(r.msg); return; }
@@ -5153,8 +6164,12 @@
       price: p.price,
       buzz: 0.3,
       brandId: p.brandId || 'main',
+      seriesId: p.seriesId || null,
       skus: skus,
-      extras: { warranty: p.warranty || 1, care: !!p.care, accessories: (p.accIds || []).slice() },
+      extras: {
+        warranty: p.warranty || 1, care: !!p.care, accessories: (p.accIds || []).slice(),
+        osYears: (p.osYears != null ? p.osYears : 0)
+      },
       editId: pid
     };
     clearUndo();
@@ -5786,13 +6801,17 @@
     var advOn = $('inputAdvanced') && $('inputAdvanced').checked;
     var scenario = (advOn && ui.sel.scenario) ? ui.sel.scenario : null;
     var challenge = (advOn && ui.sel.challenge) ? ui.sel.challenge : null;
-    st = S.newGame({
+    var legacy = legacyLoad();
+    var newGameOpts = {
       brandName: name, difficulty: ui.sel.diff, origin: ui.sel.origin,
       style: ui.sel.style, startYear: ui.sel.year, startCapital: cap,
       scenario: scenario, challenge: challenge,
       aiRivals: $('inputAI') ? $('inputAI').checked : true,
       rivalCounterplay: $('inputCounter') ? $('inputCounter').checked : true
-    });
+    };
+    // V3.27.16 名人堂传承：仅在新内核支持 applyLegacy 时带入
+    if (legacy && simHas('applyLegacy')) newGameOpts.legacy = legacy;
+    st = S.newGame(newGameOpts);
     st.color = ui.sel.color || '#4aa3ff';
     st.slogan = ($('inputSlogan') && $('inputSlogan').value.trim()) || '';
     st.trait = ui.sel.trait || 'none';
@@ -5802,6 +6821,11 @@
     ui.view = 'dash';
     renderAll();
     startDraft();
+    if (legacy && simHas('applyLegacy')) {
+      legacyClear();
+      var applied = st.legacy && st.legacy.applied;
+      if (applied && applied.length) toast('传承已生效：' + applied.join('；'));
+    }
   }
 
   /* ---------------- 演示模式 ---------------- */
@@ -5929,6 +6953,41 @@
       if (st.stats.spinCash === undefined) st.stats.spinCash = 0;
     }
     if (st.monthAcc && st.monthAcc.services === undefined) st.monthAcc.services = 0;
+
+    /* V3.27.16：财务/供应链/社区/团队/系列/以旧换新/友商/促销/名人堂旧存档兼容 */
+    if (st.hallSaved === undefined) st.hallSaved = false;
+    if (!st.supply) st.supply = { stock: {}, stockCost: {}, contracts: {}, dual: {}, saving: 0, lastCycleDay: 0 };
+    if (!st.fin) st.fin = { quarters: [], acc: { revenue: 0, phoneRev: 0, accRev: 0, svcRev: 0, bom: 0, marketing: 0, opex: 0, salary: 0, extra: 0, interest: 0, rd: 0, capex: 0, prodCost: 0, invBuy: 0, debtBorrow: 0, debtRepay: 0, equityIn: 0, invEnd: 0, fixedEnd: 0 }, lastQuarterDay: 0 };
+    if (!st.fin.acc) {
+      st.fin.acc = { revenue: 0, phoneRev: 0, accRev: 0, svcRev: 0, bom: 0, marketing: 0, opex: 0, salary: 0, extra: 0, interest: 0, rd: 0, capex: 0, prodCost: 0, invBuy: 0, debtBorrow: 0, debtRepay: 0, equityIn: 0, invEnd: 0, fixedEnd: 0 };
+    }
+    if (!st.community) st.community = { level: 0, members: 0, loyalty: 0, betaUsers: 0, vote: null, voteCooldownDay: -9999, fansDayDay: -9999, sentiment: null };
+    if (!st.team) st.team = { eng: 3, design: 2, supply: 1, skill: { eng: 1, design: 1, supply: 1 }, stars: [], retainUntil: 0, lastPoachDay: -9999 };
+    if (!st.tradein) st.tradein = { on: false, totalUnits: 0, recycled: 0 };
+    // 系列数据由 S.seriesEnsure 幂等初始化（主品牌为扁平数组、子品牌挂在 sb.series），这里不预设结构
+    if (!Array.isArray(st.promoCalendar)) st.promoCalendar = [];
+    if (!Array.isArray(st.promoEvents)) st.promoEvents = [];
+    if (!st.rivalSandbox) st.rivalSandbox = { lastAcquireDay: -9999 };
+    (st.products || []).forEach(function (p) {
+      if (p.osYears === undefined) p.osYears = 0;
+      if (p.osUntilDay === undefined) p.osUntilDay = 0;
+      if (p.osExpired === undefined) p.osExpired = false;
+      if (p.seriesId === undefined) p.seriesId = null;
+    });
+    if (st.stats) {
+      ['supplySaving', 'osMaint', 'osExpired', 'tradeinSubsidy', 'tradeinUnits',
+       'writeDown', 'promoSpend', 'promoCost', 'acquired', 'rivalsDead', 'poached',
+       'financeInterest', 'financeRd', 'financeCapex'].forEach(function (k) {
+        if (st.stats[k] === undefined) st.stats[k] = 0;
+      });
+    }
+    // 各业务系统 ensure：新内核提供时补齐周期/事件/派生字段；旧内核缺接口时静默跳过
+    ['supplyEnsure', 'finEnsure', 'communityEnsure', 'teamEnsure', 'tradeinEnsure',
+     'seriesEnsure', 'promoEnsure', 'rivalsEnsure'].forEach(function (fn) {
+      if (typeof S[fn] === 'function') {
+        try { S[fn](st); } catch (e) {}
+      }
+    });
   }
 
   /* ---------------- 挑战码开局 ---------------- */
