@@ -31,6 +31,7 @@ html { font-size: calc(14px * var(--ui-scale, 1)); }
   --glass-line: rgba(255, 255, 255, .09);
   --glass-hi: rgba(255, 255, 255, .075);
   --glass-blur: 16px;
+  --topbar-rgb: 22, 28, 37;  /* 顶栏纵向渐变基底（随主题微调色相） */
   /* 背景柔光光斑（随主题换色） */
   --blob-a: rgba(224,164,88,.16);
   --blob-b: rgba(111,168,220,.11);
@@ -41,16 +42,19 @@ body[data-theme="teal"] {
   --gold: #5bb5a2; --gold-hi: #7ad0be; --gold-deep: #246458;
   --accent-soft: #122320; --accent-line: #2c6a5d;
   --blob-a: rgba(91,181,162,.15); --blob-b: rgba(224,164,88,.09);
+  --topbar-rgb: 16, 32, 31;
 }
 body[data-theme="plum"] {
   --gold: #b88fd6; --gold-hi: #d0addf; --gold-deep: #5a4270;
   --accent-soft: #211a2a; --accent-line: #694c82;
   --blob-a: rgba(184,143,214,.15); --blob-b: rgba(111,168,220,.10);
+  --topbar-rgb: 26, 21, 34;
 }
 body[data-theme="slate"] {
   --gold: #6fa3d9; --gold-hi: #8dbde8; --gold-deep: #2f5980;
   --accent-soft: #15202c; --accent-line: #3a6892;
   --blob-a: rgba(111,163,217,.15); --blob-b: rgba(224,164,88,.09);
+  --topbar-rgb: 15, 25, 38;
 }
 /* ---------- 棋盘配色 ---------- */
 body[data-board="wood"] {
@@ -91,31 +95,77 @@ body::before {
 button { font-family: inherit; }
 a { color: var(--blue); }
 
-/* ---------- 顶栏（柔光玻璃） ---------- */
+/* ---------- 顶栏（整体纵向渐变柔光玻璃：顶部不透明+强模糊 → 底部通透+轻模糊） ---------- */
 .topbar {
   display: flex; align-items: center; justify-content: space-between; gap: .85rem;
-  padding: .95rem 1.4rem; border-bottom: 1px solid var(--glass-line);
-  background: linear-gradient(180deg, rgba(24,30,39,.72) 0%, rgba(16,20,27,.56) 100%);
-  -webkit-backdrop-filter: blur(18px) saturate(150%); backdrop-filter: blur(18px) saturate(150%);
-  box-shadow: inset 0 1px 0 rgba(255,255,255,.05), 0 8px 24px rgba(0,0,0,.24);
+  padding: .95rem 1.4rem;
+  /* 一整块玻璃：顶部约 90% 不透明，中部 58%，底部 24% */
+  background: linear-gradient(180deg,
+    rgba(var(--topbar-rgb), .90) 0%,
+    rgba(var(--topbar-rgb), .58) 50%,
+    rgba(var(--topbar-rgb), .24) 100%);
+  border-bottom: 1px solid var(--glass-line);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.06), 0 10px 26px rgba(0,0,0,.22);
   position: sticky; top: 0; z-index: 20; flex-wrap: wrap;
+  isolation: isolate;   /* 让 ::before 的模糊层位于文字 / 按钮下方 */
 }
+/* 背景模糊层：由实到虚（顶部最强 → 底部最弱） */
+.topbar::before {
+  content: ""; position: absolute; inset: 0; z-index: -1; pointer-events: none;
+  -webkit-backdrop-filter: blur(24px) saturate(155%);
+  backdrop-filter: blur(24px) saturate(155%);
+  -webkit-mask-image: linear-gradient(180deg, #000 0%, rgba(0,0,0,.50) 50%, rgba(0,0,0,.10) 100%);
+  mask-image: linear-gradient(180deg, #000 0%, rgba(0,0,0,.50) 50%, rgba(0,0,0,.10) 100%);
+}
+/* 左上角图标按钮：通透玻璃 + 轻微阴影 */
 .brand {
   display: flex; align-items: center; gap: .85rem; min-width: 0;
-  background: none; border: 0; padding: .2rem .35rem; margin: -.2rem -.35rem;
+  padding: .32rem .68rem; margin: -.32rem -.68rem;
   font: inherit; color: inherit; text-align: left; cursor: pointer;
-  border-radius: .6rem; transition: background .16s, box-shadow .16s;
+  border-radius: .7rem;
+  background: linear-gradient(180deg, rgba(255,255,255,.10) 0%, rgba(255,255,255,.035) 100%);
+  border: 1px solid rgba(255,255,255,.18);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.16), 0 2px 7px rgba(0,0,0,.18);
+  transition: background .16s, border-color .16s, box-shadow .16s;
 }
-.brand:hover { background: rgba(255,255,255,.055); }
-.brand:focus-visible { outline: 2px solid var(--gold); outline-offset: 1px; }
+.brand:hover {
+  background: linear-gradient(180deg, rgba(255,255,255,.17) 0%, rgba(255,255,255,.07) 100%);
+  border-color: rgba(255,255,255,.44);
+  border-color: color-mix(in srgb, var(--gold) 42%, rgba(255,255,255,.45));
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.26), 0 3px 10px rgba(0,0,0,.22);
+}
+.brand:active { transform: translateY(1px); }
+.brand:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
 .brand .logo {
   color: var(--gold); font-size: 1.7rem; line-height: 1; flex: none;
   font-family: "Segoe UI Symbol", "Apple Symbols", serif;
-  text-shadow: 0 2px 10px var(--board-glow);
+  text-shadow: 0 2px 10px var(--board-glow), 0 1px 2px rgba(0,0,0,.5);
 }
-.brand h1 { margin: 0; font-size: 1.28rem; font-weight: 700; letter-spacing: .07rem; }
-.brand .sub { color: var(--dim); font-size: .85rem; margin-top: .14rem; }
+.brand h1 { margin: 0; font-size: 1.28rem; font-weight: 700; letter-spacing: .07rem; text-shadow: 0 1px 2px rgba(0,0,0,.55); }
+.brand .sub { color: var(--dim); font-size: .85rem; margin-top: .14rem; text-shadow: 0 1px 2px rgba(0,0,0,.55); }
 .topbar-acts { display: flex; gap: .55rem; align-items: center; flex-wrap: wrap; }
+/* 顶栏按键（设置 / 关于 / 返回 / 小游戏列表）：低透明度白色渐变玻璃，文字加暗影保证可读 */
+.topbar .btn {
+  background: linear-gradient(180deg, rgba(255,255,255,.115) 0%, rgba(255,255,255,.045) 100%);
+  border-color: rgba(255,255,255,.22);
+  color: var(--text);
+  text-shadow: 0 1px 2px rgba(0,0,0,.55);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.18), 0 2px 6px rgba(0,0,0,.18);
+}
+.topbar .btn:hover {
+  background: linear-gradient(180deg, rgba(255,255,255,.185) 0%, rgba(255,255,255,.085) 100%);
+  border-color: rgba(255,255,255,.46);
+  border-color: color-mix(in srgb, var(--gold) 45%, rgba(255,255,255,.46));
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.28), 0 3px 10px rgba(0,0,0,.22);
+}
+/* 当前页按钮（设置 / 关于激活态）保留主题高亮，仅叠加内高光 */
+.topbar .btn.primary {
+  background: linear-gradient(180deg, var(--gold-hi) 0%, var(--gold) 100%);
+  border-color: rgba(255,255,255,.34);
+  color: #14181f; font-weight: 700; text-shadow: none;
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.5), 0 2px 9px rgba(0,0,0,.26);
+}
+.topbar .btn.primary:hover { filter: brightness(1.07); border-color: rgba(255,255,255,.52); }
 
 /* ---------- 按钮 ---------- */
 .btn {
@@ -509,12 +559,14 @@ input[type="range"] { accent-color: var(--gold); cursor: pointer; }
   .modal { background: var(--panel); }
   .toast { background: #28303b; }
   .topbar { background: linear-gradient(180deg, #141920 0%, #12161d 100%); }
+  .topbar::before { display: none; }
 }
 @media (prefers-reduced-transparency: reduce) {
   .panel, .actionbar, .logbox, .board-wrap, .captured-bar { background: var(--panel); -webkit-backdrop-filter: none; backdrop-filter: none; }
   .modal { background: var(--panel); -webkit-backdrop-filter: none; backdrop-filter: none; }
   .toast { background: #28303b; -webkit-backdrop-filter: none; backdrop-filter: none; }
   .topbar { background: linear-gradient(180deg, #141920 0%, #12161d 100%); -webkit-backdrop-filter: none; backdrop-filter: none; }
+  .topbar::before { display: none; -webkit-backdrop-filter: none; backdrop-filter: none; }
   .modal-mask { -webkit-backdrop-filter: none; backdrop-filter: none; }
 }
 
