@@ -17,7 +17,8 @@ var Stage = (function () {
     crossover: { name: '交叉淘汰赛', icon: '⇄' },
     ladder: { name: '分级挑战赛', icon: '⇶' },
     king:   { name: '擂台赛', icon: '♛' },
-    bridge: { name: '全员名次排定赛', icon: '⌗' }
+    bridge: { name: '全员名次排定赛', icon: '⌗' },
+    revive: { name: '复活赛 / 外卡池', icon: '♻' }
   };
 
   function typeName(t) { return TYPES[t] ? TYPES[t].name : t; }
@@ -37,6 +38,7 @@ var Stage = (function () {
       mapWinPts: 0, mapDrawPts: 0, mapPtsMode: 'result',
       rankBy: 'wins', tiebreak: ['md', 'rd', 'opp']
     };
+    if (type === 'revive') return { groups: 1, reviveType: 'single', reviveSlots: [], wildcard: 2, targetSid: '' };
     if (type === 'bridge') return { groups: 1, bridgeMain: 'single', bo: 3 };
     if (type === 'single') return { groups: 1, thirdPlace: true, exact: { fifth: false, seventh: false } };
     if (type === 'double') return { groups: 1, grandReset: true, exact: { fifth: false, seventh: false } };
@@ -1217,6 +1219,13 @@ var Stage = (function () {
       // 擂台赛：单池渐进生成（1号坐擂、2..N排队、败者回队尾；每场完赛后补下一场）
       st.groups = null;
       FT.genKing(st);
+    } else if (st.type === 'revive') {
+      // 复活赛 / 外卡池：汇总多个已完成阶段的名次段，按所选赛制决出外卡胜者
+      st.groups = null;
+      var rvTy = st.config.reviveType || 'single';
+      st.matches = rvTy === 'rr' ? FT.genRR(st).matches
+        : rvTy === 'bridge' ? FT.genBridge(st.teamIds, st.config).matches
+        : FT.genSingle(st.teamIds, st.config).matches;
     } else if (st.type === 'bridge') {
       // 全员名次排定赛：主干（单败/双败）+ 按淘汰轮次分档名次桥，一次性生成全部排位场次
       st.groups = null;
@@ -1407,6 +1416,7 @@ var Stage = (function () {
     FT.resolve(st.matches, st);
     postSubmitScan(t, st);
     afterChange(st);
+    applyRevive(t, st);
     return m;
   }
 
@@ -2750,8 +2760,42 @@ var Stage = (function () {
     } catch (e) { return null; }
   }
 
+  /* 复活赛 / 外卡池：按配置从多个已完成阶段汇总淘汰队名次段（跨阶段去重） */
+  function revivePool(t, st) {
+    var slots = (st.config && st.config.reviveSlots) || [];
+    var out = [], seen = {};
+    slots.forEach(function (it) {
+      var src = (t.stages || []).find(function (s) { return s.id === it.sid; });
+      if (!src || src.status !== 'done') return;
+      var pl = FT.placements(src) || [];
+      var from = Math.max(1, parseInt(it.from, 10) || 1);
+      var to = Math.max(from, parseInt(it.to, 10) || from);
+      for (var i = from - 1; i < Math.min(to, pl.length); i++) {
+        var tid = pl[i];
+        if (tid && !seen[tid]) { seen[tid] = 1; out.push(tid); }
+      }
+    });
+    return out;
+  }
+  /* 复活赛结束：取前 wildcard 名胜者挤占目标草稿阶段常规末位门票（总数不变、不重建签位来源） */
+  function applyRevive(t, st) {
+    if (!t || !st || st.type !== 'revive' || st.status !== 'done' || st.reviveApplied) return false;
+    var cfg = st.config || {};
+    var target = (t.stages || []).find(function (s) { return s.id === cfg.targetSid; });
+    if (!target || target.status !== 'draft' || target.id === st.id) return false;
+    var n = UT.clamp(parseInt(cfg.wildcard, 10) || 0, 0, target.teamIds.length);
+    if (!n) return false;
+    var winners = (FT.placements(st) || []).slice(0, n);
+    if (winners.length < n) return false;
+    target.teamIds = target.teamIds.slice(0, target.teamIds.length - n).concat(winners);
+    target.groups = null;
+    st.reviveApplied = 1;
+    return true;
+  }
+
   return {
     TYPES: TYPES, typeName: typeName, defaultConfig: defaultConfig,
+    revivePool: revivePool, applyRevive: applyRevive,
     create: create, applySrc: applySrc, previewSrc: previewSrc, candidates: candidates, autoGroups: autoGroups,
     srcSplit: srcSplit, rightsUsers: rightsUsers, rightsHolders: rightsHolders,
     worstLocks: worstLocks,
