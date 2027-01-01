@@ -1269,6 +1269,12 @@ var Stage = (function () {
       for (var ciX = 0; ciX < cxMs.length; ciX++) st.matches.push(cxMs[ciX]);
       FT.resolve(st.matches, st);
     }
+    /* 自动编织跨组附加赛（xpiOn，默认关）：组全部完赛后由 resolve 的 {gr,r} 席位自动填队 */
+    if (st.config && st.config.xpiOn && st.groups && st.groups.length > 1) {
+      var xpiMs = FT.buildXpi(st);
+      for (var xi = 0; xi < xpiMs.length; xi++) st.matches.push(xpiMs[xi]);
+      FT.resolve(st.matches, st);
+    }
     st.status = 'active';
     if (FT.stageDone(st)) st.status = 'done';
     return true;
