@@ -155,7 +155,7 @@ var Store = (function () {
       }
     }
     if (!Array.isArray(t.stages)) return path + '缺少 stages 数组';
-    var TYPES = { rr: 1, swiss: 1, single: 1, double: 1, triple: 1, quad: 1, swissko: 1, ladder: 1, king: 1, crossover: 1 };
+    var TYPES = { rr: 1, swiss: 1, single: 1, double: 1, triple: 1, quad: 1, swissko: 1, ladder: 1, king: 1, crossover: 1, bridge: 1 };
     for (var j = 0; j < t.stages.length; j++) {
       var s = t.stages[j];
       var where = path + '的第 ' + (j + 1) + ' 个阶段';
@@ -178,8 +178,10 @@ var Store = (function () {
     return null;
   }
 
-  function importText(text) {
+  function importText(text, opts) {
     if (viewer) throw new Error('只读共享模式不能导入数据');
+    opts = opts || {};
+    var dbMode = opts.dbMode || 'replace'; // replace=整库覆盖 / uiOnly=仅全局设置 / merge=仅新增不覆盖同名赛事
     var o;
     try {
       o = JSON.parse(text);
@@ -211,7 +213,33 @@ var Store = (function () {
         var e2 = validateTournament(d.tournaments[ids[i]], '整库第 ' + (i + 1) + ' 个赛事');
         if (e2) throw new Error(e2);
       }
-      db = d;
+      if (dbMode === 'uiOnly') {
+        if (o.uiPrefs && typeof o.uiPrefs === 'object' && !Array.isArray(o.uiPrefs)) writeUiPrefs(o.uiPrefs);
+        return { uiOnly: true };
+      }
+      if (dbMode === 'merge') {
+        var names = {}, added = 0, skipped = 0;
+        Object.keys(db.tournaments || {}).forEach(function (k) {
+          if (db.tournaments[k] && db.tournaments[k].name) names[db.tournaments[k].name] = 1;
+        });
+        var order = Array.isArray(d.order) ? d.order : ids;
+        for (var mi = 0; mi < order.length; mi++) {
+          var src = d.tournaments[order[mi]];
+          if (!src) continue;
+          if (names[src.name]) { skipped++; continue; }
+          var nid = db.tournaments[order[mi]] ? UT.uid('t') : order[mi];
+          var cp = JSON.parse(JSON.stringify(src));
+          cp.id = nid; cp.updatedAt = Date.now();
+          db.tournaments[nid] = cp;
+          db.order.push(nid);
+          names[cp.name] = 1;
+          added++;
+        }
+        save();
+        return { merge: true, added: added, skipped: skipped };
+      }
+      db = { v: 1, rev: d.rev || 0, tournaments: d.tournaments,
+        order: d.order.filter(function (id0) { return !!d.tournaments[id0]; }) };
       save();
       // 整库导入默认一并恢复全局界面设置（旧版备份无 uiPrefs 时保持本机不变）
       if (o.uiPrefs && typeof o.uiPrefs === 'object' && !Array.isArray(o.uiPrefs)) writeUiPrefs(o.uiPrefs);
