@@ -1,14 +1,14 @@
 /* 割草 · 入口：three 场景 / 相机 / 灯光，把存档、界面、对局逻辑、循环接起来 */
 import * as THREE from 'three';
 import {
-  APP, MAPS, GRASS_SIZES, XP_MODE, findMap, findGrass, findXpDiff, findItem, computeCoinStats, dropMulOf
+  APP, MAPS, GRASS_SIZES, XP_MODE, CLEAR_BONUS_RATE, PROPS, ITEMS, findMap, findGrass, findXpDiff, findItem, computeCoinStats, dropMulOf
 } from './config.js';
 import {
   COIN_SLOTS, defaultSettings, loadSettings, saveSettings, loadCoinSave, saveCoinSave, coinSlotExists, clearCoinSlot,
   loadXpSave, saveXpSave, clearAllSaves
 } from './save.js';
 import { audio } from './audio.js';
-import { createField, FOG_COLOR } from './field.js';
+import { createField, createPropMesh, FOG_COLOR } from './field.js';
 import { createPlayer } from './player.js';
 import { createFx } from './fx.js';
 import { createInput } from './input.js';
@@ -199,6 +199,7 @@ const G = {
   game, audioClick: () => { audio.unlock(); audio.click(); },
   coinSave, xpSave: () => xpSave, settings: () => settings,
   activeSlot: () => activeSlotId,
+  playerPos: () => ({ x: player.pos.x, z: player.pos.z }),
   coinStats: () => computeCoinStats(coinSave()),
   shopCtx: () => shopCtx,
   slotInfo: () => COIN_SLOTS.map(s => {
@@ -385,6 +386,7 @@ const G = {
 
   openPause() {
     if (!game.state.active) return;
+    aiming = null;
     game.block('pause');
     ui.openPause();
   },
@@ -399,7 +401,7 @@ const G = {
     const done = () => { game.blocks.delete('confirm'); game.blocks.delete('pause'); };
     if (S.mode === 'coin') {
       ui.askConfirm({
-        title: '现在收工？', text: '提前收工没有 +20% 清场奖励，已经割到的草币会照常入账并保存到当前存档。', ok: '收工结算',
+        title: '现在收工？', text: `提前收工没有 +${Math.round(CLEAR_BONUS_RATE * 100)}% 清场奖励，已经割到的草币会照常入账并保存到当前存档。`, ok: '收工结算',
         onCancel: done,
         onOk: () => { done(); game.finish('manual'); }
       });
@@ -473,6 +475,10 @@ function tick(dt) {
   const S = game.state;
   if (S.active) {
     input.getMove(moveTmp);
+    if (aiming && moveTmp.mag > 0.35 && (Math.abs(moveTmp.x) + Math.abs(moveTmp.z) > 1e-4)) {
+      const a = aiming; aiming = null;
+      G.useItemSlot(a.slot, { x: moveTmp.x, z: moveTmp.z });
+    }
     game.step(dt, moveTmp);
     player.group.position.set(player.pos.x, 0, player.pos.z);
     /* 朝向移动方向 / 静止时保持 */
@@ -558,7 +564,7 @@ function worldToScreen(x, y, z) {
 
 window.GRASS = {
   THREE, renderer, scene, camera, player, fx, audio, loop, game, ui, G,
-  gpuName, softwareGL,
+  gpuName, softwareGL, props: PROPS, items: ITEMS, createPropMesh,
   api: {
     step, sync, choose: i => G.choose(i), choices: () => game.choices || [],
     teleport(x, z) {
@@ -589,6 +595,10 @@ window.GRASS = {
     buyAttr: id => G.buyAttr(id),
     buyMap: id => G.buyMap(id),
     xpTool: id => G.xpTool(id),
+    buyItem: id => G.buyItem(id),
+    assignItem: (id, slot) => G.assignItem(id, slot),
+    useItemSlot: (slot, dir) => G.useItemSlot(slot, dir),
+    aimingState: () => G.aimingState(),
     openPause: () => G.openPause(),
     resume: () => G.resume(),
     requestEnd: () => G.requestEnd(),
