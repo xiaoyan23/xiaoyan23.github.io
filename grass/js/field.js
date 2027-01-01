@@ -356,6 +356,7 @@ export function createField({ scene, mapW, sizeMul = 1, yieldMul = 1, mode = 'co
   /* ---------- 道具草（随机落点，各有独立模型） ---------- */
   const propGroup = new THREE.Group();
   group.add(propGroup);
+  scene.add(group);
   const props = [];
   const propBase = Math.max(3, Math.round(count * PROP_DENSITY));
   const propTarget = Math.max(1, Math.min(160, Math.round(propBase * Math.max(0.2, dropMul))));
