@@ -2,7 +2,7 @@
    - 设置：xy23grass.settings（全局：音效 / 音量 / 草的大小 / 镜头震动 / 当前金币存档槽）
    - 金币玩法：自动存档 xy23grass.coin + 3 个独立槽位 xy23grass.coin.s1 / s2 / s3（互不相通）
    - 经验玩法：xy23grass.xp（自己的星屑、商店、初始工具、限时 / 难度 / 场地设置与纪录） */
-import { ATTRS, XP_ATTRS, TOOLS, MAPS, XP_DURATIONS, XP_DIFFS } from './config.js';
+import { ATTRS, XP_ATTRS, TOOLS, MAPS, XP_DURATIONS, XP_DIFFS, ITEMS, ITEM_BAR_SLOTS } from './config.js';
 
 const PREFIX = 'xy23grass.';
 const K_SETTINGS = PREFIX + 'settings';
@@ -40,11 +40,12 @@ export function defaultCoinSave() {
   const attrs = {};
   for (const a of ATTRS) attrs[a.id] = 0;
   return {
-    v: 2, coins: 0, tool: 'sickle',
+    v: 3, coins: 0, tool: 'sickle',
     unlocked: { sickle: true },
     tools: { sickle: 1 },
     attrs,
-    maps: { s: true }, mapId: 's',
+    maps: { xs: true, s: true }, mapId: 'xs',
+    items: {}, itemBar: new Array(ITEM_BAR_SLOTS).fill(null),
     harvests: 0, totalCut: 0, bestHarvest: 0, totalCoins: 0
   };
 }
@@ -52,10 +53,26 @@ export function defaultXpSave() {
   const attrs = {};
   for (const a of XP_ATTRS) attrs[a.id] = 0;
   return {
-    v: 2, dust: 0, tool: 'sickle', unlocked: { sickle: true }, attrs,
+    v: 3, dust: 0, tool: 'sickle', unlocked: { sickle: true }, attrs,
     duration: 180, diff: 'std', mapId: 'm',
+    items: {}, itemBar: new Array(ITEM_BAR_SLOTS).fill(null),
     bestScore: 0, bestLevel: 1, bestCombo: 0, runs: 0, totalCut: 0
   };
+}
+
+/* 规范化一次性道具背包与 3 格道具栏 */
+function normalizeItems(raw, out) {
+  const src = raw && typeof raw === 'object' ? raw : {};
+  const items = {};
+  for (const it of ITEMS) items[it.id] = Math.max(0, Math.floor(Number(src[it.id]) || 0));
+  out.items = items;
+  const bar = Array.isArray(out.itemBar) ? out.itemBar : [];
+  const clean = [];
+  for (let i = 0; i < ITEM_BAR_SLOTS; i++) {
+    const id = bar[i];
+    clean.push(typeof id === 'string' && ITEMS.some(it => it.id === id) ? id : null);
+  }
+  out.itemBar = clean;
 }
 
 export function loadSettings() {
@@ -76,13 +93,13 @@ function normalizeCoinSave(raw) {
   out.attrs = Object.assign(d.attrs, r.attrs || {});
   out.tools = Object.assign({}, d.tools, r.tools || {});
   out.unlocked = Object.assign({}, d.unlocked, r.unlocked || {});
-  /* v1 → v2：旧存档默认已经能种标准田 */
+  /* v1 → v2/v3：旧存档默认已经能种标准田，并补上新的迷你田 */
   if (!r.maps) {
     const hadProgress = (Number(r.coins) || 0) > 0 || (Number(r.harvests) || 0) > 0 || (r.unlocked && Object.keys(r.unlocked).length > 1);
-    out.maps = hadProgress ? { s: true, m: true } : { s: true };
-    out.mapId = hadProgress ? 'm' : 's';
+    out.maps = hadProgress ? { xs: true, s: true, m: true } : { xs: true, s: true };
+    out.mapId = hadProgress ? 'm' : 'xs';
   } else {
-    out.maps = Object.assign({ s: true }, r.maps);
+    out.maps = Object.assign({ xs: true, s: true }, r.maps);
   }
   out.coins = Math.max(0, Math.floor(Number(out.coins) || 0));
   if (!TOOLS.some(t => t.id === out.tool) || !out.unlocked[out.tool]) out.tool = 'sickle';
@@ -91,8 +108,9 @@ function normalizeCoinSave(raw) {
     if (out.unlocked[t.id] && !(out.tools[t.id] >= 1)) out.tools[t.id] = 1;
   }
   for (const a of ATTRS) out.attrs[a.id] = Math.max(0, Math.min(a.max, Math.floor(Number(out.attrs[a.id]) || 0)));
-  if (!MAPS.some(m => m.id === out.mapId) || !out.maps[out.mapId]) out.mapId = 's';
-  out.v = 2;
+  if (!MAPS.some(m => m.id === out.mapId) || !out.maps[out.mapId]) out.mapId = 'xs';
+  normalizeItems(r.items, out);
+  out.v = 3;
   return out;
 }
 
@@ -131,7 +149,8 @@ export function loadXpSave() {
   out.bestCombo = Math.max(0, Math.floor(Number(out.bestCombo) || 0));
   out.runs = Math.max(0, Math.floor(Number(out.runs) || 0));
   out.totalCut = Math.max(0, Math.floor(Number(out.totalCut) || 0));
-  out.v = 2;
+  normalizeItems(r.items, out);
+  out.v = 3;
   return out;
 }
 export function saveXpSave(s) { return write(K_XP, s); }
