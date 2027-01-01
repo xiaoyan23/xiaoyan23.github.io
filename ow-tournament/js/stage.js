@@ -16,7 +16,8 @@ var Stage = (function () {
     quad:   { name: '四败淘汰', icon: 'Ⅳ' },
     crossover: { name: '交叉淘汰赛', icon: '⇄' },
     ladder: { name: '分级挑战赛', icon: '⇶' },
-    king:   { name: '擂台赛', icon: '♛' }
+    king:   { name: '擂台赛', icon: '♛' },
+    bridge: { name: '全员名次排定赛', icon: '⌗' }
   };
 
   function typeName(t) { return TYPES[t] ? TYPES[t].name : t; }
@@ -36,6 +37,7 @@ var Stage = (function () {
       mapWinPts: 0, mapDrawPts: 0, mapPtsMode: 'result',
       rankBy: 'wins', tiebreak: ['md', 'rd', 'opp']
     };
+    if (type === 'bridge') return { groups: 1, bridgeMain: 'single', bo: 3 };
     if (type === 'single') return { groups: 1, thirdPlace: true, exact: { fifth: false, seventh: false } };
     if (type === 'double') return { groups: 1, grandReset: true, exact: { fifth: false, seventh: false } };
     if (type === 'triple') return { groups: 1, gfMode: 'series', exact: { fifth: false, seventh: false } };
@@ -1215,6 +1217,10 @@ var Stage = (function () {
       // 擂台赛：单池渐进生成（1号坐擂、2..N排队、败者回队尾；每场完赛后补下一场）
       st.groups = null;
       FT.genKing(st);
+    } else if (st.type === 'bridge') {
+      // 全员名次排定赛：主干（单败/双败）+ 按淘汰轮次分档名次桥，一次性生成全部排位场次
+      st.groups = null;
+      st.matches = FT.genBridge(st.teamIds, st.config).matches;
     } else if (st.type === 'single' || st.type === 'double' || st.type === 'triple' || st.type === 'quad') {
       // 小组阶段可分组（5 种赛制都支持）：每组独立对阵图；最终阶段强制单组
       var gcntE = st.kind === 'final' ? 1
