@@ -2,7 +2,8 @@
 /* 接口：AI.chooseMove(state, difficulty) → {from, to} | null（无合法着法时）
    easy   ：贪心吃子 + 大幅随机扰动，会送子
    normal ：负极大 alpha-beta，深度 2
-   hard   ：深度 4 迭代加深 alpha-beta + MVV-LVA 排序 + 吃子静态搜索，限时 ≤2 秒 */
+   hard   ：深度 4 迭代加深 alpha-beta + MVV-LVA 排序 + 吃子静态搜索，限时 ≤2 秒
+   puzzle ：残局专用强防守，深度 5 + 吃子静态搜索 5 层，优先拖延将死并寻找反击，限时 ≤2.2 秒 */
 var AI = (function () {
   'use strict';
 
@@ -208,14 +209,15 @@ var AI = (function () {
       return { from: em.from, to: em.to };
     }
 
-    var hard = difficulty === 'hard';
+    var puzzle = difficulty === 'puzzle';
+    var hard = difficulty === 'hard' || puzzle;
     var p = clonePos(state);
     var ctx = {
-      nodes: 0, aborted: false, qmax: hard ? 4 : 2,
-      deadline: Date.now() + (hard ? 1700 : 1200),
-      maxNodes: hard ? 500000 : 120000
+      nodes: 0, aborted: false, qmax: puzzle ? 5 : (hard ? 4 : 2),
+      deadline: Date.now() + (puzzle ? 2200 : (hard ? 1700 : 1200)),
+      maxNodes: puzzle ? 900000 : (hard ? 500000 : 120000)
     };
-    var best = searchBest(p, side, hard ? 4 : 2, ctx);
+    var best = searchBest(p, side, puzzle ? 5 : (hard ? 4 : 2), ctx);
     if (!best) best = pick(moves);
     return { from: best.from, to: best.to };
   }
