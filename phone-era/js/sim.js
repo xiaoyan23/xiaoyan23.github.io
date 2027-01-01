@@ -1183,6 +1183,8 @@
     }
 
     // 自动定价：每 7 天把价格拉回同价位中位数附近
+    // V3.17.12 修复：目标价不低于成本保护线（单台物料 ÷ 渠道结算率 × 1.05），避免后期被压到成本线以下越卖越亏
+    var chRate = S.channelRate(state) || 1;
     if (state.autoPrice && state.day % 7 === 0) {
       state.products.forEach(function (p) {
         if (!p.active || p.discontinued) return;
@@ -1197,8 +1199,10 @@
         if (prices.length < 3) return;
         prices.sort(function (a, b) { return a - b; });
         var med = prices[Math.floor(prices.length / 2)];
-        var target = Math.max(299, Math.round(med * 0.93 / 50) * 50 - 1);
-        if (target < p.price * 0.88 || target > p.price * 1.15) {
+        var floorPrice = Math.max(299, Math.ceil((p.unitCost || 0) / chRate * 1.05 / 10) * 10 - 1);
+        var target = Math.max(floorPrice, Math.max(299, Math.round(med * 0.93 / 50) * 50 - 1));
+        // 现价低于成本保护线时必须直接拉回（即使幅度不到 15%），保证单台毛利转正
+        if (p.price < floorPrice || target < p.price * 0.88 || target > p.price * 1.15) {
           if (target < p.price) p.cutCount++;
           S.applyPrice(state, p, target);
         }
@@ -1231,6 +1235,8 @@
         var corr = (target - stock) / refillDays;                        // 正 = 补库存，负 = 库存过多要放慢生产
         corr = Math.max(-want * 0.45, Math.min(corr, want * 2 + 1000));
         var plan = Math.max(0, (want + corr) * share);
+        // V3.17.12 修复：自动生产时，单台毛利为负的机型不再排产（避免亏损随产量放大；手动生产不受影响）
+        if (state.autoProduction !== false && (p.price * chRate - (p.unitCost || 0)) <= 0) plan = 0;
         if (state.autoProduction === false && state.productionTarget) {
           var k = state.productionTarget / Math.max(1, S.forecastProduction(state));
           plan *= k;
@@ -1343,6 +1349,7 @@
 
     var bands = S.bands(state.year);
     var totalSales = 0, totalRevenue = 0, dayLost = 0;
+    var cnSales = 0, cnDemand = 0;   // V3.17.12 修复：中国区份额按「中国区销量 ÷ 中国区当日需求」计算，不再拿含海外的总销量除以中国需求
     // V3.17.12 按品牌累计当日销量与营收（子品牌独立化财务用）
     var brandRev = {}, brandUnits = {};
     var temp = 2.6;
@@ -1363,6 +1370,7 @@
       daily *= 0.15 + 0.85 * reg.ramp;
       if (state.flags.demandHit > 0) daily *= 0.94;
       if (state.flags.prPush > 0) daily *= ((D.RIVAL_RESPONSE && D.RIVAL_RESPONSE.prMult) || 1.06);
+      if (reg.id === 'cn') cnDemand = daily;
 
       // 海外子品牌的机型不在国内销售
       var rc = reg.id === 'cn'
@@ -1397,6 +1405,7 @@
           p.dayWant = (p.dayWant || 0) + wantSell;
           totalSales += res.units;
           totalRevenue += res.revenue;
+          if (reg.id === 'cn') cnSales += res.units;
           var bk = p.brandId || 'main';
           brandRev[bk] = (brandRev[bk] || 0) + res.revenue;
           brandUnits[bk] = (brandUnits[bk] || 0) + res.units;
@@ -1472,10 +1481,11 @@
       var valueRel = (p.rawScore / (p.eraMaxAtLaunch || eraMax)) / Math.max(0.05, p.price / (p.refAtLaunch || S.refPrice(state.year)));
       var myBrand = S.brandValue(state, p.brandId);
       var target = 64 + clamp((valueRel - 1) * 28, -20, 24) + (myBrand - 50) * 0.03 - p.flaws * 4;
-      target = clamp(target, 35, 96);
       if (p.stockoutDays > 3) target -= 3;
-      if (p.cutCount > 0) target -= p.cutCount * 1.2;
-      if (p.overPrice > 0) target -= p.overPrice * 14;
+      // V3.17.12 修复：降价扣分设上限（最多按 8 次计），且所有扣分结束后再 clamp，避免后期累加把目标口碑拖成负数
+      if (p.cutCount > 0) target -= Math.min(p.cutCount, 8) * 1.2;
+      if (p.overPrice > 0) target -= Math.min(1.6, p.overPrice) * 14;
+      target = clamp(target, 35, 96);
       p.rating += (target - p.rating) * 0.03;
       p.age++;
     });
@@ -1512,8 +1522,8 @@
 
     /* --- 份额 --- */
     var cn = state.regions[0];
-    var cnDaily = S.marketUnits(D.REGIONS[0], state.year) / 365 * S.seasonFactor(D.REGIONS[0], state.month) * dayNoise;
-    var cnShare = cnDaily > 0 ? totalSales / cnDaily : 0;
+    // V3.17.12 修复：只统计中国区当日销量与需求；促销增幅导致略超 100% 时按 100% 封顶
+    var cnShare = cnDemand > 0 ? Math.min(1, cnSales / cnDemand) : 0;
     cn.share = cnShare;
     state.stats.bestShare = Math.max(state.stats.bestShare, cnShare);
     state.stats.bestMonth = Math.max(state.stats.bestMonth, state.monthAcc.units);
@@ -1758,6 +1768,9 @@
     if (!ev) { state.pendingEvent = null; return null; }
     var opt = ev.options[index] || ev.options[0];
     var msg = opt.effect(state) || '';
+    // 说明（V3.17.12 设定）：剧情事件直接加减 s.brand 时不在这里二次 clamp ——
+    // 品牌值已到巅峰（100）时允许被事件推到 100 以上，作为「品牌深入人心、人人想多买一份」的短期峰值；
+    // 次日 bumpBrand 会自然回落收敛到 100 以内。
     state.pendingEvent = null;
     S.pushNews(state, '【' + ev.title + '】' + msg, pe.isBad ? 'bad' : 'good');
     return msg;
