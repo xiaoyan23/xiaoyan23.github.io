@@ -2,7 +2,7 @@
    - 设置：xy23grass.settings（全局：音效 / 音量 / 草的大小 / 镜头震动 / 当前金币存档槽 / 画质）
    - 金币玩法：自动存档 xy23grass.coin + 3 个独立槽位 xy23grass.coin.s1 / s2 / s3（互不相通）
    - 经验玩法：xy23grass.xp（自己的星屑、商店、初始工具、限时 / 难度 / 场地设置与纪录 / 工具等级与技能树 / 统计成就） */
-import { ATTRS, XP_ATTRS, TOOLS, MAPS, XP_DURATIONS, XP_DIFFS, ITEMS, ITEM_BAR_SLOTS, TOOL_MAX_LV, SKILL_NODES_PER_PATH } from './config.js';
+import { ATTRS, XP_ATTRS, TOOLS, MAPS, XP_DURATIONS, XP_DIFFS, ITEMS, ITEM_BAR_SLOTS, ITEM_BAR_BASE_SLOTS, TOOL_MAX_LV, SKILL_NODES_PER_PATH, REBIRTH, THEMES } from './config.js';
 import { normalizeQuality } from './quality.js';
 
 const PREFIX = 'xy23grass.';
@@ -35,46 +35,58 @@ function remove(key) {
 }
 
 export function defaultSettings() {
-  return { sfx: true, volume: 0.7, grassId: 'm', shake: true, coinSlot: 'auto', quality: 'auto' };
+  return {
+    sfx: true, volume: 0.7, grassId: 'm', shake: true, coinSlot: 'auto', quality: 'auto',
+    lefty: false, uiScale: 100, highContrast: false, vibration: 100
+  };
 }
+function defaultCodex() { return { kinds: {}, props: {}, kings: {}, items: {}, combos: {}, evos: {} }; }
+function defaultHistory() { return []; }
 export function defaultCoinSave() {
   const attrs = {};
   for (const a of ATTRS) attrs[a.id] = 0;
   return {
-    v: 4, coins: 0, tool: 'sickle',
+    v: 5, coins: 0, tool: 'sickle',
     unlocked: { sickle: true },
     tools: { sickle: 1 },
     attrs,
     maps: { xs: true, s: true }, mapId: 'xs',
-    items: {}, itemBar: new Array(ITEM_BAR_SLOTS).fill(null),
+    items: {}, itemBar: new Array(ITEM_BAR_SLOTS).fill(null), barSlots: ITEM_BAR_BASE_SLOTS,
+    autoDouble: false,
     harvests: 0, totalCut: 0, bestHarvest: 0, totalCoins: 0,
-    /* V0.1.1.2：工具技能树 + 统计 + 成就 */
     skills: {},
     totalTime: 0, totalProps: 0, totalItems: 0, totalKings: 0, maxCombo: 0, combos: 0, clears: 0,
-    bestByMap: {}, ach: []
+    bestByMap: {}, ach: [],
+    /* V0.1.2.1：转生田契 / 图鉴 / 外观 / 历史曲线 */
+    rebirth: 0, codex: defaultCodex(), themes: ['default'], theme: 'default', history: defaultHistory()
   };
 }
 export function defaultXpSave() {
   const attrs = {};
   for (const a of XP_ATTRS) attrs[a.id] = 0;
   return {
-    v: 4, dust: 0, tool: 'sickle', unlocked: { sickle: true }, attrs,
+    v: 5, dust: 0, tool: 'sickle', unlocked: { sickle: true }, attrs,
     duration: 180, diff: 'std', mapId: 'm',
-    items: {}, itemBar: new Array(ITEM_BAR_SLOTS).fill(null),
+    items: {}, itemBar: new Array(ITEM_BAR_SLOTS).fill(null), barSlots: ITEM_BAR_BASE_SLOTS,
+    autoDouble: false,
     bestScore: 0, bestLevel: 1, bestCombo: 0, runs: 0, totalCut: 0,
-    /* V0.1.1.2：经验玩法自己的工具等级（初始 Lv1，局内每次升级 +1）、技能树、统计与成就 */
     tools: {}, skills: {},
     totalTime: 0, totalProps: 0, totalItems: 0, totalKings: 0, combos: 0,
-    bestByMap: {}, ach: []
+    bestByMap: {}, ach: [],
+    codex: defaultCodex(), themes: ['default'], theme: 'default', history: defaultHistory()
   };
 }
 
 /* 规范化一次性道具背包与 3 格道具栏 */
-function normalizeItems(raw, out) {
+function normalizeItems(raw, out, rawBarSlots) {
   const src = raw && typeof raw === 'object' ? raw : {};
   const items = {};
   for (const it of ITEMS) items[it.id] = Math.max(0, Math.floor(Number(src[it.id]) || 0));
   out.items = items;
+  let slots = Math.floor(Number(rawBarSlots) || ITEM_BAR_BASE_SLOTS);
+  slots = Math.max(ITEM_BAR_BASE_SLOTS, Math.min(ITEM_BAR_SLOTS, slots));
+  out.barSlots = slots;
+  out.autoDouble = !!out.autoDouble;
   const bar = Array.isArray(out.itemBar) ? out.itemBar : [];
   const clean = [];
   for (let i = 0; i < ITEM_BAR_SLOTS; i++) {
@@ -82,6 +94,30 @@ function normalizeItems(raw, out) {
     clean.push(typeof id === 'string' && ITEMS.some(it => it.id === id) ? id : null);
   }
   out.itemBar = clean;
+}
+function normalizeCodex(raw) {
+  const out = defaultCodex();
+  if (!raw || typeof raw !== 'object') return out;
+  for (const k of Object.keys(out)) {
+    const src = raw[k];
+    if (!src || typeof src !== 'object') continue;
+    for (const id of Object.keys(src)) if (src[id]) out[k][id] = true;
+  }
+  return out;
+}
+function normalizeHistory(raw) {
+  if (!Array.isArray(raw)) return [];
+  return raw.filter(x => x && typeof x === 'object').slice(-10).map(x => ({
+    t: Number(x.t) || 0, v: Math.max(0, Math.floor(Number(x.v) || 0)), combo: Math.max(0, Math.floor(Number(x.combo) || 0)),
+    time: Math.max(0, Number(x.time) || 0), mapId: typeof x.mapId === 'string' ? x.mapId : '', toolId: typeof x.toolId === 'string' ? x.toolId : '',
+    kind: typeof x.kind === 'string' ? x.kind : ''
+  }));
+}
+function normalizeThemeFields(raw, out) {
+  const owned = Array.isArray(raw.themes) ? raw.themes.filter(id => THEMES.some(t => t.id === id)) : [];
+  if (!owned.includes('default')) owned.unshift('default');
+  out.themes = Array.from(new Set(owned));
+  out.theme = out.themes.includes(raw.theme) ? raw.theme : 'default';
 }
 
 function nonNeg(v) { return Math.max(0, Math.floor(Number(v) || 0)); }
@@ -125,6 +161,10 @@ export function loadSettings() {
   s.sfx = s.sfx !== false;
   s.shake = s.shake !== false;
   s.quality = normalizeQuality(s.quality);
+  s.lefty = !!s.lefty;
+  s.highContrast = !!s.highContrast;
+  s.vibration = Math.max(0, Math.min(150, Number(s.vibration) || 0));
+  s.uiScale = [80, 100, 125].includes(Number(s.uiScale)) ? Number(s.uiScale) : 100;
   if (!COIN_SLOTS.some(c => c.id === s.coinSlot)) s.coinSlot = 'auto';
   return s;
 }
@@ -155,7 +195,7 @@ function normalizeCoinSave(raw) {
   }
   for (const a of ATTRS) out.attrs[a.id] = Math.max(0, Math.min(a.max, Math.floor(Number(out.attrs[a.id]) || 0)));
   if (!MAPS.some(m => m.id === out.mapId) || !out.maps[out.mapId]) out.mapId = 'xs';
-  normalizeItems(r.items, out);
+  normalizeItems(r.items, out, r.barSlots);
   out.skills = normalizeSkills(r.skills);
   out.harvests = nonNeg(out.harvests); out.totalCut = nonNeg(out.totalCut);
   out.bestHarvest = nonNeg(out.bestHarvest); out.totalCoins = nonNeg(out.totalCoins);
@@ -164,7 +204,11 @@ function normalizeCoinSave(raw) {
   out.maxCombo = nonNeg(out.maxCombo); out.combos = nonNeg(out.combos); out.clears = nonNeg(out.clears);
   out.bestByMap = normalizeBestByMap(r.bestByMap);
   out.ach = normalizeAch(r.ach);
-  out.v = 4;
+  out.rebirth = Math.max(0, Math.min(REBIRTH.maxTickets, Math.floor(Number(out.rebirth) || 0)));
+  out.codex = normalizeCodex(r.codex);
+  normalizeThemeFields(r, out);
+  out.history = normalizeHistory(r.history);
+  out.v = 5;
   return out;
 }
 
@@ -215,8 +259,11 @@ export function loadXpSave() {
   out.combos = nonNeg(out.combos);
   out.bestByMap = normalizeBestByMap(r.bestByMap);
   out.ach = normalizeAch(r.ach);
-  normalizeItems(r.items, out);
-  out.v = 4;
+  out.codex = normalizeCodex(r.codex);
+  normalizeThemeFields(r, out);
+  out.history = normalizeHistory(r.history);
+  normalizeItems(r.items, out, r.barSlots);
+  out.v = 5;
   return out;
 }
 export function saveXpSave(s) { return write(K_XP, s); }
