@@ -463,11 +463,9 @@ var FT = (function () {
         if (st0 !== 'done' && st0 !== 'bye' && st0 !== 'skipped') { ready = false; break; }
       }
       if (ready) {
-        var pl = elimPlacements({
-          type: ctx.type, kind: ctx.kind, config: ctx.config,
-          teamIds: ctx.groups[gr], matches: gms, groups: null
-        });
-        val = pl[r - 1] || null;
+        var grRows = groupRows(ctx);
+        var row0 = grRows && grRows[gr] && grRows[gr][r - 1];
+        val = row0 ? row0.tid : null;
       }
     }
     if (memo) memo[key] = { v: val };
@@ -4444,6 +4442,79 @@ var FT = (function () {
     return out;
   }
 
+  /* ---------------- 海选漏斗规划（报名 N 队 → 正赛 T 队，自动递归分档） ----------------
+   * 每层为分组循环海选（每组 4~8 队，每组前 q 名晋级），贪心选组数使晋级数尽量贴近 T
+   * 且严格小于当前人数；重复直到可接入 T 队正赛。纯计算，不改任何现有模板。 */
+  function funnelPlan(N, T) {
+    N = parseInt(N, 10) || 0;
+    T = parseInt(T, 10) || 0;
+    if (N < 2 || T < 2 || T > N) return { err: '需满足 报名队数 ≥ 正赛队数 ≥ 2', layers: [] };
+    var layers = [], cur = N, guard = 0;
+    while (cur > T && guard++ < 12) {
+      var maxG = Math.min(8, Math.floor(cur / 2));
+      var best = null;
+      for (var G = 1; G <= maxG; G++) {
+        var size = Math.ceil(cur / G);
+        if (size > 8) continue;
+        var q = Math.max(1, Math.ceil(T / G));
+        if (q >= size) continue;
+        var out = G * q;
+        if (out >= cur) continue;
+        var score = (out - T) * 100 + Math.abs(size - 6) * 10 + G;
+        if (!best || score < best.score) best = { groups: G, size: size, q: q, in: cur, out: out, score: score };
+      }
+      if (!best) break;
+      layers.push({ groups: best.groups, size: best.size, q: best.q, in: best.in, out: best.out });
+      cur = best.out;
+    }
+    return { err: null, N: N, T: T, layers: layers, finalIn: cur };
+  }
+
+  /* ---------------- 自动编织跨组附加赛（xpi，分组阶段内独立赛区） ----------------
+   * 默认相邻组交叉：2 组=A2:B3、B2:A3；G 组=每组第 2 名打下一组第 3 名（循环）。
+   * 也可自定义「A2:B3,B2:A3」；席位用 {gr,r} 符号来源，组全部完赛后 resolve 自动填队。
+   * 胜者仅作附加赛结果/名次修正，不改原有晋级名额与来源。 */
+  function xpiPairsOf(st) {
+    var src = String((st.config || {}).xpiPairs || '').trim();
+    var groups = st.groups || [];
+    var letters = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
+    var raw = [];
+    if (src) {
+      String(src).split(/[,，;；\s]+/).forEach(function (seg) {
+        var mm = seg.match(/^([A-Za-z])\s*(\d+)\s*[:：vsVS\-]\s*([A-Za-z])\s*(\d+)$/);
+        if (!mm) return;
+        var g1 = letters.toUpperCase().indexOf(mm[1].toUpperCase());
+        var g2 = letters.toUpperCase().indexOf(mm[3].toUpperCase());
+        raw.push([g1, parseInt(mm[2], 10), g2, parseInt(mm[4], 10)]);
+      });
+    } else {
+      for (var i = 0; i < groups.length; i++) {
+        raw.push([i, 2, (i + 1) % groups.length, 3]);
+      }
+    }
+    return raw.filter(function (p) {
+      return p[0] >= 0 && p[0] < groups.length && p[2] >= 0 && p[2] < groups.length &&
+        p[1] >= 1 && p[1] <= groups[p[0]].length &&
+        p[3] >= 1 && p[3] <= groups[p[2]].length &&
+        !(p[0] === p[2] && p[1] === p[3]);
+    }).map(function (p) {
+      return { g1: p[0], r1: p[1], g2: p[2], r2: p[3],
+        label: letters[p[0]] + p[1] + ' vs ' + letters[p[2]] + p[3] };
+    });
+  }
+  function buildXpi(st) {
+    if (!(st.config && st.config.xpiOn) || !st.groups || st.groups.length < 2) return [];
+    return xpiPairsOf(st).map(function (p) {
+      var m = mkMatch({
+        round: 0, stage: 'xpi',
+        s1: { tid: null, fm: null, ft: null, gr: p.g1, r: p.r1 },
+        s2: { tid: null, fm: null, ft: null, gr: p.g2, r: p.r2 }
+      });
+      m.xpi = p.label;
+      return m;
+    });
+  }
+
   /* ---------------- 精确排名（名次战） ----------------
    * 结构层级自底向上统计真实淘汰数（排除轮空/跳过），推出每个批次的名次区间：
    *   覆盖 5-8 的批次 → 第5名战（4队：R1 两场 + 决胜；第7名战 = R1 负方加赛）
@@ -6174,6 +6245,7 @@ var FT = (function () {
     gfAxes: gfAxes, lfAxes: lfAxes, qfAxes: qfAxes, // 双轴读取（reset+让分，含旧键回退）
     genSingle: genSingle, genDouble: genDouble, genTriple: genTriple, genQuad: genQuad, genLadder: genLadder,
     genBridge: genBridge, bridgePlacements: bridgePlacements,
+    buildXpi: buildXpi, xpiPairsOf: xpiPairsOf, funnelPlan: funnelPlan,
     genKing: genKing, kingState: kingState, kingPlacements: kingPlacements, kingProgress: kingProgress,
     kingLBOn: kingLBOn, kingStateLB: kingStateLB, genKingLB: genKingLB,
     KING_CONDS: KING_CONDS, kingOrder: kingOrder, kingConds: kingConds,
