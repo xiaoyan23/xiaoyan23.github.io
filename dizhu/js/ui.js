@@ -388,7 +388,8 @@ var UI = (function () {
     } else {
       meta += '<span class="chip">底分 ' + G.base + '</span><span class="chip">倍数 ×' + G.mult + '</span>';
     }
-    meta += '<span class="chip">' + G.count + ' 人 · ' + modeTxt + (G.opts && G.opts.fourPlayer ? (G.fourMode === '2v2' ? ' · 2 打 2' : ' · 1 打 3') : '') + '</span>';
+    var m22i = !!(Engine.isMatch2v2 && Engine.isMatch2v2(G));
+    meta += '<span class="chip">' + (m22i ? 4 : G.count) + ' 人 · ' + modeTxt + (m22i ? ' · 2V2（场上 3 人）' : (G.opts && G.opts.fourPlayer ? (G.fourMode === '2v2' ? ' · 2 打 2' : ' · 1 打 3') : '')) + '</span>';
     var op = G.opts || {};
     if (op.fourPlayer) {
       if (op.triple1) meta += '<span class="chip">三带一已开</span>';
@@ -402,7 +403,7 @@ var UI = (function () {
     } else {
       if (op.triple2 === false) meta += '<span class="chip off">未启用三带对</span>';
       if (op.four2 === false) meta += '<span class="chip off">未启用四带二</span>';
-      if (op.forceCall === false) meta += '<span class="chip off">必叫地主已关</span>';
+      if (op.forceCall === false && !m22i) meta += '<span class="chip off">必叫地主已关</span>';
     }
     return '<div class="dz-info">' + tingHtml + '<div class="dz-meta">' + meta + '</div>' + matchBoardHTML(G, true) + '</div>';
   }
@@ -420,7 +421,7 @@ var UI = (function () {
       var bidP = G.match.players[G.benchPlayer];
       var bs = Engine.viewSeatOfIdentity(G, G.benchPlayer);
       var bn = bs >= 0 ? G.names[bs] : '';
-      h += '<span class="br-bench">观战：<b>' + esc(bidP.name) + '</b>（' + Engine.teamLabel(G, Engine.teamOf(G, G.benchPlayer)) + ' · ' +
+      h += '<span class="br-bench">观战：<b>' + esc(bidP.name) + '</b>（' + Engine.teamLabel(G, Engine.teamOfIdentity(G, G.benchPlayer)) + ' · ' +
         (G.landlord >= 0 ? '看地主 ' : '看队友 ') + esc(bn) + ' 的牌）</span>';
     }
     return h + '</div>';
@@ -907,7 +908,7 @@ var UI = (function () {
       var bar = (typeof Online !== 'undefined') ? Online.netBarHTML(G) : '';
       return topOn + bar + '<div class="dz-wrap">' + infoHTML(G) + tableHTML(G) + counterHTML(G) + myZoneHTML(G) + actionsHTML(G) + '</div>';
     }
-    var subTxt = G.endgame ? ('残局挑战 · ' + G.endgame.name + ' · 目标 ≤ ' + G.endgame.par + ' 手') : (G.count + ' 人 · ' + Engine.rulesLabel(G) + (G.match && G.match.on ? (' · 第 ' + G.match.round + '/' + G.match.total + ' 局') : ''));
+    var subTxt = G.endgame ? ('残局挑战 · ' + G.endgame.name + ' · 目标 ≤ ' + G.endgame.par + ' 手') : ((Engine.isMatch2v2 && Engine.isMatch2v2(G) ? 4 : G.count) + ' 人 · ' + Engine.rulesLabel(G) + (G.match && G.match.on ? (' · 第 ' + G.match.round + '/' + G.match.total + ' 局') : ''));
     var top = topbar('斗地主', subTxt,
       '<button class="btn ghost" data-act="rules">ⓘ 规则</button>' +
       '<button class="btn ghost" data-act="quit-game">← 退出对局</button>', false);
