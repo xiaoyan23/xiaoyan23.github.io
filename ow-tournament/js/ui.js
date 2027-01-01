@@ -2725,7 +2725,9 @@ var UI = (function () {
     { key: 'swiss', name: '瑞士轮5轮 → 淘汰赛' },
     { key: 'swissko', name: '特殊瑞士轮（3胜/3负）→ 淘汰赛' },
     { key: 'double', name: '双败淘汰（标准单阶段）' },
-    { key: 'ladder', name: '分级挑战赛（阶梯挑战）' }
+    { key: 'ladder', name: '分级挑战赛（阶梯挑战）' },
+    { key: 'bridge', name: '全员名次排定赛（主干+名次桥）' },
+    { key: 'funnel', name: '🎯 海选漏斗（报名 N 队 → 正赛 T 队）' }
   ];
   /* 模板构建：结构与来源预配好；队伍后加，all 源由 refreshAllSrcStages 刷新 */
   function buildTemplateTour(nt, key) {
@@ -2767,9 +2769,46 @@ var UI = (function () {
       } else if (key === 'ladder') {
         if (!Stage.TYPES['ladder']) return '分级挑战赛赛制暂不可用';
         Stage.create(nt, { name: '分级挑战赛', type: 'ladder', src: { mode: 'all' }, config: {} });
+      } else if (key === 'bridge') {
+        Stage.create(nt, { name: '全员名次排定赛', type: 'bridge', src: { mode: 'all' }, config: {} });
+      } else if (key === 'funnel') {
+        var fnEl0 = $('fnTplBox');
+        var nF = parseInt((fnEl0 && fnEl0.querySelector('#fnN') || {}).value, 10) || 16;
+        var tF = parseInt((fnEl0 && fnEl0.querySelector('#fnT') || {}).value, 10) || 8;
+        var ftF = (fnEl0 && fnEl0.querySelector('#fnFinal') || {}).value || 'single';
+        var fp = FT.funnelPlan(nF, tF);
+        if (fp.err) return fp.err;
+        var prevS = null;
+        fp.layers.forEach(function (L, i) {
+          var srcF = i === 0 ? { mode: 'all' }
+            : { mode: 'quota', items: [{ sid: prevS.id, mode: 'perGroupTopN', n: fp.layers[i - 1].q }] };
+          prevS = Stage.create(nt, {
+            name: (i === 0 ? '海选' : '入围') + '第' + (i + 1) + '轮（' + L.groups + '组）',
+            type: 'rr', src: srcF, config: { groups: L.groups }
+          });
+        });
+        var finalSrc = prevS ? { mode: 'topN', n: tF } : { mode: 'all' };
+        Stage.create(nt, {
+          name: '正赛（' + tF + '队）',
+          type: Stage.TYPES[ftF] ? ftF : 'single',
+          src: finalSrc, config: {}
+        });
       }
     } catch (e) { return e.message || String(e); }
     return '';
+  }
+  function syncNewTpl(root) {
+    var sel = root.querySelector('#mtTpl'), box = root.querySelector('#fnTplBox');
+    if (!sel || !box) return;
+    box.style.display = sel.value === 'funnel' ? '' : 'none';
+    if (sel.value !== 'funnel') return;
+    var n = parseInt(root.querySelector('#fnN').value, 10) || 0;
+    var tv = parseInt(root.querySelector('#fnT').value, 10) || 0;
+    var p = FT.funnelPlan(n, tv);
+    root.querySelector('#fnPreview').textContent = p.err ? p.err :
+      p.layers.map(function (L) {
+        return L.in + '队 → ' + L.out + '队（' + L.groups + '组循环，每组前 ' + L.q + '）';
+      }).join('；') + '；正赛 ' + tv + ' 队';
   }
   /* 加队后刷新草稿 all 源阶段的 teamIds（模板阶段先于队伍创建，V1.0.13.146） */
   function refreshAllSrcStages(t) {
@@ -3418,6 +3457,22 @@ var UI = (function () {
         '<option value="single"' + (bm === 'single' ? ' selected' : '') + '>单败淘汰（默认 · 1 败掉桥）</option>' +
         '<option value="double"' + (bm === 'double' ? ' selected' : '') + '>双败淘汰（2 败掉桥）</option></select>' +
         '<span class="hint-inline">主干决出前 2 名，其余各轮淘汰队按淘汰轮次分档进「名次桥」，档内小型淘汰树排定第 3~N 名；仅开赛前可改</span>');
+    }
+
+    // 自动编织跨组附加赛（仅分组阶段、草稿可设；默认关 = 原有结构逐字节不变）
+    if ((parseInt(cfg.groups, 10) || 1) > 1) {
+      var xpiOn = cfg.xpiOn === 1 || cfg.xpiOn === '1' || cfg.xpiOn === true;
+      var xpiDis = st.status !== 'draft' ? ' disabled' : '';
+      var xpiPrevHint = '开赛前可设；留空=相邻组交叉（2组：A2 vs B3、B2 vs A3）';
+      if (st.groups && st.groups.length > 1) {
+        var xpiPrev = FT.xpiPairsOf(Object.assign({}, st, { config: Object.assign({}, cfg, { xpiOn: 1 }) }));
+        if (xpiPrev.length) xpiPrevHint = '当前对位：' + xpiPrev.map(function (p) { return p.label; }).join('、');
+      }
+      cfgHTML += row('跨组附加赛',
+        '<label class="ck"><input type="checkbox" data-cfg="xpiOn"' + (xpiOn ? ' checked' : '') + xpiDis + '> 自动编织</label> ' +
+        '<input class="inp" data-cfg="xpiPairs" placeholder="留空=默认交叉；可填 A2:B3,B2:A3" style="width:260px"' +
+        ' value="' + esc(String(cfg.xpiPairs || '')) + '"' + xpiDis + '>' +
+        '<span class="hint-inline">' + esc(xpiPrevHint) + '；胜者仅作附加赛结果，不改原有晋级名额</span>');
     }
 
     // 参赛队伍（种子序）
@@ -4881,6 +4936,7 @@ var UI = (function () {
       if (rvE && rvE.K != null) main += elimStandingsThrough(t, st, rvE); // 回看榜替换终局榜（防泄未来）
       else if (isGroupedStage(st)) main += elimGroupTables(t, st);
     }
+    main += xpiSection(t, st); // 自动编织跨组附加赛（默认关，分组阶段独立赛区）
     main += statsArea(t, st); // 📊 数据统计（V1.0.1.64）
     if (st.type !== 'crossover') {
       main += trendArea(t, st); // 📈 名次趋势（V1.0.3.72）
@@ -8154,6 +8210,17 @@ var UI = (function () {
       (st.type === 'bridge' ? bridgeSection(t, rst) : '');
   }
 
+  /* 跨组附加赛赛区（自动编织，xpiOn 默认关）：分组名次交叉对决，不改原有晋级名额 */
+  function xpiSection(t, st) {
+    var ms = (st.matches || []).filter(function (m) {
+      return m.stage === 'xpi' && m.status !== 'skipped';
+    });
+    if (!ms.length) return '';
+    return '<div class="exactbox"><div class="exact-title">跨组附加赛 · 自动编织' +
+      '<span class="dim">按分组名次交叉对决，胜者仅作附加赛结果，不改原有晋级名额</span></div>' +
+      exStageHTML(t, st, ms, '跨组附加赛', 'xpi') + '</div>';
+  }
+
   /* 名次桥赛区（全员名次排定赛）：按淘汰轮次分档排位，复用精确排名赛区的连线与录分按钮 */
   function bridgeSection(t, st) {
     var ms = (st.matches || []).filter(function (m) {
@@ -9894,6 +9961,13 @@ var UI = (function () {
             TOUR_TEMPLATES.map(function (tp) {
               return '<option value="' + tp.key + '">' + tp.name + '</option>';
             }).join('') + '</select></div>' +
+            '<div id="fnTplBox" style="display:none">' +
+            '<div class="frow"><span class="flabel">报名队数</span><input class="inp num" id="fnN" type="number" min="2" max="128" value="16">' +
+            '<span class="flabel">正赛队数</span><input class="inp num" id="fnT" type="number" min="2" max="128" value="8">' +
+            '<span class="flabel">正赛赛制</span><select class="sel" id="fnFinal">' +
+            '<option value="single">单败淘汰</option><option value="double">双败淘汰</option>' +
+            '<option value="rr">循环赛</option><option value="bridge">全员名次排定赛</option></select></div>' +
+            '<p class="hint" id="fnPreview"></p></div>' +
             '<p class="hint">模板会预建整条阶段链（来源/配额/轮空已按该链配好），创建后添加队伍即可开赛；空白=手动搭建。</p>',
             function (root) {
               var v = root.querySelector('#mtName').value.trim();
@@ -9904,6 +9978,7 @@ var UI = (function () {
               if (tplErr) toast('模板部分未建成：' + tplErr, false);
               nav('#/t/' + nt.id);
             });
+          syncNewTpl($('modalBody'));
           break;
 
         case 'del-t': {
@@ -10927,6 +11002,10 @@ var UI = (function () {
         return;
       }
       // 创建阶段弹窗的类型/来源选择 → 联动显隐（不依赖当前阶段）
+      if (el.id === 'mtTpl' || el.id === 'fnN' || el.id === 'fnT' || el.id === 'fnFinal') {
+        syncNewTpl($('modalBody'));
+        return;
+      }
       if (el.id === 'castStageSel') {
         castSid = el.value; castMid = null; render();
         return;
