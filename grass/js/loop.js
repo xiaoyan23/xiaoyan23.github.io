@@ -20,7 +20,7 @@ export function createLoop({ tick, render }) {
     last = now;
     acc += dt;
     while (acc >= TICK_DT) { tick(TICK_DT); acc -= TICK_DT; stats.ticks++; }
-    render(acc / TICK_DT);
+    render();
     stats.frames++;
     raf = requestAnimationFrame(frame);
   }
