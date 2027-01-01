@@ -1,497 +1,547 @@
-/* 割草 · 入口：three.js 场景 / 相机 / 固定步长循环，以及界面与对局的胶水逻辑 */
+/* 割草 · 入口：three 场景 / 相机 / 灯光，把存档、界面、对局逻辑、循环接起来 */
 import * as THREE from 'three';
 import {
-  MAPS, GRASS_SIZES, TOOLS, XP_MODE, findMap, findGrass, findTool, BASE_SPEED, COMBO_MAX_COUNT, COMBO_STEP
+  APP, MAPS, GRASS_SIZES, XP_MODE, findMap, findGrass, findXpDiff, computeCoinStats, dropMulOf
 } from './config.js';
 import {
-  loadSettings, saveSettings, loadCoinSave, saveCoinSave, loadXpSave, saveXpSave,
-  defaultSettings, defaultCoinSave, defaultXpSave
+  COIN_SLOTS, defaultSettings, loadSettings, saveSettings, loadCoinSave, saveCoinSave, coinSlotExists, clearCoinSlot,
+  loadXpSave, saveXpSave, clearAllSaves
 } from './save.js';
 import { audio } from './audio.js';
-import { createLoop } from './loop.js';
 import { createField, FOG_COLOR } from './field.js';
 import { createPlayer } from './player.js';
 import { createFx } from './fx.js';
 import { createInput } from './input.js';
-import { createGame, fmtNum, buyOrUpgradeTool, buyAttr as buyAttrFn, equipTool as equipToolFn } from './game.js';
+import { createLoop, TICK_DT } from './loop.js';
+import {
+  fmtNum, createGame, buyOrUpgradeTool, equipTool, buyAttr, buyOrSelectMap, buyOrPickXpTool
+} from './game.js';
 import { createUi } from './ui.js';
 
-const canvas = document.getElementById('scene');
-const fallback = document.getElementById('fallback');
-const floatsEl = document.getElementById('floats');
+const $ = id => document.getElementById(id);
+const canvas = $('scene');
 
-/* ---------- 存档（就地修改对象，保证各处引用不失效） ---------- */
-const settings = loadSettings();
-const coinSave = loadCoinSave();
-const xpSave = loadXpSave();
-const persist = {
-  coin() { saveCoinSave(coinSave); },
-  xp() { saveXpSave(xpSave); },
-  settings() { saveSettings(settings); }
-};
-function applySettings() {
-  audio.setEnabled(settings.sfx);
-  audio.setVolume(settings.volume);
-}
-applySettings();
-
-/* ---------- 渲染器（不支持 WebGL 时降级） ---------- */
-let renderer;
+/* ---------- WebGL2 ---------- */
+let renderer = null;
 try {
-  renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
-} catch (err) {
-  canvas.hidden = true; fallback.hidden = false;
-  throw err;
+  renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
+  if (!renderer.getContext() || !(renderer.getContext() instanceof WebGL2RenderingContext)) throw new Error('no webgl2');
+} catch (e) {
+  $('fallback').hidden = false;
+  throw e;
 }
 renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.75));
 renderer.setSize(window.innerWidth, window.innerHeight, false);
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(FOG_COLOR);
+
+const camera = new THREE.PerspectiveCamera(50, window.innerWidth / window.innerHeight, 0.1, 220);
+camera.position.set(0, 16, 14);
+camera.lookAt(0, 0, 0);
+
+scene.add(new THREE.HemisphereLight(0xd8f0e0, 0x16261c, 1.05));
+const sun = new THREE.DirectionalLight(0xfff2d6, 1.35);
+sun.position.set(9, 18, 7);
+scene.add(sun);
+scene.add(new THREE.AmbientLight(0x2c3f33, 0.55));
+
 let gpuName = '';
+let softwareGL = false;
 try {
   const gl = renderer.getContext();
-  const info = gl.getExtension('WEBGL_debug_renderer_info');
-  if (info) gpuName = String(gl.getParameter(info.UNMASKED_RENDERER_WEBGL) || '');
-} catch (err) {}
-const softwareGL = /swiftshader|llvmpipe|software|basic render/i.test(gpuName);
+  const ext = gl.getExtension('WEBGL_debug_renderer_info');
+  gpuName = ext ? gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER);
+  softwareGL = /swiftshader|software|llvmpipe/i.test(String(gpuName));
+} catch (e) {}
 
-/* ---------- 场景 / 灯光 ---------- */
-const scene = new THREE.Scene();
-const FOG = new THREE.Color(FOG_COLOR);
-scene.background = FOG;
-scene.fog = new THREE.Fog(FOG_COLOR, 26, 66);
-scene.add(new THREE.HemisphereLight(0xe6f7ff, 0x14241a, 1.15));
-const sun = new THREE.DirectionalLight(0xfff1d6, 1.55);
-sun.position.set(12, 22, 8);
-scene.add(sun);
-
-/* ---------- 相机 ---------- */
-const camera = new THREE.PerspectiveCamera(44, window.innerWidth / window.innerHeight, 0.5, 220);
-const camBase = new THREE.Vector3(0, 17.5, 15);
-let camZoom = 1;
-function computeZoom() {
-  const aspect = window.innerWidth / Math.max(1, window.innerHeight);
-  camZoom = aspect >= 1.05 ? 1 : Math.min(1.85, 1 + (1.05 - aspect) * 0.9);
-}
-computeZoom();
-const camFocus = new THREE.Vector3(0, 0, 0);
-let menuT = 0, shake = 0;
-
-/* ---------- 玩家 / 特效 / 输入 ---------- */
+/* ---------- 基础对象 ---------- */
+const fx = createFx(scene, $('floats'), camera);
 const player = createPlayer(scene);
+player.pos = { x: 0, z: 0 };
 player.group.visible = false;
-const fx = createFx(scene, floatsEl, camera);
-const input = createInput({ stickZone: document.getElementById('stickZone'), stickKnob: document.getElementById('stickKnob') });
+const input = createInput({ stickZone: $('stickZone'), stickKnob: $('stickKnob') });
 
-/* 镜头震动：挂在刀光环上（每次挥割轻微一震） */
-const _flashRing = fx.flashRing;
-fx.flashRing = function (x, z, r, color, dur) {
-  _flashRing(x, z, r, color, dur);
-  if (settings.shake) shake = Math.min(0.42, shake + 0.05 + r * 0.022);
-};
+/* ---------- 存档状态 ---------- */
+let settings = loadSettings();
+let xpSave = loadXpSave();
+const coinSaves = {};
+for (const s of COIN_SLOTS) coinSaves[s.id] = loadCoinSave(s.id);
+let activeSlotId = COIN_SLOTS.some(s => s.id === settings.coinSlot) ? settings.coinSlot : 'auto';
+const coinSave = () => coinSaves[activeSlotId];
+const persistCoin = () => saveCoinSave(activeSlotId, coinSave());
+const persistXp = () => saveXpSave(xpSave);
 
-/* 逻辑坐标与显示坐标分离：逻辑 30Hz，渲染平滑插值 */
-const logicPos = { x: 0, z: 0 };
-let displayX = 0, displayZ = 0;
-const playerFacade = {
-  group: { position: logicPos, rotation: player.group.rotation },
-  triggerSwing: r => player.triggerSwing(r),
-  setTool: id => player.setTool(id),
-  setRange: r => player.setRange(r),
-  setRangeVisible: v => player.setRangeVisible(v)
-};
+audio.setEnabled(settings.sfx);
+audio.setVolume(settings.volume);
 
-/* ---------- 草田（预览 / 对局各一块，互斥存在） ---------- */
+/* ---------- 场景状态 ---------- */
 let previewField = null;
+let previewKey = '';
 let runField = null;
-
-function applyFogTo(field) {
-  if (!field) return;
-  const d = camBase.length() * camZoom;
-  const near = d + 3, far = d + 40;
-  field.setFog(near, far, FOG_COLOR);
-  scene.fog.near = near; scene.fog.far = far;
-}
-function disposePreview() { if (previewField) { previewField.dispose(); previewField = null; } }
-function disposeRunField() { if (runField) { runField.dispose(); runField = null; } }
-
-function buildPreviewField() {
-  disposePreview();
-  const map = findMap(settings.mapId), grass = findGrass(settings.grassId);
-  previewField = createField({
-    scene, mapW: map.w, sizeMul: grass.mul, yieldMul: grass.yieldMul, mode: 'coin',
-    mapIdx: Math.max(0, MAPS.findIndex(m => m.id === map.id)), seed: 777
-  });
-  previewField.setWind(0.78);
-  applyFogTo(previewField);
-}
-
-/* ---------- 对局 ---------- */
+let view = 'start';         /* start | coin | xp | shop | hud | result */
+let shopCtx = 'coin';
 let lastResult = null;
-let currentChoices = [];
-let confirmInfo = null;
+const camFocus = { x: 0, z: 0 };
+let orbitAngle = 0.6, camTime = 0, shakeT = 0;
 
 const game = createGame({
-  player: playerFacade, fx, audio, coinSave, xpSave, persist,
-  onLevelUp(run, choices) {
-    currentChoices = choices;
-    ui.showLevelUp(run, choices);
-  },
-  onFinish(result) {
+  player, fx, audio,
+  getCoinSave: coinSave, getXpSave: () => xpSave,
+  persistCoin, persistXp,
+  onLevelUp: list => { ui.showLevelUp(list, game.state.run.level); },
+  onFinish: result => {
     lastResult = result;
-    currentChoices = [];
-    ui.hideHud();
+    view = 'result';
+    ui.setScreen('result');
     ui.showResult(result);
     ui.refreshStart();
   }
 });
 
-function startRun(mode) {
-  if (game.state.active) return;
-  audio.unlock();
-  ui.closeSheet();
-  disposePreview(); disposeRunField();
-  const map = findMap(settings.mapId), grass = findGrass(settings.grassId);
-  runField = createField({
-    scene, mapW: map.w, sizeMul: grass.mul, yieldMul: grass.yieldMul, mode,
-    mapIdx: Math.max(0, MAPS.findIndex(m => m.id === map.id)), seed: 20270101 + (mode === 'xp' ? 5 : 0),
-    regrowMin: XP_MODE.regrowMin, regrowMax: XP_MODE.regrowMax
+/* ---------- 预览草田（菜单背景）：按当前界面所用存档的地图 / 草大小重建 ---------- */
+function previewSpec(ctx) {
+  const grass = findGrass(settings.grassId);
+  if (ctx === 'xp') {
+    const map = findMap(xpSave.mapId);
+    return { map, grass, mapIdx: MAPS.indexOf(map), dropMul: dropMulOf(xpSave) };
+  }
+  const cs = coinSave();
+  const map = findMap(cs.mapId);
+  return { map, grass, mapIdx: MAPS.indexOf(map), dropMul: dropMulOf(cs) };
+}
+function rebuildPreview(ctx, force) {
+  const sp = previewSpec(ctx);
+  const key = `${ctx}|${sp.map.id}|${sp.grass.id}|${sp.dropMul.toFixed(2)}`;
+  if (!force && previewField && previewKey === key) return;
+  if (previewField) { previewField.dispose(); previewField = null; }
+  previewKey = key;
+  previewField = createField({
+    scene, mapW: sp.map.w, sizeMul: sp.grass.mul, yieldMul: sp.grass.yieldMul, mode: 'coin',
+    mapIdx: sp.mapIdx, seed: 20270101, dropMul: sp.dropMul, propRespawnMin: 9999, propRespawnMax: 99999
   });
-  applyFogTo(runField);
-  logicPos.x = 0; logicPos.z = map.w * 0.22;
-  displayX = logicPos.x; displayZ = logicPos.z;
-  camFocus.set(logicPos.x, 0, logicPos.z);
-  shake = 0;
-  player.group.position.set(displayX, 0, displayZ);
+  previewField.setFog(26 + sp.map.w * 0.15, 60 + sp.map.w * 0.5, FOG_COLOR);
+}
+
+function disposePreview() {
+  if (previewField) { previewField.dispose(); previewField = null; previewKey = ''; }
+}
+function disposeRunField() {
+  if (runField) { runField.dispose(); runField = null; }
+}
+
+/* ---------- 对局流程 ---------- */
+function leaveRun() {
+  game.reset();
+  disposeRunField();
+  player.group.visible = false;
+  $('floats').innerHTML = '';
+}
+
+function beginRun(mode) {
+  audio.unlock();
+  disposePreview();
+  disposeRunField();
+  const grass = findGrass(settings.grassId);
+  const seed = (Date.now() & 0xffff) + 17;
+  if (mode === 'coin') {
+    const cs = coinSave();
+    const map = findMap(cs.mapId);
+    runField = createField({
+      scene, mapW: map.w, sizeMul: grass.mul, yieldMul: grass.yieldMul, mode: 'coin',
+      mapIdx: MAPS.indexOf(map), seed, dropMul: computeCoinStats(cs).drop,
+      propRespawnMin: 24, propRespawnMax: 42
+    });
+  } else {
+    const map = findMap(xpSave.mapId);
+    const diff = findXpDiff(xpSave.diff);
+    runField = createField({
+      scene, mapW: map.w, sizeMul: grass.mul, yieldMul: grass.yieldMul, mode: 'xp',
+      mapIdx: MAPS.indexOf(map), seed, dropMul: dropMulOf(xpSave), toughMul: diff.toughMul,
+      regrowMin: XP_MODE.regrowMin * diff.regrowMul, regrowMax: XP_MODE.regrowMax * diff.regrowMul,
+      propRespawnMin: 14 * diff.regrowMul, propRespawnMax: 24 * diff.regrowMul
+    });
+  }
+  const f = runField;
+  player.pos.x = 0; player.pos.z = Math.min(f.half - 0.6, f.W * 0.22);
+  player.group.position.set(player.pos.x, 0, player.pos.z);
   player.group.rotation.y = Math.PI;
   player.group.visible = true;
-  lastResult = null; currentChoices = []; confirmInfo = null;
-  player.setRangeVisible(false);
-  game.startRun(mode, runField);
-  ui.hideStart(); ui.hideShop();
-  ui.showHud(mode);
-  updateHudNow();
-  return game.state;
+  camFocus.x = player.pos.x; camFocus.z = player.pos.z;
+  lastResult = null;
+  view = 'hud';
+  game.startRun(mode, f);
+  ui.setScreen('hud');
+  ui.showHud();
+  ui.updateHud();
 }
 
-/* ---------- 界面胶水 ---------- */
+function openShop(ctx) {
+  shopCtx = ctx === 'xp' ? 'xp' : 'coin';
+  view = 'shop';
+  leaveRunIfFinished();
+  disposeRunField();
+  rebuildPreview(shopCtx, false);
+  ui.setScreen('shop');
+  ui.refreshShop();
+}
+function leaveRunIfFinished() {
+  if (!game.state.active) { player.group.visible = false; }
+}
+
 const G = {
-  coinSave: () => coinSave, xpSave: () => xpSave, settings: () => settings,
-  xpRun: () => game.state.run, lastResult: () => lastResult, confirmInfo: () => confirmInfo,
-  gameState() {
-    const S = game.state;
-    let timeStr = '';
-    if (S.mode === 'xp') {
-      const m = Math.floor(S.timeLeft / 60), s = Math.floor(S.timeLeft % 60);
-      timeStr = String(m).padStart(2, '0') + ':' + String(s).padStart(2, '0');
-    }
-    return { mode: S.mode, cuts: S.run ? S.run.cuts : 0, timeStr };
-  },
-  startCoin() { audio.click(); startRun('coin'); },
-  startXp() { audio.click(); startRun('xp'); },
-  openShop() { audio.click(); ui.openShopTab('tools'); ui.showShop(); },
-  closeShop() { audio.click(); ui.hideShop(); ui.showStart(); },
-  openSheet(type) {
-    audio.click();
-    if (game.state.active) game.block('sheet');
-    ui.openSheet(type);
-  },
-  openPause() {
-    if (!game.state.active) return;
-    audio.click(); game.block('sheet'); ui.openSheet('pause');
-  },
-  closeSheet() {
-    const t = ui.getSheetType();
-    if (t === 'levelup' || t === 'result') return;
-    ui.closeSheet();
-    game.unblock('sheet');
-    if (t === 'pause' || t === 'settings' || t === 'about') audio.click();
-  },
-  resume() { ui.closeSheet(); game.unblock('sheet'); audio.click(); },
-  setSetting(key, value) {
-    settings[key] = value;
-    persist.settings();
-    applySettings();
-    if (!game.state.active && !runField && (key === 'mapId' || key === 'grassId')) {
-      buildPreviewField();
-    }
+  game, audioClick: () => { audio.unlock(); audio.click(); },
+  coinSave, xpSave: () => xpSave, settings: () => settings,
+  activeSlot: () => activeSlotId,
+  coinStats: () => computeCoinStats(coinSave()),
+  shopCtx: () => shopCtx,
+  slotInfo: () => COIN_SLOTS.map(s => {
+    const exists = coinSlotExists(s.id) || (s.id === activeSlotId && (coinSaves[s.id].harvests > 0 || coinSaves[s.id].coins > 0));
+    const sv = s.id === activeSlotId ? coinSaves[s.id] : (s.id === 'auto' ? loadCoinSave('auto') : (coinSlotExists(s.id) ? loadCoinSave(s.id) : null));
+    return { id: s.id, name: s.name, desc: s.desc, auto: !!s.auto, active: s.id === activeSlotId, exists: !!sv, save: sv || { coins: 0, tool: 'sickle', mapId: 's', harvests: 0 } };
+  }),
+
+  showStart() {
+    audio.unlock();
+    view = 'start';
+    rebuildPreview('coin', false);
+    ui.setScreen('start');
     ui.refreshStart();
   },
-  resetSettings() {
-    Object.assign(settings, defaultSettings());
-    persist.settings(); applySettings();
-    if (!game.state.active && !runField) buildPreviewField();
-    ui.refreshStart();
+  showCoinHub() {
+    audio.unlock();
+    view = 'coin';
+    rebuildPreview('coin', false);
+    ui.setScreen('coin');
+    ui.refreshCoinHub();
   },
-  askConfirm(opts) {
-    confirmInfo = Object.assign({ prevSheet: ui.getSheetType() }, opts);
-    if (game.state.active) game.block('sheet');
-    ui.showConfirm();
-    audio.click();
+  showXpHub() {
+    audio.unlock();
+    view = 'xp';
+    rebuildPreview('xp', false);
+    ui.setScreen('xp');
+    ui.refreshXpHub();
   },
-  requestEnd() {
-    const mode = game.state.mode;
-    if (!game.state.active) return;
-    const fromPause = ui.getSheetType() === 'pause';
-    G.askConfirm({
-      title: mode === 'coin' ? '现在收工？' : '放弃本局？',
-      body: mode === 'coin' ? '提前收工没有清场 +20% 奖励，已割的草币会照常结算。' : '放弃后本局不计入最高纪录。',
-      ok: mode === 'coin' ? '收工结算' : '放弃',
-      danger: true, action: mode === 'coin' ? 'end-coin' : 'end-xp', fromPause
+  openShop(ctx) { audio.unlock(); openShop(ctx); },
+  closeShop() {
+    if (shopCtx === 'xp') G.showXpHub(); else G.showCoinHub();
+  },
+
+  selectSlot(id) {
+    if (!COIN_SLOTS.some(s => s.id === id) || id === activeSlotId) return;
+    persistCoin();
+    activeSlotId = id;
+    settings.coinSlot = id;
+    saveSettings(settings);
+    previewKey = '';
+    rebuildPreview('coin', true);
+    ui.refreshCoinHub(); ui.refreshStart();
+    ui.toast(`已切换到「${COIN_SLOTS.find(s => s.id === id).name}」`);
+  },
+  askClearSlot(id) {
+    const slot = COIN_SLOTS.find(s => s.id === id);
+    if (!slot) return;
+    if (slot.auto) return;   /* 自动存档不提供手动清空，走「清空全部存档」 */
+    ui.askConfirm({
+      title: `清空「${slot.name}」？`,
+      text: '该槽位的草币、工具、属性、已解锁田地都会清空且无法恢复。',
+      ok: '清空槽位', danger: true,
+      onOk: () => {
+        coinSaves[id] = clearCoinSlot(id);
+        if (id === activeSlotId) { previewKey = ''; rebuildPreview('coin', true); }
+        ui.toast(`已清空「${slot.name}」`);
+        ui.refreshCoinHub(); ui.refreshStart();
+      }
     });
   },
-  confirmOk() {
-    const info = confirmInfo; confirmInfo = null;
-    if (!info) return;
-    if (info.action === 'clear-saves') { clearSaves(); return; }
-    if (info.action === 'end-coin') { game.finish('manual'); return; }
-    if (info.action === 'end-xp') { game.finish('abandon'); return; }
-    if (info.action === 'leave') { window.location.href = '../games/'; return; }
+
+  setSetting(key, val) {
+    if (key === 'sfx') { settings.sfx = !!val; audio.setEnabled(settings.sfx); }
+    else if (key === 'volume') { settings.volume = Math.max(0, Math.min(1, Number(val) || 0)); audio.setVolume(settings.volume); }
+    else if (key === 'shake') { settings.shake = !!val; }
+    else if (key === 'grassId') {
+      if (!GRASS_SIZES.some(g => g.id === val)) return;
+      settings.grassId = val;
+      previewKey = '';
+      if (view !== 'hud' && view !== 'result') rebuildPreview(view === 'xp' || (view === 'shop' && shopCtx === 'xp') ? 'xp' : 'coin', true);
+    }
+    saveSettings(settings);
+    if (key !== 'volume') ui.refreshStart();
   },
-  confirmCancel() {
-    const info = confirmInfo; confirmInfo = null;
-    if (!info) { ui.closeSheet(); game.unblock('sheet'); return; }
-    if (info.fromPause) { ui.openSheet('pause'); return; }
-    if (info.prevSheet === 'settings' || info.prevSheet === 'about') { ui.openSheet(info.prevSheet); return; }
-    ui.closeSheet();
-    game.unblock('sheet');
+  setXpOpt(key, val) {
+    if (key === 'duration') { if (![60, 120, 180, 300].includes(Number(val))) return; xpSave.duration = Number(val); }
+    else if (key === 'diff') { if (!['easy', 'std', 'hard'].includes(val)) return; xpSave.diff = val; }
+    else if (key === 'mapId') { if (!MAPS.some(m => m.id === val)) return; xpSave.mapId = val; previewKey = ''; rebuildPreview('xp', true); }
+    else if (key === 'tool') { if (!xpSave.unlocked[val]) return; xpSave.tool = val; }
+    persistXp();
+    ui.refreshXpHub();
   },
-  choose(idx) {
-    const c = currentChoices[idx];
-    if (!c) return;
-    if (!game.chooseUpgrade(c)) return;
-    if (game.state.run.pendingChoices <= 0) ui.closeSheet();
-  },
+
+  startCoin() { beginRun('coin'); },
+  startXp() { beginRun('xp'); },
+
   buyTool(id) {
-    const r = buyOrUpgradeTool(coinSave, id, persist.coin);
-    if (r.ok) audio.buy(); else audio.deny();
+    const r = buyOrUpgradeTool(coinSave(), id);
+    if (r.ok) { audio.buy(); persistCoin(); } else audio.deny();
     ui.toast(r.msg);
-    ui.refreshStart();
-  },
-  buyAttr(id) {
-    const r = buyAttrFn(coinSave, id, persist.coin);
-    if (r.ok) audio.buy(); else audio.deny();
-    ui.toast(r.msg);
-    ui.refreshStart();
+    ui.refreshShop(); ui.refreshCoinHub(); ui.refreshStart();
   },
   equipTool(id) {
-    const r = equipToolFn(coinSave, id, persist.coin);
-    if (r.ok) audio.buy(); else audio.deny();
+    const r = equipTool(coinSave(), id);
+    if (r.ok) { audio.buy(); persistCoin(); } else audio.deny();
     ui.toast(r.msg);
-    ui.refreshStart();
+    ui.refreshShop(); ui.refreshCoinHub();
+  },
+  buyAttr(id) {
+    const kind = shopCtx;
+    const save = kind === 'xp' ? xpSave : coinSave();
+    const r = buyAttr(save, id, kind);
+    if (r.ok) { audio.buy(); if (kind === 'xp') persistXp(); else persistCoin(); } else audio.deny();
+    ui.toast(r.msg);
+    ui.refreshShop(); if (kind === 'xp') ui.refreshXpHub(); else ui.refreshCoinHub();
+  },
+  buyMap(id) {
+    const r = buyOrSelectMap(coinSave(), id);
+    if (r.ok) {
+      audio.buy(); persistCoin();
+      if (r.highlight) { previewKey = ''; rebuildPreview('coin', true); }
+    } else audio.deny();
+    ui.toast(r.msg);
+    ui.refreshShop(); ui.refreshCoinHub();
+  },
+  xpTool(id) {
+    const r = buyOrPickXpTool(xpSave, id);
+    if (r.ok) { audio.buy(); persistXp(); } else audio.deny();
+    ui.toast(r.msg);
+    ui.refreshShop(); ui.refreshXpHub();
+  },
+
+  choose(i) {
+    const ok = game.chooseUpgrade(i);
+    if (!ok) return;
+    if (!game.paused) ui.closeSheet();
+    else ui.showLevelUp(game.choices, game.state.run.level);
+  },
+
+  openPause() {
+    if (!game.state.active) return;
+    game.block('pause');
+    ui.openPause();
+  },
+  resume() {
+    game.unblock('pause');
+    ui.closeSheet();
+  },
+  requestEnd() {
+    const S = game.state;
+    if (!S.active) return;
+    if (S.mode === 'coin') {
+      ui.askConfirm({
+        title: '现在收工？', text: '提前收工没有 +20% 清场奖励，已经割到的草币会照常入账并保存到当前存档。', ok: '收工结算',
+        onCancel: () => { game.unblock('pause'); },
+        onOk: () => { game.unblock('pause'); game.finish('manual'); }
+      });
+    } else {
+      ui.askConfirm({
+        title: '放弃本局？', text: '放弃后不计入纪录，也不获得星屑。', ok: '放弃本局', danger: true,
+        onCancel: () => { game.unblock('pause'); },
+        onOk: () => { game.unblock('pause'); game.unblock('levelup'); game.finish('abandon'); }
+      });
+    }
   },
   retry() {
-    const mode = lastResult && lastResult.mode;
-    if (!mode) return;
-    audio.click();
-    startRun(mode);
+    const mode = lastResult && lastResult.mode === 'xp' ? 'xp' : 'coin';
+    disposeRunField();
+    ui.closeSheet();
+    if (mode === 'xp') G.startXp(); else G.startCoin();
   },
-  goShopFromResult() { audio.click(); enterMenu(); G.openShop(); },
-  toMenu() { audio.click(); enterMenu(); }
+  backToHub() {
+    const mode = lastResult && lastResult.mode === 'xp' ? 'xp' : 'coin';
+    ui.closeSheet(); disposeRunField(); leaveRun(); lastResult = null;
+    if (mode === 'xp') G.showXpHub(); else G.showCoinHub();
+  },
+
+  clearAllSaves() {
+    clearAllSaves();
+    settings = loadSettings();
+    xpSave = loadXpSave();
+    for (const s of COIN_SLOTS) coinSaves[s.id] = loadCoinSave(s.id);
+    activeSlotId = settings.coinSlot;
+    audio.setEnabled(settings.sfx); audio.setVolume(settings.volume);
+    ui.closeSheet();
+    leaveRun();
+    disposePreview();
+    rebuildPreview('coin', true);
+    view = 'start';
+    ui.setScreen('start');
+    ui.refreshStart();
+    ui.toast('已清空全部存档');
+  }
 };
-
-function clearSaves() {
-  Object.assign(coinSave, defaultCoinSave());
-  Object.assign(xpSave, defaultXpSave());
-  Object.assign(settings, defaultSettings());
-  persist.coin(); persist.xp(); persist.settings();
-  applySettings();
-  game.reset();
-  disposeRunField(); lastResult = null; confirmInfo = null;
-  player.group.visible = false;
-  ui.closeSheet(); ui.hideHud(); ui.hideShop();
-  buildPreviewField();
-  ui.showStart();
-  ui.toast('已清空全部存档');
-}
-
-function enterMenu() {
-  ui.closeSheet();
-  game.unblock('sheet');
-  ui.hideHud(); ui.hideShop();
-  disposeRunField();
-  game.reset();
-  lastResult = null; confirmInfo = null;
-  player.group.visible = false;
-  buildPreviewField();
-  ui.showStart();
-}
 
 const ui = createUi(G);
 
-/* 离开页面：对局中先确认 */
-document.getElementById('linkBack').addEventListener('click', e => {
-  if (!game.state.active) return;
-  e.preventDefault();
-  G.askConfirm({
-    title: '离开草田？',
-    body: game.state.mode === 'coin' ? '本轮草币还没结算，离开会放弃本轮收成（已存好的不受影响）。' : '本局试炼还没结束，离开不计入纪录。',
-    ok: '离开', danger: true, action: 'leave'
-  });
-});
-
-/* 首次交互解锁音频 */
-function unlockAudio() { audio.unlock(); }
-window.addEventListener('pointerdown', unlockAudio, { passive: true });
-window.addEventListener('keydown', unlockAudio);
-
-/* 键盘：Esc 暂停/关闭，1/2/3 选择升级 */
-window.addEventListener('keydown', e => {
-  if (e.repeat) return;
-  const st = ui.getSheetType();
-  if (e.code === 'Escape') {
-    if (st === 'confirm') G.confirmCancel();
-    else if (st && st !== 'levelup' && st !== 'result') G.closeSheet();
-    else if (!st && game.state.active) G.openPause();
-    return;
-  }
-  if (st === 'levelup' && (e.code === 'Digit1' || e.code === 'Digit2' || e.code === 'Digit3')) {
-    G.choose(Number(e.code.slice(-1)) - 1);
-  }
-});
-
-/* ---------- HUD ---------- */
-function comboMultOf(st, run) {
-  return 1 + Math.min(run.combo, COMBO_MAX_COUNT) * COMBO_STEP * (1 + (st.comboBonus || 0));
-}
-function updateHudNow() {
-  const S = game.state;
-  if (!S.active || !S.run || !S.stats) return;
-  const st = S.stats, run = S.run, f = S.field, tool = findTool(st.toolId);
-  if (S.mode === 'coin') {
-    ui.updateHud({
-      main: '💰 ' + fmtNum(run.coins) + ' 草币',
-      sub: `🌾 已割 ${fmtNum(run.cuts)} / ${fmtNum(f.total)}`,
-      xpRatio: null, combo: run.combo, comboMult: comboMultOf(st, run),
-      toolIcon: tool.icon, toolName: tool.name, toolLv: 'Lv' + st.toolLv
-    });
+/* ---------- 相机 ---------- */
+function updateCamera(dt) {
+  camTime += dt;
+  const running = !!runField;
+  if (running) {
+    camFocus.x += (player.pos.x - camFocus.x) * Math.min(1, dt * 7);
+    camFocus.z += (player.pos.z - camFocus.z) * Math.min(1, dt * 7);
+    const W = runField.W;
+    const y = 9.2 + W * 0.17;
+    const back = 7.4 + W * 0.11;
+    let sx = 0, sy = 0;
+    if (shakeT > 0) { shakeT = Math.max(0, shakeT - dt); const k = shakeT * 2.2; sx = (Math.random() - 0.5) * k; sy = (Math.random() - 0.5) * k; }
+    camera.position.set(camFocus.x + sx, y + sy, camFocus.z + back);
+    camera.lookAt(camFocus.x, 0.5, camFocus.z - 0.6);
   } else {
-    const m = Math.floor(S.timeLeft / 60), s = Math.floor(S.timeLeft % 60);
-    ui.updateHud({
-      main: `Lv ${run.level} · ⭐ ${fmtNum(run.xp)} / ${fmtNum(run.need)}`,
-      sub: `🌾 已割 ${fmtNum(run.cuts)} · 得分 ${fmtNum(run.totalYield)}`,
-      xpRatio: run.xp / run.need, combo: run.combo, comboMult: comboMultOf(st, run),
-      timeStr: String(m).padStart(2, '0') + ':' + String(s).padStart(2, '0'), lowTime: S.timeLeft <= 20,
-      toolIcon: tool.icon, toolName: tool.name, toolLv: '进化 · Lv' + run.level
-    });
+    const W = previewField ? previewField.W : 36;
+    orbitAngle += dt * 0.1;
+    const R = W * 0.5 + 10.5;
+    const h = W * 0.24 + 8.5;
+    camera.position.set(Math.sin(orbitAngle) * R, h, Math.cos(orbitAngle) * R);
+    camera.lookAt(0, 0.4, 0);
   }
 }
 
-/* ---------- 固定步长循环 ---------- */
+/* ---------- 主循环 ---------- */
 const moveTmp = { x: 0, z: 0, mag: 0 };
 function tick(dt) {
-  if (!game.state.active || game.paused) return;
-  input.getMove(moveTmp);
-  game.step(dt, moveTmp);
+  const S = game.state;
+  if (S.active) {
+    input.getMove(moveTmp);
+    game.step(dt, moveTmp);
+    player.group.position.set(player.pos.x, 0, player.pos.z);
+    /* 朝向移动方向 / 静止时保持 */
+    if (moveTmp.mag > 0.01 && moveTmp.x * moveTmp.x + moveTmp.z * moveTmp.z > 1e-4 && !game.paused) {
+      const ty = Math.atan2(moveTmp.x, moveTmp.z);
+      let d = ty - player.group.rotation.y;
+      d = Math.atan2(Math.sin(d), Math.cos(d));
+      player.group.rotation.y += d * Math.min(1, dt * 14);
+    }
+    player.update(dt, moveTmp.mag > 0.01 && !game.paused && S.active);
+    if (S.active && S.run) {
+      ui.updateHud();
+      if (S.run.combo >= 80 && Math.random() < 0.2) shakeT = Math.max(shakeT, settings.shake ? 0.12 : 0);
+    }
+  } else {
+    if (previewField) previewField.update(dt);
+    else if (runField) runField.update(dt);
+    if (runField) player.update(dt, false);
+  }
+  fx.update(dt);
+}
+function render(dt) {
+  updateCamera(dt || 0.016);
+  renderer.render(scene, camera);
 }
 const loop = createLoop({ tick, render });
-
-let lastRenderT = performance.now();
-let hudT = 0;
-
-function updateCamera(dt) {
-  const inRunScene = (game.state.active && runField) || (runField && lastResult);
-  if (inRunScene && runField) {
-    const k = 1 - Math.exp(-dt * 16);
-    displayX += (logicPos.x - displayX) * k;
-    displayZ += (logicPos.z - displayZ) * k;
-    player.group.position.set(displayX, 0, displayZ);
-    const k2 = 1 - Math.exp(-dt * 6);
-    camFocus.x += (displayX - camFocus.x) * k2;
-    camFocus.z += (displayZ - camFocus.z) * k2;
-    shake *= Math.exp(-dt * 9);
-    if (shake < 0.001) shake = 0;
-    const sx = (Math.random() - 0.5) * shake, sz = (Math.random() - 0.5) * shake;
-    camera.position.set(camFocus.x + sx, camBase.y * camZoom, camFocus.z + camBase.z * camZoom + sz);
-    camera.lookAt(camFocus.x, 0.5, camFocus.z);
-  } else {
-    menuT += dt;
-    const z = camZoom * 1.1;
-    const ang = Math.sin(menuT * 0.14) * 0.6;
-    const ox = camBase.x * z, oz = camBase.z * z;
-    const c = Math.cos(ang), s = Math.sin(ang);
-    camera.position.set(ox * c + oz * s, camBase.y * z, -ox * s + oz * c);
-    camera.lookAt(0, 0.7, 0);
-  }
-}
-
-function render(alpha) {
-  const now = performance.now();
-  const dt = Math.min(0.05, Math.max(0.001, (now - lastRenderT) / 1000));
-  lastRenderT = now;
-
-  /* 草田动画：菜单预览 / 结算后由渲染帧推进；对局中由逻辑 tick 推进 */
-  if (previewField) previewField.update(dt);
-  else if (runField && !game.state.active) runField.update(dt);
-
-  player.update(dt, game.state.active && !game.paused && game.state.moving);
-  updateCamera(dt);
-  fx.update(dt);
-
-  renderer.render(scene, camera);
-
-  if (now - hudT > 80) {
-    hudT = now;
-    if (game.state.active && !ui.getSheetType()) updateHudNow();
-  }
-}
-
-/* ---------- 尺寸 ---------- */
-function onResize() {
-  const w = window.innerWidth, h = window.innerHeight;
-  camera.aspect = w / h;
-  camera.updateProjectionMatrix();
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.75));
-  renderer.setSize(w, h, false);
-  computeZoom();
-  applyFogTo(runField || previewField);
-}
-window.addEventListener('resize', onResize);
-window.addEventListener('orientationchange', () => setTimeout(onResize, 120));
-
-/* ---------- 启动 ---------- */
-buildPreviewField();
-ui.showStart();
-updateCamera(0.016);
 loop.start();
 
-/* ---------- 调试 / 自检入口（不参与游戏逻辑） ---------- */
+window.addEventListener('resize', () => {
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.75));
+  renderer.setSize(window.innerWidth, window.innerHeight, false);
+  camera.aspect = window.innerWidth / window.innerHeight;
+  camera.updateProjectionMatrix();
+});
+
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden && game.state.active && !game.paused) {
+    /* 切后台自动暂停 */
+    if (view === 'hud') G.openPause();
+  }
+});
+
+/* ---------- 初始界面 ---------- */
+rebuildPreview('coin', true);
+ui.setScreen('start');
+ui.refreshStart();
+
+/* ================= 调试 / 测试入口 ================= */
+function step(n, move) {
+  for (let i = 0; i < (n || 1); i++) {
+    game.step(TICK_DT, move || { x: 0, z: 0, mag: 0 });
+    if (!game.state.active) break;
+  }
+  player.group.position.set(player.pos.x, 0, player.pos.z);
+  fx.update(0);
+  ui.updateHud();
+  return game.state.active;
+}
+function sync() {
+  player.group.position.set(player.pos.x, 0, player.pos.z);
+  if (!game.state.active) {
+    if (previewField) previewField.update(1 / 30);
+    else if (runField) runField.update(1 / 30);
+  }
+  fx.update(1 / 30);
+  ui.updateHud();
+  render(1 / 30);
+}
+const _v = new THREE.Vector3();
+function worldToScreen(x, y, z) {
+  _v.set(x, y, z).project(camera);
+  return { x: (_v.x * 0.5 + 0.5) * window.innerWidth, y: (-_v.y * 0.5 + 0.5) * window.innerHeight };
+}
+
 window.GRASS = {
-  THREE, scene, camera, renderer, loop, game, ui, input, fx, player, audio, softwareGL, gpuName,
-  get settings() { return settings; },
-  get coinSave() { return coinSave; },
-  get xpSave() { return xpSave; },
-  get field() { return game.state.field || previewField; },
-  get previewField() { return previewField; },
-  get runField() { return runField; },
-  get lastResult() { return lastResult; },
-  get logicPos() { return logicPos; },
-  get confirmInfo() { return confirmInfo; },
+  THREE, renderer, scene, camera, player, fx, audio, loop, game, ui, G,
+  gpuName, softwareGL,
   api: {
-    startCoin: () => startRun('coin'),
-    startXp: () => startRun('xp'),
-    step(n, move) { for (let i = 0; i < n; i++) game.step(1 / 30, move || { x: 0, z: 0, mag: 0 }); updateHudNow(); },
-    sync() { render(1); renderer.render(scene, camera); },
-    settle() { displayX = logicPos.x; displayZ = logicPos.z; camFocus.set(displayX, 0, displayZ); player.group.position.set(displayX, 0, displayZ); updateCamera(1); },
-    teleport(x, z) { logicPos.x = x; logicPos.z = z; displayX = x; displayZ = z; camFocus.set(x, 0, z); player.group.position.set(x, 0, z); },
-    choose: i => G.choose(i),
-    choices: () => currentChoices,
-    finish: r => game.finish(r || 'manual'),
-    toMenu: () => enterMenu(),
+    step, sync, choose: i => G.choose(i), choices: () => game.choices || [],
+    teleport(x, z) {
+      player.pos.x = x; player.pos.z = z;
+      player.group.position.set(x, 0, z);
+      camFocus.x = x; camFocus.z = z;
+    },
+    finish: reason => game.finish(reason),
+    toMenu() {
+      ui.closeSheet(); disposeRunField(); leaveRun(); lastResult = null;
+      G.showStart();
+    },
+    showStart: () => G.showStart(),
+    showCoinHub: () => G.showCoinHub(),
+    showXpHub: () => G.showXpHub(),
+    openShop: ctx => G.openShop(ctx),
+    closeShop: () => G.closeShop(),
+    startCoin: () => G.startCoin(),
+    startXp: () => G.startXp(),
     retry: () => G.retry(),
-    openSheet: t => G.openSheet(t),
-    closeSheet: () => G.closeSheet(),
+    backToHub: () => G.backToHub(),
+    selectSlot: id => G.selectSlot(id),
+    clearSlot: id => G.askClearSlot(id),
+    setXpOpt: (k, v) => G.setXpOpt(k, v),
+    setSetting: (k, v) => G.setSetting(k, v),
+    buyTool: id => G.buyTool(id),
+    equipTool: id => G.equipTool(id),
+    buyAttr: id => G.buyAttr(id),
+    buyMap: id => G.buyMap(id),
+    xpTool: id => G.xpTool(id),
     openPause: () => G.openPause(),
     resume: () => G.resume(),
     requestEnd: () => G.requestEnd(),
-    confirmOk: () => G.confirmOk(),
-    confirmCancel: () => G.confirmCancel(),
-    buyTool: id => G.buyTool(id),
-    buyAttr: id => G.buyAttr(id),
-    equipTool: id => G.equipTool(id),
-    setSetting: (k, v) => G.setSetting(k, v),
-    updateHud: () => updateHudNow(),
-    worldToScreen(x, y, z) {
-      const v = new THREE.Vector3(x, y, z).project(camera);
-      return { x: (v.x * 0.5 + 0.5) * window.innerWidth, y: (-v.y * 0.5 + 0.5) * window.innerHeight };
-    }
-  }
+    confirmOk: () => G.confirmOk ? G.confirmOk() : null,
+    confirmCancel: () => G.confirmCancel ? G.confirmCancel() : null,
+    openSettings: () => ui.openSettings(),
+    openAbout: () => ui.openAbout(),
+    closeSheet() { if (ui.getSheetType() === 'pause') G.resume(); else ui.closeSheet(); },
+    clearAllSaves: () => G.clearAllSaves(),
+    buffs: () => game.activeBuffs(),
+    updateHud: () => ui.updateHud(),
+    worldToScreen
+  },
+  get settings() { return settings; },
+  get coinSave() { return coinSave(); },
+  get xpSave() { return xpSave; },
+  get lastResult() { return lastResult; },
+  get previewField() { return previewField; },
+  get runField() { return runField; },
+  get logicPos() { return player.pos; },
+  get confirmInfo() { return null; }
 };
+
+/* confirmOk / confirmCancel 由 ui 闭包持有，这里通过按钮触发更可靠 */
+window.GRASS.api.confirmOk = () => { const b = document.querySelector('#sheet [data-act="confirm-ok"]'); if (b) b.click(); };
+window.GRASS.api.confirmCancel = () => { const b = document.querySelector('#sheet [data-act="confirm-cancel"]'); if (b) b.click(); };
