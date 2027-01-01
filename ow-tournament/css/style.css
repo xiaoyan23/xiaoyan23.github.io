@@ -1117,3 +1117,36 @@ body.viewer [data-act="sc-swap"], body.viewer .scfoot { display: none !important
   left: 50%; right: auto; top: 100%; margin-top: 3px;
   transform: translateX(-50%); width: 22px; height: 22px; font-size: 11px;
 }
+
+/* ================= 📺 解说 / 导播大屏（#/cast/<tid>，只读大字视图） ================= */
+.cast-wrap { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(300px, 1fr); gap: 16px; align-items: start; }
+.cast-head { display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  font-size: 13px; color: var(--dim); letter-spacing: .5px; }
+.cast-meta { margin: 18px 0 10px; font-size: 15px; color: var(--dim); }
+.cast-score { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 18px; padding: 26px 12px 34px; }
+.cast-side { text-align: center; min-width: 0; }
+.cast-side.win .cast-tm, .cast-side.win .cast-num { color: var(--win); }
+.cast-tm { font-size: clamp(24px, 3.6vw, 46px); font-weight: 800; line-height: 1.15; overflow-wrap: anywhere; }
+.cast-num { font-size: clamp(54px, 8vw, 108px); font-weight: 900; line-height: 1.05; margin-top: 10px; font-variant-numeric: tabular-nums; }
+.cast-vs { font-size: 20px; font-weight: 800; color: var(--dim); letter-spacing: 2px; }
+.cast-side-col { display: flex; flex-direction: column; gap: 16px; }
+.cast-queue { display: flex; flex-direction: column; gap: 6px; }
+.cast-qitem { display: flex; align-items: center; gap: 8px; width: 100%; text-align: left;
+  background: var(--surface); color: var(--txt); border: 1px solid var(--line); border-radius: 8px;
+  padding: 8px 10px; font: inherit; font-size: 13px; cursor: pointer; }
+.cast-qitem:hover { border-color: var(--accent2); background: var(--hover); }
+.cast-qitem.on { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, var(--panel)); }
+.cast-qnames { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cast-rank { display: flex; flex-direction: column; gap: 4px; }
+.cast-rrow { display: flex; align-items: center; gap: 10px; padding: 6px 10px;
+  background: var(--surface); border: 1px solid var(--line); border-radius: 7px; font-size: 13px; }
+.cast-rk { width: 22px; text-align: center; color: var(--dim); font-weight: 700; flex: none; }
+.cast-rn { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.cast-rs { color: var(--dim); font-size: 12px; white-space: nowrap; }
+.h2h-sum { margin: 10px 0; padding: 10px 12px; border-radius: 8px;
+  background: color-mix(in srgb, var(--accent) 10%, var(--surface)); border: 1px solid var(--line2); font-size: 14px; }
+@media (max-width: 900px) {
+  .cast-wrap { grid-template-columns: 1fr; }
+  .cast-score { gap: 8px; padding: 16px 4px 24px; }
+  .cast-num { font-size: 56px; }
+}
