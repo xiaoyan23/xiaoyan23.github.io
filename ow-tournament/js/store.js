@@ -124,8 +124,18 @@ var Store = (function () {
   }
 
   /* ---------------- 导入 / 导出 ---------------- */
+  /* 全局界面偏好独立存于 ow-tournament-ui-v1；整库备份自带、单赛事导出不带 */
+  var UIKEY = 'ow-tournament-ui-v1';
+  function readUiPrefs() {
+    try { return JSON.parse(window.localStorage.getItem(UIKEY) || 'null'); }
+    catch (e) { return null; }
+  }
+  function writeUiPrefs(o) {
+    try { window.localStorage.setItem(UIKEY, JSON.stringify(o)); } catch (e) { /* 忽略 */ }
+  }
+
   function exportAll() {
-    return JSON.stringify({ app: 'ow-tournament', v: 1, exportedAt: Date.now(), db: db }, null, 2);
+    return JSON.stringify({ app: 'ow-tournament', v: 1, exportedAt: Date.now(), db: db, uiPrefs: readUiPrefs() }, null, 2);
   }
 
   function exportOne(t) {
@@ -203,6 +213,8 @@ var Store = (function () {
       }
       db = d;
       save();
+      // 整库导入默认一并恢复全局界面设置（旧版备份无 uiPrefs 时保持本机不变）
+      if (o.uiPrefs && typeof o.uiPrefs === 'object' && !Array.isArray(o.uiPrefs)) writeUiPrefs(o.uiPrefs);
       return null; // 整库替换
     }
     throw new Error('文件格式不正确：找不到「one」（单赛事导出）或「db」（整库导出）字段');
