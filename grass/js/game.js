@@ -442,7 +442,7 @@ export function createGame(env) {
         speedMul: sk.speedMul, critAdd: sk.critAdd, critMult: sk.critMult, xpMul: 1,
         comboBonus: sk.comboBonus, comboHold: sk.comboHold,
         luckMul: sk.luckMul, dropAdd: sk.dropAdd, propDurMul: sk.propDurMul,
-        active: sk.active, skills: sk
+        active: sk.active, skills: sk, skill: sk
       });
       S.stats = computeXpStats(S.run, xs);
     }
