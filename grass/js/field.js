@@ -93,6 +93,7 @@ uniform vec3 uFogColor;
 uniform float uFogNear;
 uniform float uFogFar;
 uniform float uTime;
+uniform vec3 uTheme;
 varying float vT;
 varying float vTint;
 varying float vKind;
@@ -120,6 +121,7 @@ void main() {
   if (glow > 0.0) col += vec3(0.30, 0.22, 0.04) * glow * (0.5 + 0.5 * sin(uTime * 4.0 + vTint * 30.0)) * (1.0 - vCut * 0.6);
   if (shimmer > 0.0) col += vec3(0.10, 0.16, 0.20) * (0.5 + 0.5 * sin(uTime * 5.0 + vTint * 24.0 + vT * 6.0)) * (1.0 - vCut);
   col *= 0.68 + 0.45 * k;
+  col *= uTheme;
   float fogF = smoothstep(uFogNear, uFogFar, vFogZ);
   col = mix(col, uFogColor, fogF);
   gl_FragColor = vec4(col, 1.0);
@@ -357,7 +359,8 @@ export function createField({ scene, mapW, sizeMul = 1, yieldMul = 1, mode = 'co
     uWind: { value: 1 },
     uFogColor: { value: new THREE.Color(FOG_COLOR) },
     uFogNear: { value: 26 },
-    uFogFar: { value: 66 }
+    uFogFar: { value: 66 },
+    uTheme: { value: new THREE.Vector3(1, 1, 1) }
   };
   const mat = new THREE.ShaderMaterial({
     uniforms, vertexShader: VERT, fragmentShader: FRAG, side: THREE.DoubleSide
@@ -817,6 +820,11 @@ export function createField({ scene, mapW, sizeMul = 1, yieldMul = 1, mode = 'co
     spawnBoss, dropProps, harvestCone,
     harvest, harvestRect, clearRest, update, dispose,
     setWind(v) { uniforms.uWind.value = v; },
+    setTheme(tint) {
+      if (Array.isArray(tint)) uniforms.uTheme.value.set(tint[0], tint[1], tint[2]);
+      else if (tint && tint.isVector3) uniforms.uTheme.value.copy(tint);
+      else uniforms.uTheme.value.set(1, 1, 1);
+    },
     setFog(near, far, color) { uniforms.uFogNear.value = near; uniforms.uFogFar.value = far; if (color) uniforms.uFogColor.value.set(color); }
   };
 }
