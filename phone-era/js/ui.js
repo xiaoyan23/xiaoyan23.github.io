@@ -1965,9 +1965,11 @@
 
   function viewResearch() {
     var running = st.rd || [];
+    // V3.17.12：实际研发花费 = 基础价 × 档位倍率 × 挑战（技术封锁）× 技术树研发成本折扣
+    var rdCostMul = (st.rdCostMult || 1) * (1 + (simHas('techBonus') ? (S.techBonus(st, 'rdCost') || 0) : 0));
     var kinds = D.RD_KINDS.map(function (k) {
       var tiers = D.RD_TIERS.map(function (t) {
-        var cost = Math.round(k.base * t.mult);
+        var cost = Math.round(k.base * t.mult * rdCostMul);
         var can = st.cash >= cost;
         return '<button class="btn small" ' + (can ? '' : 'disabled') +
           ' data-action="research" data-kind="' + k.id + '" data-tier="' + t.id + '">' +
@@ -3899,6 +3901,7 @@
           var lastRival = (st.rivalNewsLog || [])[0];
           var autoOn = st.autoProduction !== false;
           var capOn = st.autoCapacity !== false;
+          var rivalAutoReady = !!(st.aiRivals && st.rivalCounterplay !== false);
           return '' +
             '<div class="setting-row"><div><b>自动生产</b><span class="hint">按各机型「库存策略天数」自动排产：库存低了加速补，库存高了放慢生产主动消化。</span></div>' +
               '<button class="btn small' + (autoOn ? ' good' : '') + '" data-action="toggle-auto" data-key="autoProduction">' + (autoOn ? '开' : '关') + '</button></div>' +
@@ -3907,8 +3910,9 @@
               '<button class="btn small' + (capOn ? ' good' : '') + '" data-action="toggle-auto" data-key="autoCapacity"' + (autoOn ? '' : ' disabled') + '>' + (capOn ? '开' : '关') + '</button></div>' +
             '<div class="setting-row"><div><b>自动定价</b><span class="hint">每 7 天按库存与竞品自动微调售价。</span></div>' +
               '<button class="btn small' + (st.autoPrice ? ' good' : '') + '" data-action="toggle-auto" data-key="autoPrice">' + (st.autoPrice ? '开' : '关') + '</button></div>' +
-            '<div class="setting-row"><div><b>自动应对对手动作</b><span class="hint">开启后，新出现的对手应对卡会按规则自动处理：价格战有同价位机型可跟就自动 9.2 折跟价促销，否则现金充足时投公关、不充足则忽略。（需开启「竞品 AI 策略」和「活的对手」，默认关）</span></div>' +
-              '<button class="btn small' + (st.autoRival ? ' good' : '') + '" data-action="toggle-auto" data-key="autoRival">' + (st.autoRival ? '开' : '关') + '</button></div>' +
+            '<div class="setting-row"><div><b>自动应对对手动作</b><span class="hint">开启后，新出现的对手应对卡会按规则自动处理：价格战有同价位机型可跟就自动 9.2 折跟价促销，否则现金充足时投公关、不充足则忽略。（默认关）' +
+              (rivalAutoReady ? '' : '<b style="color:var(--warn)">（需先开启「竞品 AI 策略」和「活的对手」才生效）</b>') + '</span></div>' +
+              '<button class="btn small' + (st.autoRival ? ' good' : '') + '" data-action="toggle-auto" data-key="autoRival"' + (rivalAutoReady ? '' : ' disabled') + '>' + (st.autoRival ? '开' : '关') + '</button></div>' +
             '<div class="setting-row"><div><b>需求波动</b><span class="hint">' + esc(dmDef.desc) + '</span></div>' +
               '<div class="row" style="gap:6px">' + (D.DEMAND_MODES || []).map(function (x) {
                 return '<button class="btn small' + (x.id === dmId ? ' primary' : '') + '" data-action="set-demand" data-v="' + x.id + '">' + esc(x.name) + '</button>';
@@ -5642,6 +5646,11 @@
     document.querySelectorAll('[data-year]').forEach(function (el) {
       el.addEventListener('click', function () {
         ui.sel.year = Number(el.dataset.year);
+        // V3.17.12：手动选的年份与已选时代剧本不一致时，自动取消剧本选择，避免界面与实际开局年份打架
+        if (ui.sel.scenario) {
+          var scCur = (D.SCENARIOS || []).filter(function (x) { return x.id === ui.sel.scenario; })[0];
+          if (scCur && scCur.year !== ui.sel.year) ui.sel.scenario = null;
+        }
         $('inputCapital').value = capitalFor(ui.sel.origin, ui.sel.year).toFixed(1);
         renderStart();
       });
