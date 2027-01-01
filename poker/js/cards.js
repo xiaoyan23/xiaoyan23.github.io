@@ -34,6 +34,19 @@ var Cards = (function () {
     { name: '同花顺',     pct: 0.07998,   per: '' },
     { name: '皇家同花顺', pct: 0.00894,   per: '' }
   ];
+  /* 5 张奥马哈（5张底牌取最佳2张 + 3张公共牌，共 100 种组合）各牌型出现概率（蒙特卡洛 500 万手实测） */
+  var PROBS_OMAHA5 = [
+    { name: '高牌',       pct: 0.77842,  per: '' },
+    { name: '一对',       pct: 16.67876, per: '' },
+    { name: '两对',       pct: 37.60978, per: '' },
+    { name: '三条',       pct: 9.6684,   per: '' },
+    { name: '顺子',       pct: 15.23608, per: '' },
+    { name: '同花',       pct: 9.60528,  per: '' },
+    { name: '葫芦',       pct: 9.55274,  per: '' },
+    { name: '四条',       pct: 0.72518,  per: '' },
+    { name: '同花顺',     pct: 0.12912,  per: '' },
+    { name: '皇家同花顺', pct: 0.01624,  per: '' }
+  ];
   function fillPer(list) {
     for (var i = 0; i < list.length; i++) {
       var pv = list[i].pct;
@@ -42,6 +55,7 @@ var Cards = (function () {
   }
   fillPer(PROBS);
   fillPer(PROBS_OMAHA);
+  fillPer(PROBS_OMAHA5);
 
   function rank(c) { return c >> 2; }
   function suit(c) { return c & 3; }
@@ -184,19 +198,19 @@ var Cards = (function () {
     return la.length - lb.length;
   }
 
-  /* 奥马哈：4张底牌里恰好取2张 + 公共牌里取3张，全部组合取最佳
+  /* 奥马哈（4 张 / 5 张底牌）：底牌里恰好取 2 张 + 公共牌里取 3 张，全部组合取最佳
    * board 可为3/4/5张（翻牌圈/转牌圈即可估算） */
-  var HOLE_PAIRS = [[0, 1], [0, 2], [0, 3], [1, 2], [1, 3], [2, 3]];
   function classifyOmaha(hole, board) {
     var best = null;
-    var n = board.length;
-    for (var a = 0; a < HOLE_PAIRS.length; a++) {
-      var h1 = hole[HOLE_PAIRS[a][0]], h2 = hole[HOLE_PAIRS[a][1]];
-      for (var i = 0; i < n; i++) {
-        for (var j = i + 1; j < n; j++) {
-          for (var k = j + 1; k < n; k++) {
-            var ev = classify([h1, h2, board[i], board[j], board[k]]);
-            if (!best || cmp(ev, best) > 0) best = ev;
+    var m = hole.length, n = board.length;
+    for (var a = 0; a < m - 1; a++) {
+      for (var b = a + 1; b < m; b++) {
+        for (var i = 0; i < n - 2; i++) {
+          for (var j = i + 1; j < n - 1; j++) {
+            for (var k = j + 1; k < n; k++) {
+              var ev = classify([hole[a], hole[b], board[i], board[j], board[k]]);
+              if (!best || cmp(ev, best) > 0) best = ev;
+            }
           }
         }
       }
@@ -258,7 +272,7 @@ var Cards = (function () {
   }
 
   return {
-    RANKS: RANKS, SYMS: SYMS, NAMES: NAMES, PROBS: PROBS, PROBS_OMAHA: PROBS_OMAHA,
+    RANKS: RANKS, SYMS: SYMS, NAMES: NAMES, PROBS: PROBS, PROBS_OMAHA: PROBS_OMAHA, PROBS_OMAHA5: PROBS_OMAHA5,
     rank: rank, suit: suit, label: label, rankLabel: rankLabel, isRed: isRed,
     freshDeck: freshDeck, shuffle: shuffle,
     classify: classify, classifyOmaha: classifyOmaha, cmp: cmp, describe: describe, equity: equity
