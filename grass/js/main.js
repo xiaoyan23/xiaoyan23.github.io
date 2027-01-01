@@ -199,7 +199,7 @@ const G = {
   slotInfo: () => COIN_SLOTS.map(s => {
     const exists = coinSlotExists(s.id) || (s.id === activeSlotId && (coinSaves[s.id].harvests > 0 || coinSaves[s.id].coins > 0));
     const sv = s.id === activeSlotId ? coinSaves[s.id] : (s.id === 'auto' ? loadCoinSave('auto') : (coinSlotExists(s.id) ? loadCoinSave(s.id) : null));
-    return { id: s.id, name: s.name, desc: s.desc, auto: !!s.auto, active: s.id === activeSlotId, exists: !!sv, save: sv || { coins: 0, tool: 'sickle', mapId: 's', harvests: 0 } };
+    return { id: s.id, name: s.name, desc: s.desc, auto: s.id === 'auto', active: s.id === activeSlotId, exists: !!sv, save: sv || { coins: 0, tool: 'sickle', mapId: 's', harvests: 0 } };
   }),
 
   showStart() {
@@ -242,7 +242,7 @@ const G = {
   askClearSlot(id) {
     const slot = COIN_SLOTS.find(s => s.id === id);
     if (!slot) return;
-    if (slot.auto) return;   /* 自动存档不提供手动清空，走「清空全部存档」 */
+    if (slot.id === 'auto') return;   /* 自动存档不提供手动清空，走「清空全部存档」 */
     ui.askConfirm({
       title: `清空「${slot.name}」？`,
       text: '该槽位的草币、工具、属性、已解锁田地都会清空且无法恢复。',
@@ -336,17 +336,19 @@ const G = {
   requestEnd() {
     const S = game.state;
     if (!S.active) return;
+    game.block('confirm');
+    const done = () => { game.blocks.delete('confirm'); game.blocks.delete('pause'); };
     if (S.mode === 'coin') {
       ui.askConfirm({
         title: '现在收工？', text: '提前收工没有 +20% 清场奖励，已经割到的草币会照常入账并保存到当前存档。', ok: '收工结算',
-        onCancel: () => { game.unblock('pause'); },
-        onOk: () => { game.unblock('pause'); game.finish('manual'); }
+        onCancel: done,
+        onOk: () => { done(); game.finish('manual'); }
       });
     } else {
       ui.askConfirm({
         title: '放弃本局？', text: '放弃后不计入纪录，也不获得星屑。', ok: '放弃本局', danger: true,
-        onCancel: () => { game.unblock('pause'); },
-        onOk: () => { game.unblock('pause'); game.unblock('levelup'); game.finish('abandon'); }
+        onCancel: done,
+        onOk: () => { done(); game.unblock('levelup'); game.finish('abandon'); }
       });
     }
   },
