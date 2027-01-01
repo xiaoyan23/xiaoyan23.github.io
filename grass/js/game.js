@@ -6,9 +6,11 @@ import {
   EVOLUTIONS, findEvoBranch, XP_UPGRADES, XP_SPECS, ACHIEVEMENTS,
   XP_GAIN, XP_DUST_DIV, xpNeed, findTool, findAttr, findXpAttr, findMap,
   findXpDiff, toolUpCost, toolUpTotal, attrCost, computeCoinStats, computeXpStats,
-  ITEMS, ITEM_TUNE, ITEM_BAR_SLOTS, findItem, CLEAR_THRESHOLD, CLEAR_BONUS_RATE,
-  TOOL_MAX_LV, SKILL_NODES_PER_PATH, SKILL_FEATURE_AT, skillMods, skillTreeOf, skillPointsOf, skillSpent,
-  canLightSkill, lightSkill, resetSkills, skillFeatureOf, TOOL_SKILLS, SKILL_PATHS
+  ITEMS, ITEM_TUNE, ITEM_BAR_SLOTS, ITEM_BAR_BASE_SLOTS, itemBarCost, findItem, CLEAR_THRESHOLD, CLEAR_BONUS_RATE,
+  TOOL_MAX_LV, SKILL_NODES_PER_PATH, SKILL_FEATURE_AT, SKILL_NORMAL_NODES, skillMods, skillTreeOf, skillPointsOf, skillSpent,
+  canLightSkill, lightSkill, resetSkills, skillFeatureOf, TOOL_SKILLS, SKILL_PATHS,
+  KING_AFFIXES, findKingAffix, seasonOf, rollWeather, findSeason, findWeather,
+  CODEX_CATS, CODEX_TOTAL, codexReward, REBIRTH, rebirthOf, THEMES, findTheme
 } from './config.js';
 
 export function fmtNum(n) {
@@ -164,7 +166,8 @@ export function buyItem(save, itemId, kind = 'coin') {
   if (!Array.isArray(save.itemBar)) save.itemBar = new Array(ITEM_BAR_SLOTS).fill(null);
   let placed = -1;
   if (save.itemBar.indexOf(itemId) < 0) {
-    placed = save.itemBar.indexOf(null);
+    const limit = Math.max(ITEM_BAR_BASE_SLOTS, Math.min(ITEM_BAR_SLOTS, save.barSlots || ITEM_BAR_BASE_SLOTS));
+    for (let i = 0; i < limit; i++) if (save.itemBar[i] == null) { placed = i; break; }
     if (placed >= 0) save.itemBar[placed] = itemId;
   }
   const slotMsg = placed >= 0 ? `，已放入道具栏 ${placed + 1} 格` : '';
@@ -173,12 +176,124 @@ export function buyItem(save, itemId, kind = 'coin') {
 export function assignItemSlot(save, itemId, slotIdx) {
   if (slotIdx < 0 || slotIdx >= ITEM_BAR_SLOTS) return { ok: false, msg: '没有这个道具栏位' };
   if (!Array.isArray(save.itemBar)) save.itemBar = new Array(ITEM_BAR_SLOTS).fill(null);
+  if (slotIdx >= (save.barSlots || ITEM_BAR_BASE_SLOTS)) return { ok: false, msg: `道具栏第 ${slotIdx + 1} 格尚未解锁` };
   if (save.itemBar[slotIdx] === itemId) {
     save.itemBar[slotIdx] = null;
     return { ok: true, msg: `已把 ${findItem(itemId).name} 从道具栏 ${slotIdx + 1} 格取下` };
   }
   save.itemBar[slotIdx] = itemId;
   return { ok: true, msg: `已把 ${findItem(itemId).name} 放入道具栏 ${slotIdx + 1} 格` };
+}
+
+/* ---- 道具栏扩容（3 → 5 格） ---- */
+export function barSlotActionInfo(save, kind = 'coin') {
+  const cur = Math.max(ITEM_BAR_BASE_SLOTS, Math.min(ITEM_BAR_SLOTS, save.barSlots || ITEM_BAR_BASE_SLOTS));
+  if (cur >= ITEM_BAR_SLOTS) return { max: true, cur, next: null, cost: 0, currency: kind === 'xp' ? 'dust' : 'coin', can: false, need: 0 };
+  const next = cur + 1;
+  const cost = itemBarCost(next, kind);
+  const wallet = kind === 'xp' ? save.dust : save.coins;
+  return { max: false, cur, next, cost, currency: kind === 'xp' ? 'dust' : 'coin', can: wallet >= cost, need: Math.max(0, cost - wallet) };
+}
+export function buyBarSlot(save, kind = 'coin') {
+  const info = barSlotActionInfo(save, kind);
+  if (info.max) return { ok: false, msg: '道具栏已扩到 5 格' };
+  if (!info.can) return { ok: false, msg: `${kind === 'xp' ? '星屑' : '草币'}不够，还差 ${fmtNum(info.need)}` };
+  if (kind === 'xp') save.dust -= info.cost; else save.coins -= info.cost;
+  save.barSlots = info.next;
+  return { ok: true, msg: `道具栏扩到 ${info.next} 格（第 ${info.next} 格已解锁）`, cost: info.cost };
+}
+
+/* ---- 图鉴收集册（金币 / 经验各自记录；首次收录当场发少量草币 / 星屑） ---- */
+export function codexUnlockAction(save, mode, catId, id) {
+  if (!save || !catId || id == null) return null;
+  if (!save.codex || typeof save.codex !== 'object') save.codex = {};
+  if (!save.codex[catId] || typeof save.codex[catId] !== 'object') save.codex[catId] = {};
+  const key = String(id);
+  if (save.codex[catId][key]) return null;
+  const cat = CODEX_CATS.find(c => c.id === catId);
+  if (!cat) return null;
+  const def = cat.list().find(x => x.id === key);
+  if (!def) return null;
+  save.codex[catId][key] = true;
+  const reward = codexReward(catId, mode);
+  if (mode === 'xp') save.dust = (save.dust || 0) + reward; else save.coins = (save.coins || 0) + reward;
+  return { catId, id: key, name: def.name, icon: def.icon, reward, currency: mode === 'xp' ? 'dust' : 'coin' };
+}
+export function codexView(save) {
+  const got = (save && save.codex) || {};
+  let total = 0, have = 0;
+  const cats = CODEX_CATS.map(c => {
+    const list = c.list().map(x => {
+      const done = !!(got[c.id] && got[c.id][x.id]); if (done) have++; total++;
+      return { id: x.id, name: x.name, icon: x.icon, desc: x.desc, done };
+    });
+    return { id: c.id, name: c.name, icon: c.icon, coin: c.coin, dust: c.dust, list };
+  });
+  return { total, have, cats };
+}
+
+/* ---- 外观商店（田皮） ---- */
+export function themeActionInfo(save, themeId, kind = 'coin') {
+  const th = findTheme(themeId);
+  const owned = Array.isArray(save.themes) && save.themes.includes(th.id);
+  const selected = save.theme === th.id;
+  if (th.rebirthOnly) return { theme: th, owned, selected, price: 0, currency: kind === 'xp' ? 'dust' : 'coin', can: false, need: 0, why: owned ? '' : '首次转生解锁' };
+  const price = kind === 'xp' ? th.dust : th.price;
+  const wallet = kind === 'xp' ? save.dust : save.coins;
+  return { theme: th, owned, selected, price, currency: kind === 'xp' ? 'dust' : 'coin', can: !owned && wallet >= price, need: Math.max(0, price - wallet), why: '' };
+}
+export function buyTheme(save, themeId, kind = 'coin') {
+  const info = themeActionInfo(save, themeId, kind);
+  if (info.owned) { save.theme = info.theme.id; return { ok: true, msg: `已切换田皮：${info.theme.name}`, selected: true }; }
+  if (info.theme.rebirthOnly) return { ok: false, msg: '这款田皮需要首次转生才能解锁' };
+  if (!info.can) return { ok: false, msg: `${kind === 'xp' ? '星屑' : '草币'}不够，还差 ${fmtNum(info.need)}` };
+  if (kind === 'xp') save.dust -= info.price; else save.coins -= info.price;
+  if (!Array.isArray(save.themes)) save.themes = ['default'];
+  save.themes.push(info.theme.id);
+  save.theme = info.theme.id;
+  return { ok: true, msg: `已购买并换上田皮：${info.theme.name}`, cost: info.price };
+}
+export function selectTheme(save, themeId) {
+  if (!Array.isArray(save.themes) || !save.themes.includes(themeId)) return { ok: false, msg: '还没有这款田皮' };
+  save.theme = themeId;
+  return { ok: true, msg: `已切换田皮：${findTheme(themeId).name}` };
+}
+
+/* ---- 转生（田契）：任意工具 Lv52 后可转生，重置金币进度，保留统计 / 成就 / 图鉴 / 外观 ---- */
+export function rebirthAction(save) {
+  const info = rebirthOf(save);
+  if (!info.can) return { ok: false, msg: info.why };
+  const first = (save.rebirth || 0) === 0;
+  const keep = {
+    harvests: save.harvests, totalCut: save.totalCut, bestHarvest: save.bestHarvest, totalCoins: save.totalCoins,
+    totalTime: save.totalTime, totalProps: save.totalProps, totalItems: save.totalItems, totalKings: save.totalKings,
+    maxCombo: save.maxCombo, combos: save.combos, clears: save.clears, bestByMap: save.bestByMap, ach: save.ach,
+    codex: save.codex, themes: save.themes, theme: save.theme, history: save.history
+  };
+  const attrs = {};
+  for (const a of ATTRS) attrs[a.id] = 0;
+  save.coins = first ? REBIRTH.firstCoins : 0;
+  save.tool = 'sickle';
+  save.unlocked = { sickle: true };
+  save.tools = { sickle: 1 };
+  save.attrs = attrs;
+  save.maps = { xs: true, s: true };
+  save.mapId = 's';
+  save.items = {}; save.itemBar = new Array(ITEM_BAR_SLOTS).fill(null); save.barSlots = ITEM_BAR_BASE_SLOTS;
+  save.autoDouble = false;
+  save.skills = {};
+  save.rebirth = Math.min(REBIRTH.maxTickets, (save.rebirth || 0) + 1);
+  Object.assign(save, keep);
+  if (first) {
+    if (!Array.isArray(save.themes)) save.themes = ['default'];
+    if (!save.themes.includes(REBIRTH.firstTheme)) save.themes.push(REBIRTH.firstTheme);
+    save.theme = REBIRTH.firstTheme;
+  }
+  return {
+    ok: true, first, tickets: save.rebirth,
+    msg: `🌾 转生完成！获得第 ${save.rebirth} 张田契（草币/经验收益 +${save.rebirth * 20}%、割力 +${save.rebirth * 10}%、攻速 +${save.rebirth * 5}%）${first ? '，首次赠送 10 万草币 +「田契金穗」田皮' : ''}`,
+    firstCoins: first ? REBIRTH.firstCoins : 0
+  };
 }
 
 /* ---- 升级三选一（V0.1.1.2：到进化等级时出现该工具的两张专属分支卡，二选一本局锁定；其余从 7 强化 + 6 专精卡池抽） ---- */
@@ -244,7 +359,8 @@ export function createGame(env) {
   const zeroBuffs = () => ({ rate: 0, speed: 0, crit: 0, power: 0, luck: 0, range: 0, double: 0 });
   const blankRun = () => ({
     combo: 0, comboTimer: 0, maxCombo: 0, swingTimer: 0.05, moves: 0,
-    buffs: zeroBuffs(), props: 0, whirl: null, drone: null, mower: null, autoCleared: 0, itemsUsed: 0,
+    buffs: zeroBuffs(), props: 0, whirl: null, drone: null, mower: null, grav: null, scare: null, autoCleared: 0, itemsUsed: 0,
+    timeline: [], timelineAcc: 0, season: null, weather: null,
     /* V0.1.1.2 */
     embrace: null, comboMark: 0,
     combosOn: [], comboTrig: 0, pushTimer: 0,
@@ -305,6 +421,8 @@ export function createGame(env) {
     if (r.buffs.double > 0) list.push({ id: 'double', buff: 'double', name: '双倍收益', icon: '📜', color: 0xffb347, left: r.buffs.double });
     if (r.whirl) list.push({ id: 'whirl', buff: 'whirl', name: '旋风清场', icon: '🌀', color: 0x7dd3fc, left: r.whirl.left });
     if (r.drone) list.push({ id: 'drone', buff: 'drone', name: '自动无人机', icon: '🛸', color: 0xa78bfa, left: r.drone.left });
+    if (r.grav) list.push({ id: 'grav', buff: 'grav', name: '引力草球', icon: '🔮', color: 0x60a5fa, left: r.grav.left });
+    if (r.scare) list.push({ id: 'scare', buff: 'scare', name: '稻草人', icon: '🪄', color: 0xfbbf24, left: r.scare.left });
     for (const c of activeCombos(r.buffs)) list.push({ id: c.id, buff: 'combo', name: '组合·' + c.name, icon: c.icon, color: 0x5eead4, left: null, combo: true });
     if (r.embrace && r.embrace.left > 0) list.push({ id: 'embrace', buff: 'embrace', name: r.embrace.name, icon: r.embrace.icon, color: 0xff9a4d, left: r.embrace.left });
     for (const sb of r.skillBuffs || []) if (sb.left > 0) list.push({ id: sb.id, buff: 'skill', name: sb.name, icon: sb.icon || '✨', color: 0x7dd3fc, left: sb.left });
@@ -365,6 +483,7 @@ export function createGame(env) {
   function useItem(save, slotIdx, dir) {
     if (!S.active || !save || !S.run) return { ok: false, msg: '当前不在对局中' };
     if (slotIdx < 0 || slotIdx >= ITEM_BAR_SLOTS) return { ok: false, msg: '没有这个道具栏位' };
+    if (slotIdx >= (save.barSlots || ITEM_BAR_BASE_SLOTS)) return { ok: false, msg: `道具栏第 ${slotIdx + 1} 格尚未解锁` };
     const id = Array.isArray(save.itemBar) ? save.itemBar[slotIdx] : null;
     if (!id) return { ok: false, msg: `道具栏 ${slotIdx + 1} 格还是空的，去商店买道具并放进来` };
     const item = findItem(id);
@@ -411,21 +530,37 @@ export function createGame(env) {
       env.fx.flashRing(p.x, p.z, 2.2, item.color, 0.55);
       env.fx.floatText(p.x, 1.7, p.z, '🛸 自动无人机就位！', 'buff');
       env.audio.buff();
+    } else if (id === 'grav') {
+      const t = ITEM_TUNE.grav;
+      r.grav = { x: p.x, z: p.z, left: t.dur, timer: 0.05 };
+      env.fx.flashRing(p.x, p.z, t.radius, item.color, 0.6);
+      env.fx.floatText(p.x, 1.7, p.z, '🔮 引力草球展开！', 'buff');
+      env.audio.buff();
+    } else if (id === 'scarecrow') {
+      const t = ITEM_TUNE.scarecrow;
+      r.scare = { x: p.x, z: p.z, left: t.dur, timer: 0.1 };
+      env.fx.flashRing(p.x, p.z, t.radius, item.color, 0.55);
+      env.fx.floatText(p.x, 1.7, p.z, '🪄 稻草人开始自动收割！', 'buff');
+      env.audio.buff();
     }
+    if (env.unlockCodex) env.unlockCodex('items', id, S.mode, item.name);
     checkCombos();
     if (S.mode === 'xp') { if (env.persistXp) env.persistXp(); } else if (env.persistCoin) env.persistCoin();
     return { ok: true, msg: `已使用 ${item.name}`, item: item.id };
   }
 
-  function startRun(mode, field) {
+  function startRun(mode, field, opts = {}) {
     S.mode = mode; S.field = field; S.active = true; S.t = 0; S.blocks.clear();
     currentChoices = null;
     const base = blankRun();
+    const season = opts.season || seasonOf(new Date());
+    const weather = opts.weather || rollWeather(Math.random);
+    S.season = season; S.weather = weather;
     if (mode === 'coin') {
       S.diff = null; S.duration = 0; S.timeLeft = 0;
       S.run = Object.assign(base, {
         coins: 0, cuts: 0, golds: 0, totalYield: 0, swings: 0,
-        comboBonus: 0, comboHold: 0
+        comboBonus: 0, comboHold: 0, season, weather
       });
       S.stats = computeCoinStats(getCoinSave());
     } else {
@@ -442,7 +577,7 @@ export function createGame(env) {
         speedMul: sk.speedMul, critAdd: sk.critAdd, critMult: sk.critMult, xpMul: 1,
         comboBonus: sk.comboBonus, comboHold: sk.comboHold,
         luckMul: sk.luckMul, dropAdd: sk.dropAdd, propDurMul: sk.propDurMul,
-        active: sk.active, skills: sk, skill: sk
+        active: sk.active, skills: sk, skill: sk, season, weather
       });
       S.stats = computeXpStats(S.run, xs);
     }
@@ -451,7 +586,8 @@ export function createGame(env) {
     env.player.setRange(S.stats.range);
     env.player.setRangeVisible(true);
     env.player.triggerSwing(S.stats.rate);
-    f.setFog(26, 66, 0x0c1512);
+    f.setFog(weather.fogNear, weather.fogFar, 0x0c1512);
+    if (f.setWind) f.setWind(weather.windMul || 1);
     env.audio.setCombo && env.audio.setCombo(0);
   }
 
@@ -499,6 +635,7 @@ export function createGame(env) {
         env.fx.burst(pd.x, pd.z, 10, 3);
         env.fx.floatText(pd.x, 1.35, pd.z, `${def.icon} ${def.name}！${label}`, 'buff');
         env.audio.buff();
+        if (env.unlockCodex) env.unlockCodex('props', def.id, S.mode, def.name);
       }
     }
 
@@ -507,10 +644,15 @@ export function createGame(env) {
       r.cuts += res.cut.length;
       let sum = 0;
       let firstKind = f.kind[res.cut[0]];
+      const seenKinds = new Set();
       for (const i of res.cut) {
         const kd = KINDS[f.kind[i]];
         sum += kd.yieldMul * f.yieldMul;
         if (kd.id === 3) r.golds++;
+        if (!seenKinds.has(kd.id)) {
+          seenKinds.add(kd.id);
+          if (env.unlockCodex) env.unlockCodex('kinds', String(kd.id), S.mode, kd.name);
+        }
       }
       r.combo = Math.min(COMBO_MAX_COUNT, r.combo + res.cut.length);
       r.comboTimer = COMBO_HOLD + (st.comboHold || 0);
@@ -552,21 +694,26 @@ export function createGame(env) {
       const b = res.boss;
       if (b.killed) {
         r.kings = (r.kings || 0) + 1; r.bossKills = (r.bossKills || 0) + 1;
+        const affix = (f.boss && f.boss.affix) || null;
+        const se = S.season || seasonOf(new Date());
+        const rewardMul = (affix ? affix.rewardMul : 1) * (se.kingRewardMul || 1);
         let reward;
         if (S.mode === 'coin') {
-          reward = Math.max(KING.rewardMin, Math.round(r.coins * KING.rewardRate));
+          reward = Math.max(KING.rewardMin, Math.round(r.coins * KING.rewardRate * rewardMul));
           r.coins += reward; r.totalYield += reward;
         } else {
-          reward = Math.max(KING.rewardMin, Math.round(r.totalYield * KING.rewardRate));
+          reward = Math.max(KING.rewardMin, Math.round(r.totalYield * KING.rewardRate * rewardMul));
           r.totalYield += reward;
           addXp(reward * st.xpMul * XP_GAIN);
         }
         r.bossReward = (r.bossReward || 0) + reward;
-        const drop = f.dropProps ? f.dropProps(b.x, b.z, KING.dropProps) : [];
+        if (affix && env.unlockCodex) env.unlockCodex('kings', affix.id, S.mode, affix.name + '草王');
+        const dropN = affix && affix.dropProps ? affix.dropProps : KING.dropProps;
+        const drop = f.dropProps ? f.dropProps(b.x, b.z, dropN) : [];
         env.fx.flashRing(b.x, b.z, 3.2, 0xff4d6d, 0.7);
         env.fx.burst(b.x, b.z, 40, 102, 2.0);
         env.fx.sparkle(b.x, b.z, 0xff4d6d, 32, 1.8);
-        env.fx.floatText(b.x, 2.5, b.z, `👑 草王倒下！+${fmtNum(reward)} 掉出 ${drop.length} 个道具草`, 'boss');
+        env.fx.floatText(b.x, 2.5, b.z, `👑 ${affix ? affix.name + '草王' : '草王'}倒下！+${fmtNum(reward)} 掉出 ${drop.length} 个道具草`, 'boss');
         env.audio.clear && env.audio.clear();
       } else {
         env.fx.burst(b.x, b.z, 10, 102, 1.2);
@@ -589,6 +736,7 @@ export function createGame(env) {
         env.fx.burst(p.x, p.z, 18, 103, 1.4);
         env.fx.floatText(p.x, 2.05, p.z, `${c.icon} 组合·${c.name}！${c.desc.split('，')[0]}`, 'combo');
         env.audio.chain && env.audio.chain();
+        if (env.unlockCodex) env.unlockCodex('combos', c.id, S.mode, c.name);
       }
     }
     r.combosOn = cur.map(c => c.id);
@@ -690,28 +838,77 @@ export function createGame(env) {
         r.mower = null;
       }
     }
+    if (!S.active || S.blocks.size > 0) return;
+    if (r.grav) {
+      const g = r.grav, t = ITEM_TUNE.grav;
+      g.left -= dt; g.timer -= dt;
+      let guard = 0;
+      while (g.timer <= 0 && guard++ < 6 && S.active && S.blocks.size === 0) {
+        g.timer += t.tick;
+        const res = f.harvest(g.x, g.z, t.radius, st.power * t.powerMul);
+        env.fx.flashRing(g.x, g.z, t.radius * 0.95, t.fxColor, 0.12);
+        applyHarvest(res, { allowCrit: false });
+      }
+      if (S.active && g.left <= 0) r.grav = null;
+    }
+    if (!S.active || S.blocks.size > 0) return;
+    if (r.scare) {
+      const sc = r.scare, t = ITEM_TUNE.scarecrow;
+      sc.left -= dt; sc.timer -= dt;
+      let guard = 0;
+      while (sc.timer <= 0 && guard++ < 6 && S.active && S.blocks.size === 0) {
+        sc.timer += t.tick;
+        const res = f.harvest(sc.x, sc.z, t.radius, st.power * t.powerMul);
+        env.fx.flashRing(sc.x, sc.z, t.radius * 0.9, t.fxColor, 0.14);
+        applyHarvest(res, { allowCrit: false });
+      }
+      if (S.active && sc.left <= 0) r.scare = null;
+    }
   }
 
-  /* 草王刷新：已割 ≥ KING.spawnAt(80%) 必刷 1 株；经验玩法里被割倒后 BOSS_RESPAWN_XP 秒可再刷 */
+  /* 草王刷新：已割 ≥ KING.spawnAt(80%) 必刷 1 株；经验玩法里被割倒后 BOSS_RESPAWN_XP 秒可再刷；随机携带 1 个词缀 */
   function maybeSpawnBoss() {
     const f = S.field, r = S.run;
     if (!f || !f.spawnBoss) return;
     const ratio = (f.total - f.remaining) / f.total;
     if (ratio < KING.spawnAt - 1e-9) return;
     if (f.boss && f.boss.alive) return;
+    let spawned = false;
     if (!r.bossSpawned) {
       const b = f.spawnBoss();
-      if (b) { r.bossSpawned = true; r.lastBossAt = S.t; onBossSpawn(b); }
+      if (b) { r.bossSpawned = true; r.lastBossAt = S.t; spawned = true; }
     } else if (S.mode === 'xp' && S.t - r.lastBossAt >= BOSS_RESPAWN_XP) {
       const b = f.spawnBoss();
-      if (b) { r.lastBossAt = S.t; onBossSpawn(b); }
+      if (b) { r.lastBossAt = S.t; spawned = true; }
     }
+    if (!spawned) return;
+    const b = f.boss;
+    const affix = KING_AFFIXES[Math.floor(Math.random() * KING_AFFIXES.length)];
+    b.affix = affix;
+    b.maxHp = Math.max(1, Math.round(KING.hp * (affix.hpMul || 1)));
+    b.hp = b.maxHp;
+    if (affix.id === 'swift' && env.unlockCodex) env.unlockCodex('kings', 'swift', S.mode, '疾行草王');
+    onBossSpawn(b);
   }
   function onBossSpawn(b) {
+    const affix = b.affix || KING_AFFIXES[0];
+    /* 自动使用双倍收益卷轴：存档开启后，草王现身时自动消耗 1 张（需放在已解锁道具栏内） */
+    const r = S.run;
+    const save = S.mode === 'xp' ? getXpSave() : getCoinSave();
+    if (save && save.autoDouble && (save.items && save.items.double) > 0 && r.buffs.double <= 0) {
+      const bar = Array.isArray(save.itemBar) ? save.itemBar : [];
+      const idx = bar.indexOf('double');
+      if (idx >= 0 && idx < (save.barSlots || ITEM_BAR_BASE_SLOTS)) {
+        save.items.double -= 1; r.buffs.double = ITEM_TUNE.double.dur; r.itemsUsed++;
+        if (S.mode === 'xp') { if (env.persistXp) env.persistXp(); } else if (env.persistCoin) env.persistCoin();
+        env.fx.floatText(env.player.pos.x, 1.9, env.player.pos.z, '📜 自动双倍收益！', 'buff');
+        checkCombos();
+      }
+    }
     env.fx.flashRing(b.x, b.z, 3.0, 0xff4d6d, 0.65);
     env.fx.burst(b.x, b.z, 28, 102, 1.6);
     env.fx.sparkle(b.x, b.z, 0xff4d6d, 20, 1.5);
-    env.fx.floatText(b.x, 2.6, b.z, '👑 草王现身！割倒有大额赏金', 'boss');
+    env.fx.floatText(b.x, 2.6, b.z, `👑 ${affix.name}草王现身！${affix.desc}`, 'boss');
     env.audio.boss && env.audio.boss();
   }
 
@@ -720,6 +917,32 @@ export function createGame(env) {
     const st = effStats(), f = S.field, r = S.run;
     for (const k in r.buffs) if (r.buffs[k] > 0) r.buffs[k] = Math.max(0, r.buffs[k] - dt);
     S.t += dt;
+    /* 本局曲线采样（每 1 秒 1 点）：草币 / 得分、连斩、累计割草，用于结算图与历史趋势 */
+    r.timelineAcc = (r.timelineAcc || 0) + dt;
+    if (r.timelineAcc >= 1) {
+      r.timelineAcc = 0;
+      r.timeline.push({
+        t: Math.round(S.t),
+        v: Math.floor(S.mode === 'coin' ? r.coins : r.totalYield),
+        combo: r.combo, cuts: r.cuts
+      });
+      if (r.timeline.length > 600) r.timeline.shift();
+    }
+    /* 草王词缀：再生回血 / 疾行缓慢追人 */
+    if (f && f.boss && f.boss.alive && f.boss.affix) {
+      const b = f.boss, af = b.affix, p0 = env.player.pos;
+      if (af.regen) b.hp = Math.min(b.maxHp, b.hp + af.regen * dt);
+      if (af.speed) {
+        const ddx = p0.x - b.x, ddz = p0.z - b.z, dist = Math.hypot(ddx, ddz);
+        if (dist > 1.1) {
+          const mv = Math.min(dist - 1.1, af.speed * dt);
+          b.x += ddx / dist * mv; b.z += ddz / dist * mv;
+          const lim0 = f.half - 0.8;
+          b.x = Math.max(-lim0, Math.min(lim0, b.x)); b.z = Math.max(-lim0, Math.min(lim0, b.z));
+          if (b.mesh) b.mesh.position.set(b.x, 0, b.z);
+        }
+      }
+    }
     if (S.mode === 'xp') {
       S.timeLeft -= dt;
       if (S.timeLeft <= 0) { S.timeLeft = 0; finish('timeup'); return; }
@@ -815,6 +1038,7 @@ export function createGame(env) {
       if (br.pulse) r.pulse = { def: br.pulse, timer: br.pulse.every * 0.5 };
       if (br.pulseSwings) { r.pulseSwings = Object.assign({}, br.pulseSwings); r.swingCount = 0; }
       if (env.fx) { const p = env.player.pos; env.fx.flashRing(p.x, p.z, 3, 0x84cc16, 0.6); env.fx.sparkle(p.x, p.z, 0x84cc16, 24, 1.4); env.fx.floatText(p.x, 2.0, p.z, `🌀 进化·${br.name}`, 'lvup'); }
+      if (env.unlockCodex) env.unlockCodex('evos', br.id, S.mode, br.name);
     } else if (c.kind === 'spec') {
       const up = XP_SPECS.find(u => u.id === c.id);
       if (!up) return false;
@@ -870,6 +1094,8 @@ export function createGame(env) {
       mb.coins = Math.max(mb.coins || 0, base);
       if (reason === 'clear' && (mb.time <= 0 || S.t < mb.time)) mb.time = Math.round(S.t * 10) / 10;
       cs.bestByMap[cs.mapId] = mb;
+      const timeline = (r.timeline || []).concat([{ t: Math.round(S.t), v: base, combo: r.maxCombo, cuts: r.cuts }]);
+      cs.history = (cs.history || []).concat([{ t: Date.now(), v: total, combo: r.maxCombo, time: S.t, mapId: cs.mapId, toolId: S.stats.toolId, kind: reason }]).slice(-10);
       const newAch = evalAchievements(cs, 'coin');
       env.persistCoin();
       result = {
@@ -878,7 +1104,9 @@ export function createGame(env) {
         time: S.t, mapId: cs.mapId, toolId: S.stats.toolId, remain: f.remaining,
         autoCleared: reason === 'clear' ? (r.autoCleared || 0) : 0, itemsUsed: r.itemsUsed, bonusRate: CLEAR_BONUS_RATE,
         rec, prevBest, prevClearTime: prevMap.time || 0, fastestClear: mb.time || 0,
-        newAch, kings: r.kings || 0, bossReward: r.bossReward || 0, combos: r.comboTrig || 0, skillsUsed: r.skillsUsed || 0
+        newAch, kings: r.kings || 0, bossReward: r.bossReward || 0, combos: r.comboTrig || 0, skillsUsed: r.skillsUsed || 0,
+        codexReward: r.codexReward || 0,
+        timeline, history: cs.history, season: S.season || null, weather: S.weather || null
       };
     } else {
       const xs = getXpSave();
@@ -889,6 +1117,7 @@ export function createGame(env) {
       let prevBestScore = xs.bestScore || 0;
       let newAch = [];
       let prevMap = Object.assign({ time: 0, coins: 0, combo: 0, score: 0 }, (xs.bestByMap && xs.bestByMap[xs.mapId]) || {});
+      let timeline = [];
       if (!abandon) {
         prevBestScore = xs.bestScore || 0;
         rec.bestScore = score > xs.bestScore; if (rec.bestScore) xs.bestScore = score;
@@ -906,6 +1135,8 @@ export function createGame(env) {
         mb.combo = Math.max(mb.combo || 0, r.maxCombo);
         mb.score = Math.max(mb.score || 0, score);
         xs.bestByMap[xs.mapId] = mb;
+        timeline = (r.timeline || []).concat([{ t: Math.round(S.duration - S.timeLeft), v: score, combo: r.maxCombo, cuts: r.cuts }]);
+        xs.history = (xs.history || []).concat([{ t: Date.now(), v: score, combo: r.maxCombo, time: S.duration - S.timeLeft, mapId: xs.mapId, toolId: r.toolId, kind: reason }]).slice(-10);
         newAch = evalAchievements(xs, 'xp');
         env.persistXp();
       }
@@ -913,7 +1144,9 @@ export function createGame(env) {
         mode: 'xp', reason, abandon, score, dust, dustTotal: xs.dust, level: r.level, cuts: r.cuts, golds: r.golds,
         props: r.props, maxCombo: r.maxCombo, swings: r.swings, time: S.duration - S.timeLeft, duration: S.duration,
         toolId: r.toolId, diff: xs.diff, rec, prevBestScore, newAch, kings: r.kings || 0, bossReward: r.bossReward || 0,
-        combos: r.comboTrig || 0, evo: r.evo || null, skillsUsed: r.skillsUsed || 0
+        combos: r.comboTrig || 0, evo: r.evo || null, skillsUsed: r.skillsUsed || 0,
+        codexDust: r.codexDust || 0,
+        timeline, history: xs.history || [], season: S.season || null, weather: S.weather || null
       };
     }
     S.blocks.clear();
@@ -956,10 +1189,11 @@ export function skillTreeView(save, toolId) {
       const index = i + 1;
       const v = sk[p.id][i] || 0;
       const feat = skillFeatureOf(toolId, p.id, index);
+      const nd = feat ? null : (SKILL_NORMAL_NODES[p.id] && SKILL_NORMAL_NODES[p.id][i]);
       const prevOk = index === 1 || !!sk[p.id][i - 1];
       const can = canLightSkill(save, toolId, p.id, index, feat ? 1 : undefined).ok;
       return {
-        index, feature: !!feat, lit: !!v, choice: v, prevOk, can,
+        index, feature: !!feat, lit: !!v, choice: v, prevOk, can, label: nd ? nd.label : (feat ? '特性·二选一' : p.normal),
         choices: feat ? feat.choices.map((c, ci) => ({
           slot: ci + 1, id: c.id, name: c.name, icon: c.icon, desc: c.desc, active: !!c.active, chosen: v === ci + 1,
           canPick: canLightSkill(save, toolId, p.id, index, ci + 1).ok
