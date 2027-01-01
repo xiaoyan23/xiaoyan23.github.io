@@ -1,317 +1,35 @@
-/* 割草 · DOM 界面：开始界面、升级与工具页、HUD、设置/关于/暂停/升级三选一/结算/确认 弹窗 */
+/* 割草 · 界面层：开始界面 / 金币玩法主界面（存档槽）/ 经验玩法主界面（二级设置菜单）/ 升级与工具（金币·经验两套上下文）
+   以及 HUD、设置、关于、暂停、三选一、结算、确认弹窗。只通过 G 提供的回调读写数据。 */
 import {
-  APP, MAPS, GRASS_SIZES, TOOLS, TOOL_MAX_LV, TOOL_LV, ATTRS, TOOL_EVOLVE, findMap, findGrass, findTool
+  APP, MAPS, GRASS_SIZES, KINDS, PROPS, TOOLS, ATTRS, XP_ATTRS, XP_DURATIONS, XP_DIFFS,
+  COMBO_STEP, findGrass, findMap, findTool, findXpDiff
 } from './config.js';
-import { fmtNum, toolActionInfo, attrActionInfo } from './game.js';
+import { COIN_SLOTS } from './save.js';
+import { fmtNum, toolActionInfo, attrActionInfo, mapActionInfo, xpToolActionInfo } from './game.js';
 
 const $ = id => document.getElementById(id);
 
 export function createUi(G) {
-  const el = {
-    start: $('screenStart'), shop: $('screenShop'), hud: $('hud'),
-    topLinks: $('topLinks'), floats: $('floats'),
-    btnCoin: $('btnCoin'), btnXp: $('btnXp'), btnShop: $('btnShop'), btnShopBack: $('btnShopBack'),
-    startToolLine: $('startToolLine'), startRecords: $('startRecords'), startMeta: $('startMeta'),
-    shopCoins: $('shopCoins'), shopList: $('shopList'), shopHint: $('shopHint'), shopTabs: $('shopTabs'),
-    hudMode: $('hudMode'), hudMain: $('hudMain'), hudSub: $('hudSub'),
-    xpBarWrap: $('xpBarWrap'), xpBar: $('xpBar'),
-    hudTimer: $('hudTimer'), timerText: $('timerText'),
-    hudCombo: $('hudCombo'), comboN: $('comboN'), comboMul: $('comboMul'),
-    toolIcon: $('toolIcon'), toolName: $('toolName'), toolLv: $('toolLv'),
-    btnPause: $('btnPause'), btnFinish: $('btnFinish'), runHint: $('runHint'),
-    sheetMask: $('sheetMask'), sheet: $('sheet'), toast: $('toast'),
-    btnSettings: $('btnSettings'), btnAbout: $('btnAbout'), linkBack: $('linkBack')
-  };
+  const el = {};
+  ['screenStart', 'screenCoin', 'screenXp', 'screenShop', 'hud', 'linkBack', 'topLinks',
+    'btnSettings', 'btnAbout', 'btnCoin', 'btnXp', 'btnSettings2',
+    'startRecords', 'startMeta', 'coinPillNum', 'slotList', 'coinHubSummary', 'btnCoinStart', 'btnCoinShop', 'btnCoinBack',
+    'dustPillNum', 'xpOpts', 'btnXpStart', 'btnXpShop', 'btnXpBack',
+    'shopTitle', 'shopSub', 'shopWallet', 'shopTabs', 'shopList', 'shopNote', 'btnShopBack',
+    'hudMode', 'hudMain', 'hudSub', 'xpBarWrap', 'hudLevel', 'xpBarFill', 'hudTimer', 'timerText',
+    'comboPill', 'comboNum', 'comboMul', 'toolPill', 'hudBuffs', 'runHint', 'btnPause', 'btnEnd',
+    'sheetMask', 'sheet', 'toast', 'fallback', 'floats'].forEach(k => { el[k] = $(k); });
 
-  let sheetType = null;       /* null | settings | about | pause | levelup | result | confirm */
+  let sheetType = null;
+  let confirmInfo = null;
   let shopTab = 'tools';
-  let lastChoices = [];
-  let confirmAct = null;
+  let choices = [];
   let toastTimer = 0;
-
-  /* ---------- 开始界面 ---------- */
-  function refreshStart() {
-    const cs = G.coinSave(), xs = G.xpSave(), st = G.settings();
-    const tool = findTool(cs.tool);
-    const lv = (cs.tools && cs.tools[tool.id]) || 1;
-    el.startToolLine.textContent = `${tool.icon} ${tool.name} Lv${lv} · 草币 ${fmtNum(cs.coins)}`;
-    el.startRecords.textContent = `💰 草币 ${fmtNum(cs.coins)} · ⭐ 经验最高分 ${fmtNum(xs.bestScore || 0)} · 经验最高等级 Lv${xs.bestLevel || 1}`;
-    const map = findMap(st.mapId), grass = findGrass(st.grassId);
-    el.startMeta.textContent = `当前地图：${map.name}（${map.desc}） · 草：${grass.name}（单株收益 ×${grass.yieldMul}）`;
-  }
-  function showStart() { refreshStart(); el.start.hidden = false; el.shop.hidden = true; }
-  function hideStart() { el.start.hidden = true; }
-
-  /* ---------- 升级与工具 ---------- */
-  function toolStatsAt(tool, lv) {
-    const n = Math.max(1, lv) - 1;
-    return {
-      power: tool.power * (1 + TOOL_LV.power * n),
-      rate: tool.rate * (1 + TOOL_LV.rate * n),
-      range: tool.range * (1 + TOOL_LV.range * n)
-    };
-  }
-  function renderShop() {
-    const cs = G.coinSave();
-    el.shopCoins.textContent = fmtNum(cs.coins);
-    for (const b of el.shopTabs.querySelectorAll('button')) b.classList.toggle('on', b.dataset.tab === shopTab);
-    const tool = findTool(cs.tool);
-    const lv = (cs.tools && cs.tools[tool.id]) || 1;
-    el.shopHint.textContent = `当前装备：${tool.icon} ${tool.name} Lv${lv} · 割力 ${(tool.power * (1 + TOOL_LV.power * (lv - 1))).toFixed(1)} · 攻速 ${(tool.rate * (1 + TOOL_LV.rate * (lv - 1))).toFixed(1)}/秒 · 割幅 ${(tool.range * (1 + TOOL_LV.range * (lv - 1))).toFixed(1)}`;
-    let html = '';
-    if (shopTab === 'tools') {
-      for (const t of TOOLS) {
-        const info = toolActionInfo(cs, t.id);
-        const cur = toolStatsAt(t, info.unlocked ? info.lv : 1);
-        const next = toolStatsAt(t, info.unlocked ? Math.min(TOOL_MAX_LV, info.lv + 1) : 1);
-        const canNext = info.unlocked && !info.maxed;
-        html += `<div class="shop-item ${info.equipped ? 'on' : ''} ${info.unlocked ? '' : 'locked'}" data-tool="${t.id}">
-          <div class="si-ico">${t.icon}</div>
-          <div class="si-main">
-            <div class="si-name">${t.name}
-              ${info.unlocked ? `<span class="lv">Lv${info.lv}/${TOOL_MAX_LV}</span>` : `<span class="lv locked">未解锁</span>`}
-              ${info.equipped ? '<span class="eq">已装备</span>' : ''}
-            </div>
-            <div class="si-desc">${t.desc}</div>
-            <div class="si-stats">割力 ${cur.power.toFixed(1)} · 攻速 ${cur.rate.toFixed(1)}/秒 · 割幅 ${cur.range.toFixed(1)}${canNext ? ` <span class="up">→ 割力 ${next.power.toFixed(1)} · 攻速 ${next.rate.toFixed(1)}/秒 · 割幅 ${next.range.toFixed(1)}</span>` : ''}</div>
-          </div>
-          <div class="si-btns">
-            ${info.unlocked && !info.equipped ? `<button class="btn sm" data-act="equip-tool" data-id="${t.id}" type="button">装备</button>` : ''}
-            ${info.maxed ? '<span class="maxed">已满级</span>' : `<button class="btn sm ${info.can ? 'primary' : ''}" data-act="buy-tool" data-id="${t.id}" type="button" ${info.can ? '' : 'disabled'}>${info.unlocked ? '强化' : '解锁'} 💰${fmtNum(info.cost)}</button>`}
-          </div>
-        </div>`;
-      }
-    } else {
-      for (const a of ATTRS) {
-        const info = attrActionInfo(cs, a.id);
-        html += `<div class="shop-item attr" data-attr="${a.id}">
-          <div class="si-ico">${a.icon}</div>
-          <div class="si-main">
-            <div class="si-name">${a.name} <span class="lv">Lv${info.lv}/${a.max}</span></div>
-            <div class="si-desc">${info.now}${info.maxed ? '' : ` → <span class="up">${info.next}</span>`}</div>
-          </div>
-          <div class="si-btns">
-            ${info.maxed ? '<span class="maxed">已满级</span>' : `<button class="btn sm ${info.can ? 'primary' : ''}" data-act="buy-attr" data-id="${a.id}" type="button" ${info.can ? '' : 'disabled'}>升级 💰${fmtNum(info.cost)}</button>`}
-          </div>
-        </div>`;
-      }
-    }
-    el.shopList.innerHTML = html;
-  }
-  function openShopTab(tab) { shopTab = tab || shopTab; renderShop(); }
-  function showShop() { el.shop.hidden = false; el.start.hidden = true; renderShop(); }
-  function hideShop() { el.shop.hidden = true; }
-
-  /* ---------- HUD ---------- */
-  const cache = {};
   let lastCombo = 0;
-  function setText(node, key, v) { if (cache[key] !== v) { cache[key] = v; node.textContent = v; } }
-  function showHud(mode) {
-    el.hud.hidden = false;
-    el.hudMode.textContent = mode === 'coin' ? '金币玩法 · 草币' : '经验玩法 · 限时试炼';
-    el.hudMain.classList.toggle('xp', mode === 'xp');
-    el.xpBarWrap.hidden = mode !== 'xp';
-    el.hudTimer.hidden = mode !== 'xp';
-    el.btnFinish.hidden = mode !== 'coin';
-    for (const k in cache) delete cache[k];
-    lastCombo = 0;
-    el.hudCombo.hidden = true;
-    el.runHint.hidden = false;
-    el.runHint.style.animation = 'none';
-    void el.runHint.offsetWidth;
-    el.runHint.style.animation = '';
-    clearTimeout(el.runHint._t);
-    el.runHint._t = setTimeout(() => { el.runHint.hidden = true; }, 3000);
-  }
-  function hideHud() { el.hud.hidden = true; el.runHint.hidden = true; el.floats.innerHTML = ''; }
-  function updateHud(s) {
-    setText(el.hudMain, 'main', s.main);
-    setText(el.hudSub, 'sub', s.sub);
-    if (s.xpRatio !== null && s.xpRatio !== undefined) {
-      const w = (Math.max(0, Math.min(1, s.xpRatio)) * 100).toFixed(1) + '%';
-      if (cache.xpW !== w) { cache.xpW = w; el.xpBar.style.width = w; }
-    }
-    if (s.timeStr) {
-      setText(el.timerText, 'time', s.timeStr);
-      const low = !!s.lowTime;
-      if (cache.low !== low) { cache.low = low; el.hudTimer.classList.toggle('low', low); }
-    }
-    if (s.combo >= 3) {
-      el.hudCombo.hidden = false;
-      setText(el.comboN, 'combo', String(s.combo));
-      setText(el.comboMul, 'cmul', s.comboMult.toFixed(1));
-      if (s.combo !== lastCombo) {
-        el.hudCombo.classList.remove('pop');
-        void el.hudCombo.offsetWidth;
-        el.hudCombo.classList.add('pop');
-      }
-      el.hudCombo.classList.toggle('hot', s.combo >= 60);
-    } else if (!el.hudCombo.hidden) {
-      el.hudCombo.hidden = true;
-    }
-    lastCombo = s.combo;
-    setText(el.toolIcon, 'ti', s.toolIcon || '🌾');
-    setText(el.toolName, 'tn', s.toolName);
-    setText(el.toolLv, 'tl', s.toolLv);
-  }
+  let lastSheetHtml = '';
 
-  /* ---------- 弹窗 ---------- */
-  function settingsHtml() {
-    const st = G.settings();
-    const map = findMap(st.mapId), grass = findGrass(st.grassId);
-    return `<div class="sheet-head"><h2>⚙ 设置</h2><button class="btn ghost" data-act="close-sheet" type="button" aria-label="关闭">✕</button></div>
-    <div class="set-group">
-      <div class="set-row"><span>音效</span><button class="switch ${st.sfx ? 'on' : ''}" data-act="toggle-sfx" type="button" role="switch" aria-checked="${st.sfx}"></button></div>
-      <div class="set-row"><span>音量</span><input type="range" min="0" max="100" step="1" value="${Math.round(st.volume * 100)}" data-act="volume" aria-label="音量"><b id="volLabel" style="min-width:34px;text-align:right">${Math.round(st.volume * 100)}</b></div>
-    </div>
-    <div class="set-group">
-      <div class="set-label">地图大小 <span class="dim">下一块田生效</span></div>
-      <div class="seg">${MAPS.map(m => `<button class="btn ${m.id === st.mapId ? 'on' : ''}" data-act="set-map" data-id="${m.id}" type="button">${m.name}<span class="dim" style="font-size:11px"> ${m.desc.split(' ')[0]}</span></button>`).join('')}</div>
-      <div class="set-label">草的大小 <span class="dim">影响草株高矮与单株收益，下一块田生效</span></div>
-      <div class="seg">${GRASS_SIZES.map(g => `<button class="btn ${g.id === st.grassId ? 'on' : ''}" data-act="set-grass" data-id="${g.id}" type="button">${g.name}</button>`).join('')}</div>
-      <div class="hint" id="setPreview">当前：${map.name} ${map.w}×${map.w} · ${grass.name}（草高 ×${grass.mul} · 单株收益 ×${grass.yieldMul}）</div>
-    </div>
-    <div class="set-group">
-      <div class="set-row"><span>暴击 / 收割镜头震动</span><button class="switch ${st.shake ? 'on' : ''}" data-act="toggle-shake" type="button" role="switch" aria-checked="${st.shake}"></button></div>
-    </div>
-    <div class="sheet-btns">
-      <button class="btn" data-act="reset-settings" type="button">恢复默认设置</button>
-      <button class="btn danger" data-act="ask-clear-saves" type="button">清空全部存档</button>
-    </div>`;
-  }
-
-  function aboutHtml() {
-    return `<div class="sheet-head"><h2>ⓘ 关于</h2><button class="btn ghost" data-act="close-sheet" type="button" aria-label="关闭">✕</button></div>
-    <div class="about-block">
-      <p>一个 3D 低模割草模拟：走进草田就会自动挥动手里的工具割草，草丛成片倒伏、连斩加成越滚越高。割下来的草换成草币，升级工具与属性，再把整块田割得干干净净。</p>
-      <div class="meta">
-        <span>版本 <b>${APP.version}</b></span>
-        <span>作者 ID：<b class="gold-t">小严23</b></span>
-        <span>类型：小游戏合集 · 3D 割草模拟</span>
-      </div>
-    </div>
-    <div class="about-block">
-      <h3>玩法说明</h3>
-      <ul>
-        <li><b>金币玩法</b>：割草获得草币，整块田割完额外 +20% 清场奖励；收工后到「升级与工具」里永久解锁 / 强化工具（5 把，每把可单独强化到 Lv${TOOL_MAX_LV}）与 6 项属性（割力 / 攻速 / 割幅 / 脚步 / 暴击 / 财运），自动存档。</li>
-        <li><b>经验玩法</b>：限时 3 分钟，割草得经验，每次升级三选一强化（含工具进化），草丛会陆续重新长出来；结算记录最高分、最高等级与最高连斩，独立存档。</li>
-        <li><b>草丛</b>：翠草、长草、铁线草、金草，越硬的草需要越高的割力或更多刀才能割断，单株收益也越高。</li>
-        <li><b>操作</b>：电脑用 WASD / 方向键移动，手机用左下角摇杆；角色会按攻速自动朝四周挥割。Esc 可暂停。</li>
-        <li><b>地图与草</b>：右上角「设置」里可调 4 档地图大小与 4 档草的大小，下一块田生效。</li>
-      </ul>
-    </div>
-    <div class="about-block">
-      <h3>联系我</h3>
-      <a class="about-link" href="${APP.bilibili}" target="_blank" rel="noopener">【小严23的个人空间-哔哩哔哩】 ${APP.bilibili}</a>
-    </div>
-    <div class="about-block">
-      <h3>更新日志 <span class="dim">${APP.version}</span></h3>
-      <div class="logentry cur">
-        <div class="logver"><span class="ver">${APP.version}</span><span class="badge">当前</span><span class="dim">${APP.buildDate}</span></div>
-        <ul>
-          <li>3D 割草模拟上线：three.js 本地单文件渲染的低模草田（风摆、割倒贴地、草茬与金草发光），四种草丛与连斩收益加成</li>
-          <li>金币玩法：割草得草币，永久解锁 / 强化 5 把工具（小镰刀 / 镰刀 / 长柄大镰 / 双刃回旋镰 / 割草机，每把可单独升到 Lv10）与 6 项属性（割力 / 攻速 / 割幅 / 脚步 / 暴击 / 财运），整块田割完 +20% 清场奖励，自动存档</li>
-          <li>经验玩法：限时 3 分钟试炼，割草得经验，升级三选一（攻速 / 割幅 / 割力 / 移速 / 暴击 / 经验 / 连斩 / 工具进化），草丛持续复生，最高分 / 最高等级 / 最高连斩独立存档</li>
-          <li>地图 4 档（24×24 ～ 62×62）与草的大小 4 档（矮草 ～ 巨型草）可调，在设置面板里更改下一块田生效</li>
-          <li>开始界面、升级与工具页、右上角柔光玻璃「设置」「关于」面板、暂停、升级三选一卡片、结算面板与提示</li>
-          <li>操作：WASD / 方向键 + 手机左下虚拟摇杆，移动即自动挥割；刀光扩散环、草屑粒子、收益飘字与 WebAudio 合成音效</li>
-          <li>WebGL 不可用时显示降级提示</li>
-        </ul>
-      </div>
-    </div>`;
-  }
-
-  function pauseHtml() {
-    const st = G.gameState();
-    return `<div class="sheet-head"><h2>⏸ 已暂停</h2><button class="btn ghost" data-act="close-sheet" type="button" aria-label="关闭">✕</button></div>
-    <div class="hint">${st.mode === 'coin' ? '金币玩法 · 本轮已割 ' + st.cuts + ' 丛，草币会按提前收工结算（无清场奖励）' : '经验玩法 · 剩余 ' + st.timeStr}</div>
-    <div class="sheet-btns" style="flex-direction:column;align-items:stretch">
-      <button class="btn primary" data-act="pause-resume" type="button">▶ 继续割草</button>
-      <div style="display:flex;gap:10px">
-        <button class="btn" data-act="pause-settings" type="button" style="flex:1">⚙ 设置</button>
-        <button class="btn" data-act="pause-about" type="button" style="flex:1">ⓘ 关于</button>
-      </div>
-      <button class="btn danger" data-act="pause-end" type="button">${st.mode === 'coin' ? '✋ 收工结算' : '🏳 放弃本局'}</button>
-    </div>`;
-  }
-
-  function levelupHtml(run, choices) {
-    return `<div class="lvup-head"><h2>⬆ 升级！Lv ${run.level}</h2><div class="sub">三选一强化 · 也可以按 1 / 2 / 3 选择</div></div>
-    <div class="lvup-cards">${choices.map((c, i) => `<button class="lvup-card ${c.kind === 'tool' ? 'tool' : ''}" data-act="choose" data-idx="${i}" type="button">
-      <span class="lv-key">${i + 1}</span><span class="lv-ico">${c.icon}</span><b>${c.name}</b><em>${c.desc}</em></button>`).join('')}</div>`;
-  }
-
-  function resultHtml(r) {
-    if (r.mode === 'coin') {
-      return `<div class="res-head"><h2>${r.reason === 'clear' ? '🌾 丰收结算' : '✋ 提前收工'}</h2>
-        <div class="sub">${r.reason === 'clear' ? '整块田割完了，清场奖励 +20% 已入账' : '本轮收成已存入金币玩法存档'}</div></div>
-      <div class="res-grid">
-        <div class="res-cell gold"><span>本轮草币</span><b>+${fmtNum(r.total)}</b></div>
-        <div class="res-cell"><span>收成草币</span><b>${fmtNum(r.base)}</b></div>
-        <div class="res-cell"><span>清场奖励</span><b>${r.bonus ? '+' + fmtNum(r.bonus) : '—'}</b></div>
-        <div class="res-cell"><span>已割草丛</span><b>${fmtNum(r.cuts)}</b></div>
-        <div class="res-cell"><span>最高连斩</span><b>${fmtNum(r.maxCombo)}</b></div>
-        <div class="res-cell"><span>总草币</span><b>${fmtNum(r.coins)}</b></div>
-      </div>
-      <div class="sheet-btns">
-        <button class="btn primary" data-act="retry" type="button">再开一块田</button>
-        <button class="btn" data-act="result-shop" type="button">🔧 去升级</button>
-        <button class="btn" data-act="to-menu" type="button">回主界面</button>
-      </div>`;
-    }
-    const title = r.reason === 'abandon' ? '🏳 已放弃本局' : '⭐ 试炼结算';
-    const sub = r.reason === 'abandon' ? '本局不计入纪录' : (r.isBest ? '🏆 新纪录！' : '限时 3 分钟结束');
-    return `<div class="res-head"><h2>${title}</h2><div class="sub">${sub}</div></div>
-      <div class="res-grid">
-        <div class="res-cell blue"><span>得分</span><b>${fmtNum(r.score)}${r.isBest ? '<span class="record-tag">新纪录</span>' : ''}</b></div>
-        <div class="res-cell"><span>等级</span><b>Lv${r.level}${r.newBestLevel ? '<span class="record-tag">新高</span>' : ''}</b></div>
-        <div class="res-cell"><span>最高连斩</span><b>${fmtNum(r.maxCombo)}${r.newBestCombo ? '<span class="record-tag">新高</span>' : ''}</b></div>
-        <div class="res-cell"><span>已割草丛</span><b>${fmtNum(r.cuts)}</b></div>
-        <div class="res-cell"><span>金草</span><b>${fmtNum(r.golds)}</b></div>
-        <div class="res-cell"><span>历史最高</span><b>${fmtNum(r.bestScore)}</b></div>
-      </div>
-      <div class="sheet-btns">
-        <button class="btn primary" data-act="retry" type="button">再来一局</button>
-        <button class="btn" data-act="to-menu" type="button">回主界面</button>
-      </div>`;
-  }
-
-  function confirmHtml(o) {
-    return `<div class="sheet-head"><h2>${o.title || '确认'}</h2></div>
-    <div class="hint" style="font-size:13px">${o.body || ''}</div>
-    <div class="sheet-btns">
-      <button class="btn ${o.danger ? 'danger' : 'primary'}" data-act="confirm-ok" type="button">${o.ok || '确定'}</button>
-      <button class="btn" data-act="confirm-cancel" type="button">${o.cancel || '取消'}</button>
-    </div>`;
-  }
-
-  function renderSheet() {
-    if (!sheetType) return;
-    el.sheet.classList.toggle('small', sheetType === 'confirm');
-    if (sheetType === 'settings') el.sheet.innerHTML = settingsHtml();
-    else if (sheetType === 'about') el.sheet.innerHTML = aboutHtml();
-    else if (sheetType === 'pause') el.sheet.innerHTML = pauseHtml();
-    else if (sheetType === 'levelup') el.sheet.innerHTML = levelupHtml(G.xpRun() || { level: 1 }, lastChoices);
-    else if (sheetType === 'result') el.sheet.innerHTML = resultHtml(G.lastResult());
-    else if (sheetType === 'confirm') el.sheet.innerHTML = confirmHtml(G.confirmInfo() || {});
-  }
-  function openSheet(type) {
-    sheetType = type;
-    el.sheetMask.hidden = false;
-    renderSheet();
-  }
-  function closeSheet() {
-    sheetType = null;
-    el.sheetMask.hidden = true;
-    el.sheet.innerHTML = '';
-  }
-  function getSheetType() { return sheetType; }
-  function showLevelUp(run, choices) { lastChoices = choices; openSheet('levelup'); }
-  function showResult(r) { openSheet('result'); }
-  function showConfirm() { openSheet('confirm'); }
-
-  /* ---------- 轻提示 ---------- */
-  function toast(msg, ms) {
+  /* ================= 小工具 ================= */
+  function toast(msg) {
     if (!msg) return;
     el.toast.textContent = msg;
     el.toast.hidden = false;
@@ -319,75 +37,511 @@ export function createUi(G) {
     void el.toast.offsetWidth;
     el.toast.style.animation = '';
     clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => { el.toast.hidden = true; }, ms || 1700);
+    toastTimer = setTimeout(() => { el.toast.hidden = true; }, 1700);
   }
 
-  /* ---------- 事件 ---------- */
-  function bind() {
-    el.btnCoin.addEventListener('click', () => G.startCoin());
-    el.btnXp.addEventListener('click', () => G.startXp());
-    el.btnShop.addEventListener('click', () => G.openShop());
-    el.btnShopBack.addEventListener('click', () => G.closeShop());
-    el.btnSettings.addEventListener('click', () => G.openSheet('settings'));
-    el.btnAbout.addEventListener('click', () => G.openSheet('about'));
-    el.btnPause.addEventListener('click', () => G.openPause());
-    el.btnFinish.addEventListener('click', () => G.requestEnd());
-    el.shopTabs.addEventListener('click', e => {
-      const b = e.target.closest('button[data-tab]');
-      if (!b) return;
-      shopTab = b.dataset.tab;
-      renderShop();
-    });
-    el.sheet.addEventListener('input', e => {
-      const t = e.target;
-      if (t && t.dataset && t.dataset.act === 'volume') {
-        const v = Number(t.value);
-        G.setSetting('volume', v / 100);
-        const lab = $('volLabel'); if (lab) lab.textContent = String(v);
-      }
-    });
-    document.addEventListener('click', e => {
-      const t = e.target.closest('[data-act]');
-      if (!t) return;
-      if (t.tagName === 'INPUT') return;
-      const act = t.dataset.act, id = t.dataset.id;
-      switch (act) {
-        case 'close-sheet': G.closeSheet(); break;
-        case 'toggle-sfx': G.setSetting('sfx', !G.settings().sfx); renderSheet(); break;
-        case 'toggle-shake': G.setSetting('shake', !G.settings().shake); renderSheet(); break;
-        case 'set-map': G.setSetting('mapId', id); renderSheet(); break;
-        case 'set-grass': G.setSetting('grassId', id); renderSheet(); break;
-        case 'reset-settings': G.resetSettings(); renderSheet(); toast('已恢复默认设置'); break;
-        case 'ask-clear-saves':
-          G.askConfirm({ title: '清空全部存档', body: '金币玩法存档（草币、工具、属性）、经验玩法存档（最高纪录）与设置都会恢复到初始状态，且无法找回。', ok: '清空', danger: true, action: 'clear-saves' });
-          break;
-        case 'confirm-ok': G.confirmOk(); break;
-        case 'confirm-cancel': G.confirmCancel(); break;
-        case 'buy-tool': G.buyTool(id); renderShop(); break;
-        case 'buy-attr': G.buyAttr(id); renderShop(); break;
-        case 'equip-tool': G.equipTool(id); renderShop(); break;
-        case 'choose': G.choose(Number(t.dataset.idx)); break;
-        case 'pause-resume': G.resume(); break;
-        case 'pause-settings': G.openSheet('settings'); break;
-        case 'pause-about': G.openSheet('about'); break;
-        case 'pause-end': G.requestEnd(); break;
-        case 'retry': G.retry(); break;
-        case 'result-shop': G.goShopFromResult(); break;
-        case 'to-menu': G.toMenu(); break;
-      }
-    });
-    /* 点击遮罩关闭：只对可关闭的面板生效 */
-    el.sheetMask.addEventListener('click', e => {
-      if (e.target !== el.sheetMask) return;
-      if (sheetType === 'settings' || sheetType === 'about' || sheetType === 'pause') G.closeSheet();
-    });
+  function setScreen(name) {
+    el.screenStart.hidden = name !== 'start';
+    el.screenCoin.hidden = name !== 'coin';
+    el.screenXp.hidden = name !== 'xp';
+    el.screenShop.hidden = name !== 'shop';
+    el.linkBack.hidden = name !== 'start';   /* 返回合集只在开始界面出现，进入玩法后右上角只有设置 / 关于 */
+    el.hud.hidden = name !== 'hud';
+    if (name === 'hud') el.floats.innerHTML = '';
   }
-  bind();
+
+  /* ================= 开始界面 ================= */
+  function refreshStart() {
+    const cs = G.coinSave(), xs = G.xpSave();
+    const slot = COIN_SLOTS.find(s => s.id === G.activeSlot());
+    el.startRecords.innerHTML =
+      `<span>🪙 金币玩法 · <b>${fmtNum(cs.coins)}</b> 草币</span>` +
+      `<span>✦ 经验玩法 · <b>${fmtNum(xs.dust)}</b> 星屑</span>` +
+      `<span>最高分 <b>${fmtNum(xs.bestScore)}</b></span>` +
+      `<span>最高等级 <b>Lv${xs.bestLevel}</b></span>`;
+    const m = findMap(cs.mapId);
+    el.startMeta.textContent = `${APP.version} · 金币玩法当前：${m.name} / ${cs.tool ? findTool(cs.tool).name : '小镰刀'}（${slot ? slot.name : '自动存档'}）`;
+  }
+
+  /* ================= 金币玩法主界面（第二层菜单：存档 + 升级与工具 + 进田） ================= */
+  function refreshCoinHub() {
+    const cs = G.coinSave();
+    const slotInfo = G.slotInfo();
+    const active = G.activeSlot();
+    el.coinPillNum.textContent = fmtNum(cs.coins);
+    el.slotList.innerHTML = slotInfo.map(s => {
+      const sv = s.save;
+      const on = s.id === active ? ' on' : '';
+      const sum = s.exists
+        ? `<div class="slot-stats"><span>🪙 ${fmtNum(sv.coins)}</span><span>🛠 ${findTool(sv.tool).name}</span><span>🌾 ${fmtMap(sv.mapId)}</span><span>收割 ${sv.harvests} 次</span></div>`
+        : `<div class="slot-stats dim">空槽位 · 选择后从零开始（小镰刀 / 小田）</div>`;
+      return `<div class="slot-card${on}" data-slot="${s.id}">
+        <div class="slot-head"><b>${s.name}</b>${s.auto ? '<span class="tag">自动保存</span>' : ''}${s.id === active ? '<span class="tag eq">当前使用</span>' : ''}</div>
+        <div class="slot-desc">${s.desc}</div>
+        ${sum}
+        <div class="slot-btns">
+          <button class="btn sm${s.id === active ? ' on' : ''}" data-act="pick-slot" data-id="${s.id}" type="button">${s.id === active ? '✓ 使用中' : '选择此存档'}</button>
+          ${s.exists && !s.auto ? `<button class="btn sm danger" data-act="clear-slot" data-id="${s.id}" type="button">清空</button>` : ''}
+        </div>
+      </div>`;
+    }).join('');
+    const m = findMap(cs.mapId), t = findTool(cs.tool);
+    const st = G.coinStats();
+    el.coinHubSummary.innerHTML =
+      `<div class="hub-line"><span class="hub-k">当前存档</span><b>${slotInfo.find(s => s.id === active).name}</b></div>` +
+      `<div class="hub-line"><span class="hub-k">当前田地</span><b>${m.name}</b> <span class="dim">${m.desc}${cs.maps[m.id] ? '' : ' · 未解锁'}</span></div>` +
+      `<div class="hub-line"><span class="hub-k">当前工具</span><b>${t.icon} ${t.name}${cs.tools[t.id] > 1 ? ' Lv' + cs.tools[t.id] : ''}</b> <span class="dim">割力 ${st.power.toFixed(1)} · 攻速 ${st.rate.toFixed(2)}/秒 · 割幅 ${st.range.toFixed(2)}</span></div>` +
+      `<div class="hub-line"><span class="hub-k">已解锁</span><span class="dim">${TOOLS.filter(x => cs.unlocked[x.id]).map(x => x.name).join('、')} ｜ 田地：${MAPS.filter(x => cs.maps[x.id]).map(x => x.name).join('、')}</span></div>`;
+  }
+  function fmtMap(id) { return findMap(id).name; }
+
+  /* ================= 经验玩法主界面（二级设置菜单） ================= */
+  function refreshXpHub() {
+    const xs = G.xpSave();
+    el.dustPillNum.textContent = fmtNum(xs.dust);
+    const seg = (key, items, cur) => `<div class="seg">${items.map(it =>
+      `<button class="btn sm${cur === it.id ? ' on' : ''}" data-act="xp-opt" data-key="${key}" data-id="${it.id}" type="button">${it.name}${it.lock ? ' 🔒' : ''}</button>`).join('')}</div>`;
+    const dur = XP_DURATIONS.map(d => ({ id: String(d.sec), name: d.name }));
+    const diffs = XP_DIFFS.map(d => ({ id: d.id, name: d.name }));
+    const maps = MAPS.map(m => ({ id: m.id, name: m.name }));
+    const tools = TOOLS.map(t => ({ id: t.id, name: `${t.icon} ${t.name}`, lock: !xs.unlocked[t.id] }));
+    const curDiff = findXpDiff(xs.diff);
+    el.xpOpts.innerHTML =
+      `<div class="set-group"><div class="set-label">限时 <span class="dim">倒计时归零即结算，没割完的草不额外扣分</span></div>${seg('duration', dur, String(xs.duration))}</div>` +
+      `<div class="set-group"><div class="set-label">难度 <span class="dim">${curDiff.desc}</span></div>${seg('diff', diffs, xs.diff)}</div>` +
+      `<div class="set-group"><div class="set-label">场地大小 <span class="dim">经验玩法自选田块（无需解锁）</span></div>${seg('mapId', maps, xs.mapId)}</div>` +
+      `<div class="set-group"><div class="set-label">初始工具 <span class="dim">🔒 需先在经验商店用星屑解锁；局内升级三选一可进化到下一把</span></div>${seg('tool', tools, xs.tool)}</div>` +
+      `<div class="hub-summary"><div class="hub-line"><span class="hub-k">最高纪录</span><b>${fmtNum(xs.bestScore)} 分</b> <span class="dim">最高等级 Lv${xs.bestLevel} · 最高连斩 ${xs.bestCombo} · 已试炼 ${xs.runs} 次</span></div></div>`;
+  }
+
+  /* ================= 升级与工具（金币 / 经验两套独立上下文） ================= */
+  function refreshShop() {
+    const ctx = G.shopCtx();
+    const cs = G.coinSave(), xs = G.xpSave();
+    const isXp = ctx === 'xp';
+    const save = isXp ? xs : cs;
+    el.shopTitle.textContent = isXp ? '经验商店 · 升级与工具' : '升级与工具 · 金币玩法';
+    el.shopSub.textContent = isXp
+      ? '用星屑永久强化经验玩法的开局属性、解锁初始工具；与金币玩法互不相通'
+      : '用草币买工具 / 强化属性 / 解锁更大的田；都只作用于当前存档';
+    el.shopWallet.className = 'coin-pill' + (isXp ? ' blue' : '');
+    el.shopWallet.innerHTML = isXp ? `✦ <b>${fmtNum(xs.dust)}</b> 星屑` : `🪙 <b>${fmtNum(cs.coins)}</b>`;
+    const tabs = isXp ? [['tools', '初始工具'], ['attrs', '属性']] : [['tools', '工具'], ['attrs', '属性'], ['maps', '田地']];
+    if (!tabs.some(t => t[0] === shopTab)) shopTab = tabs[0][0];
+    el.shopTabs.innerHTML = tabs.map(t => `<button class="btn sm${shopTab === t[0] ? ' on' : ''}" data-tab="${t[0]}" data-act="shop-tab" type="button">${t[1]}</button>`).join('');
+
+    let html = '';
+    if (shopTab === 'tools') {
+      if (isXp) {
+        html = TOOLS.map(t => {
+          const info = xpToolActionInfo(xs, t.id);
+          const btn = info.unlocked
+            ? `<button class="btn sm${info.can ? '' : ' on'}" data-act="xp-tool" data-id="${t.id}" type="button" ${info.can ? '' : 'disabled'}>${info.label}</button>`
+            : `<button class="btn sm${info.can ? ' primary' : ''}" data-act="xp-tool" data-id="${t.id}" type="button" ${info.can ? '' : 'disabled'}>${info.can ? '解锁' : '✦ ' + fmtNum(info.cost)}</button>`;
+          return `<div class="shop-item${info.start ? ' on' : ''}">
+            <div class="si-ico">${t.icon}</div>
+            <div class="si-main">
+              <div class="si-name">${t.name}<span class="lv${info.unlocked ? '' : ' locked'}">${info.unlocked ? (info.start ? '初始工具' : '已解锁') : '未解锁'}</span></div>
+              <div class="si-desc">${t.desc}</div>
+              <div class="si-stats">割力 ${t.power} · 攻速 ${t.rate}/秒 · 割幅 ${t.range} · 移速 ×${t.speedMul}</div>
+            </div>
+            <div class="si-btns">${btn}</div></div>`;
+        }).join('');
+        el.shopNote.textContent = '经验玩法开局用「初始工具」，局内升级三选一可进化到下一把工具；金币玩法的工具与这里无关。';
+      } else {
+        html = TOOLS.map(t => {
+          const info = toolActionInfo(cs, t.id);
+          const mainBtn = !info.unlocked
+            ? `<button class="btn sm${info.can ? ' primary' : ''}" data-act="buy-tool" data-id="${t.id}" type="button" ${info.can ? '' : 'disabled'}>${info.can ? '解锁 🪙 ' + fmtNum(info.cost) : '🪙 ' + fmtNum(info.cost)}</button>`
+            : (info.maxed
+              ? `<span class="maxed">已满级</span>`
+              : `<button class="btn sm${info.can ? '' : ''}" data-act="buy-tool" data-id="${t.id}" type="button" ${info.can ? '' : 'disabled'}>${info.label} 🪙 ${fmtNum(info.cost)}</button>`);
+          const eqBtn = info.unlocked && !info.equipped
+            ? `<button class="btn sm ghost" data-act="equip-tool" data-id="${t.id}" type="button">装备</button>` : '';
+          const lvTxt = info.unlocked ? `Lv${info.lv}${info.equipped ? ' · 已装备' : ''}` : '未解锁';
+          let stats;
+          if (info.unlocked) {
+            const tmp = { tool: t.id, tools: Object.assign({}, cs.tools, { [t.id]: info.lv }), attrs: {} };
+            const cur = calcPreview(tmp), nxt = info.maxed ? null : calcPreview({ tool: t.id, tools: Object.assign({}, cs.tools, { [t.id]: info.lv + 1 }), attrs: {} });
+            stats = `割力 ${cur.p.toFixed(1)}${nxt ? ' <span class="up">→ ' + nxt.p.toFixed(1) + '</span>' : ''} · 攻速 ${cur.r.toFixed(2)}${nxt ? ' <span class="up">→ ' + nxt.r.toFixed(2) + '</span>' : ''}/秒 · 割幅 ${cur.rg.toFixed(2)}${nxt ? ' <span class="up">→ ' + nxt.rg.toFixed(2) + '</span>' : ''}`;
+          } else {
+            stats = `割力 ${t.power} · 攻速 ${t.rate}/秒 · 割幅 ${t.range} · 移速 ×${t.speedMul}`;
+          }
+          return `<div class="shop-item${info.equipped ? ' on' : ''}${info.unlocked ? '' : ' locked'}">
+            <div class="si-ico">${t.icon}</div>
+            <div class="si-main">
+              <div class="si-name">${t.name}<span class="lv${info.unlocked ? '' : ' locked'}">${lvTxt}</span></div>
+              <div class="si-desc">${t.desc}</div>
+              <div class="si-stats">${stats}</div>
+            </div>
+            <div class="si-btns">${mainBtn}${eqBtn}</div></div>`;
+        }).join('');
+        el.shopNote.textContent = '提示：高级工具解锁价很贵，前期先把草币花在手上这把工具和属性上，割得更快再攒钱换工具。';
+      }
+    } else if (shopTab === 'attrs') {
+      const list = isXp ? XP_ATTRS : ATTRS;
+      html = list.map(a => {
+        const info = attrActionInfo(save, a.id, isXp ? 'xp' : 'coin');
+        const unit = isXp ? '✦' : '🪙';
+        const btn = info.maxed ? `<span class="maxed">已满级</span>`
+          : `<button class="btn sm" data-act="buy-attr" data-id="${a.id}" type="button" ${info.can ? '' : 'disabled'}>升级 ${unit} ${fmtNum(info.cost)}</button>`;
+        const cur = a.effect(info.lv), nxt = info.maxed ? '' : ` <span class="up">→ ${a.effect(info.lv + 1)}</span>`;
+        const extra = a.id === 'drop' ? `<div class="si-desc">${isXp ? '经验玩法' : '金币玩法'}里道具草（疾风草 / 轻羽草 / 赤焰椒草 / 巨镰草 / 招财草）出现数量 +${info.lv * 10}%${info.maxed ? '' : ` → +${(info.lv + 1) * 10}%`}</div>` : '';
+        return `<div class="shop-item">
+          <div class="si-ico">${a.icon}</div>
+          <div class="si-main">
+            <div class="si-name">${a.name}<span class="lv">Lv${info.lv}${info.maxed ? ' · 满' : ''}</span></div>
+            <div class="si-stats">${cur}${nxt}</div>${extra}
+          </div>
+          <div class="si-btns">${btn}</div></div>`;
+      }).join('');
+      el.shopNote.textContent = isXp ? '星屑来自经验玩法每次试炼结算（得分 ÷ 500，向下取整）；放弃不计。' : '属性永久生效并保存在当前存档里；「道具草」等级越高，田里出现的道具草越多。';
+    } else {
+      html = MAPS.map(m => {
+        const info = mapActionInfo(cs, m.id);
+        const btn = info.current
+          ? `<button class="btn sm on" type="button" disabled>✓ 当前田地</button>`
+          : info.unlocked
+            ? `<button class="btn sm" data-act="buy-map" data-id="${m.id}" type="button">设为当前田</button>`
+            : `<button class="btn sm${info.can ? ' primary' : ''}" data-act="buy-map" data-id="${m.id}" type="button" ${info.can ? '' : 'disabled'}>${info.can ? '解锁 🪙 ' + fmtNum(info.cost) : '🪙 ' + fmtNum(info.cost)} 解锁</button>`;
+        const est = Math.floor(m.w / 0.5);
+        return `<div class="shop-item${info.current ? ' on' : ''}${info.unlocked ? '' : ' locked'}">
+          <div class="si-ico">${m.id === 's' ? '🟩' : m.id === 'm' ? '🌾' : m.id === 'l' ? '🌿' : '🏞️'}</div>
+          <div class="si-main">
+            <div class="si-name">${m.name}<span class="lv${info.unlocked ? '' : ' locked'}">${info.unlocked ? (info.current ? '当前' : '已解锁') : '未解锁'}</span></div>
+            <div class="si-desc">${m.desc} · 约 ${est}×${est} 丛（草越大株数越少），田越大硬草与稀有草越多、草币总量越高。</div>
+          </div>
+          <div class="si-btns">${btn}</div></div>`;
+      }).join('');
+      el.shopNote.textContent = '田地越大越难割完，但草币总量也越高；解锁与选择都作用于当前金币存档。草的大小在右上角「设置」里调整。';
+    }
+    el.shopList.innerHTML = html;
+  }
+  function calcPreview(save) {
+    const tool = findTool(save.tool);
+    const lv = Math.max(1, save.tools[tool.id] || 1) - 1;
+    return { p: tool.power * (1 + 0.12 * lv), r: tool.rate * (1 + 0.05 * lv), rg: tool.range * (1 + 0.03 * lv) };
+  }
+
+  /* ================= 弹窗 ================= */
+  function setSheet(html, type) {
+    sheetType = type || null;
+    lastSheetHtml = html || '';
+    if (!html) { el.sheetMask.hidden = true; el.sheet.innerHTML = ''; return; }
+    el.sheetMask.hidden = false;
+    el.sheet.innerHTML = html;
+    el.sheet.scrollTop = 0;
+  }
+  function closeSheet() { confirmInfo = null; setSheet(null, null); }
+
+  function openSettings() {
+    const s = G.settings();
+    setSheet(
+      `<div class="sheet-head"><h2>设置</h2><button class="btn ghost" data-act="close-sheet" type="button">✕</button></div>
+      <div class="set-group">
+        <div class="set-row"><span class="set-label">音效</span><button class="switch${s.sfx ? ' on' : ''}" data-act="toggle-sfx" type="button" aria-label="音效开关"></button></div>
+        <div class="set-row"><span class="set-label">音量</span><input type="range" min="0" max="100" value="${Math.round(s.volume * 100)}" data-act="volume"></div>
+      </div>
+      <div class="set-group">
+        <div class="set-label">草的大小 <span class="dim">影响草株高度与单株收益（金币 / 经验玩法通用）</span></div>
+        <div class="seg">${GRASS_SIZES.map(g => `<button class="btn sm${s.grassId === g.id ? ' on' : ''}" data-act="set-grass" data-id="${g.id}" type="button">${g.name}</button>`).join('')}</div>
+        <div class="hint">${findGrass(s.grassId).desc}${s.grassId !== 'm' ? '' : ''}。田地大小：金币玩法在「升级与工具 → 田地」里解锁；经验玩法在自己的主界面选场地。</div>
+      </div>
+      <div class="set-group">
+        <div class="set-row"><span class="set-label">镜头震动 <span class="dim">暴击 / 割草时的轻微镜头反馈</span></span><button class="switch${s.shake ? ' on' : ''}" data-act="toggle-shake" type="button" aria-label="镜头震动开关"></button></div>
+      </div>
+      <div class="sheet-btns">
+        <button class="btn danger sm" data-act="ask-clear-saves" type="button">清空全部存档</button>
+      </div>`, 'settings');
+  }
+
+  function openAbout() {
+    const kinds = KINDS.map(k => `<li><b style="color:#${k.color.toString(16).padStart(6, '0')}">${k.name}</b>：硬度 ${k.toughMin}–${k.toughMax}，收益 ×${k.yieldMul} · ${k.desc}</li>`).join('');
+    const props = PROPS.map(p => `<li><b>${p.icon} ${p.name}</b>：${p.desc}</li>`).join('');
+    setSheet(
+      `<div class="sheet-head"><h2>关于</h2><button class="btn ghost" data-act="close-sheet" type="button">✕</button></div>
+      <div class="about-block">
+        <h3>${APP.name} <span class="dim">3D 割草模拟</span></h3>
+        <p>走进草田就会按攻速自动挥动工具割草，草越硬需要越高的割力（同一丛草可以多刀累计）。两种玩法完全独立，进度互相不共用：</p>
+        <ul>
+          <li><b>金币玩法</b>：经营一块草田。割草累计草币，整块田割完额外 +20% 清场奖励；在「升级与工具」里解锁 / 强化工具、升级 7 项永久属性、用草币解锁更大的田地。带自动存档 + 3 个独立存档槽。</li>
+          <li><b>经验玩法</b>：限时试炼。割草得经验，升级三选一（7 种属性强化 + 4 档工具进化）；草丛几秒后复生；结算按得分发「星屑」，在独立经验商店解锁初始工具、强化开局属性。限时 / 难度 / 场地 / 初始工具都可自选。</li>
+        </ul>
+        <div class="meta"><span>版本 <b>${APP.version}</b></span><span>作者 <b>${APP.author}</b></span></div>
+        <a class="about-link" href="${APP.bilibili}" target="_blank" rel="noopener">联系我（B 站）：${APP.bilibili}</a>
+      </div>
+      <div class="about-block"><h3>道具草 <span class="dim">割到即触发短时增益，会在一段时间后重新长出来</span></h3><ul>${props}</ul></div>
+      <div class="about-block"><h3>草的种类 <span class="dim">共 ${KINDS.length} 种普通草 + ${PROPS.length} 种道具草</span></h3><ul>${kinds}</ul></div>
+      <div class="about-block">
+        <h3>更新日志 <span class="dim">${APP.version}</span></h3>
+        <div class="logentry cur">
+          <div class="logver"><span class="ver">${APP.version}</span><span class="badge">当前</span><span class="dim">${APP.buildDate}</span></div>
+          <ul>
+            <li>金币玩法新增二级主界面：进入后先选存档（自动存档 + 3 个独立槽位）、再进农田；「升级与工具」放进了二级界面。</li>
+            <li>田地大小移入「升级与工具 → 田地」，越大的田需要越多草币解锁。</li>
+            <li>进入玩法后右上角只保留「设置」「关于」，「返回合集」只在开始界面提供。</li>
+            <li>金币玩法与经验玩法彻底分开：各自独立存档、独立工具与属性、独立商店；经验玩法新增二级设置菜单（限时 / 难度 / 场地 / 初始工具）与星屑商店。</li>
+            <li>工具解锁价与强化价大幅提高，前期以强化手上工具和属性为主。</li>
+            <li>草丛种类从 4 种扩到 8 种：新增紫云英、露珠草、荆棘草、星辉草。</li>
+            <li>新增 5 种道具草（疾风草 / 轻羽草 / 赤焰椒草 / 巨镰草 / 招财草），各有独立 3D 建模与短时增益。</li>
+            <li>属性页新增「道具草」掉落概率升级（金币 / 经验各一套）。</li>
+          </ul>
+        </div>
+        <div class="logentry">
+          <div class="logver"><span class="ver">V0.0.5</span><span class="dim">2027-01-01</span></div>
+          <ul><li>首个版本：3D 草田、5 把工具、6 项属性、金币玩法与经验玩法、柔光玻璃界面、设置与关于。</li></ul>
+        </div>
+      </div>`, 'about');
+  }
+
+  function showLevelUp(list, level) {
+    choices = list || [];
+    const cards = choices.map((c, i) =>
+      `<button class="lvup-card${c.kind === 'tool' ? ' tool' : ''}" data-act="choose" data-idx="${i}" type="button">
+        <span class="lv-key">${i + 1}</span><span class="lv-ico">${c.icon}</span><b>${c.name}${c.kind === 'tool' ? ' · 进化' : ''}</b><em>${c.desc}</em></button>`).join('');
+    setSheet(`<div class="lvup-head"><h2>升级！Lv${level}</h2><div class="sub">三选一 · 点击卡片或按 1 / 2 / 3</div></div><div class="lvup-cards">${cards}</div>`, 'levelup');
+  }
+
+  function showResult(r) {
+    if (!r) return;
+    if (r.mode === 'coin') {
+      const slot = COIN_SLOTS.find(s => s.id === G.activeSlot());
+      const reason = r.reason === 'clear' ? '整块田清场！额外获得 +20% 清场奖励' : '提前收工 · 没有清场奖励';
+      const sub = r.bonus > 0 ? `${reason}（+${fmtNum(r.bonus)}）` : reason;
+      setSheet(
+        `<div class="res-head"><h2>${r.reason === 'clear' ? '丰收结算' : '收工结算'}</h2><div class="sub">${sub}</div></div>
+        <div class="res-grid">
+          <div class="res-cell gold"><span>草币收入</span><b>+${fmtNum(r.total)}</b></div>
+          <div class="res-cell"><span>割断草丛</span><b>${fmtNum(r.cuts)}</b></div>
+          <div class="res-cell"><span>最高连斩</span><b>${fmtNum(r.maxCombo)}</b></div>
+          <div class="res-cell"><span>挥割次数</span><b>${fmtNum(r.swings)}</b></div>
+          <div class="res-cell"><span>道具草</span><b>${r.props || 0}</b></div>
+          <div class="res-cell"><span>用时</span><b>${r.time.toFixed(1)}s</b></div>
+        </div>
+        <div class="hub-line"><span class="hub-k">🪙 草币余额</span><b>${fmtNum(r.coins)}</b> <span class="dim">已保存到「${slot ? slot.name : '自动存档'}」</span></div>
+        <div class="sheet-btns">
+          <button class="btn primary" data-act="result-retry" type="button">再开一局</button>
+          <button class="btn" data-act="result-shop" type="button">去升级</button>
+          <button class="btn ghost" data-act="result-hub" type="button">回金币主界面</button>
+        </div>`, 'result');
+    } else {
+      if (r.abandon) {
+        setSheet(
+          `<div class="res-head"><h2>已放弃本局</h2><div class="sub">不计入纪录，也不获得星屑</div></div>
+          <div class="sheet-btns">
+            <button class="btn primary" data-act="result-retry" type="button">再来一局</button>
+            <button class="btn ghost" data-act="result-hub" type="button">回经验主界面</button>
+          </div>`, 'result');
+        return;
+      }
+      const tag = (k) => r.rec && r.rec[k] ? '<span class="record-tag">新纪录</span>' : '';
+      const diff = findXpDiff(r.diff);
+      setSheet(
+        `<div class="res-head"><h2>试炼结算</h2><div class="sub">${diff.name}难度 · 限时 ${r.duration} 秒 · ${r.reason === 'timeup' ? '时间到' : ''}</div></div>
+        <div class="res-grid">
+          <div class="res-cell blue"><span>得分</span><b>${fmtNum(r.score)}${tag('bestScore')}</b></div>
+          <div class="res-cell"><span>等级</span><b>Lv${r.level}${tag('bestLevel')}</b></div>
+          <div class="res-cell"><span>最高连斩</span><b>${fmtNum(r.maxCombo)}${tag('bestCombo')}</b></div>
+          <div class="res-cell gold"><span>获得星屑</span><b>+${fmtNum(r.dust)}</b></div>
+          <div class="res-cell"><span>割断草丛</span><b>${fmtNum(r.cuts)}</b></div>
+          <div class="res-cell"><span>道具草</span><b>${r.props || 0}</b></div>
+        </div>
+        <div class="hub-line"><span class="hub-k">✦ 星屑余额</span><b>${fmtNum(r.dustTotal)}</b> <span class="dim">可在「经验商店」解锁初始工具、强化开局属性（与金币玩法无关）</span></div>
+        <div class="sheet-btns">
+          <button class="btn primary" data-act="result-retry" type="button">再来一局</button>
+          <button class="btn" data-act="result-shop" type="button">去经验商店</button>
+          <button class="btn ghost" data-act="result-hub" type="button">回经验主界面</button>
+        </div>`, 'xp-result');
+    }
+  }
+
+  function askConfirm(info) {
+    confirmInfo = info;
+    setSheet(
+      `<div class="sheet-head"><h2>${info.title}</h2></div>
+      <div class="about-block"><p>${info.text}</p></div>
+      <div class="sheet-btns">
+        <button class="btn ${info.danger ? 'danger' : 'primary'}" data-act="confirm-ok" type="button">${info.ok || '确定'}</button>
+        <button class="btn ghost" data-act="confirm-cancel" type="button">取消</button>
+      </div>`, 'confirm');
+  }
+  function confirmOk() {
+    const fn = confirmInfo && confirmInfo.onOk;
+    confirmInfo = null;
+    if (fn) fn();
+  }
+  function confirmCancel() {
+    const fn = confirmInfo && confirmInfo.onCancel;
+    confirmInfo = null;
+    if (fn) fn();
+  }
+
+  function openPause() {
+    const S = G.game.state;
+    const isXp = S.mode === 'xp';
+    setSheet(
+      `<div class="sheet-head"><h2>已暂停</h2><button class="btn ghost" data-act="close-sheet" type="button">✕</button></div>
+      <div class="hint">游戏时间与移动都已冻结。${isXp ? '经验玩法倒计时已停住。' : '金币玩法没有倒计时，慢慢来。'}</div>
+      <div class="sheet-btns">
+        <button class="btn primary" data-act="resume" type="button">继续游戏</button>
+        <button class="btn ghost" data-act="pause-end" type="button">${isXp ? '放弃本局' : '收工结算'}</button>
+      </div>`, 'pause');
+  }
+
+  /* ================= HUD ================= */
+  function showHud() {
+    el.hud.hidden = false;
+    lastCombo = 0;
+    el.runHint.textContent = G.game.state.mode === 'xp' ? '走进草丛自动挥割 · 升级三选一 · 割到发光的道具草触发增益' : '走进草丛自动挥割 · 割到发光的道具草触发增益';
+    el.runHint.hidden = false;
+    el.runHint.style.animation = 'none'; void el.runHint.offsetWidth; el.runHint.style.animation = '';
+    el.btnEnd.textContent = G.game.state.mode === 'xp' ? '✓ 放弃' : '✓ 收工';
+  }
+
+  function updateHud() {
+    const S = G.game.state;
+    if (!S || !S.active || !S.run) return;
+    const r = S.run, st = S.stats, f = S.field;
+    const isXp = S.mode === 'xp';
+    const fmap = MAPS.find(m => m.w === f.W) || MAPS[0];
+    el.hudMode.textContent = isXp
+      ? `经验玩法 · ${findXpDiff(S.diff.id).name} · ${fmap.name}`
+      : `金币玩法 · ${fmap.name}`;
+    el.hudMain.className = 'hud-main' + (isXp ? ' xp' : '');
+    if (isXp) {
+      el.hudMain.textContent = `✦ ${fmtNum(r.totalYield)}`;
+      el.hudSub.textContent = `已割 ${fmtNum(r.cuts)} 丛 · 道具草 ${r.props} · 最高连斩 ${fmtNum(r.maxCombo)}`;
+      el.xpBarWrap.hidden = false;
+      el.hudLevel.textContent = `Lv${r.level} · 经验 ${Math.floor(r.xp)}/${r.need}`;
+      el.xpBarFill.style.width = Math.min(100, r.xp / r.need * 100).toFixed(1) + '%';
+      el.hudTimer.hidden = false;
+      const tl = Math.max(0, S.timeLeft), m = Math.floor(tl / 60), s = Math.floor(tl % 60);
+      el.timerText.textContent = `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+      el.hudTimer.classList.toggle('low', tl <= 20);
+    } else {
+      el.hudMain.textContent = `🪙 ${fmtNum(Math.floor(r.coins))}`;
+      el.hudSub.textContent = `已割 ${fmtNum(r.cuts)} / ${fmtNum(f.total)} · 道具草 ${r.props} · 最高连斩 ${fmtNum(r.maxCombo)}`;
+      el.xpBarWrap.hidden = true;
+      el.hudTimer.hidden = true;
+    }
+    el.comboNum.textContent = fmtNum(r.combo);
+    const mul = 1 + r.combo * (COMBO_STEP + (st.comboBonus || 0));
+    el.comboMul.textContent = '×' + mul.toFixed(2);
+    el.comboPill.classList.toggle('hot', r.combo >= 100);
+    el.comboPill.hidden = r.combo <= 1;
+    if (r.combo !== lastCombo) {
+      lastCombo = r.combo;
+      el.comboPill.classList.remove('pop'); void el.comboPill.offsetWidth; el.comboPill.classList.add('pop');
+    }
+    const tool = findTool(st.toolId);
+    el.toolPill.innerHTML = st.toolLv > 1
+      ? `${tool.icon} <b>${tool.name}</b> <span>Lv${st.toolLv}</span>`
+      : `${tool.icon} <b>${tool.name}</b>${isXp ? ' <span>进化</span>' : ''}`;
+    const buffs = G.game.activeBuffs();
+    if (buffs.length) {
+      el.hudBuffs.hidden = false;
+      el.hudBuffs.innerHTML = buffs.map(b => `<span class="buff-chip" style="--c:#${b.color.toString(16).padStart(6, '0')}"><i>${b.icon}</i>${b.name}<b>${b.left.toFixed(1)}s</b></span>`).join('');
+    } else {
+      el.hudBuffs.hidden = true;
+    }
+  }
+
+  /* ================= 事件 ================= */
+  function onAct(act, t, e) {
+    switch (act) {
+      case 'close-sheet':
+        if (sheetType === 'pause') G.resume(); else if (sheetType !== 'levelup' && sheetType !== 'confirm') closeSheet();
+        break;
+      case 'toggle-sfx': G.setSetting('sfx', !G.settings().sfx); openSettings(); break;
+      case 'toggle-shake': G.setSetting('shake', !G.settings().shake); openSettings(); break;
+      case 'set-grass': G.setSetting('grassId', t.dataset.id); openSettings(); break;
+      case 'ask-clear-saves':
+        askConfirm({ title: '清空全部存档？', text: '金币玩法的 4 个存档（自动存档 + 3 个槽位）、经验玩法的星屑 / 商店 / 纪录，以及设置都会恢复默认，无法撤销。', ok: '确认清空', danger: true, onOk: () => G.clearAllSaves() });
+        break;
+      case 'pick-slot': G.selectSlot(t.dataset.id); break;
+      case 'clear-slot': G.askClearSlot(t.dataset.id); break;
+      case 'shop-tab': shopTab = t.dataset.tab; refreshShop(); break;
+      case 'buy-tool': G.buyTool(t.dataset.id); break;
+      case 'equip-tool': G.equipTool(t.dataset.id); break;
+      case 'buy-attr': G.buyAttr(t.dataset.id); break;
+      case 'buy-map': G.buyMap(t.dataset.id); break;
+      case 'xp-tool': G.xpTool(t.dataset.id); break;
+      case 'xp-opt':
+        if (t.dataset.key === 'tool' && t.textContent.includes('🔒')) {
+          toast('这把工具还没在经验商店解锁，先用星屑解锁它');
+          return;
+        }
+        G.setXpOpt(t.dataset.key, t.dataset.id);
+        break;
+      case 'choose': G.choose(Number(t.dataset.idx)); break;
+      case 'confirm-ok': confirmOk(); break;
+      case 'confirm-cancel': confirmCancel(); break;
+      case 'resume': G.resume(); break;
+      case 'pause-end': G.requestEnd(); break;
+      case 'result-retry': G.retry(); break;
+      case 'result-shop': G.openShop(G.shopCtx()); break;
+      case 'result-hub': G.backToHub(); break;
+      default: break;
+    }
+  }
+  el.sheet.addEventListener('click', e => {
+    const t = e.target.closest('[data-act]');
+    if (!t || t.disabled) return;
+    G.audioClick();
+    onAct(t.dataset.act, t, e);
+  });
+  el.sheet.addEventListener('input', e => {
+    const t = e.target;
+    if (t.dataset.act === 'volume') G.setSetting('volume', Number(t.value) / 100);
+  });
+
+  $('topLinks').addEventListener('click', e => { if (e.target.closest('.glass-btn')) G.audioClick(); });
+  el.btnSettings.addEventListener('click', () => openSettings());
+  el.btnAbout.addEventListener('click', () => openAbout());
+  el.btnCoin.addEventListener('click', () => G.showCoinHub());
+  el.btnXp.addEventListener('click', () => G.showXpHub());
+  el.btnCoinStart.addEventListener('click', () => G.startCoin());
+  el.btnCoinShop.addEventListener('click', () => G.openShop('coin'));
+  el.btnCoinBack.addEventListener('click', () => G.showStart());
+  el.btnXpStart.addEventListener('click', () => G.startXp());
+  el.btnXpShop.addEventListener('click', () => G.openShop('xp'));
+  el.btnXpBack.addEventListener('click', () => G.showStart());
+  el.btnShopBack.addEventListener('click', () => G.closeShop());
+  el.slotList.addEventListener('click', e => {
+    const t = e.target.closest('[data-act]');
+    if (!t || t.disabled) return;
+    G.audioClick();
+    onAct(t.dataset.act, t, e);
+  });
+  el.xpOpts.addEventListener('click', e => {
+    const t = e.target.closest('[data-act]');
+    if (!t || t.disabled) return;
+    G.audioClick();
+    onAct(t.dataset.act, t, e);
+  });
+  el.btnPause.addEventListener('click', () => G.openPause());
+  el.btnEnd.addEventListener('click', () => G.requestEnd());
+
+  window.addEventListener('keydown', e => {
+    if (sheetType === 'levelup') {
+      if (e.code === 'Digit1') G.choose(0);
+      else if (e.code === 'Digit2') G.choose(1);
+      else if (e.code === 'Digit3') G.choose(2);
+      return;
+    }
+    if (e.code === 'Escape') {
+      if (sheetType === 'settings' || sheetType === 'about') closeSheet();
+      else if (sheetType === null && !el.hud.hidden) G.openPause();
+      else if (sheetType === 'pause') G.resume();
+    } else if (e.code === 'KeyP' && sheetType === null && !el.hud.hidden) G.openPause();
+  });
 
   return {
-    el, refreshStart, showStart, hideStart, showShop, hideShop, renderShop, openShopTab,
-    showHud, hideHud, updateHud,
-    openSheet, closeSheet, getSheetType, showLevelUp, showResult, showConfirm, renderSheet,
-    toast, setShopTab: t => { shopTab = t; }
+    setScreen, refreshStart, refreshCoinHub, refreshXpHub, refreshShop,
+    openSettings, openAbout, openPause, closeSheet, askConfirm,
+    showLevelUp, showResult, showHud, updateHud, toast,
+    getSheetType() { return sheetType; },
+    getShopTab() { return shopTab; },
+    setShopTab(t) { shopTab = t; }
   };
 }
