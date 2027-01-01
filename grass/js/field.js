@@ -2,7 +2,7 @@
    （风摆、割倒贴地、割后变草茬、发光草、远处雾化都在顶点/片元着色器里完成）。
    JS 侧维护每株草的硬度、累计伤害与倒伏动画；另建一组有独立低模造型的「道具草」。 */
 import * as THREE from 'three';
-import { KINDS, PROPS, PROP_DENSITY } from './config.js';
+import { KINDS, PROPS, PROP_DENSITY, KING } from './config.js';
 
 export const MAX_TUFTS = 12000;
 
@@ -253,8 +253,43 @@ export function createPropMesh(propDef) {
   return g;
 }
 
+/* ---------- 草王（V0.1.1.2）：体积 ×2.5 的巨型草王模型（金红巨叶 + 王冠 + 警示光环） ---------- */
+export function createBossMesh() {
+  const g = new THREE.Group();
+  g.userData.boss = true;
+  const body = new THREE.Group(); g.add(body); g.userData.body = body;
+  const matA = new THREE.MeshLambertMaterial({ color: 0x7c2d12, emissive: 0x7f1d1d, emissiveIntensity: 0.35, flatShading: true });
+  const matB = new THREE.MeshLambertMaterial({ color: 0xf59e0b, emissive: 0xb45309, emissiveIntensity: 0.45, flatShading: true });
+  const matC = new THREE.MeshLambertMaterial({ color: 0xffd75e, emissive: 0xffb300, emissiveIntensity: 0.6, flatShading: true });
+  const leaves = [[0, 0.95, 1.0, 0], [0.55, 0.8, 0.85, 0.35], [-0.55, 0.8, 0.85, -0.35], [0.32, 0.62, 0.72, 1.25], [-0.32, 0.62, 0.72, -1.25]];
+  for (const [ox, h, sc, tilt] of leaves) {
+    const leaf = new THREE.Mesh(new THREE.ConeGeometry(0.34 * sc, 1.05 * h, 5), matA);
+    leaf.position.set(ox, 0.52 * h, 0.05 * Math.abs(ox));
+    leaf.rotation.z = -tilt * 0.9;
+    leaf.scale.z = 0.45;
+    body.add(leaf);
+  }
+  const crown = new THREE.Group(); crown.position.y = 1.18; body.add(crown);
+  const ring = new THREE.Mesh(new THREE.TorusGeometry(0.3, 0.06, 5, 10), matC);
+  ring.rotation.x = Math.PI / 2; crown.add(ring);
+  for (let i = 0; i < 5; i++) {
+    const a = i / 5 * Math.PI * 2;
+    const spike = new THREE.Mesh(new THREE.ConeGeometry(0.07, 0.24, 4), matB);
+    spike.position.set(Math.cos(a) * 0.3, 0.14, Math.sin(a) * 0.3);
+    crown.add(spike);
+  }
+  const halo = new THREE.Mesh(
+    new THREE.RingGeometry(0.62, 0.86, 28),
+    new THREE.MeshBasicMaterial({ color: 0xff4d6d, transparent: true, opacity: 0.65, side: THREE.DoubleSide, depthWrite: false, blending: THREE.AdditiveBlending })
+  );
+  halo.rotation.x = -Math.PI / 2; halo.position.y = 0.06; g.add(halo);
+  g.userData.crown = crown; g.userData.halo = halo; g.userData.bossBody = body;
+  return g;
+}
+
 export function createField({ scene, mapW, sizeMul = 1, yieldMul = 1, mode = 'coin', mapIdx = 1, seed = 20270101,
-  regrowMin = 5.5, regrowMax = 9, toughMul = 1, dropMul = 1, propRespawnMin = 26, propRespawnMax = 44 }) {
+  regrowMin = 5.5, regrowMax = 9, toughMul = 1, dropMul = 1, propRespawnMin = 26, propRespawnMax = 44,
+  densityMul = 1 }) {
   const rng = mulberry32(seed + Math.round(mapW * 37) + Math.round(sizeMul * 100) + mapIdx * 13);
   const { spacing, cols, rows } = computeLayout(mapW, sizeMul);
   const count = cols * rows;
@@ -315,19 +350,8 @@ export function createField({ scene, mapW, sizeMul = 1, yieldMul = 1, mode = 'co
   const active = [];        /* 正在倒伏 / 复生的株编号 */
   const pendingRegrow = []; /* 已割、等待复生的株编号（仅经验玩法） */
 
-  /* ---------- 几何体与着色器 ---------- */
+  /* ---------- 几何体与着色器（V0.1.1.2：草多时按区块拆成多块可做视锥剔除；低画质只渲染约 60% 草叶，逻辑株数不变） ---------- */
   const tpl = buildTemplate();
-  const geo = new THREE.InstancedBufferGeometry();
-  geo.setAttribute('position', new THREE.BufferAttribute(tpl.pos, 3));
-  geo.setIndex(new THREE.BufferAttribute(tpl.idx, 1));
-  geo.setAttribute('iPos', new THREE.InstancedBufferAttribute(iPos, 2));
-  geo.setAttribute('iData', new THREE.InstancedBufferAttribute(iData, 4));
-  const iCutAttr = new THREE.InstancedBufferAttribute(cutArr, 1);
-  iCutAttr.setUsage(THREE.DynamicDrawUsage);
-  geo.setAttribute('iCut', iCutAttr);
-  geo.setAttribute('iPhase', new THREE.InstancedBufferAttribute(iPhase, 1));
-  geo.instanceCount = count;
-
   const uniforms = {
     uTime: { value: 0 },
     uWind: { value: 1 },
@@ -338,12 +362,81 @@ export function createField({ scene, mapW, sizeMul = 1, yieldMul = 1, mode = 'co
   const mat = new THREE.ShaderMaterial({
     uniforms, vertexShader: VERT, fragmentShader: FRAG, side: THREE.DoubleSide
   });
-  const mesh = new THREE.Mesh(geo, mat);
-  mesh.frustumCulled = false;
+  const qualityDensity = Math.max(0.3, Math.min(1, Number(densityMul) || 1));
+  const nChunks = cols >= 32 ? 4 : cols >= 24 ? 2 : 1;
+  const chunkCountN = nChunks * nChunks;
+  const buckets = Array.from({ length: chunkCountN }, () => []);
+  const chunkOf = new Int32Array(count).fill(-1);
+  const slotOf = new Int32Array(count).fill(-1);
+  for (let gy = 0; gy < rows; gy++) {
+    for (let gx = 0; gx < cols; gx++) {
+      /* 低画质：按确定性哈希筛掉约 40% 的草叶实例（倒伏与收割逻辑仍作用于全部逻辑株） */
+      if (qualityDensity < 0.999) {
+        const h = (((gx * 73856093) ^ (gy * 19349663)) >>> 0) % 1000;
+        if (h / 1000 >= qualityDensity) continue;
+      }
+      const i = gy * cols + gx;
+      const cxi = Math.min(nChunks - 1, Math.floor(gx * nChunks / cols));
+      const cyi = Math.min(nChunks - 1, Math.floor(gy * nChunks / rows));
+      const ci = cyi * nChunks + cxi;
+      chunkOf[i] = ci; slotOf[i] = buckets[ci].length;
+      buckets[ci].push(i);
+    }
+  }
+  const chunks = [];
+  const meshes = [];
+  for (let ci = 0; ci < chunkCountN; ci++) {
+    const ids = buckets[ci];
+    if (!ids.length) continue;
+    const n = ids.length;
+    const cPos = new Float32Array(n * 2);
+    const cData = new Float32Array(n * 4);
+    const cPhase = new Float32Array(n);
+    const cCut = new Float32Array(n);
+    let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
+    for (let s = 0; s < n; s++) {
+      const i = ids[s];
+      cPos[s * 2] = iPos[i * 2]; cPos[s * 2 + 1] = iPos[i * 2 + 1];
+      cData[s * 4] = iData[i * 4]; cData[s * 4 + 1] = iData[i * 4 + 1]; cData[s * 4 + 2] = iData[i * 4 + 2]; cData[s * 4 + 3] = iData[i * 4 + 3];
+      cPhase[s] = iPhase[i];
+      cCut[s] = cutArr[i];
+      const x = cPos[s * 2], z = cPos[s * 2 + 1];
+      if (x < minX) minX = x; if (x > maxX) maxX = x;
+      if (z < minZ) minZ = z; if (z > maxZ) maxZ = z;
+    }
+    const geo = new THREE.InstancedBufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(tpl.pos.slice(), 3));
+    geo.setIndex(new THREE.BufferAttribute(tpl.idx.slice(), 1));
+    geo.setAttribute('iPos', new THREE.InstancedBufferAttribute(cPos, 2));
+    geo.setAttribute('iData', new THREE.InstancedBufferAttribute(cData, 4));
+    const cutAttr = new THREE.InstancedBufferAttribute(cCut, 1);
+    cutAttr.setUsage(THREE.DynamicDrawUsage);
+    geo.setAttribute('iCut', cutAttr);
+    geo.setAttribute('iPhase', new THREE.InstancedBufferAttribute(cPhase, 1));
+    geo.instanceCount = n;
+    const cx = (minX + maxX) * 0.5, cz = (minZ + maxZ) * 0.5;
+    const hx = (maxX - minX) * 0.5 + 1.6 * sizeMul, hz = (maxZ - minZ) * 0.5 + 1.6 * sizeMul;
+    const radius = Math.sqrt(hx * hx + hz * hz + 1.4 * sizeMul * sizeMul);
+    geo.boundingSphere = new THREE.Sphere(new THREE.Vector3(cx, 0.8 * sizeMul, cz), radius);
+    const mesh = new THREE.Mesh(geo, mat);
+    mesh.frustumCulled = true;
+    chunks.push({ geo, mesh, attr: cutAttr, cut: cCut, size: n, dirty: false, center: [cx, cz], radius, ids });
+    meshes.push(mesh);
+  }
+  const chunkByIndex = new Array(chunkCountN).fill(null);
+  for (const ch of chunks) chunkByIndex[chunkOf[ch.ids[0]]] = ch;
+  function syncCut(i) {
+    const ci = chunkOf[i];
+    if (ci < 0) return;
+    const ch = chunkByIndex[ci];
+    if (!ch) return;
+    ch.cut[slotOf[i]] = cutArr[i];
+    ch.dirty = true;
+  }
 
   /* ---------- 地面与围栏（与草田同生共死） ---------- */
   const group = new THREE.Group();
-  group.add(mesh);
+  for (const m of meshes) group.add(m);
 
   const matOuter = new THREE.MeshLambertMaterial({ color: 0x0b1410 });
   const outer = new THREE.Mesh(new THREE.PlaneGeometry(mapW + 34, mapW + 34), matOuter);
@@ -400,6 +493,72 @@ export function createField({ scene, mapW, sizeMul = 1, yieldMul = 1, mode = 'co
   }
   let activeProps = props.length;
 
+  /* ---------- 草王（V0.1.1.2）：已割 ≥80% 时由 game 层调用 spawnBoss() 从剩余站立草里刷出 1 株 ---------- */
+  let boss = null;
+  function flushChunks() {
+    for (const ch of chunks) { if (ch.dirty) { ch.attr.needsUpdate = true; ch.dirty = false; } }
+  }
+  function spawnBoss() {
+    if (boss && boss.alive) return boss;
+    const cands = [];
+    for (let i = 0; i < count; i++) if (state[i] === 0) cands.push(i);
+    if (!cands.length) return null;
+    let pick = -1;
+    for (let tries = 0; tries < 24 && pick < 0; tries++) {
+      const i = cands[Math.floor(rng() * cands.length)];
+      if (Math.abs(px[i]) < half - 1 && Math.abs(pz[i]) < half - 1 && tough[i] <= 4) pick = i;
+    }
+    if (pick < 0) pick = cands[Math.floor(rng() * cands.length)];
+    state[pick] = 4;   /* 4 = 草王占位（仍是站立草，计入 remaining） */
+    const x = px[pick], z = pz[pick];
+    const mesh = createBossMesh();
+    mesh.position.set(x, 0, z);
+    const sc = KING.scale * sizeMul;
+    mesh.scale.setScalar(sc);
+    propGroup.add(mesh);
+    boss = {
+      index: pick, x, z, hp: KING.hp, maxHp: KING.hp, alive: true, mesh,
+      r: Math.max(0.9, spacing * KING.radiusMul), phase: rng() * 6.28, scale: sc, bornAt: fieldTime
+    };
+    return boss;
+  }
+  function killBoss() {
+    if (!boss || !boss.alive) return;
+    boss.alive = false;
+    const i = boss.index;
+    if (state[i] === 4) { state[i] = 1; animT[i] = 0; standing--; active.push(i); }
+    if (boss.mesh && boss.mesh.parent) boss.mesh.parent.remove(boss.mesh);
+    boss.deadAt = fieldTime;
+  }
+  function hitBossByCircle(x, z, r, power) {
+    if (!boss || !boss.alive) return null;
+    const dx = boss.x - x, dz = boss.z - z;
+    if (dx * dx + dz * dz > (r + boss.r) * (r + boss.r)) return null;
+    boss.hp -= power;
+    const killed = boss.hp <= 1e-4;
+    if (killed) killBoss();
+    return { hit: true, dmg: power, hp: Math.max(0, boss.hp), maxHp: boss.maxHp, killed, x: boss.x, z: boss.z };
+  }
+  /* 草王倒下必掉的 n 个道具草（在草王周围一圈生成新的可拾取道具草） */
+  function dropProps(x, z, n) {
+    const added = [];
+    for (let k = 0; k < n; k++) {
+      const ang = (k / Math.max(1, n)) * Math.PI * 2 + rng() * 0.8;
+      const rad = 0.95 + rng() * 0.6;
+      const qx = Math.max(-half + 1.0, Math.min(half - 1.0, x + Math.cos(ang) * rad));
+      const qz = Math.max(-half + 1.0, Math.min(half - 1.0, z + Math.sin(ang) * rad));
+      const def = PROPS[Math.floor(rng() * PROPS.length)];
+      const m = createPropMesh(def);
+      m.position.set(qx, 0, qz);
+      m.rotation.y = rng() * Math.PI * 2;
+      propGroup.add(m);
+      const p = { index: props.length, type: def.id, prop: def, x: qx, z: qz, mesh: m, active: true, respawnAt: 0, phase: rng() * 6.28 };
+      props.push(p); activeProps++;
+      added.push(p.index);
+    }
+    return added;
+  }
+
   function startCut(i) {
     if (state[i] !== 0) return false;
     state[i] = 1; animT[i] = 0; standing--;
@@ -445,10 +604,48 @@ export function createField({ scene, mapW, sizeMul = 1, yieldMul = 1, mode = 'co
       p.mesh.visible = false;
       collected.push(p.index);
     }
-    return { cut, partial, golds, props: collected };
+    const bossRes = hitBossByCircle(x, z, r, power);
+    return { cut, partial, golds, props: collected, boss: bossRes };
   }
 
-  /* 矩形挥割（强力镰光等道具）：从 (x,z) 沿方向 (dx,dz) 长 len、宽 width 的矩形内全部受伤；同时收走矩形内的道具草 */
+  /* 扇形挥割（主动技能「破风斩」等）：以 (x,z) 为顶点，朝 dir（与玩家 rotation.y 一致，0 = +Z）半角 halfAngle、半径 radius 内全部受伤 */
+  function harvestCone(x, z, dir, halfAngle, radius, power) {
+    const cut = [];
+    let partial = 0, golds = 0;
+    const dx0 = Math.sin(dir), dz0 = Math.cos(dir);
+    const cosH = Math.cos(halfAngle);
+    const R = radius / spacing, r2 = radius * radius;
+    const cx = (x + half - margin) / span * (cols - 1);
+    const cz = (z + half - margin) / span * (rows - 1);
+    const gx0 = Math.max(0, Math.floor(cx - R - 1)), gx1 = Math.min(cols - 1, Math.ceil(cx + R + 1));
+    const gy0 = Math.max(0, Math.floor(cz - R - 1)), gy1 = Math.min(rows - 1, Math.ceil(cz + R + 1));
+    for (let gy = gy0; gy <= gy1; gy++) {
+      const row = gy * cols;
+      for (let gx = gx0; gx <= gx1; gx++) {
+        const i = row + gx;
+        if (state[i] !== 0) continue;
+        const rx = px[i] - x, rz = pz[i] - z;
+        const d2 = rx * rx + rz * rz;
+        if (d2 > r2) continue;
+        const d = Math.sqrt(d2);
+        if (d > 0.55 && (rx * dx0 + rz * dz0) / d < cosH) continue;
+        hp[i] -= power;
+        if (hp[i] <= 1e-4) { if (startCut(i)) { cut.push(i); if (kind[i] === 3) golds++; } } else partial++;
+      }
+    }
+    let bossRes = null;
+    if (boss && boss.alive) {
+      const rx = boss.x - x, rz = boss.z - z;
+      const d = Math.hypot(rx, rz);
+      if (d <= radius + boss.r && (d <= boss.r || (rx * dx0 + rz * dz0) / d >= cosH - 0.12)) {
+        boss.hp -= power;
+        const killed = boss.hp <= 1e-4;
+        if (killed) killBoss();
+        bossRes = { hit: true, dmg: power, hp: Math.max(0, boss.hp), maxHp: boss.maxHp, killed, x: boss.x, z: boss.z };
+      }
+    }
+    return { cut, partial, golds, props: [], boss: bossRes };
+  }
   function harvestRect(x, z, dx, dz, len, width, power) {
     const cut = [];
     const collected = [];
@@ -488,12 +685,26 @@ export function createField({ scene, mapW, sizeMul = 1, yieldMul = 1, mode = 'co
       p.mesh.visible = false;
       collected.push(p.index);
     }
-    return { cut, partial, golds, props: collected };
+    /* 草王：矩形内（含草王半径余量）也会被扫到 */
+    let bossRes = null;
+    if (boss && boss.alive) {
+      const rx = boss.x - x, rz = boss.z - z;
+      const along = rx * dx + rz * dz;
+      const side = Math.abs(rx * -dz + rz * dx);
+      if (along >= -boss.r && along <= len + boss.r && side <= hw + boss.r) {
+        boss.hp -= power;
+        const killed = boss.hp <= 1e-4;
+        if (killed) killBoss();
+        bossRes = { hit: true, dmg: power, hp: Math.max(0, boss.hp), maxHp: boss.maxHp, killed, x: boss.x, z: boss.z };
+      }
+    }
+    return { cut, partial, golds, props: collected, boss: bossRes };
   }
 
-  /* 清场阈值触发：把剩余站立的草全部放倒（不额外算草币），返回清掉的丛数 */
+  /* 清场阈值触发：把剩余站立的草全部放倒（不额外算草币），返回清掉的丛数（含还在场的草王） */
   function clearRest() {
     let n = 0;
+    if (boss && boss.alive) { killBoss(); n++; }
     for (let i = 0; i < count; i++) {
       if (state[i] === 0 && startCut(i)) n++;
     }
@@ -511,9 +722,10 @@ export function createField({ scene, mapW, sizeMul = 1, yieldMul = 1, mode = 'co
       if (state[i] === 1) {
         const t = Math.min(1, animT[i]);
         cutArr[i] = t * t * (3 - 2 * t);
-        changed = true;
+        syncCut(i); changed = true;
         if (t >= 1) {
           state[i] = 2; cutArr[i] = 1;
+          syncCut(i);
           active[a] = active[active.length - 1]; active.pop();
           if (mode === 'xp') {
             regrowAt[i] = fieldTime + regrowMin + rng() * (regrowMax - regrowMin);
@@ -523,11 +735,17 @@ export function createField({ scene, mapW, sizeMul = 1, yieldMul = 1, mode = 'co
       } else {
         const t = Math.min(1, animT[i]);
         cutArr[i] = 1 - t;
-        changed = true;
+        syncCut(i); changed = true;
         if (t >= 1) {
           state[i] = 0; cutArr[i] = 0; hp[i] = tough[i]; standing++;
+          syncCut(i);
           active[a] = active[active.length - 1]; active.pop();
         }
+      }
+    }
+    if (changed) {
+      for (const ch of chunks) {
+        if (ch.dirty) { ch.attr.needsUpdate = true; ch.dirty = false; }
       }
     }
     if (mode === 'xp') {
@@ -538,6 +756,13 @@ export function createField({ scene, mapW, sizeMul = 1, yieldMul = 1, mode = 'co
           startRegrow(i);
         }
       }
+    }
+    /* 草王：待机摇摆 + 光环脉动 */
+    if (boss && boss.alive && boss.mesh) {
+      const t = fieldTime + boss.phase;
+      const ud = boss.mesh.userData;
+      if (ud.bossBody) { ud.bossBody.rotation.y = Math.sin(t * 0.9) * 0.25; ud.bossBody.position.y = 0.05 + 0.05 * Math.sin(t * 2.4); }
+      if (ud.halo) ud.halo.scale.setScalar(1 + 0.08 * Math.sin(t * 4));
     }
     /* 道具草：待机轻晃 + 复生 */
     for (const p of props) {
@@ -555,25 +780,30 @@ export function createField({ scene, mapW, sizeMul = 1, yieldMul = 1, mode = 'co
       const s = 1 + 0.05 * Math.sin(t * 3.4);
       ud.ring.scale.setScalar(s);
     }
-    if (changed) iCutAttr.needsUpdate = true;
+    if (changed) { /* 各区块 cutAttr 已在上方按 dirty 标记提交 */ }
   }
 
   function dispose() {
     scene.remove(group);
-    geo.dispose(); mat.dispose();
+    const chunkGeos = new Set(chunks.map(c => c.geo));
+    for (const ch of chunks) ch.geo.dispose();
+    mat.dispose();
     outer.geometry.dispose(); matOuter.dispose();
     soil.geometry.dispose(); matSoil.dispose();
     group.traverse(o => {
-      if (o.isMesh && o.geometry && o.geometry !== geo && o.geometry !== outer.geometry && o.geometry !== soil.geometry) o.geometry.dispose();
+      if (o.isMesh && o.geometry && o.geometry !== outer.geometry && o.geometry !== soil.geometry && !chunkGeos.has(o.geometry)) o.geometry.dispose();
       if (o.isMesh && o.material && o.material !== mat && o.material !== matOuter && o.material !== matSoil && o.material !== matWood && o.material !== matPost && o.material.dispose) o.material.dispose();
     });
     matWood.dispose(); matPost.dispose();
   }
 
   return {
-    group, mesh, material: mat,
+    group, mesh: meshes[0] || null, meshes, chunks,
+    material: mat,
     W: mapW, half, spacing, cols, rows, count, total: count, mode,
     sizeMul, yieldMul, toughMul, dropMul,
+    qualityDensity, chunkCount: chunks.length,
+    get visualCount() { return chunks.reduce((s, c) => s + c.size, 0); },
     px, pz, scale, kind, tough, hp, state, cutArr,
     props, propGroup,
     get propCount() { return props.length; },
@@ -583,6 +813,8 @@ export function createField({ scene, mapW, sizeMul = 1, yieldMul = 1, mode = 'co
     get cutTotal() { return count - standing; },
     get time() { return fieldTime; },
     get kindCounts() { return kindCounts.slice(); },
+    get boss() { return boss; },
+    spawnBoss, dropProps, harvestCone,
     harvest, harvestRect, clearRest, update, dispose,
     setWind(v) { uniforms.uWind.value = v; },
     setFog(near, far, color) { uniforms.uFogNear.value = near; uniforms.uFogFar.value = far; if (color) uniforms.uFogColor.value.set(color); }
