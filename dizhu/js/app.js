@@ -67,6 +67,7 @@ var App = (function () {
     S.matchRounds = Math.max(1, Math.min(99, Math.round(Number(S.matchRounds) || 10)));
     S.matchSide = S.matchSide === 'blue' ? 'blue' : 'red';
     S.arenaOn = S.arenaOn === true;
+    if (S.arenaOn && S.matchOn) S.matchOn = false;
     if (['easy', 'normal', 'hard'].indexOf(S.aiLevel) < 0) S.aiLevel = DEFAULTS.aiLevel;
     if (['fast', 'normal', 'slow'].indexOf(S.aiSpeed) < 0) S.aiSpeed = DEFAULTS.aiSpeed;
     S.cardSize = ['std', 'big', 'xbig'].indexOf(S.cardSize) >= 0 ? S.cardSize : 'std';
