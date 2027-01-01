@@ -1,5 +1,5 @@
 /* 手机时代 · 离线缓存（仅在 http/https 下生效，file:// 打开时不会注册） */
-const CACHE = 'phone-era-v5';
+const CACHE = 'phone-era-v6';
 const ASSETS = ['./', './index.html', './styles.css', './js/data.js', './js/sim.js', './js/ui.js', './manifest.webmanifest', './icon.svg'];
 
 self.addEventListener('install', e => {
