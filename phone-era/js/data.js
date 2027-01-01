@@ -1348,6 +1348,108 @@
     { id: 'case', name: '保护壳', cost: 18, income: 8, rating: 0.8, desc: '原厂保护壳，少一次碎屏' }
   ];
 
+  /* ================= V3.17.12 新功能数据块（IPO / 生态 / 子品牌独立化 / 开场模式 / 技术树） ================= */
+
+  /* IPO 上市交易所与发行配置 */
+  D.IPOS = [
+    { id: 'astar', name: 'A股创业板', code: '创业板', minYear: 2010, revMin: 6e8, brandMin: 40, pe: 26, feeRate: 0.06, vol: 0.011, desc: '估值稳健、市盈率中等，适合品牌成熟的本土厂商。' },
+    { id: 'hk',    name: '港交所',   code: 'HKEX',   minYear: 2010, revMin: 4e8, brandMin: 32, pe: 18, feeRate: 0.07, vol: 0.015, desc: '门槛较低、市盈率偏保守，国际资金进出自由。' },
+    { id: 'us',    name: '纳斯达克', code: 'NASDAQ', minYear: 2012, revMin: 1.0e9, brandMin: 55, pe: 34, feeRate: 0.08, vol: 0.020, desc: '高成长高估值，股价波动也最大。' }
+  ];
+  D.IPO_CFG = { floatPct: 0.25, lockDays: 180, seasonedCd: 180, seasonedPct: 0.10, shareBase: 1e9 };
+
+  /* 生态服务：ARPU 随等级、年份、品牌与技术树成长；lines 为收入构成 */
+  D.ECO = {
+    baseArpu: 0.12, churn: 0.00045,
+    levels: [
+      { lv: 0, name: '起步', desc: '应用商店抽成与官方云同步', devMin: 0, cost: 0 },
+      { lv: 1, name: '应用生态', desc: '应用商店 + 游戏联运，ARPU +35%', devMin: 5e5, cost: 2.0e8 },
+      { lv: 2, name: '云服务', desc: '云存储、会员与备份订阅，ARPU 再 +35%', devMin: 3e6, cost: 5.0e8 },
+      { lv: 3, name: '广告平台', desc: '系统广告与信息流，ARPU 再 +35%', devMin: 1.2e7, cost: 1.0e9 },
+      { lv: 4, name: '互联网增值', desc: '主题、音乐、视频会员分账，ARPU 再 +35%', devMin: 3.0e7, cost: 2.0e9 },
+      { lv: 5, name: '全球生态', desc: 'IoT 与海外服务网络，ARPU 再 +35%', devMin: 6.0e7, cost: 4.0e9 }
+    ],
+    lines: [
+      { id: 'store', name: '应用商店', lv: 0, share: 0.45 },
+      { id: 'cloud', name: '云服务',   lv: 1, share: 0.20 },
+      { id: 'ads',   name: '广告',     lv: 2, share: 0.20 },
+      { id: 'vass',  name: '增值服务', lv: 3, share: 0.15 }
+    ]
+  };
+
+  /* 子品牌独立化四级（不新增子品牌模板） */
+  D.SUB_INDEP = [
+    { lv: 1, name: '独立设计语言', cost: 1.5e8, brandMin: 10, desc: '子品牌脱离主品牌调性约束，模板数值独立生效；设计分 +6。' },
+    { lv: 2, name: '独立渠道网络', cost: 2.5e8, brandMin: 22, desc: '自建线上与线下渠道：子品牌机型成本 -3%，销量倾向 +4%。' },
+    { lv: 3, name: '独立品牌中心', cost: 4.0e8, brandMin: 36, desc: '独立品牌预算与代言体系：品牌增长 +15%，每月额外成长。' },
+    { lv: 4, name: '独立公司化',   cost: 6.0e8, brandMin: 52, desc: '可分拆独立融资：按子品牌年化营收与品牌值估值，一次性回笼现金。' }
+  ];
+
+  /* 开场模式：时代剧本与挑战开局（null 表示不启用） */
+  D.SCENARIOS = [
+    { id: 'genesis', name: '2010 · 山寨机突围', year: 2010, cashMult: 1.0,  brandAdd: 0, desc: '从功能机尾巴起步，用性价比和渠道把牌子立起来。',
+      goal: { type: 'brand', target: 45, years: 4, desc: '4 年内把品牌值做到 45', rewardCash: 8e7, rewardBrand: 3 } },
+    { id: 'wave',    name: '2013 · 智能机浪潮', year: 2013, cashMult: 1.1,  brandAdd: 0, desc: '移动互联网爆发，换机潮就在眼前。',
+      goal: { type: 'units', target: 2000000, years: 4, desc: '4 年内累计销量 200 万台', rewardCash: 1e8, rewardBrand: 3 } },
+    { id: 'rise',    name: '2016 · 国产崛起',   year: 2016, cashMult: 1.15, brandAdd: 3, desc: '国产供应链成熟，中高端市场开始松动。',
+      goal: { type: 'launch', target: 8, years: 4, desc: '4 年内发布 8 款新机', rewardCash: 1.2e8, rewardBrand: 3 } },
+    { id: 'premium', name: '2019 · 多摄与快充', year: 2019, cashMult: 1.2,  brandAdd: 0, desc: '多摄、高刷、快充，配置军备竞赛开打。',
+      goal: { type: 'units', target: 5000000, years: 4, desc: '4 年内累计销量 500 万台', rewardCash: 1.5e8, rewardBrand: 4 } },
+    { id: 'fold',    name: '2022 · 折叠与高端化', year: 2022, cashMult: 1.25, brandAdd: 5, desc: '折叠屏与高端化，单品利润见真章。',
+      goal: { type: 'brand', target: 70, years: 3, desc: '3 年内把品牌值做到 70', rewardCash: 2e8, rewardBrand: 4 } },
+    { id: 'ai',      name: '2025 · 生态终局',   year: 2025, cashMult: 1.35, brandAdd: 6, desc: 'AI、生态、全球市场，最后的窗口期。',
+      goal: { type: 'valuation', target: 5e9, years: 2, desc: '2 年内公司估值达到 50 亿', rewardCash: 2.5e8, rewardBrand: 4 } }
+  ];
+  D.CHALLENGES = [
+    { id: 'bootstrap', name: '白手起家', desc: '启动资金 ×0.6、初始品牌 -6；品牌成长 ×1.25。',
+      cashMult: 0.6, brandAdd: -6, growthMult: 1.25,
+      goal: { type: 'brand', target: 55, years: 5, desc: '5 年内把品牌值做到 55', rewardCash: 1e8, rewardBrand: 4 } },
+    { id: 'underdog', name: '巨头环伺', desc: '竞品 AI 与「活的对手」强制开启且攻势最强；',
+      forceRivals: true, rivalAggr: 'fierce',
+      goal: { type: 'share', target: 0.02, years: 6, desc: '6 年内中国份额达到 2%', rewardCash: 1e8, rewardBrand: 6 } },
+    { id: 'techblock', name: '技术封锁', desc: '研发投入成本 +30%，但研发成功率 +8%。',
+      rdCostMult: 1.3, successAdd: 0.08,
+      goal: { type: 'breakthrough', target: 3, years: 6, desc: '6 年内取得 3 项突破性研发成果', rewardCash: 1.5e8, rewardBrand: 5 } },
+    { id: 'debt', name: '负债创业', desc: '开局背上 1.5 亿银行贷款（同时到账 1.5 亿现金，按年化计息）。',
+      debtAdd: 1.5e8,
+      goal: { type: 'debtfree', target: 0, years: 4, desc: '4 年内还清全部负债', rewardCash: 8e7, rewardBrand: 4 } }
+  ];
+
+  /* 自研技术树：5 分支 × 4 层；effect 均为加法比例/加值（bom、rdCost 为负代表下降） */
+  D.TECH_BRANCHES = [
+    { id: 'chip',   name: '芯片自研',   color: '#4ea1ff' },
+    { id: 'os',     name: '系统与软件', color: '#c58cff' },
+    { id: 'camera', name: '影像算法',   color: '#e8c37a' },
+    { id: 'power',  name: '快充与续航', color: '#3ddc97' },
+    { id: 'eco',    name: '生态与互联', color: '#ff8f5c' }
+  ];
+  D.TECH_TREE = [
+    { id: 'chip1', branch: 'chip', tier: 1, name: '自研芯片架构', cost: 3,  year: 2011, req: [], desc: '性能 +2%', effect: { perf: 0.02 } },
+    { id: 'chip2', branch: 'chip', tier: 2, name: '先进制程导入', cost: 5,  year: 2014, req: ['chip1'], desc: '整机 BOM 成本 -1.5%', effect: { bom: -0.015 } },
+    { id: 'chip3', branch: 'chip', tier: 3, name: '自研 NPU',     cost: 8,  year: 2018, req: ['chip2'], desc: '性能 +3%，IPO 估值 +5%', effect: { perf: 0.03, ipo: 0.05 } },
+    { id: 'chip4', branch: 'chip', tier: 4, name: 'SoC 全链路自研', cost: 12, year: 2022, req: ['chip3'], desc: '性能 +4%，BOM 成本 -2%', effect: { perf: 0.04, bom: -0.02 } },
+
+    { id: 'os1', branch: 'os', tier: 1, name: '自研 OS 内核',     cost: 3,  year: 2012, req: [], desc: '生态 ARPU +10%', effect: { eco: 0.10 } },
+    { id: 'os2', branch: 'os', tier: 2, name: '统一推送与云服务', cost: 5,  year: 2015, req: ['os1'], desc: '生态 ARPU +15%', effect: { eco: 0.15 } },
+    { id: 'os3', branch: 'os', tier: 3, name: '跨端互联框架',     cost: 8,  year: 2019, req: ['os2'], desc: '生态 ARPU +15%，性能 +1%', effect: { eco: 0.15, perf: 0.01 } },
+    { id: 'os4', branch: 'os', tier: 4, name: 'AI 大模型助理',    cost: 12, year: 2023, req: ['os3'], desc: '生态 ARPU +20%，IPO 估值 +5%', effect: { eco: 0.20, ipo: 0.05 } },
+
+    { id: 'cam1', branch: 'camera', tier: 1, name: '多帧合成算法',   cost: 3,  year: 2011, req: [], desc: '影像 +4%，设计 +2', effect: { cam: 0.04, design: 2 } },
+    { id: 'cam2', branch: 'camera', tier: 2, name: '潜望长焦自研',   cost: 5,  year: 2016, req: ['cam1'], desc: '影像 +6%', effect: { cam: 0.06 } },
+    { id: 'cam3', branch: 'camera', tier: 3, name: '计算光学',       cost: 8,  year: 2019, req: ['cam2'], desc: '影像 +8%，IPO 估值 +4%', effect: { cam: 0.08, ipo: 0.04 } },
+    { id: 'cam4', branch: 'camera', tier: 4, name: '一英寸大底自研', cost: 12, year: 2023, req: ['cam3'], desc: '影像 +10%', effect: { cam: 0.10 } },
+
+    { id: 'pwr1', branch: 'power', tier: 1, name: '快充协议自研',   cost: 3,  year: 2013, req: [], desc: '设计 +1，BOM 成本 -1%', effect: { design: 1, bom: -0.01 } },
+    { id: 'pwr2', branch: 'power', tier: 2, name: '高密度电池',     cost: 5,  year: 2016, req: ['pwr1'], desc: 'BOM 成本 -1.5%，研发成本 -5%', effect: { bom: -0.015, rdCost: -0.05 } },
+    { id: 'pwr3', branch: 'power', tier: 3, name: '自研电源管理芯片', cost: 8, year: 2020, req: ['pwr2'], desc: '研发成功率 +5%，BOM 成本 -2%', effect: { rdSuccess: 0.05, bom: -0.02 } },
+    { id: 'pwr4', branch: 'power', tier: 4, name: '无线快充全链路', cost: 12, year: 2024, req: ['pwr3'], desc: '设计 +4，影像 +4%', effect: { design: 4, cam: 0.04 } },
+
+    { id: 'eco1', branch: 'eco', tier: 1, name: '应用商店分成体系', cost: 3,  year: 2012, req: [], desc: '生态 ARPU +10%', effect: { eco: 0.10 } },
+    { id: 'eco2', branch: 'eco', tier: 2, name: 'IoT 平台',         cost: 5,  year: 2016, req: ['eco1'], desc: '生态 ARPU +12%，设计 +1', effect: { eco: 0.12, design: 1 } },
+    { id: 'eco3', branch: 'eco', tier: 3, name: '全球云服务节点',   cost: 8,  year: 2020, req: ['eco2'], desc: '生态 ARPU +15%，IPO 估值 +5%', effect: { eco: 0.15, ipo: 0.05 } },
+    { id: 'eco4', branch: 'eco', tier: 4, name: '万物互联 OS',      cost: 12, year: 2024, req: ['eco3'], desc: '生态 ARPU +20%，IPO 估值 +5%', effect: { eco: 0.20, ipo: 0.05 } }
+  ];
+
   /* ---------------- 版本与更新日志 ---------------- */
   D.VERSION = 'V3.13.9';
   D.AUTHOR = 'xy / 小严23';
