@@ -291,9 +291,13 @@ export function createBossMesh() {
 
 export function createField({ scene, mapW, sizeMul = 1, yieldMul = 1, mode = 'coin', mapIdx = 1, seed = 20270101,
   regrowMin = 5.5, regrowMax = 9, toughMul = 1, dropMul = 1, propRespawnMin = 26, propRespawnMax = 44,
-  densityMul = 1 }) {
+  densityMul = 1, customGrid = null }) {
   const rng = mulberry32(seed + Math.round(mapW * 37) + Math.round(sizeMul * 100) + mapIdx * 13);
-  const { spacing, cols, rows } = computeLayout(mapW, sizeMul);
+  const baseLayout = computeLayout(mapW, sizeMul);
+  const useCustom = typeof customGrid === 'string' && customGrid.length === 144;
+  const cols = useCustom ? 12 : baseLayout.cols;
+  const rows = useCustom ? 12 : baseLayout.rows;
+  const spacing = useCustom ? mapW / (cols + 1.2) : baseLayout.spacing;
   const count = cols * rows;
   const half = mapW / 2;
 
@@ -323,30 +327,52 @@ export function createField({ scene, mapW, sizeMul = 1, yieldMul = 1, mode = 'co
   const margin = spacing * 0.6;
   const span = mapW - margin * 2;
   const kindCounts = new Array(KINDS.length).fill(0);
+  const customPropCells = [];
 
   for (let gy = 0; gy < rows; gy++) {
     for (let gx = 0; gx < cols; gx++) {
       const i = gy * cols + gx;
-      const x = -half + margin + (gx / Math.max(1, cols - 1)) * span + (rng() - 0.5) * spacing * 0.75;
-      const z = -half + margin + (gy / Math.max(1, rows - 1)) * span + (rng() - 0.5) * spacing * 0.75;
-      let roll = rng() * wSum, k = 0;
-      for (let j = 0; j < KINDS.length; j++) { if (roll < weights[j]) { k = j; break; } roll -= weights[j]; }
+      const jitter = spacing * (useCustom ? 0.18 : 0.75);
+      const x = -half + margin + (gx / Math.max(1, cols - 1)) * span + (rng() - 0.5) * jitter;
+      const z = -half + margin + (gy / Math.max(1, rows - 1)) * span + (rng() - 0.5) * jitter;
+      let k = -1;
+      if (useCustom) {
+        const ch = customGrid[i];
+        if (ch >= '0' && ch <= '7') k = Math.min(KINDS.length - 1, ch.charCodeAt(0) - 48);
+        else if (ch >= 'a' && ch <= 'f') {
+          const pi = Math.min(PROPS.length - 1, ch.charCodeAt(0) - 97);
+          if (PROPS[pi]) customPropCells.push({ x, z, def: PROPS[pi] });
+        }
+      } else {
+        let roll = rng() * wSum;
+        k = 0;
+        for (let j = 0; j < KINDS.length; j++) { if (roll < weights[j]) { k = j; break; } roll -= weights[j]; }
+      }
+      const rot = rng() * Math.PI * 2;
+      const tint = rng();
+      const phase = rng() * Math.PI * 2;
+      px[i] = x; pz[i] = z;
+      iPos[i * 2] = x; iPos[i * 2 + 1] = z;
+      if (k < 0) {
+        /* 工坊地图的空地 / 道具草格：永久不可割，不渲染草叶 */
+        state[i] = 5; scale[i] = 1; kind[i] = 0; tough[i] = 1; hp[i] = 1;
+        iData[i * 4] = 1; iData[i * 4 + 1] = rot; iData[i * 4 + 2] = tint; iData[i * 4 + 3] = 0;
+        iPhase[i] = phase;
+        continue;
+      }
       const kd = KINDS[k];
       const baseT = kd.toughMin + Math.floor(rng() * (kd.toughMax - kd.toughMin + 1));
       const t = Math.max(1, Math.round(baseT * toughMul));
       const sc = sizeMul * kd.scaleMul * (0.82 + rng() * 0.42);
-      const rot = rng() * Math.PI * 2;
-      const tint = rng();
-      const phase = rng() * Math.PI * 2;
-      px[i] = x; pz[i] = z; scale[i] = sc; kind[i] = k; tough[i] = t; hp[i] = t;
+      scale[i] = sc; kind[i] = k; tough[i] = t; hp[i] = t;
       kindCounts[k]++;
-      iPos[i * 2] = x; iPos[i * 2 + 1] = z;
       iData[i * 4] = sc; iData[i * 4 + 1] = rot; iData[i * 4 + 2] = tint; iData[i * 4 + 3] = k;
       iPhase[i] = phase;
     }
   }
 
-  let standing = count;
+  const totalGrass = useCustom ? kindCounts.reduce((a, b) => a + b, 0) : count;
+  let standing = totalGrass;
   let fieldTime = 0;
   let animDirty = false;
   const active = [];        /* 正在倒伏 / 复生的株编号 */
@@ -379,6 +405,7 @@ export function createField({ scene, mapW, sizeMul = 1, yieldMul = 1, mode = 'co
         if (h / 1000 >= qualityDensity) continue;
       }
       const i = gy * cols + gx;
+      if (state[i] === 5) { chunkOf[i] = -1; slotOf[i] = -1; continue; }
       const cxi = Math.min(nChunks - 1, Math.floor(gx * nChunks / cols));
       const cyi = Math.min(nChunks - 1, Math.floor(gy * nChunks / rows));
       const ci = cyi * nChunks + cxi;
@@ -474,27 +501,41 @@ export function createField({ scene, mapW, sizeMul = 1, yieldMul = 1, mode = 'co
   group.add(propGroup);
   scene.add(group);
   const props = [];
-  const propBase = Math.max(3, Math.round(count * PROP_DENSITY));
-  const propTarget = Math.max(1, Math.min(160, Math.round(propBase * Math.max(0.2, dropMul))));
-  const order = PROPS.map((_, i) => i);
-  for (let i = order.length - 1; i > 0; i--) { const j = Math.floor(rng() * (i + 1)); const t = order[i]; order[i] = order[j]; order[j] = t; }
-  const placed = [];
-  for (let tries = 0; tries < propTarget * 40 && props.length < propTarget; tries++) {
-    const ti = Math.floor(rng() * count);
-    const x = px[ti], z = pz[ti];
-    if (Math.abs(x) > half - 1.2 || Math.abs(z) > half - 1.2) continue;
-    let ok = true;
-    for (const q of placed) { const dx = q.x - x, dz = q.z - z; if (dx * dx + dz * dz < 12) { ok = false; break; } }
-    if (!ok) continue;
-    placed.push({ x, z });
-    const def = PROPS[order[props.length % order.length]];
-    const m = createPropMesh(def);
-    m.position.set(x, 0, z);
-    m.rotation.y = rng() * Math.PI * 2;
-    propGroup.add(m);
-    props.push({ index: props.length, type: def.id, prop: def, x, z, mesh: m, active: true, respawnAt: 0, phase: rng() * 6.28 });
+  let activeProps = 0;
+  if (useCustom) {
+    for (const cp of customPropCells) {
+      const def = cp.def;
+      const m = createPropMesh(def);
+      m.position.set(cp.x, 0, cp.z);
+      m.rotation.y = rng() * Math.PI * 2;
+      propGroup.add(m);
+      props.push({ index: props.length, type: def.id, prop: def, x: cp.x, z: cp.z, mesh: m, active: true, respawnAt: 0, phase: rng() * 6.28 });
+    }
+    activeProps = props.length;
+  } else {
+    const propBase = Math.max(3, Math.round(count * PROP_DENSITY));
+    const propTarget = Math.max(1, Math.min(160, Math.round(propBase * Math.max(0.2, dropMul))));
+    const order = PROPS.map((_, i) => i);
+    for (let i = order.length - 1; i > 0; i--) { const j = Math.floor(rng() * (i + 1)); const t = order[i]; order[i] = order[j]; order[j] = t; }
+    const placed = [];
+    for (let tries = 0; tries < propTarget * 40 && props.length < propTarget; tries++) {
+      const ti = Math.floor(rng() * count);
+      if (state[ti] === 5) continue;
+      const x = px[ti], z = pz[ti];
+      if (Math.abs(x) > half - 1.2 || Math.abs(z) > half - 1.2) continue;
+      let ok = true;
+      for (const q of placed) { const dx = q.x - x, dz = q.z - z; if (dx * dx + dz * dz < 12) { ok = false; break; } }
+      if (!ok) continue;
+      placed.push({ x, z });
+      const def = PROPS[order[props.length % order.length]];
+      const m = createPropMesh(def);
+      m.position.set(x, 0, z);
+      m.rotation.y = rng() * Math.PI * 2;
+      propGroup.add(m);
+      props.push({ index: props.length, type: def.id, prop: def, x, z, mesh: m, active: true, respawnAt: 0, phase: rng() * 6.28 });
+    }
+    activeProps = props.length;
   }
-  let activeProps = props.length;
 
   /* ---------- 草王（V0.1.1.2）：已割 ≥80% 时由 game 层调用 spawnBoss() 从剩余站立草里刷出 1 株 ---------- */
   let boss = null;
@@ -521,7 +562,7 @@ export function createField({ scene, mapW, sizeMul = 1, yieldMul = 1, mode = 'co
     propGroup.add(mesh);
     boss = {
       index: pick, x, z, hp: KING.hp, maxHp: KING.hp, alive: true, mesh,
-      r: Math.max(0.9, spacing * KING.radiusMul), phase: rng() * 6.28, scale: sc, bornAt: fieldTime
+      r: Math.max(0.8, Math.min(spacing, 1.8) * KING.radiusMul), phase: rng() * 6.28, scale: sc, bornAt: fieldTime
     };
     return boss;
   }
@@ -803,7 +844,7 @@ export function createField({ scene, mapW, sizeMul = 1, yieldMul = 1, mode = 'co
   return {
     group, mesh: meshes[0] || null, meshes, chunks,
     material: mat,
-    W: mapW, half, spacing, cols, rows, count, total: count, mode,
+    W: mapW, half, spacing, cols, rows, count, total: totalGrass, mode, isCustom: useCustom,
     sizeMul, yieldMul, toughMul, dropMul,
     qualityDensity, chunkCount: chunks.length,
     get visualCount() { return chunks.reduce((s, c) => s + c.size, 0); },
@@ -813,7 +854,7 @@ export function createField({ scene, mapW, sizeMul = 1, yieldMul = 1, mode = 'co
     get activeProps() { return activeProps; },
     get standing() { return standing; },
     get remaining() { return standing; },
-    get cutTotal() { return count - standing; },
+    get cutTotal() { return totalGrass - standing; },
     get time() { return fieldTime; },
     get kindCounts() { return kindCounts.slice(); },
     get boss() { return boss; },
