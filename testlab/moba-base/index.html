@@ -14,8 +14,13 @@
 
   <div id="hud">
     <div class="hud-title">MOBA 3D 底座</div>
-    <div class="hud-hint" id="hint">点击地面移动蓝色单位 · 左下摇杆也可操控</div>
+    <div class="hud-hint" id="hint">点地面移动 · 点敌人攻击 · 拖拽框选蓝方单位 · 左下摇杆移动 · WASD 移相机 · 滚轮/双指缩放 · 技能键 1 / 2（或 Q / E）</div>
     <div class="hud-stats" id="stats">FPS -- · tick -- · 位置 --</div>
+    <div class="hud-stats score" id="score">击杀 0 · 死亡 0 · 补刀 0</div>
+  </div>
+
+  <div id="scoreboard" aria-label="比分">
+    <span class="b">蓝 <b id="sbBlue">0</b></span><i>:</i><span class="r"><b id="sbRed">0</b> 红</span>
   </div>
 
   <a id="back" href="../">← 测试合集</a>
@@ -23,6 +28,18 @@
   <div id="stickZone" aria-label="移动摇杆">
     <div id="stickKnob"></div>
   </div>
+
+  <div id="skills" aria-label="技能">
+    <button id="sk1" class="skill" type="button" aria-label="突进斩">
+      <b>1</b><em>突进斩</em><span class="cd" id="cd1"></span>
+    </button>
+    <button id="sk2" class="skill" type="button" aria-label="震地">
+      <b>2</b><em>震地</em><span class="cd" id="cd2"></span>
+    </button>
+  </div>
+
+  <div id="box" hidden></div>
+  <div id="floats" aria-hidden="true"></div>
 
   <div id="fallback" hidden>
     <h2>此设备不支持 WebGL</h2>
