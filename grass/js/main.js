@@ -1,7 +1,7 @@
 /* 割草 · 入口：three 场景 / 相机 / 灯光，把存档、界面、对局逻辑、循环接起来 */
 import * as THREE from 'three';
 import {
-  APP, MAPS, GRASS_SIZES, XP_MODE, findMap, findGrass, findXpDiff, computeCoinStats, dropMulOf
+  APP, MAPS, GRASS_SIZES, XP_MODE, findMap, findGrass, findXpDiff, findItem, computeCoinStats, dropMulOf
 } from './config.js';
 import {
   COIN_SLOTS, defaultSettings, loadSettings, saveSettings, loadCoinSave, saveCoinSave, coinSlotExists, clearCoinSlot,
@@ -14,7 +14,8 @@ import { createFx } from './fx.js';
 import { createInput } from './input.js';
 import { createLoop, TICK_DT } from './loop.js';
 import {
-  fmtNum, createGame, buyOrUpgradeTool, equipTool, buyAttr, buyOrSelectMap, buyOrPickXpTool
+  fmtNum, createGame, buyOrUpgradeTool, equipTool, buyAttr, buyOrSelectMap, buyOrPickXpTool,
+  buyItem as buyItemAction, assignItemSlot as assignItemAction
 } from './game.js';
 import { createUi } from './ui.js';
 
@@ -83,6 +84,7 @@ let runField = null;
 let view = 'start';         /* start | coin | xp | shop | hud | result */
 let shopCtx = 'coin';
 let lastResult = null;
+let aiming = null;          /* 小型割草机等待选方向：{ slot, id } */
 const camFocus = { x: 0, z: 0 };
 let orbitAngle = 0.6, camTime = 0, shakeT = 0;
 
@@ -93,6 +95,7 @@ const game = createGame({
   onLevelUp: list => { ui.showLevelUp(list, game.state.run.level); },
   onFinish: result => {
     lastResult = result;
+    aiming = null;
     view = 'result';
     ui.setScreen('result');
     ui.showResult(result);
@@ -134,6 +137,7 @@ function disposeRunField() {
 /* ---------- 对局流程 ---------- */
 function leaveRun() {
   game.reset();
+  aiming = null;
   disposeRunField();
   player.group.visible = false;
   $('floats').innerHTML = '';
@@ -170,6 +174,7 @@ function beginRun(mode) {
   player.group.visible = true;
   camFocus.x = player.pos.x; camFocus.z = player.pos.z;
   lastResult = null;
+  aiming = null;
   view = 'hud';
   game.startRun(mode, f);
   ui.setScreen('hud');
@@ -316,6 +321,60 @@ const G = {
     ui.toast(r.msg);
     ui.refreshShop(); ui.refreshXpHub();
   },
+  aimingState: () => (aiming ? { slot: aiming.slot, id: aiming.id } : null),
+  buyItem(id) {
+    const kind = shopCtx;
+    const save = kind === 'xp' ? xpSave : coinSave();
+    const r = buyItemAction(save, id, kind);
+    if (r.ok) { audio.buy(); if (kind === 'xp') persistXp(); else persistCoin(); } else audio.deny();
+    ui.toast(r.msg);
+    ui.refreshShop(); if (kind === 'xp') ui.refreshXpHub(); else ui.refreshCoinHub();
+  },
+  assignItem(id, slotIdx) {
+    const kind = shopCtx;
+    const save = kind === 'xp' ? xpSave : coinSave();
+    const r = assignItemAction(save, id, slotIdx);
+    if (r.ok) { audio.buy(); if (kind === 'xp') persistXp(); else persistCoin(); } else audio.deny();
+    ui.toast(r.msg);
+    ui.refreshShop();
+  },
+  useItemSlot(slotIdx, dir) {
+    const S = game.state;
+    if (!S.active || !S.run) return { ok: false, msg: '当前不在对局中' };
+    const kind = S.mode;
+    const save = kind === 'xp' ? xpSave : coinSave();
+    const bar = Array.isArray(save.itemBar) ? save.itemBar : [];
+    const id = bar[slotIdx];
+    if (!id) {
+      audio.deny();
+      const msg = `道具栏 ${slotIdx + 1} 格为空，去商店买道具并放进来`;
+      ui.toast(msg);
+      return { ok: false, msg };
+    }
+    const item = findItem(id);
+    if (!((save.items && save.items[id]) > 0)) {
+      audio.deny();
+      const msg = `${item.name} 用完了，去商店补货`;
+      ui.toast(msg);
+      return { ok: false, msg };
+    }
+    if (id === 'mower' && !dir) {
+      if (aiming && aiming.slot === slotIdx) {
+        aiming = null; ui.toast('已取消选方向'); ui.updateHud();
+        return { ok: false, msg: '已取消选方向' };
+      }
+      aiming = { slot: slotIdx, id };
+      ui.toast('🚜 选择方向：按方向键 / 推摇杆');
+      ui.updateHud();
+      return { ok: true, msg: '等待选择方向', aiming: true };
+    }
+    aiming = null;
+    const r = game.useItem(save, slotIdx, dir);
+    if (r.ok) { audio.buy(); if (kind === 'xp') persistXp(); else persistCoin(); } else audio.deny();
+    ui.toast(r.msg);
+    ui.updateHud();
+    return r;
+  },
 
   choose(i) {
     const ok = game.chooseUpgrade(i);
@@ -435,8 +494,17 @@ function tick(dt) {
   }
   fx.update(dt);
 }
+let lastCamNow = 0;
 function render(dt) {
-  updateCamera(dt || 0.016);
+  /* 渲染循环不传参：用真实帧间隔驱动镜头，避免把固定步长余量（0~1）当成秒导致背景草田疯转 */
+  const now = performance.now();
+  let d = dt;
+  if (d === undefined) {
+    d = lastCamNow ? (now - lastCamNow) / 1000 : 1 / 60;
+    d = Math.min(d, 0.1);
+  }
+  lastCamNow = now;
+  updateCamera(d);
   renderer.render(scene, camera);
 }
 const loop = createLoop({ tick, render });
