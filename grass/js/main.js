@@ -470,7 +470,7 @@ const G = {
   /* ---- 主动技能（HUD 技能按钮 / 键盘 E） ---- */
   useSkill() {
     const r = game.useSkill();
-    if (!r.ok) { audio.deny(); ui.toast(r.msg); } else audio.unlock();
+    if (!r.ok) { audio.deny(); ui.toast(r.msg); } else { audio.unlock(); ui.toast(r.msg); }
     ui.updateHud();
     return r;
   },
