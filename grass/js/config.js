@@ -1,0 +1,132 @@
+/* 割草 · 配置与数值表（纯数据，无副作用，可单独被测试引用） */
+
+export const APP = {
+  name: '割草',
+  version: 'V0.0.5',
+  subtitle: '3D 割草模拟 · 越割越快',
+  author: '小严23',
+  bilibili: 'https://b23.tv/B35VmGK',
+  buildDate: '2027-01-01'
+};
+
+/* 地图大小（正方形边长，世界单位） */
+export const MAPS = [
+  { id: 's',  name: '小田',   w: 24, desc: '24×24 · 试手' },
+  { id: 'm',  name: '标准田', w: 36, desc: '36×36 · 推荐' },
+  { id: 'l',  name: '大田',   w: 48, desc: '48×48 · 进阶' },
+  { id: 'xl', name: '超级田', w: 62, desc: '62×62 · 割草机主场' }
+];
+
+/* 草的大小：mul 控制草株高宽，yieldMul 控制单株收益 */
+export const GRASS_SIZES = [
+  { id: 's',  name: '矮草',   mul: 0.75, yieldMul: 0.8,  desc: '草矮好割，单株收益低' },
+  { id: 'm',  name: '标准草', mul: 1.0,  yieldMul: 1.0,  desc: '标准高度与收益' },
+  { id: 'l',  name: '高草',   mul: 1.35, yieldMul: 1.45, desc: '草更高大，单株收益更高' },
+  { id: 'xl', name: '巨型草', mul: 1.75, yieldMul: 2.0,  desc: '巨草田，单株收益最高' }
+];
+
+/* 草丛种类：tough 为硬度（需要累计割力才能割断），yieldMul 为单株收益倍率 */
+export const KINDS = [
+  { id: 0, name: '翠草',   toughMin: 1, toughMax: 2, yieldMul: 1.0, weight: 60, scaleMul: 1.0,  color: 0x3fae4a },
+  { id: 1, name: '长草',   toughMin: 3, toughMax: 4, yieldMul: 1.9, weight: 22, scaleMul: 1.32, color: 0x7fcf4a },
+  { id: 2, name: '铁线草', toughMin: 5, toughMax: 8, yieldMul: 3.6, weight: 12, scaleMul: 1.12, color: 0x3f8f8c },
+  { id: 3, name: '金草',   toughMin: 2, toughMax: 3, yieldMul: 8.0, weight: 6,  scaleMul: 0.95, color: 0xf5c542 }
+];
+
+/* 工具（5 把，每把可在金币玩法里单独强化到 TOOL_MAX_LV 级）
+   power 割力 / rate 每秒挥割次数 / range 割草半径 / speedMul 移速倍率 */
+export const TOOLS = [
+  { id: 'sickle', name: '小镰刀',     icon: '🌾', unlock: 0,     upBase: 35,   power: 1.3,  rate: 2.3, range: 1.5,  speedMul: 1.0,  desc: '一把顺手的小镰刀，轻快灵活，适合起步。' },
+  { id: 'scythe', name: '镰刀',       icon: '⚔️', unlock: 220,   upBase: 90,   power: 2.7,  rate: 2.7, range: 1.95, speedMul: 1.0,  desc: '更长的刃口，割得更快、范围更宽。' },
+  { id: 'long',   name: '长柄大镰',   icon: '🌀', unlock: 1100,  upBase: 320,  power: 4.8,  rate: 2.5, range: 2.8,  speedMul: 0.97, desc: '抡一圈割一片，长草也扛不住。' },
+  { id: 'twin',   name: '双刃回旋镰', icon: '✳️', unlock: 5200,  upBase: 900,  power: 8.0,  rate: 3.6, range: 3.5,  speedMul: 1.0,  desc: '双刃绕身旋转，走到哪削到哪。' },
+  { id: 'mower',  name: '割草机',     icon: '🛻', unlock: 22000, upBase: 2600, power: 14.0, rate: 5.8, range: 4.4,  speedMul: 1.06, desc: '引擎一响，铁线草也成片倒下。' }
+];
+export const TOOL_MAX_LV = 10;
+/* 每比 1 级多 1 级带来的加成 */
+export const TOOL_LV = { power: 0.12, rate: 0.05, range: 0.03 };
+/* 当前等级 lv → lv+1 的强化花费 */
+export function toolUpCost(tool, lv) {
+  return Math.round(tool.upBase * Math.pow(1.4, lv - 1));
+}
+
+/* 金币玩法的通用属性（永久升级） */
+export const ATTRS = [
+  { id: 'power', name: '割力', icon: '⚔️', max: 20, base: 40, growth: 1.42, step: 1.0,  unit: '点', effect: v => `割力 +${(v * 1.0).toFixed(0)}` },
+  { id: 'rate',  name: '攻速', icon: '⚡', max: 20, base: 45, growth: 1.42, step: 0.07, unit: '%',  effect: v => `攻速 +${Math.round(v * 7)}%` },
+  { id: 'range', name: '割幅', icon: '⭕', max: 20, base: 40, growth: 1.42, step: 0.05, unit: '%',  effect: v => `割草范围 +${Math.round(v * 5)}%` },
+  { id: 'speed', name: '脚步', icon: '👟', max: 15, base: 35, growth: 1.40, step: 0.04, unit: '%',  effect: v => `移动速度 +${Math.round(v * 4)}%` },
+  { id: 'crit',  name: '暴击', icon: '💥', max: 15, base: 60, growth: 1.42, step: 0.03, unit: '%',  effect: v => `暴击率 +${Math.round(v * 3)}%（暴击：一刀更狠、收益×2）` },
+  { id: 'luck',  name: '财运', icon: '🍀', max: 20, base: 50, growth: 1.42, step: 0.10, unit: '%',  effect: v => `草币收益 +${Math.round(v * 10)}%` }
+];
+/* 当前等级 lv → lv+1 的花费 */
+export function attrCost(attr, lv) {
+  return Math.round(attr.base * Math.pow(attr.growth, lv));
+}
+
+/* 基础移动速度（世界单位/秒） */
+export const BASE_SPEED = 5.2;
+/* 连斩：每次割到草丛叠加，1.25 秒内没有新收割就清零 */
+export const COMBO_HOLD = 1.25;
+export const COMBO_MAX_COUNT = 600;   /* 计入加成的连斩上限 */
+export const COMBO_STEP = 0.004;      /* 每 1 连斩 +0.4% 收益 */
+
+/* 经验玩法（限时试炼） */
+export const XP_MODE = { duration: 180, baseTool: 'sickle', regrowMin: 5.5, regrowMax: 9 };
+/* 割草收益折算为经验的倍率（收益数值 → 经验值） */
+export const XP_GAIN = 0.5;
+/* 当前工具 → 升到多少级时三选一里会出现下一把工具（进化） */
+export const TOOL_EVOLVE = { sickle: 2, scythe: 5, long: 8, twin: 11 };
+/* 经验玩法升级所需经验（按当前等级，指数曲线：3 分钟试炼大约 15~18 级） */
+export function xpNeed(level) {
+  return Math.round(14 * Math.pow(1.62, level - 1));
+}
+/* 升级三选一里的属性强化池 */
+export const XP_UPGRADES = [
+  { id: 'rate',  name: '磨刀霍霍', icon: '⚡', desc: '攻速 +16%',                 apply: r => { r.rateMul *= 1.16; } },
+  { id: 'range', name: '横扫千军', icon: '🌀', desc: '割幅 +14%',                 apply: r => { r.rangeMul *= 1.14; } },
+  { id: 'power', name: '锋利刃口', icon: '⚔️', desc: '割力 +1.2',                 apply: r => { r.powerAdd += 1.2; } },
+  { id: 'speed', name: '轻快脚步', icon: '👟', desc: '移动速度 +10%',             apply: r => { r.speedMul *= 1.10; } },
+  { id: 'crit',  name: '致命一击', icon: '💥', desc: '暴击率 +8%',                apply: r => { r.critAdd += 0.08; } },
+  { id: 'xp',    name: '熟能生巧', icon: '📘', desc: '经验获取 +18%',             apply: r => { r.xpMul *= 1.18; } },
+  { id: 'combo', name: '连斩大师', icon: '🔥', desc: '连斩加成 +12%，连斩保持 +0.3 秒', apply: r => { r.comboBonus += 0.12; r.comboHold += 0.3; } }
+];
+
+export function findMap(id) { return MAPS.find(m => m.id === id) || MAPS[1]; }
+export function findGrass(id) { return GRASS_SIZES.find(g => g.id === id) || GRASS_SIZES[1]; }
+export function findTool(id) { return TOOLS.find(t => t.id === id) || TOOLS[0]; }
+export function findAttr(id) { return ATTRS.find(a => a.id === id); }
+
+/* 金币玩法：由存档计算当前属性 */
+export function computeCoinStats(save) {
+  const tool = findTool(save.tool);
+  const tl = (save.tools && save.tools[tool.id]) || 1;
+  const a = save.attrs || {};
+  const lv = Math.max(1, tl) - 1;
+  return {
+    toolId: tool.id, toolLv: Math.max(1, tl),
+    power: tool.power * (1 + TOOL_LV.power * lv) + (a.power || 0) * 1.0,
+    rate: tool.rate * (1 + TOOL_LV.rate * lv) * (1 + (a.rate || 0) * 0.07),
+    range: tool.range * (1 + TOOL_LV.range * lv) * (1 + (a.range || 0) * 0.05),
+    speed: BASE_SPEED * tool.speedMul * (1 + (a.speed || 0) * 0.04),
+    crit: Math.min(0.8, (a.crit || 0) * 0.03),
+    luck: 1 + (a.luck || 0) * 0.10,
+    xpMul: 1, comboBonus: 0, comboHold: 0
+  };
+}
+
+/* 经验玩法：每次升级后重新计算当局属性 */
+export function computeXpStats(run) {
+  const tool = findTool(run.toolId);
+  return {
+    toolId: tool.id, toolLv: 1,
+    power: tool.power + run.powerAdd,
+    rate: tool.rate * run.rateMul,
+    range: tool.range * run.rangeMul,
+    speed: BASE_SPEED * tool.speedMul * run.speedMul,
+    crit: Math.min(0.8, run.critAdd),
+    luck: 1,
+    xpMul: run.xpMul,
+    comboBonus: run.comboBonus, comboHold: run.comboHold
+  };
+}
