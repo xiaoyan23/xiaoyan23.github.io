@@ -513,3 +513,165 @@ html, body {
   .radar-text { font-size: 10px; }
   .shop-item .assign-row { justify-content: flex-end; }
 }
+
+/* ===== V0.1.1.2：触屏布局与低画质样式 ===== */
+/* 触屏：道具栏上移到摇杆 / 暂停 / 收工按钮上方，避免遮挡；增益条与提示条继续上移 */
+body.touch .item-bar {
+  bottom: calc(max(18px, env(safe-area-inset-bottom)) + 112px);
+  max-width: calc(100vw - 24px);
+}
+body.touch .item-slot { min-width: 62px; min-height: 56px; padding: 8px 6px 6px; }
+body.touch .item-slot .is-name { font-size: 11px; }
+body.touch .buff-bar { bottom: calc(max(120px, env(safe-area-inset-bottom) + 104px) + 78px); }
+body.touch .run-hint { bottom: calc(max(120px, env(safe-area-inset-bottom) + 104px) + 84px); }
+body.touch .radar { bottom: calc(max(78px, env(safe-area-inset-bottom) + 62px) + 2px); }
+body.touch #stickZone { z-index: 13; }
+@media (pointer: coarse) {
+  .item-bar { bottom: calc(max(18px, env(safe-area-inset-bottom)) + 112px); max-width: calc(100vw - 24px); }
+  .item-slot { min-width: 62px; min-height: 56px; }
+  .buff-bar { bottom: calc(max(120px, env(safe-area-inset-bottom) + 104px) + 78px); }
+  .run-hint { bottom: calc(max(120px, env(safe-area-inset-bottom) + 104px) + 84px); }
+}
+/* 低画质：弱化毛玻璃模糊半径，减少大面积实时模糊开销；不改变文字对比度 */
+body.quality-low .hud-card,
+body.quality-low .combo-pill,
+body.quality-low .timer-pill,
+body.quality-low .tool-pill,
+body.quality-low .item-slot,
+body.quality-low .radar,
+body.quality-low .buff-chip,
+body.quality-low .run-hint,
+body.quality-low .glass,
+body.quality-low .hub-card,
+body.quality-low .shop-card,
+body.quality-low .start-card {
+  -webkit-backdrop-filter: blur(7px) saturate(125%) !important;
+  backdrop-filter: blur(7px) saturate(125%) !important;
+}
+body.quality-low #vignette { display: none; }
+
+/* ===== V0.1.1.2：连斩割意 / 主动技能键 / 技能树面板 / 统计成就 / 新成就 ===== */
+/* 连斩「割意」标签 */
+.embrace-tag { margin-left: 6px; padding: 1px 7px; border-radius: 999px; font-size: 11.5px; font-weight: 800; color: #1b1204; background: linear-gradient(90deg, #ffd75e, #ff9a4d); font-variant-numeric: tabular-nums; }
+.embrace-tag.kuang { color: #fff3e0; background: linear-gradient(90deg, #ff7a45, #e11d48); box-shadow: 0 0 12px rgba(255, 90, 60, .55); }
+.buff-chip.combo-chip { border-color: rgba(94, 234, 212, .7); }
+.buff-chip.combo-chip b { color: #5eead4; }
+.buff-chip.embrace-chip b { color: #ffb066; }
+.float.embrace { color: #ffb066; font-size: 18px; }
+.float.boss { color: #ff7a93; font-size: 18px; }
+.float.skill { color: #9be0ff; font-size: 17px; }
+.float.combo { color: #5eead4; font-size: 17px; }
+
+/* 主动技能按钮：右下角、hudActs 上方 */
+.skill-btn {
+  position: absolute; right: max(16px, env(safe-area-inset-right)); bottom: calc(max(24px, env(safe-area-inset-bottom)) + 48px);
+  z-index: 12; display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-radius: 16px; cursor: pointer;
+  color: #eaf6ff; font: inherit; border: 1px solid rgba(125, 211, 252, .65);
+  background-color: rgba(16, 34, 48, .72);
+  -webkit-backdrop-filter: blur(14px) saturate(140%); backdrop-filter: blur(14px) saturate(140%);
+  box-shadow: 0 8px 20px rgba(0, 0, 0, .32), 0 0 18px -6px rgba(125, 211, 252, .7);
+  transition: transform .12s ease, border-color .12s ease, opacity .12s ease;
+}
+.skill-btn:hover { transform: translateY(-2px); border-color: #7dd3fc; }
+.skill-btn:active { transform: scale(.97); }
+.skill-btn[hidden] { display: none; }
+.skill-btn .sk-ico { font-size: 22px; line-height: 1; }
+.skill-btn .sk-txt { display: flex; flex-direction: column; align-items: flex-start; line-height: 1.2; }
+.skill-btn .sk-txt b { font-size: 12.5px; font-weight: 800; }
+.skill-btn .sk-txt i { font-style: normal; font-size: 11px; color: #9be0ff; font-variant-numeric: tabular-nums; }
+.skill-btn .sk-key { margin-left: 4px; padding: 2px 6px; border-radius: 6px; font-size: 11px; font-weight: 800; color: #0d1b26; background: #7dd3fc; }
+.skill-btn.cooling { opacity: .6; border-color: rgba(148, 163, 184, .5); box-shadow: none; cursor: not-allowed; }
+.skill-btn.cooling .sk-txt i { color: #cbd5e1; }
+.skill-btn.cooling .sk-key { background: #64748b; color: #e2e8f0; }
+body.touch .skill-btn { bottom: calc(max(24px, env(safe-area-inset-bottom)) + 52px); padding: 10px 14px; }
+body.touch .skill-btn .sk-ico { font-size: 24px; }
+body.touch .radar { bottom: calc(max(78px, env(safe-area-inset-bottom) + 62px) + 62px); }
+@media (max-width: 640px) {
+  .skill-btn { bottom: calc(22px + 46px); padding: 7px 10px; }
+  .skill-btn .sk-key { display: none; }
+}
+
+/* 技能树面板 */
+.sk-top { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.sk-info { display: flex; align-items: baseline; gap: 8px; font-size: 12.5px; color: #cfe0d2; }
+.sk-info b { font-size: 15px; color: #ffe08a; }
+.sk-info.dim { color: var(--dim); font-size: 11.5px; flex: 1 1 100%; }
+.sk-paths { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; align-items: start; }
+.sk-path { border-radius: 12px; padding: 8px; background: rgba(12, 22, 18, .55); border: 1px solid rgba(255, 255, 255, .1); }
+.sk-path.edge { border-top: 3px solid #f87171; }
+.sk-path.gale { border-top: 3px solid #38bdf8; }
+.sk-path.harvest { border-top: 3px solid #fbbf24; }
+.sk-path-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 6px; margin-bottom: 6px; }
+.sk-path-head b { font-size: 13px; }
+.sk-path-head span { font-size: 11px; color: #ffe08a; font-variant-numeric: tabular-nums; }
+.sk-path-head em { font-style: normal; font-size: 10.5px; color: var(--dim); flex: 1 1 100%; }
+.sk-path-nodes { display: flex; flex-direction: column; gap: 4px; }
+.sk-node { display: flex; align-items: center; gap: 5px; padding: 4px 6px; border-radius: 8px; cursor: pointer; font: inherit; font-size: 11px; text-align: left; color: #dbe8da; border: 1px solid rgba(255, 255, 255, .12); background: rgba(20, 32, 26, .6); }
+.sk-node .sk-no { flex: 0 0 18px; text-align: center; font-size: 10px; color: var(--dim); font-variant-numeric: tabular-nums; }
+.sk-node.lit { border-color: rgba(155, 225, 93, .65); background: rgba(52, 86, 32, .62); color: #f1ffe0; }
+.sk-node.lit .sk-no { color: #b7f08a; }
+.sk-node.next { border-color: rgba(255, 215, 94, .75); box-shadow: 0 0 0 1px rgba(255, 215, 94, .25); }
+.sk-node.next:hover { background: rgba(94, 70, 16, .6); transform: translateY(-1px); }
+.sk-node.locked { opacity: .48; cursor: not-allowed; }
+.sk-node:disabled { cursor: default; }
+.sk-feat { border-radius: 10px; padding: 6px; border: 1px solid rgba(251, 191, 36, .5); background: rgba(50, 38, 12, .5); display: flex; flex-direction: column; gap: 4px; }
+.sk-feat.lit { border-color: rgba(155, 225, 93, .6); background: rgba(36, 62, 26, .55); }
+.sk-feat.locked { opacity: .62; }
+.sk-feat-head { display: flex; align-items: center; gap: 4px; font-size: 11px; font-weight: 800; color: #ffe08a; }
+.sk-feat.lit .sk-feat-head { color: #d8f7b8; }
+.sk-feat-head .sk-no { flex: 0 0 18px; text-align: center; font-size: 10px; color: var(--dim); }
+.sk-feat-desc { font-size: 11px; color: #d7e7cf; line-height: 1.5; }
+.sk-feat-lock { font-size: 10px; color: var(--dim); }
+.sk-act { font-style: normal; font-size: 10px; padding: 1px 5px; border-radius: 5px; color: #0d1b26; background: #7dd3fc; }
+.sk-pick { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; text-align: left; white-space: normal; padding: 6px 8px; line-height: 1.35; }
+.sk-pick b { font-size: 11.5px; color: #ffe9b0; }
+.sk-pick em { font-style: normal; font-size: 10.5px; color: #cbdcd0; }
+.sk-pick:disabled { opacity: .5; }
+.sk-ult { border-radius: 12px; padding: 10px 12px; border: 1px solid rgba(255, 215, 94, .5); background: rgba(44, 32, 10, .55); display: flex; flex-direction: column; gap: 6px; }
+.sk-ult.lit { border-color: rgba(255, 215, 94, .9); background: rgba(70, 48, 10, .7); box-shadow: 0 0 18px -6px rgba(255, 215, 94, .6); }
+.sk-ult.locked { opacity: .7; }
+.sk-ult-head { font-size: 13px; font-weight: 800; color: #ffe08a; }
+.sk-ult-desc { font-size: 11.5px; color: #e2e8d8; line-height: 1.55; }
+.sk-ult .btn { align-self: flex-start; }
+@media (max-width: 640px) {
+  .sk-paths { grid-template-columns: 1fr; }
+  .sk-node { padding: 5px 7px; font-size: 12px; }
+}
+
+/* 统计成就面板 */
+.stat-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.stat-cell { border-radius: 10px; padding: 8px 10px; background: rgba(14, 26, 20, .55); border: 1px solid rgba(255, 255, 255, .09); display: flex; flex-direction: column; gap: 2px; }
+.stat-cell span { font-size: 11px; color: var(--dim); }
+.stat-cell b { font-size: 14px; color: #f1f7ec; font-variant-numeric: tabular-nums; }
+.stat-table { width: 100%; border-collapse: collapse; font-size: 12px; }
+.stat-table th, .stat-table td { padding: 5px 6px; text-align: left; border-bottom: 1px solid rgba(255, 255, 255, .08); }
+.stat-table th { color: var(--dim); font-weight: 600; font-size: 11px; }
+.stat-table td { color: #e2eedb; font-variant-numeric: tabular-nums; }
+.ach-list { display: flex; flex-direction: column; gap: 5px; }
+.ach-item { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border-radius: 10px; border: 1px solid rgba(255, 255, 255, .08); background: rgba(14, 26, 20, .45); opacity: .72; }
+.ach-item.done { opacity: 1; border-color: rgba(155, 225, 93, .55); background: rgba(36, 62, 26, .55); }
+.ach-ico { font-size: 18px; }
+.ach-main { flex: 1; display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 6px; }
+.ach-main b { font-size: 12.5px; color: #f1f7ec; }
+.ach-main em { font-style: normal; font-size: 11px; color: var(--dim); flex: 1 1 100%; }
+.ach-reward { font-size: 11.5px; color: #ffe08a; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.new-ach { border-radius: 12px; padding: 8px 10px; border: 1px solid rgba(251, 191, 36, .55); background: rgba(52, 40, 14, .55); display: flex; flex-direction: column; gap: 5px; }
+.na-head { font-size: 12.5px; font-weight: 800; color: #ffe08a; }
+.na-item { display: flex; align-items: center; gap: 6px; font-size: 11.5px; color: #e9f2e2; }
+.na-item b { color: #fff3c4; }
+.na-item em { font-style: normal; color: var(--dim); flex: 1; }
+.na-item i { font-style: normal; color: #ffe08a; }
+@media (max-width: 640px) { .stat-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+
+/* 三选一：进化分支 / 流派专精卡变体 */
+.lvup-card.evo { border-color: rgba(251, 146, 60, .85); background-color: rgba(64, 34, 12, .68); }
+.lvup-card.evo b { color: #ffd0a0; }
+.lvup-card.spec { border-color: rgba(56, 189, 248, .7); background-color: rgba(14, 40, 58, .62); }
+.lvup-card.spec b { color: #a9ecff; }
+
+/* 关于页新段落 */
+.about-sub { margin: 8px 0 2px; font-size: 12px; font-weight: 800; color: #cfe0d2; }
+.about-feats { display: flex; flex-direction: column; gap: 6px; padding-left: 0 !important; list-style: none; }
+.about-feats li { line-height: 1.9; }
+.about-feat { display: inline-block; margin: 2px 4px 2px 0; padding: 1px 6px; border-radius: 6px; font-size: 11.5px; background: rgba(255, 255, 255, .06); border: 1px solid rgba(255, 255, 255, .08); color: #dbe8da; }
+.about-feat b { color: #ffe08a; }
