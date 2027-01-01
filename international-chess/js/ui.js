@@ -17,7 +17,8 @@ var UI = (function () {
       items: [
         '顶栏改为整体纵向渐变柔光玻璃：一整块玻璃越靠顶部越不透明（约 90%）、背景模糊越强（blur 24px + saturate 155%），越靠底部越通透（约 24%）、模糊越轻（中部约 58%）；模糊层由 mask-image 自上而下从实到虚平滑过渡，基底色随「琥珀 / 松石 / 暮云 / 雾蓝」主题变化',
         '顶栏按键（← 菜单 / 小游戏列表 / 设置 / 关于）与左上角图标按钮单独做更通透的玻璃：低透明度白色渐变底、白色高光描边、内高光与轻阴影，文字加深色投影保证可读；悬停时略提亮并叠加主题色边框高光',
-        '不支持 backdrop-filter 或系统开启「降低透明度」时，顶栏回退为不透明深色渐变，隐藏模糊层'
+        '不支持 backdrop-filter 或系统开启「降低透明度」时，顶栏回退为不透明深色渐变，隐藏模糊层',
+        '顶栏「小游戏列表」入口只在开始菜单（首页）提供：进入对局、设置、关于、多人排行、残局、回放、多人录名字等页面后不再显示，页脚仍有返回小游戏列表的链接'
       ]
     },
     {
@@ -184,7 +185,7 @@ var UI = (function () {
       '</div></button>' +
       '<nav class="topbar-acts">' +
       (active === 'game' ? '<button class="btn ghost" data-nav="menu">← 菜单</button>' : '') +
-      '<a class="btn ghost" href="../games/">小游戏列表</a>' +
+      (active === 'menu' ? '<a class="btn ghost topbar-games" href="../games/">小游戏列表</a>' : '') +
       '<button class="btn' + (active === 'settings' ? ' primary' : '') + '" data-nav="settings">⚙ 设置</button>' +
       '<button class="btn' + (active === 'about' ? ' primary' : '') + '" data-nav="about">ℹ 关于</button>' +
       '</nav></header>';
