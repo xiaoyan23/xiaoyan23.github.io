@@ -20,6 +20,7 @@
   var LLM_KEY = 'phone_era_llm_v1';
   var AI_KEY = 'phone_era_ai_v1';
   var LLM_BRIEF_KEY = 'phone_era_llmbrief_v1';
+  var THEME_KEY = 'phone_era_theme_v1';   // 界面主题色：只存本机浏览器，不进存档（与 LLM/AI 配置一样跨局保留）
   var llm = { enabled: false, baseUrl: 'https://api.openai.com/v1', key: '', model: 'gpt-4o-mini' };
   // V3.4.0：AI 自动提醒 / LLM 自动简报（默认都开），只存 localStorage，不进存档
   var aiCfg = { remind: true, brief: true };
@@ -57,6 +58,50 @@
     t.hidden = false;
     clearTimeout(t._tm);
     t._tm = setTimeout(function () { t.hidden = true; }, 2600);
+  }
+
+  /* ---------------- 界面主题色（默认蓝为原版配色，其余为低饱和色系；色值在 styles.css 的 html[data-theme]） ---------------- */
+  var DEFAULT_THEME = 'blue';
+  function themeList() {
+    var list = (D.THEMES && D.THEMES.length) ? D.THEMES : [];
+    if (!list.some(function (t) { return t.id === DEFAULT_THEME; })) {
+      list = [{ id: DEFAULT_THEME, name: '默认蓝', bg: '#0f141d', accent: '#4ea1ff', accent2: '#8ecbff', desc: '原版配色（默认）' }].concat(list);
+    }
+    return list;
+  }
+  function readThemeId() {
+    try {
+      var v = localStorage.getItem(THEME_KEY);
+      if (v && themeList().some(function (t) { return t.id === v; })) return v;
+    } catch (e) {}
+    return DEFAULT_THEME;
+  }
+  function applyTheme(id) {
+    var want = id || readThemeId();
+    var th = themeList().filter(function (t) { return t.id === want; })[0];
+    if (!th) th = themeList().filter(function (t) { return t.id === DEFAULT_THEME; })[0];
+    try { document.documentElement.setAttribute('data-theme', th.id); } catch (e) {}
+    try {
+      var meta = document.querySelector('meta[name="theme-color"]');
+      if (meta && th.bg) meta.setAttribute('content', th.bg);
+    } catch (e2) {}
+    return th.id;
+  }
+  function themeCardsHtml() {
+    var cur = readThemeId();
+    return '<div class="theme-grid">' + themeList().map(function (t) {
+      var on = cur === t.id;
+      return '<button type="button" class="theme-card' + (on ? ' on' : '') + '" data-action="set-theme" data-v="' + esc(t.id) + '" title="' + esc(t.desc || t.name) + '">' +
+        '<span class="sw" style="background:linear-gradient(90deg,' + esc(t.bg || '#0f141d') + ' 0 30%,' + esc(t.accent || '#4ea1ff') + ' 30% 72%,' + esc(t.accent2 || '#8ecbff') + ' 72% 100%)"></span>' +
+        '<span class="tn">' + esc(t.name) + '</span>' + (on ? '<span class="tk">✓</span>' : '') + '</button>';
+    }).join('') + '</div>';
+  }
+  function themeAccentColor() {
+    try {
+      var v = getComputedStyle(document.documentElement).getPropertyValue('--accent').trim();
+      if (/^#[0-9a-fA-F]{3,8}$/.test(v)) return v;
+    } catch (e) {}
+    return '#4ea1ff';
   }
 
   function openModal(html, opts) {
@@ -3749,7 +3794,7 @@
       var c = cv.getContext && cv.getContext('2d');
       if (!c) { toast('战绩卡生成失败：当前环境不支持画布'); return null; }
       c.fillStyle = '#0b1220'; c.fillRect(0, 0, 680, 400);
-      c.fillStyle = '#4ea1ff'; c.fillRect(0, 0, 680, 6);
+      c.fillStyle = themeAccentColor(); c.fillRect(0, 0, 680, 6);
       c.fillStyle = '#e6edf5'; c.font = 'bold 30px sans-serif';
       c.fillText(st.brandName + ' · 战绩卡', 36, 64);
       c.fillStyle = '#8b98aa'; c.font = '15px sans-serif';
@@ -3768,7 +3813,7 @@
         c.fillStyle = '#e6edf5'; c.font = 'bold 24px sans-serif'; c.fillText(String(r[1]), 220, y);
         y += 40;
       });
-      c.fillStyle = '#4ea1ff'; c.fillRect(36, 372, 608, 2);
+      c.fillStyle = themeAccentColor(); c.fillRect(36, 372, 608, 2);
       var url = cv.toDataURL('image/png');
       ui.lastCard = url || '';
       if (!url || String(url).indexOf('data:image') !== 0) {
@@ -3834,7 +3879,7 @@
       var c = cv.getContext && cv.getContext('2d');
       if (!c) { toast('月报图片生成失败：当前环境不支持画布'); return null; }
       c.fillStyle = '#0b1220'; c.fillRect(0, 0, 680, 560);
-      c.fillStyle = '#4ea1ff'; c.fillRect(0, 0, 680, 6);
+      c.fillStyle = themeAccentColor(); c.fillRect(0, 0, 680, 6);
       c.fillStyle = '#e6edf5'; c.font = 'bold 28px sans-serif';
       c.fillText(st.brandName + ' · 经营月报', 36, 60);
       c.fillStyle = '#8b98aa'; c.font = '15px sans-serif';
@@ -3855,7 +3900,7 @@
         c.fillStyle = '#e6edf5'; c.font = 'bold 22px sans-serif'; c.fillText(String(x[1]), 260, y);
         y += 46;
       });
-      c.fillStyle = '#4ea1ff'; c.fillRect(36, 520, 608, 2);
+      c.fillStyle = themeAccentColor(); c.fillRect(36, 520, 608, 2);
       var url = cv.toDataURL('image/png');
       ui.lastMonthCard = url || '';
       if (!url || String(url).indexOf('data:image') !== 0) {
@@ -3890,6 +3935,11 @@
           '<button class="btn danger" data-action="newgame">新开一局</button>' +
         '</div>' +
         '<p class="hint" style="margin-top:12px">存档保存在浏览器 localStorage，每天推进时自动保存。换设备用「存档码」复制粘贴，或导出 JSON 文件。</p>' +
+      '</div>' +
+      // 界面主题色（默认蓝保持原版配色）：只改界面强调色 / 背景光晕 / 玻璃底色，不进存档
+      '<div class="panel" id="settingsTheme"><div class="panel-title"><span class="t">界面主题色</span><span class="hint">随时可切 · 自动记住 · 默认蓝为原版配色</span></div>' +
+        '<p class="hint" style="margin:0 0 10px">只改界面强调色、背景光晕与柔光玻璃底色，不改机身配色，不影响数值和存档。</p>' +
+        themeCardsHtml() +
       '</div>' +
       // 玩法配置（V3.11.7）：自动生产 / 自动扩产 / 自动定价 / 需求波动 / 友商消息
       '<div class="panel" id="settingsPlay"><div class="panel-title"><span class="t">玩法配置</span><span class="hint">随时可改 · 自动保存</span></div>' +
@@ -4612,6 +4662,15 @@
       var eur = S.ecoUpgrade(st);
       toast(eur.msg || (eur.ok ? '生态服务已升级' : '暂时无法升级'));
       if (eur.ok) { save(); renderAll(); }
+      return;
+    }
+    if (a === 'set-theme') {
+      var th = themeList().filter(function (x) { return x.id === el.dataset.v; })[0];
+      if (!th) return;
+      try { localStorage.setItem(THEME_KEY, th.id); } catch (e) {}
+      applyTheme(th.id);
+      renderAll();
+      toast('界面主题色：' + th.name + (th.desc ? '（' + th.desc + '）' : ''));
       return;
     }
     if (a === 'toggle-auto') {
@@ -5680,7 +5739,9 @@
       });
     }
 
-    var COLORS = ['#4aa3ff', '#5fd39a', '#ff8f5c', '#c58cff', '#ff5d7a', '#e8c15a', '#8b95a5'];    var cc = $('colorCards');
+    // 品牌主色（开局机身默认色）：7 → 11 色，默认色仍是原版蓝 #4aa3ff 并排在第一位
+    var COLORS = ['#4aa3ff', '#5fd39a', '#ff8f5c', '#c58cff', '#ff5d7a', '#e8c15a', '#8b95a5', '#6fd6e0', '#b0e07a', '#9a8cff', '#ffb38a'];
+    var cc = $('colorCards');
     if (cc) {
       cc.innerHTML = COLORS.map(function (c) {
         return '<div class="swatch' + (ui.sel.color === c ? ' on' : '') + '" style="background:' + c + '" data-color="' + c + '"></div>';
@@ -5900,6 +5961,7 @@
 
   /* ---------------- 启动 ---------------- */
   function boot() {
+    applyTheme();
     if (demo()) return;
     if (startFromParams()) return;
     if ((location.protocol === 'http:' || location.protocol === 'https:') && 'serviceWorker' in navigator) {
