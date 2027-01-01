@@ -674,6 +674,12 @@ body[data-theme="slate"] {
   color: var(--teal); font-family: var(--mono); letter-spacing: .2px;
   white-space: nowrap;
 }
+/* 非 .seg 容器里的分段按钮（盲注结构预设）沿用选中态 */
+.btn.on { background: var(--gold); border-color: var(--gold); color: var(--on-accent); font-weight: 700; }
+/* 5 张奥马哈复盘：每格 5 张底牌也能完整放下（必要时换行） */
+.replay-hole { min-width: 0; flex-wrap: wrap; }
+.replay-hole .rh-cards { flex-wrap: wrap; justify-content: flex-end; }
+.replay-hole .rh-cards .pcard.small { width: 28px; height: 39px; font-size: 12px; }
 
 /* ============ V0.2.16.1：数据统计页 ============ */
 .bar-chart {
