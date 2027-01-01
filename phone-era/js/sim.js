@@ -388,7 +388,12 @@
       news: [],
       pendingEvent: null,
       eventCooldown: {},
-      stats: { launched: 0, units: 0, revenue: 0, profit: 0, bestMonth: 0, bestShare: 0, bestProduct: 0, peakCash: initCapital, rd: 0, services: 0, ipoRaise: 0, spinCash: 0 },
+      stats: {
+        launched: 0, units: 0, revenue: 0, profit: 0, bestMonth: 0, bestShare: 0, bestProduct: 0,
+        peakCash: initCapital, rd: 0, services: 0, ipoRaise: 0, spinCash: 0,
+        supplySaving: 0, osMaint: 0, osExpired: 0, tradeinSubsidy: 0, tradeinUnits: 0,
+        writeDown: 0, promoSpend: 0, promoCost: 0, acquired: 0, rivalsDead: 0, poached: 0
+      },
       milestones: [],
       history: [],
       monthAcc: { units: 0, revenue: 0, cost: 0, day: 0, profit: 0, lost: 0, capShortDays: 0, stockoutDays: 0, services: 0 },
@@ -405,10 +410,14 @@
       ipo: null,             // 未上市为 null；上市后见 S.doIPO
       eco: { devices: 0, level: 0, dayRevenue: 0, monthRevenue: 0, totalRevenue: 0 },
       autoRival: false,      // 自动应对对手动作（默认关）
-      tech: { pts: 0, total: 0, unlocked: [] },
+      tech: { pts: 0, points: 0, total: 0, unlocked: [] },
       scenarioId: null, challengeId: null,
       scenario: null, challenge: null,
-      growthMult: 1, rdCostMult: 1, successAdd: 0
+      growthMult: 1, rdCostMult: 1, successAdd: 0,
+      supply: null, finAcc: null, finQuarters: [], finTrack: { capex: 0, rdInvest: 0 },
+      community: null, tradein: null, series: null, rivals: null, ownedBrands: [], acquisitions: [],
+      promoCal: null, team: null, hallSaved: false, legacy: { techCarry: false, legacyId: null, templateId: null, applied: [] },
+      legacyLaunchRating: 0, finWarnDay: -999
     };
 
     state.competitors.forEach(function (c, i) {
@@ -426,6 +435,8 @@
 
     // V3.17.12 开场模式：先应用资金/品牌/负债/开关修正，再推「公司成立」新闻
     S.applyStartMode(state, opts.scenario || null, opts.challenge || null);
+    S.ensureRound3(state);
+    if (opts.legacy) S.applyLegacy(state, opts.legacy);
 
     S.pushNews(state, '公司成立。账上 ' + fmtMoney(state.cash) + '，团队 ' + (origin.id === 'garage' ? '六个人' : '几百号人') + '。', 'info');
     S.rollYearGoals(state);
@@ -494,10 +505,16 @@
   };
 
   S.updateCompetitors = function (state) {
+    S.rivalsEnsure(state);
     var year = state.year;
     var eraMax = S.eraMaxRaw(year);
     var lead = state.aiRivals ? S.breakthroughCount(state) : 0;
     state.competitors.forEach(function (c) {
+      if (c.fin && c.fin.alive === false) {
+        c.active = false;
+        if (c.phones && c.phones.length) c.phones.length = 0;
+        return;
+      }
       var live = year >= c.entry && year < c.exit;
       c.active = live;
       if (!live) {
@@ -527,6 +544,7 @@
   };
 
   S.releaseCompetitorPhone = function (state, c, eraMax, ageDays) {
+    if (!c || c.active === false || (c.fin && c.fin.alive === false)) return;
     var tier = clamp(c.tier * (0.9 + rand(state) * 0.2), 0.1, 1);
     var ref = S.refPrice(state.year);
     var price = ref * c.priceMult * (0.16 + 0.95 * Math.pow(tier, 1.9)) * (0.92 + rand(state) * 0.16);
@@ -1070,12 +1088,19 @@
 
   /* ---------------- 每日结算 ---------------- */
   S.tick = function (state) {
+    S.ensureRound3(state);
+    state._dayStartCash = num(state.cash, 0);
     if (state.gameOver) return;
     state.day++;
     state.tickCount++;
     var d = S.dateOf(state.day);
     var prevYear = state.year;
     state.year = d.year; state.month = d.month; state.dom = d.dom;
+    if (state.dom === 1 && [1, 4, 7, 10].indexOf(state.month) >= 0 && state.finAcc.days > 0) {
+      S.finCloseQuarter(state);
+    }
+    S.osExpiryTick(state);
+    S.supplyContractTick(state);
     // 年度目标：跨年结算上一年、为当前年发新目标；老存档缺目标时兜底补发（V3.6.0）
     if (state.year !== prevYear) {
       if (state.yearGoals && state.yearGoals.year === prevYear) S.settleYearGoals(state);
@@ -1111,6 +1136,12 @@
     if (state.flags.opexUp > 0) state.flags.opexUp--;
     if (state.flags.prPush > 0) state.flags.prPush--;   // 公关投放剩余天数（对手应对卡）
     if (state.flags.hypeBoost && state.flags.hypeBoost.d > 0) state.flags.hypeBoost.d--;
+    if (state.flags.fansDay > 0) state.flags.fansDay--;
+    if (state.flags.acquireBoost > 0) state.flags.acquireBoost--;
+
+    var promoToday = S.promoTick(state);
+    var promoCost = promoToday.cost || 0;
+    var writeDown = promoToday.writeDown || 0;
 
     // 市场波动（不打断推进）；频率由玩法配置 shockMode 决定（标准 = 1 倍，与旧版一致）
     var shockDef = { k: 1 };
@@ -1136,8 +1167,12 @@
     // 研发项目推进
     if (state.rd && state.rd.length) {
       var finished = [];
+      var rdSpeed = S.teamRdSpeed(state);
       state.rd.forEach(function (p) {
-        if (p.left > 0) { p.left--; if (p.left === 0) finished.push(p); }
+        if ((p.left || 0) > 0) {
+          p.left = Math.max(0, (p.left || 0) - rdSpeed);
+          if (p.left <= 0.0001) finished.push(p);
+        }
       });
       finished.forEach(function (p) { S.completeResearch(state, p); });
     }
@@ -1162,6 +1197,8 @@
     }
 
     S.updateCompetitors(state);
+    if (state.day % 30 === 0) S.rivalsFinTick(state);
+    if (state.day % D.TEAM.poachEveryDays === 0 && state.day > 0) S.teamPoachTick(state);
 
     // 每月：对手反制 + 导演评估（V3.7.0）
     if (state.day % 30 === 0 || !state.director) {
@@ -1227,6 +1264,7 @@
       active.forEach(function (p) {
         var want = Math.max(p.lastWant || 0, p.lastSales || 0);
         var days = Math.max(3, Math.min(90, (p.stockDays === undefined || p.stockDays === null) ? 18 : p.stockDays));
+        days = Math.min(90, days * S.promoPrepBoost(state));
         var stock = Math.max(0, p.stock || 0);
         var share = (p.prodShare === undefined ? 1 : p.prodShare);
         var target = want * days;
@@ -1252,6 +1290,7 @@
         var lastCapDay = state.lastAutoCapDay === undefined ? -999 : state.lastAutoCapDay;
         if (gapCap >= 100 && state.day - lastCapDay >= 3 && state.cash - capCost >= Math.max(2e7, state.cash * 0.5)) {
           state.cash -= capCost;
+          S.finEnsure(state).capex += capCost;
           state.capacity += gapCap;
           state.lastAutoCapDay = state.day;
           state.lastAutoCap = { day: state.day, units: gapCap, cost: capCost };
@@ -1301,6 +1340,12 @@
       });
     }
 
+    var bomBeforeSupply = bomSpend;
+    var supplyMultToday = S.supplyDayMult(state, produced);
+    var bomAfterSupply = bomSpend * supplyMultToday;
+    bomSpend = bomAfterSupply * S.teamSupplyMult(state);
+    state.stats.supplySaving = (state.stats.supplySaving || 0) + (bomBeforeSupply - bomAfterSupply);
+
     /* --- 销售 --- */
     var cands = [];
     active.forEach(function (p) {
@@ -1328,7 +1373,11 @@
         band: S.bandOf(eff, state.year).id,
         formDemand: p.formDemand || 1,
         overPrice: over,
-        sellBias: p.sellBias || 1
+        sellBias: (p.sellBias || 1)
+          * S.communityStats(state).demandMult
+          * S.tradeinMult(state)
+          * S.promoBudgetEffect(state)
+          * ((state.flags.acquireBoost > 0) ? 1.03 : 1)
       });
       p.daySales = 0;
       p.dayWant = 0;
@@ -1366,6 +1415,7 @@
       var rdef = D.REGIONS.filter(function (r) { return r.id === reg.id; })[0];
       var daily = S.marketUnits(rdef, state.year) / 365 * S.seasonFactor(rdef, state.month) * state.difficulty.demand * dayNoise;
       if (state.shock) daily *= state.shock.demand;
+      daily *= S.promoDemandMult(state);
       reg.ramp = Math.min(1, reg.ramp + 1 / 120);
       daily *= 0.15 + 0.85 * reg.ramp;
       if (state.flags.demandHit > 0) daily *= 0.94;
@@ -1421,6 +1471,12 @@
     });
 
     active.forEach(function (p) {
+      if ((p.daySales || 0) > 0) {
+        var seriesToday = S.seriesFind(state, p.seriesId);
+        if (seriesToday.ok) {
+          seriesToday.series.asset = Math.min(100, (seriesToday.series.asset || 0) + (p.daySales || 0) / 20000);
+        }
+      }
       p.lastSales = (p.lastSales || 0) * 0.78 + (p.daySales || 0) * 0.22;
       p.lastWant = (p.lastWant || 0) * 0.45 + (p.dayWant || 0) * 0.55;
       p.dayWant = 0;
@@ -1438,13 +1494,21 @@
       }
     });
 
+    var tradeinSubsidy = S.tradeinTick(state, totalSales);
+
     /* --- 财务 --- */
-    var marketing = state.marketing.daily;
+    var marketing = state.marketing.daily || 0;
     state.mktEffect = (state.mktEffect || 0) * 0.90 + marketing * 0.10;
     active.forEach(function (p) { p.stockoutDays = p.dayShort ? (p.stockoutDays || 0) + 1 : 0; });
+    S.communityDailyTick(state);
     // 配件包附加收入：按当日销量计（V3.5.0）
+    var accRevToday = 0;
     active.forEach(function (p) {
-      if (p.accIncome > 0 && p.daySales > 0) totalRevenue += p.daySales * p.accIncome;
+      if (p.accIncome > 0 && p.daySales > 0) {
+        var accIncome = p.daySales * p.accIncome;
+        totalRevenue += accIncome;
+        accRevToday += accIncome;
+      }
     });
     // V3.17.12 生态服务收入：按当日销量（激活设备 churn 后）与 ARPU 结算
     var ecoRev = S.ecoTick(state, totalSales);
@@ -1453,18 +1517,40 @@
     var fixedRegion = 0;
     state.regions.forEach(function (r) { if (r.entered && r.id !== 'cn') fixedRegion += 1.8e4; });
     var interest = state.debt > 0 ? state.debt * (state.debtRate || 0.11) / 365 : 0;
-    var netProfit = totalRevenue - bomSpend - marketing - opex - fixedRegion - interest;
+    var salary = S.teamSalaryDaily(state);
+    var osMaint = S.osMaintDaily(state);
+    var netProfit = totalRevenue - bomSpend - marketing - opex - fixedRegion - interest
+      - salary - osMaint - tradeinSubsidy - writeDown - promoCost;
     state.cash += netProfit;
     state.stats.revenue += totalRevenue;
     state.stats.units += totalSales;
     state.stats.profit += netProfit;
     state.stats.rd += 0;
     state.stats.services = (state.stats.services || 0) + ecoRev;
+    state.stats.osMaint = (state.stats.osMaint || 0) + osMaint;
+    state.stats.promoCost = (state.stats.promoCost || 0) + promoCost;
+
+    var finAcc = S.finEnsure(state);
+    finAcc.days++;
+    finAcc.revenue += totalRevenue;
+    finAcc.phoneRev += Math.max(0, totalRevenue - ecoRev - accRevToday);
+    finAcc.accRev += accRevToday;
+    finAcc.svcRev += ecoRev;
+    finAcc.bom += bomSpend;
+    finAcc.marketing += marketing;
+    finAcc.opex += opex + fixedRegion;
+    finAcc.salary += salary;
+    finAcc.extra += osMaint + tradeinSubsidy + writeDown + promoCost;
+    finAcc.interest += interest;
+    finAcc.profit += netProfit;
+    finAcc.units += totalSales;
+    finAcc.cashEnd = state.cash;
 
     // 月度累计（新增 profit / lost / capShortDays / stockoutDays 供经营月报使用）
     state.monthAcc.units += totalSales;
     state.monthAcc.revenue += totalRevenue;
-    state.monthAcc.cost += bomSpend + marketing + opex;
+    state.monthAcc.cost += bomSpend + marketing + opex + fixedRegion + salary
+      + osMaint + tradeinSubsidy + writeDown + promoCost;
     state.monthAcc.day++;
     state.monthAcc.profit = (state.monthAcc.profit || 0) + netProfit;
     state.monthAcc.lost = (state.monthAcc.lost || 0) + dayLost;
@@ -1485,6 +1571,9 @@
       // V3.17.12 修复：降价扣分设上限（最多按 8 次计），且所有扣分结束后再 clamp，避免后期累加把目标口碑拖成负数
       if (p.cutCount > 0) target -= Math.min(p.cutCount, 8) * 1.2;
       if (p.overPrice > 0) target -= Math.min(1.6, p.overPrice) * 14;
+      target += S.osActiveRating(state, p);
+      var voteNow = S.communityStats(state).vote;
+      if (voteNow && state.day <= voteNow.untilDay) target += voteNow.ratingBonus || 0;
       target = clamp(target, 35, 96);
       p.rating += (target - p.rating) * 0.03;
       p.age++;
@@ -1510,7 +1599,8 @@
       return clamp(cur + d, 1, 100);
     }
     // V3.17.12 挑战开局「品牌成长 ×1.25」作用于主品牌；独立化 Lv.3 子品牌成长 +15% 且每 30 天额外成长
-    var mainGrowth = (state.style ? state.style.growth : 1) * (state.growthMult || 1);
+    var mainGrowth = (state.style ? state.style.growth : 1) * (state.growthMult || 1)
+      * (1 + S.communityStats(state).brandGrowth);
     state.brand = bumpBrand(state.brand, groups.main || { sales: 0, wsum: 0, acc: 0 }, mainGrowth);
     (state.subBrands || []).forEach(function (sb) {
       var sbGrowth = (sb.growth || 1) + ((sb.indep || 0) >= 3 ? 0.15 : 0);
@@ -1576,6 +1666,8 @@
       if (state.monthReports.length > 24) state.monthReports.length = 24;
       state.monthAcc = { units: 0, revenue: 0, cost: 0, day: 0, profit: 0, lost: 0, capShortDays: 0, stockoutDays: 0, services: 0 };
     }
+
+    S.finWarnTick(state);
 
     // 破产保护
     if (state.cash < -state.credit && !state.pendingEvent) {
@@ -1837,6 +1929,7 @@
     var cost = units * 1500;
     if (state.cash < cost) return false;
     state.cash -= cost;
+    S.finEnsure(state).capex += cost;
     state.capacity += units;
     return true;
   };
@@ -1937,6 +2030,9 @@
 
   S.launch = function (state, cfg) {
     var brandId = cfg.brandId || 'main';
+    S.seriesEnsure(state);
+    S.teamEnsure(state);
+    S.communityEnsure(state);
     var brandVal = S.brandValue(state, brandId);
     var modsL = S.modifiers(state, brandId);
     var st = S.phoneStats(cfg.spec, state.year, modsL, state);
@@ -1947,6 +2043,27 @@
 
     state.cash -= rd + buzzCost;
     state.stats.rd += rd;
+    S.finEnsure(state).rd += rd + buzzCost;
+
+    var launchSeriesId = cfg.seriesId;
+    var launchSeriesFind = launchSeriesId ? S.seriesFind(state, launchSeriesId) : { ok: false };
+    if (!launchSeriesFind.ok || launchSeriesFind.brandId !== brandId) {
+      var firstSeries = S.seriesList(state, brandId)[0];
+      launchSeriesId = firstSeries ? firstSeries.id : null;
+      launchSeriesFind = launchSeriesId ? S.seriesFind(state, launchSeriesId) : { ok: false };
+    }
+    var launchSeries = launchSeriesFind.ok ? launchSeriesFind.series : null;
+    if (cfg.name) cfg.name = S.seriesProductName(state, launchSeriesId, cfg.name);
+    var launchOsYears = S.osNormalizeYears(cfg.extras && cfg.extras.osYears);
+    var launchOsDef = S.osDef(launchOsYears);
+    var launchTeamEff = S.teamEffective(state);
+    var launchDesignAdd = clamp((launchTeamEff.design - 2) * 0.003, 0, 0.03);
+    var launchCommunity = S.communityStats(state);
+    var launchBetaBefore = launchCommunity.betaUsers || 0;
+    var launchRatingAdd = S.teamDesignBonus(state) + launchCommunity.ratingBonus
+      + (state.legacyLaunchRating || 0);
+    if (launchBetaBefore > 0) state.community.betaUsers = 0;
+    var launchBuzzAdd = launchCommunity.buzzBonus + (launchBetaBefore > 0 ? 0.03 : 0);
 
     var ref = S.refPrice(state.year);
     var band = S.bandOf(cfg.price, state.year);
@@ -1966,7 +2083,7 @@
     var myIdx = st.specN / Math.pow(cfg.price / ref, 0.45);
     var rel = myIdx / Math.max(0.1, peerIdx);
     var score10 = clamp(6.0 + 3.3 * (rel - 1) + (brandVal - 50) * 0.008 + st.designN * 0.5, 2.0, 10);
-    var launchBuzz = clamp(((cfg.buzz || 0) * 0.9 + brandVal / 220) * (modsL.buzzMult || 1), 0, 1);
+    var launchBuzz = clamp(((cfg.buzz || 0) * 0.9 + brandVal / 220) * (modsL.buzzMult || 1) + launchBuzzAdd, 0, 1);
 
     var skuCfgs = cfg.skus && cfg.skus.length ? cfg.skus : S.buildSkus(state, cfg.spec, cfg.price, cfg.multi);
     var skus = skuCfgs.map(function (s, i) {
@@ -1988,8 +2105,8 @@
     var warranty = Math.max(1, Math.min(3, ex.warranty || 1));
     var care = !!ex.care;
     var acc = accInfo(ex.accessories);                       // 配件包（V3.5.0）
-    var extraCost = (warranty - 1) * 45 + (care ? 60 : 0) + acc.cost;
-    var ratingBonus = (warranty - 1) * 1.6 + (care ? 2 : 0) + acc.rating;
+    var extraCost = (warranty - 1) * 45 + (care ? 60 : 0) + acc.cost + launchOsDef.cost;
+    var ratingBonus = (warranty - 1) * 1.6 + (care ? 2 : 0) + acc.rating + launchOsDef.rating;
 
     var product = {
       id: 'p' + state.day + '_' + state.products.length,
@@ -2004,8 +2121,14 @@
       rawScore: st.rawSpec,
       eraMaxAtLaunch: S.eraMaxRaw(state.year),
       refAtLaunch: S.refPrice(state.year),
-      designN: st.designN,
+      designN: clamp(st.designN + launchDesignAdd, 0, 1.2),
       featN: st.featN,
+      seriesId: launchSeriesId,
+      osYears: launchOsDef.years,
+      osStartDay: state.day,
+      osUntilDay: launchOsDef.years > 0 ? state.day + launchOsDef.years * 365 : 0,
+      osExpired: false,
+      seriesRating: 0,
       bom: st.bom + extraCost,
       unitCost: Math.round((st.bom + extraCost) * state.difficulty.cost * state.origin.supply * (S.channel(state).costMult || 1) * (S.trait(state).costMult || 1)),
       thickness: st.thickness,
@@ -2020,9 +2143,9 @@
       daySales: 0,
       dayWant: 0,
       lastSales: 0,
-      rating: clamp(score10 * 10 + ratingBonus + (S.channel(state).rating || 0), 0, 100),
+      rating: clamp(score10 * 10 + ratingBonus + launchRatingAdd + (S.channel(state).rating || 0), 0, 100),
       warranty: warranty,
-      extraRating: ratingBonus,                             // 售后口碑加成，改款时按差额重算（V3.10.0）
+      extraRating: ratingBonus,                             // 售后/系统承诺口碑加成，改款时按差额重算（V3.10.0）
       care: care,
       accIncome: acc.income,                                // 配件包单台附加收入（V3.5.0）
       accIds: acc.ids,
@@ -2045,9 +2168,27 @@
       // V3.17.12 独立渠道网络：销量倾向 +4%
       if ((sbL.indep || 0) >= 2) product.sellBias = (product.sellBias || 1) * 1.04;
     }
+    var osUnitAdd = Math.round(launchOsDef.cost
+      * num(state.difficulty && state.difficulty.cost, 1)
+      * num(state.origin && state.origin.supply, 1));
     product.skus = skus;
     product.price = Math.min.apply(null, skus.map(function (s) { return s.price; }));
-    product.unitCost = skus[0].unitCost;
+    product.unitCost = skus[0].unitCost + osUnitAdd;
+    product.skus.forEach(function (s) { s.unitCost += osUnitAdd; });
+    if (launchSeries) {
+      var launchSeriesMods = S.seriesMods(state, launchSeriesId);
+      if (launchSeriesMods) {
+        product.designN = clamp(product.designN + launchSeriesMods.designAdd * 0.01, 0, 1.2);
+        product.rating = clamp(product.rating + launchSeriesMods.ratingAdd, 0, 100);
+        product.sellBias = (product.sellBias || 1)
+          * launchSeriesMods.sellBias
+          * S.seriesPriceBonus(state, launchSeriesId, product.price);
+        product.seriesRating = launchSeriesMods.ratingAdd;
+        product.extraRating = ratingBonus + launchSeriesMods.ratingAdd;
+        launchSeries.asset = Math.min(100, (launchSeries.asset || 0) + 6);
+        launchSeries.gens = (launchSeries.gens || 0) + 1;
+      }
+    }
     state.stats.launched++;
     S.pushNews(state, '发布「' + product.name + '」，定价 ' + product.price + ' 元，媒体评分 ' + score10.toFixed(1) + '。', 'good');
     S.addMark(state, 'launch', '发布「' + product.name + '」');
@@ -2088,6 +2229,8 @@
   };
 
   S.refit = function (state, pid, cfg) {
+    S.seriesEnsure(state);
+    S.teamEnsure(state);
     var p = state.products.filter(function (x) { return x.id === pid; })[0];
     if (!p) return { ok: false, msg: '找不到这个机型' };
     var st = S.phoneStats(cfg.spec, state.year, S.modifiers(state, p.brandId), state);
@@ -2096,23 +2239,53 @@
     if (state.cash < cost) return { ok: false, msg: '改款研发需要 ' + fmtMoney(cost) };
     state.cash -= cost;
     state.stats.rd += cost;
+    S.finEnsure(state).rd += cost;
+
+    var refitSeriesId = p.seriesId;
+    var refitSeriesFind = cfg.seriesId ? S.seriesFind(state, cfg.seriesId) : { ok: false };
+    if (refitSeriesFind.ok && refitSeriesFind.brandId === (p.brandId || 'main')) {
+      refitSeriesId = cfg.seriesId;
+    }
+    p.seriesId = refitSeriesId;
+    var refitSeries = S.seriesFind(state, refitSeriesId);
+    var refitSeriesMods = refitSeries.ok ? S.seriesMods(state, refitSeriesId) : null;
+    var refitOsOld = S.osDef(p.osYears || 0);
+    var refitOsYears = cfg.extras && cfg.extras.osYears !== undefined
+      ? S.osNormalizeYears(cfg.extras.osYears) : refitOsOld.years;
+    var refitOsDef = S.osDef(refitOsYears);
+    if (refitOsYears !== refitOsOld.years) {
+      p.osStartDay = state.day;
+      p.osUntilDay = refitOsYears > 0 ? state.day + refitOsYears * 365 : 0;
+      p.osExpired = false;
+    }
+    p.osYears = refitOsDef.years;
     p.spec = cfg.spec;
     p.specName = st.display;
     p.rawScore = st.rawSpec;
-    p.designN = st.designN;
+    var refitTeamEff = S.teamEffective(state);
+    var refitTeamDesignAdd = clamp((refitTeamEff.design - 2) * 0.003, 0, 0.03);
+    p.designN = clamp(st.designN + refitTeamDesignAdd + (refitSeriesMods ? refitSeriesMods.designAdd * 0.01 : 0), 0, 1.2);
     p.featN = st.featN;
     // 改款也要算上保修/碎屏险/配件包的成本与渠道系数（V3.10.0 修复：原先直接用 st.bom，改款后这些成本会丢）
     var exR = cfg.extras || {};
     var warrantyR = Math.max(1, Math.min(3, exR.warranty || p.warranty || 1));
     var careR = exR.care !== undefined ? !!exR.care : !!p.care;
     var accR = accInfo(exR.accessories || p.accIds);
-    var extraCostR = (warrantyR - 1) * 45 + (careR ? 60 : 0) + accR.cost;
-    var ratingBonusR = (warrantyR - 1) * 1.6 + (careR ? 2 : 0) + accR.rating;
+    var extraCostR = (warrantyR - 1) * 45 + (careR ? 60 : 0) + accR.cost + refitOsDef.cost;
+    var ratingBonusR = (warrantyR - 1) * 1.6 + (careR ? 2 : 0) + accR.rating + refitOsDef.rating;
+    var seriesRatingR = refitSeriesMods ? refitSeriesMods.ratingAdd : 0;
+    var oldSeriesRatingR = p.seriesRating || 0;
+    var oldPermanentExtraR = (p.extraRating || 0) - oldSeriesRatingR;
+    var refitOsUnitAdd = Math.round(refitOsDef.cost
+      * num(state.difficulty && state.difficulty.cost, 1)
+      * num(state.origin && state.origin.supply, 1));
     p.bom = st.bom + extraCostR;
     p.unitCost = Math.round((st.bom + extraCostR) * state.difficulty.cost * state.origin.supply * (S.channel(state).costMult || 1) * (S.trait(state).costMult || 1));
     p.eraMaxAtLaunch = S.eraMaxRaw(state.year);
     p.refAtLaunch = S.refPrice(state.year);
-    if (p.skus) p.skus.forEach(function (s) { s.unitCost = S.skuCost(state, st, s); });
+    if (p.skus) p.skus.forEach(function (s) {
+      s.unitCost = S.skuCost(state, st, s) + refitOsUnitAdd;
+    });
     p.thickness = st.thickness;
     p.weight = st.weight;
     p.flaws = st.flaws;
@@ -2125,13 +2298,23 @@
     p.care = careR;
     p.accIncome = accR.income;
     p.accIds = accR.ids;
-    if (cfg.name) p.name = cfg.name;
+    if (cfg.name) p.name = S.seriesProductName(state, refitSeriesId, cfg.name);
     if (cfg.price && cfg.price !== p.price) {
       if (cfg.price < p.price) p.cutCount++;
       p.price = cfg.price;
     }
-    p.rating = clamp(p.rating - 2 + (ratingBonusR - (p.extraRating || 0)), 40, 100);   // 改款扣 2 分，售后加减按差额算
-    p.extraRating = ratingBonusR;
+    if (refitSeriesMods) {
+      p.sellBias = (p.sellBias || 1) * refitSeriesMods.sellBias
+        * S.seriesPriceBonus(state, refitSeriesId, p.price);
+      refitSeries.asset = Math.min(100, (refitSeries.asset || 0) + 3);
+      refitSeries.gens = (refitSeries.gens || 0) + 1;
+    }
+    p.rating = clamp(
+      p.rating - 2 + (ratingBonusR - oldPermanentExtraR) + (seriesRatingR - oldSeriesRatingR),
+      40, 100
+    );   // 改款扣 2 分，售后/系统承诺/系列口碑按差额算
+    p.extraRating = ratingBonusR + seriesRatingR;
+    p.seriesRating = seriesRatingR;
     p.refitCount = (p.refitCount || 0) + 1;
     S.pushNews(state, '「' + p.name + '」完成改款，配置已更新。', 'info');
     S.addMark(state, 'refit', '改款「' + p.name + '」');
@@ -2292,9 +2475,11 @@
       spunOff: false,      // 是否已分拆独立融资
       revCum: 0,           // 累计营收（分拆估值用）
       unitsCum: 0,         // 累计销量
-      launchedDay: state.day
+      launchedDay: state.day,
+      series: null
     };
     state.subBrands.push(sb);
+    S.seriesEnsure(state);
     S.pushNews(state, '推出子品牌「' + sb.name + '」，定位：' + tpl.desc, 'good');
     return { ok: true, sub: sb };
   };
@@ -2446,6 +2631,7 @@
     if (state.cash < cost) return { ok: false, msg: '资金不足，需要 ' + fmtMoney(cost) };
     state.cash -= cost;
     state.stats.rd += cost;
+    S.finEnsure(state).rd += cost;
     var proj = {
       id: 'rd' + state.day + '_' + (state.rd ? state.rd.length : 0),
       kind: kindId, tier: tierId, cost: cost,
@@ -2466,10 +2652,13 @@
   S.completeResearch = function (state, proj) {
     S.techEnsure(state);
     // V3.17.12 挑战「技术封锁」成功率加成 + 技术树研发成功率加成；上限提升到 0.97
-    var success = clamp(0.55 + proj.quality * 0.14 + (state.successAdd || 0) + (S.techBonus(state, 'rdSuccess') || 0), 0.55, 0.97);
+    var success = clamp(0.55 + proj.quality * 0.14 + (state.successAdd || 0)
+      + (S.techBonus(state, 'rdSuccess') || 0) + S.teamRdSuccess(state), 0.55, 0.97);
     state.rd = state.rd.filter(function (p) { return p.id !== proj.id; });
     if (rand(state) > success) {
-      state.cash += Math.round(proj.cost * 0.3);
+      var refund = Math.round(proj.cost * 0.3);
+      state.cash += refund;
+      S.finEnsure(state).rd -= refund;
       S.pushNews(state, '研发失败：' + proj.name + ' 没做出来，退回三成预算。', 'bad');
       // V3.17.12 失败也给 1 点技术点
       state.tech.pts += 1;
@@ -2879,7 +3068,8 @@
     var yearK = 1 + Math.max(0, (state.year || D.START_YEAR) - 2010) * 0.06;
     var brandK = 0.7 + (state.brand || 0) / 150;
     var techK = 1 + (S.techBonus ? S.techBonus(state, 'eco') : 0);
-    return base * (1 + 0.35 * (e.level || 0)) * yearK * brandK * techK;
+    return base * (1 + 0.35 * (e.level || 0)) * yearK * brandK * techK
+      * (1 + S.communityStats(state).ecoBonus + S.osStats(state).ecoBonus);
   };
 
   S.ecoLines = function (state) {
@@ -2900,6 +3090,7 @@
   S.ecoTick = function (state, soldToday) {
     var e = S.ecoEnsure(state);
     var churn = (D.ECO && D.ECO.churn != null) ? D.ECO.churn : 0.00045;
+    churn *= 1 - S.osStats(state).retention;
     e.devices = Math.max(0, (e.devices || 0) * (1 - churn) + (soldToday || 0));
     e.dayRevenue = e.devices * S.ecoArpu(state);
     e.monthRevenue = (e.monthRevenue || 0) + e.dayRevenue;
@@ -3185,11 +3376,22 @@
     if (!state) return { pts: 0, total: 0, unlocked: [] };
     if (!state.tech || typeof state.tech !== 'object') {
       var n = S.breakthroughCount(state) * 4;
-      state.tech = { pts: n, total: n, unlocked: [] };
+      state.tech = { pts: n, points: n, total: n, unlocked: [] };
     } else {
       if (!Array.isArray(state.tech.unlocked)) state.tech.unlocked = [];
-      if (state.tech.pts == null) state.tech.pts = 0;
+      if (state.tech.pts == null) state.tech.pts = state.tech.points == null ? 0 : state.tech.points;
+      if (state.tech.points == null) state.tech.points = state.tech.pts;
       if (state.tech.total == null) state.tech.total = state.tech.pts;
+    }
+    if (Object.defineProperty) {
+      if (state.tech.points != null && state.tech.pts == null) state.tech.pts = state.tech.points;
+      Object.defineProperty(state.tech, 'points', {
+        configurable: true, enumerable: true,
+        get: function () { return this.pts; },
+        set: function (v) { this.pts = v; }
+      });
+    } else if (state.tech.points !== state.tech.pts) {
+      state.tech.points = state.tech.pts;
     }
     return state.tech;
   };
@@ -3547,6 +3749,1340 @@
     var prCost = (D.RIVAL_RESPONSE && D.RIVAL_RESPONSE.prCost) || 8e6;
     if ((state.cash || 0) > prCost * 2) return 'pr';
     return 'dismiss';
+  };
+
+  /* ======================================================================
+   * V3.27.16：供应链、财务、系统承诺、社区、以旧换新、系列、友商沙盘、
+   * 大促、团队、名人堂与传承。所有入口均懒初始化，旧存档字段缺失不抛错。
+   * ====================================================================== */
+  function r3(v) { return Math.round((Number(v) || 0) * 1000) / 1000; }
+  function r1(v) { return Math.round((Number(v) || 0) * 10) / 10; }
+  function num(v, d) { var n = Number(v); return isFinite(n) ? n : (d == null ? 0 : d); }
+  function intClamp(v, lo, hi, d) { return clamp(Math.round(num(v, d == null ? lo : d)), lo, hi); }
+  function partById(id) {
+    var list = (D.SUPPLY && D.SUPPLY.parts) || [];
+    for (var i = 0; i < list.length; i++) if (list[i].id === id) return list[i];
+    return null;
+  }
+  function roleById(id) {
+    var list = (D.TEAM && D.TEAM.roles) || [];
+    for (var i = 0; i < list.length; i++) if (list[i].id === id) return list[i];
+    return null;
+  }
+  function regionById(id) {
+    var list = D.REGIONS || [];
+    for (var i = 0; i < list.length; i++) if (list[i].id === id) return list[i];
+    return null;
+  }
+  function clonePresets(list, brandId) {
+    return (list || []).map(function (p) {
+      var out = {};
+      Object.keys(p).forEach(function (k) { out[k] = p[k]; });
+      out.brandId = brandId || 'main';
+      out.asset = 0;
+      out.gens = 0;
+      if (brandId && brandId !== 'main') out.id = brandId + '_' + p.id;
+      return out;
+    });
+  }
+
+  S.osNormalizeYears = function (v) {
+    var n = Number(v);
+    if (n === 2 || n === 3 || n === 5) return n;
+    return 0;
+  };
+  S.osDef = function (years) {
+    var list = D.OS_PROMISE || [];
+    for (var i = 0; i < list.length; i++) if (list[i].years === years) return list[i];
+    return list[0] || { years: 0, name: '不承诺', cost: 0, rating: 0, perYear: 0 };
+  };
+  S.osActiveRating = function (state, p) {
+    if (!state || !p || (p.osYears || 0) <= 0 || p.osExpired || state.day > (p.osUntilDay || 0)) return 0;
+    var y = p.osYears;
+    return y === 2 ? 1.5 : y === 3 ? 2.2 : y === 5 ? 3.0 : 0;
+  };
+
+  S.ensureRound3 = function (state) {
+    if (!state) return state;
+    if (!state.flags || typeof state.flags !== 'object') state.flags = {};
+    if (!state.stats || typeof state.stats !== 'object') state.stats = {};
+    ['supplySaving', 'osMaint', 'osExpired', 'tradeinSubsidy', 'tradeinUnits', 'writeDown',
+      'promoSpend', 'promoCost', 'acquired', 'rivalsDead', 'poached'].forEach(function (k) {
+      if (!isFinite(Number(state.stats[k]))) state.stats[k] = 0;
+    });
+    if (!Array.isArray(state.ownedBrands)) state.ownedBrands = [];
+    if (!Array.isArray(state.acquisitions)) state.acquisitions = [];
+    if (state.hallSaved === undefined || state.hallSaved === null) state.hallSaved = false;
+    if (!state.legacy || typeof state.legacy !== 'object') {
+      state.legacy = { techCarry: false, legacyId: null, templateId: null, applied: [] };
+    }
+    S.supplyEnsure(state);
+    S.finEnsure(state);
+    S.communityEnsure(state);
+    S.tradeinEnsure(state);
+    S.seriesEnsure(state);
+    S.rivalsEnsure(state);
+    S.promoEnsure(state);
+    S.teamEnsure(state);
+    (state.products || []).forEach(function (p) {
+      if (!p) return;
+      p.osYears = S.osNormalizeYears(p.osYears);
+      if (!isFinite(Number(p.osUntilDay))) p.osUntilDay = 0;
+      p.osExpired = !!p.osExpired;
+      if (!isFinite(Number(p.seriesRating))) p.seriesRating = 0;
+    });
+    return state;
+  };
+
+  /* ---------------- 1. 供应链 ---------------- */
+  S.supplyEnsure = function (state) {
+    if (!state) return null;
+    if (!state.supply || typeof state.supply !== 'object') state.supply = {};
+    var s = state.supply;
+    var stock = s.stock || {}, cost = s.stockCost || {}, contracts = s.contracts || {}, dual = s.dual || {};
+    (D.SUPPLY.parts || []).forEach(function (p) {
+      if (!isFinite(Number(stock[p.id]))) stock[p.id] = 0;
+      if (!isFinite(Number(cost[p.id]))) cost[p.id] = 0;
+      if (!contracts[p.id] || typeof contracts[p.id] !== 'object') contracts[p.id] = null;
+      if (typeof dual[p.id] !== 'boolean') dual[p.id] = false;
+    });
+    s.stock = stock; s.stockCost = cost; s.contracts = contracts; s.dual = dual;
+    s.easeBonus = isFinite(Number(s.easeBonus)) ? num(s.easeBonus) : 0;
+    s.costBonus = isFinite(Number(s.costBonus)) ? num(s.costBonus) : 0;
+    return s;
+  };
+  function supplyRaw(state, part, day) {
+    return 1 + part.amp * Math.sin(2 * Math.PI * (day / part.period + part.phase));
+  }
+  S.supplyCycle = function (state, partId) {
+    var part = partById(partId);
+    if (!part) return null;
+    var day = num(state && state.day, 0);
+    var raw = supplyRaw(state, part, day);
+    var phase = raw <= 1 - part.amp * 0.35 ? 'low' : raw >= 1 + part.amp * 0.35 ? 'high' : 'mid';
+    var trend = Math.cos(2 * Math.PI * (day / part.period + part.phase)) > 0 ? 'up' : 'down';
+    return { id: part.id, mult: r3(raw), pct: Math.round((raw - 1) * 100), phase: phase, trend: trend };
+  };
+  S.supplyForecast = function (state, partId, days) {
+    var part = partById(partId);
+    if (!part || !isFinite(Number(days)) || Number(days) < 0) return null;
+    var d = num(state && state.day, 0) + Math.floor(Number(days));
+    var raw = supplyRaw(state, part, d);
+    var phase = raw <= 1 - part.amp * 0.35 ? 'low' : raw >= 1 + part.amp * 0.35 ? 'high' : 'mid';
+    var trend = Math.cos(2 * Math.PI * (d / part.period + part.phase)) > 0 ? 'up' : 'down';
+    return { id: part.id, mult: r3(raw), pct: Math.round((raw - 1) * 100), phase: phase, trend: trend };
+  };
+  S.supplyEffMult = function (state, partId) {
+    S.supplyEnsure(state);
+    var part = partById(partId);
+    if (!part) return 1;
+    var s = state.supply;
+    var cyc = S.supplyCycle(state, partId);
+    var m = cyc ? cyc.mult : 1;
+    var ampK = (1 - num(s.easeBonus, 0)) * (s.dual[partId] ? (1 - D.SUPPLY.dualEase) : 1);
+    m = 1 + (m - 1) * ampK;
+    var c = s.contracts[partId];
+    if (c && num(c.daysLeft, 0) > 0 && isFinite(Number(c.lockMult))) m = c.lockMult;
+    return r3(m);
+  };
+  S.signSupplyContract = function (state, partId) {
+    S.supplyEnsure(state);
+    var part = partById(partId);
+    if (!part) return { ok: false, msg: '配件不存在' };
+    if (state.supply.contracts[partId] && state.supply.contracts[partId].daysLeft > 0) {
+      return { ok: false, msg: '已有生效中的锁价长约' };
+    }
+    var lockMult = r3(S.supplyEffMult(state, partId) * (1 + D.SUPPLY.contractPremium));
+    var contract = { lockMult: lockMult, daysLeft: D.SUPPLY.contractDays, signDay: state.day };
+    state.supply.contracts[partId] = contract;
+    S.pushNews(state, '📦 与「' + part.name + '」签下 180 天锁价长约，锁定价 ×' + lockMult.toFixed(2), 'info');
+    return { ok: true, msg: '已锁定 180 天价格', contract: contract };
+  };
+  S.enableDualSupply = function (state, partId) {
+    S.supplyEnsure(state);
+    var part = partById(partId);
+    if (!part) return { ok: false, msg: '配件不存在' };
+    if (state.supply.dual[partId]) return { ok: false, msg: '已认证双供应商' };
+    var cost = part.dualCost;
+    if (num(state.cash, 0) < cost) return { ok: false, msg: '现金不足，认证双供应商需 ' + fmtMoney(cost) };
+    state.cash -= cost;
+    state.supply.dual[partId] = true;
+    S.pushNews(state, '🏭 「' + part.name + '」双供应商认证完成，周期波动降低 40%。', 'good');
+    return { ok: true, msg: '已认证双供应商，价格波动 -40%', cost: cost };
+  };
+  S.buySupplyStock = function (state, partId, units) {
+    S.supplyEnsure(state);
+    var part = partById(partId);
+    if (!part) return { ok: false, msg: '配件不存在' };
+    var lot = D.SUPPLY.stockLot;
+    units = Math.floor(num(units, 0) / lot) * lot;
+    if (units < lot) return { ok: false, msg: '备料最少 ' + lot + ' 台份' };
+    var oldQty = state.supply.stock[partId];
+    if (oldQty + units > D.SUPPLY.stockMax) return { ok: false, msg: '备料上限 ' + D.SUPPLY.stockMax + ' 台份' };
+    var mult = S.supplyEffMult(state, partId);
+    var cost = Math.round(units * part.unit * mult);
+    if (num(state.cash, 0) < cost) return { ok: false, msg: '现金不足，备料需 ' + fmtMoney(cost) };
+    var oldAvg = state.supply.stockCost[partId];
+    state.cash -= cost;
+    state.supply.stockCost[partId] = (oldQty * oldAvg + units * mult) / (oldQty + units);
+    state.supply.stock[partId] = oldQty + units;
+    S.pushNews(state, '📦 备料 ' + units.toLocaleString() + ' 台份，花费 ' + fmtMoney(cost) + '。', 'info');
+    return { ok: true, msg: '备料 ' + units.toLocaleString() + ' 台份，花 ' + fmtMoney(cost), cost: cost };
+  };
+  function supplyIndexAt(state, days) {
+    S.supplyEnsure(state);
+    var mult = 1;
+    D.SUPPLY.parts.forEach(function (p) {
+      var m = days == null ? S.supplyEffMult(state, p.id) : S.supplyForecast(state, p.id, days).mult;
+      mult += p.weight * (m - 1);
+    });
+    return r3(mult);
+  }
+  S.supplyIndex = function (state) {
+    var mult = supplyIndexAt(state, 0);
+    var forecast30 = supplyIndexAt(state, 30);
+    return {
+      mult: mult,
+      pct: Math.round((mult - 1) * 100),
+      forecast30: Math.round((forecast30 - 1) * 100),
+      saving: num(state.stats && state.stats.supplySaving, 0)
+    };
+  };
+  S.supplyDayMult = function (state, produced) {
+    S.supplyEnsure(state);
+    produced = Math.max(0, num(produced, 0));
+    var mult = 1;
+    D.SUPPLY.parts.forEach(function (part) {
+      var s = state.supply;
+      var cur = S.supplyEffMult(state, part.id);
+      var qty = Math.max(0, num(s.stock[part.id], 0));
+      var eff = cur;
+      if (produced > 0 && qty > 0) {
+        var used = Math.min(qty, produced);
+        var avg = num(s.stockCost[part.id], cur);
+        if (!isFinite(avg) || avg <= 0) avg = cur;
+        eff = (used * avg + (produced - used) * cur) / produced;
+        s.stock[part.id] = qty - used;
+        if (s.stock[part.id] <= 0.000001) {
+          s.stock[part.id] = 0;
+          s.stockCost[part.id] = 0;
+        }
+      }
+      mult += part.weight * (eff - 1);
+    });
+    mult *= 1 - num(state.supply.costBonus, 0);
+    return mult;
+  };
+  S.supplyContractTick = function (state) {
+    S.supplyEnsure(state);
+    D.SUPPLY.parts.forEach(function (part) {
+      var c = state.supply.contracts[part.id];
+      if (!c || !(c.daysLeft > 0)) return;
+      c.daysLeft--;
+      if (c.daysLeft <= 0) {
+        state.supply.contracts[part.id] = null;
+        S.pushNews(state, '📦 「' + part.name + '」锁价长约到期，恢复随行就市。', 'info');
+      }
+    });
+  };
+
+  /* ---------------- 2. 财务中心 ---------------- */
+  S.finEnsure = function (state) {
+    if (!state) return null;
+    if (!state.finAcc || typeof state.finAcc !== 'object') {
+      state.finAcc = {
+        days: 0, startDay: state.day || 0, cashStart: num(state.cash, 0),
+        revenue: 0, phoneRev: 0, accRev: 0, svcRev: 0, bom: 0, marketing: 0, opex: 0,
+        interest: 0, rd: 0, capex: 0, salary: 0, extra: 0, profit: 0, units: 0, cashEnd: num(state.cash, 0)
+      };
+    }
+    var f = state.finAcc;
+    var keys = ['days', 'revenue', 'phoneRev', 'accRev', 'svcRev', 'bom', 'marketing', 'opex',
+      'interest', 'rd', 'capex', 'salary', 'extra', 'profit', 'units', 'cashEnd'];
+    keys.forEach(function (k) { if (!isFinite(Number(f[k]))) f[k] = 0; });
+    if (!isFinite(Number(f.startDay))) f.startDay = state.day || 0;
+    if (!isFinite(Number(f.cashStart))) f.cashStart = num(state.cash, 0);
+    if (!Array.isArray(state.finQuarters)) state.finQuarters = [];
+    return f;
+  };
+  function quarterDate(day) {
+    var d = S.dateOf(Math.max(0, day || 0));
+    return { year: d.year, q: Math.floor((d.month - 1) / 3) + 1, month: d.month, dom: d.dom };
+  }
+  S.finCloseQuarter = function (state) {
+    var fa = S.finEnsure(state);
+    if (!fa.days || fa.days <= 0) return null;
+    var endDay = state.day;
+    var qd = quarterDate(endDay - 1);
+    var cashStart = fa.cashStart;
+    var cashEnd = num(state.cash, 0);
+    var net = cashEnd - cashStart;
+    var profit = fa.profit;
+    var rd = fa.rd, capex = fa.capex;
+    var inv = -(rd + capex);
+    var fin = net - profit - inv;
+    var inventory = 0;
+    (state.products || []).forEach(function (p) {
+      if (!p) return;
+      var stock = 0;
+      if (p.skus && p.skus.length) {
+        p.skus.forEach(function (s) { stock += Math.max(0, num(s.stock, 0)); });
+      } else {
+        stock = Math.max(0, num(p.stock, 0));
+      }
+      inventory += stock * num(p.unitCost, 0);
+    });
+    var fixed = num(state.capacity, 0) * 1500;
+    var debt = num(state.debt, 0);
+    var totalAssets = inventory + fixed + cashEnd;
+    var report = {
+      label: qd.year + ' Q' + qd.q,
+      year: qd.year, q: qd.q, day: endDay, startDay: fa.startDay, endDay: endDay, days: fa.days,
+      revenue: fa.revenue, phoneRev: fa.phoneRev, accRev: fa.accRev, svcRev: fa.svcRev,
+      bom: fa.bom, marketing: fa.marketing, opex: fa.opex, salary: fa.salary, extra: fa.extra,
+      interest: fa.interest, rd: rd, capex: capex, profit: profit,
+      op: profit, inv: inv, fin: fin, net: net,
+      cashStart: cashStart, cashEnd: cashEnd,
+      assets: { cash: cashEnd, inventory: inventory, fixed: fixed, total: totalAssets },
+      liab: { debt: debt },
+      equity: totalAssets - debt,
+      share: state.regions && state.regions[0] ? num(state.regions[0].share, 0) : 0,
+      brand: num(state.brand, 0), units: fa.units
+    };
+    state.finQuarters.unshift(report);
+    if (state.finQuarters.length > D.FIN_CFG.keepQuarters) state.finQuarters.length = D.FIN_CFG.keepQuarters;
+    state.finAcc = {
+      days: 0, startDay: endDay, cashStart: cashEnd,
+      revenue: 0, phoneRev: 0, accRev: 0, svcRev: 0, bom: 0, marketing: 0, opex: 0,
+      interest: 0, rd: 0, capex: 0, salary: 0, extra: 0, profit: 0, units: 0, cashEnd: cashEnd
+    };
+    return report;
+  };
+  S.finMetrics = function (state) {
+    S.finEnsure(state);
+    var cash = num(state.cash, 0), debt = num(state.debt, 0), credit = num(state.credit, 0);
+    var fixedDaily = S.fixedOpex(state) + num(state.marketing && state.marketing.daily, 0)
+      + (debt > 0 ? debt * num(state.debtRate, 0.11) / 365 : 0)
+      + S.teamSalaryDaily(state) + S.osMaintDaily(state);
+    var wSum = 0, grossSum = 0, salesSum = 0, salesDays = 0;
+    (state.products || []).forEach(function (p) {
+      if (!p || p.discontinued) return;
+      var w = Math.max(1, num(p.lastSales, num(p.lastWant, 1)));
+      var avgPrice = num(p.price, 0), avgCost = num(p.unitCost, 0);
+      if (p.skus && p.skus.length) {
+        var ps = 0, cs = 0, sw = 0;
+        p.skus.forEach(function (s) {
+          var swk = Math.max(1, num(s.lastSales, 0));
+          sw += swk;
+          ps += num(s.price, avgPrice) * swk;
+          cs += num(s.unitCost, avgCost) * swk;
+        });
+        if (sw > 0) { avgPrice = ps / sw; avgCost = cs / sw; }
+      }
+      var gross = avgPrice * S.channelRate(state) - avgCost;
+      wSum += w; grossSum += gross * w;
+    });
+    var avgGross = wSum > 0 ? grossSum / wSum : 0;
+    var breakevenUnits = avgGross > 0 ? fixedDaily / avgGross : null;
+    var hist = (state.history || []).slice(-D.FIN_CFG.burnWindowDays);
+    hist.forEach(function (h) {
+      if (h && isFinite(Number(h.sales))) { salesSum += h.sales; salesDays++; }
+    });
+    var avgDailySales = salesDays > 0 ? salesSum / salesDays : 0;
+    var burnRate = 0;
+    if (hist.length >= 2) {
+      var first = num(hist[0].cash, cash), last = num(hist[hist.length - 1].cash, cash);
+      burnRate = (last - first) / (hist.length - 1);
+    } else if (state.day > 0 && isFinite(Number(state._dayStartCash))) {
+      burnRate = cash - state._dayStartCash;
+    }
+    var runwayDays;
+    if (burnRate < 0) runwayDays = Math.max(0, (cash + credit) / (-burnRate));
+    else runwayDays = 9999;
+    var forecast = [];
+    for (var i = 0; i < 13; i++) {
+      var d = state.day + i * 7;
+      var y = cash + burnRate * i * 7;
+      if (!isFinite(y)) y = cash;
+      forecast.push({ d: d, y: y });
+    }
+    var forecast90 = forecast[forecast.length - 1].y;
+    var warn = null;
+    if (forecast90 < 0 || runwayDays < D.FIN_CFG.warnRunwayDays) warn = 'bad';
+    else if (forecast90 < cash * 0.15 || runwayDays < 60) warn = 'warn';
+    var warnText = '';
+    if (warn === 'bad') warnText = '现金预测 90 天内可能转负，或现金安全垫不足 30 天，需立即融资、降本或收缩产能。';
+    if (warn === 'warn') warnText = '现金预测低于当前现金的 15%，或安全垫不足 60 天，需关注现金流并控制扩张。';
+    return {
+      cash: cash, debt: debt, fixedDaily: fixedDaily, avgGross: avgGross,
+      breakevenUnits: breakevenUnits, avgDailySales: avgDailySales,
+      breakevenOk: breakevenUnits != null && avgDailySales >= breakevenUnits,
+      burnRate: burnRate, runwayDays: runwayDays, forecast: forecast, forecast90: forecast90,
+      warn: warn, warnText: warnText, quarters: state.finQuarters
+    };
+  };
+  S.finWarnTick = function (state) {
+    var m = S.finMetrics(state);
+    if (!m.warn) return;
+    var last = num(state.finWarnDay, -999);
+    if (state.day - last >= 30) {
+      state.finWarnDay = state.day;
+      S.pushNews(state, '⚠️ 财务预警：' + m.warnText, m.warn === 'bad' ? 'bad' : 'warn');
+    }
+  };
+
+  /* ---------------- 3. 系统更新承诺 ---------------- */
+  S.osMaintDaily = function (state) {
+    var total = 0;
+    (state.products || []).forEach(function (p) {
+      if (!p || (p.osYears || 0) <= 0 || p.osExpired) return;
+      if (state.day > (p.osUntilDay || 0)) return;
+      total += num(p.sold, 0) * S.osDef(p.osYears).perYear / 365;
+    });
+    return total;
+  };
+  S.osStats = function (state) {
+    var devices = 0, promisedDevices = 0, maintYear = 0, ecoWeighted = 0;
+    var overdue = [], expired = [];
+    (state.products || []).forEach(function (p) {
+      if (!p) return;
+      var sold = Math.max(0, num(p.sold, 0));
+      devices += sold;
+      var active = (p.osYears || 0) > 0 && !p.osExpired && state.day <= (p.osUntilDay || 0);
+      if (active) {
+        promisedDevices += sold;
+        maintYear += sold * S.osDef(p.osYears).perYear;
+        var w = p.osYears === 2 ? 0.04 : p.osYears === 3 ? 0.06 : p.osYears === 5 ? 0.10 : 0;
+        ecoWeighted += sold * w;
+      } else if ((p.osYears || 0) > 0 && state.day > (p.osUntilDay || 0)) {
+        if (p.osExpired) expired.push(p.name); else overdue.push(p.name);
+      }
+    });
+    var share = devices > 0 ? promisedDevices / devices : 0;
+    var ecoBonus = devices > 0 ? clamp(ecoWeighted / devices * share, 0, 0.15) : 0;
+    return {
+      models: (state.products || []).length,
+      devices: devices, promisedModels: (state.products || []).filter(function (p) {
+        return p && p.osYears > 0 && !p.osExpired && state.day <= p.osUntilDay;
+      }).length,
+      promisedDevices: promisedDevices, share: share,
+      ecoBonus: ecoBonus, retention: clamp(share, 0, 1) * 0.15,
+      maintYear: maintYear, overdue: overdue, expired: expired
+    };
+  };
+  S.osExpiryTick = function (state) {
+    S.ensureRound3(state);
+    (state.products || []).forEach(function (p) {
+      if (!p || (p.osYears || 0) <= 0 || p.osExpired) return;
+      if (state.day <= (p.osUntilDay || 0)) return;
+      p.osExpired = true;
+      p.rating = clamp(num(p.rating, 70) - 6, 25, 100);
+      var sb = S.subBrand(state, p.brandId);
+      if (sb) sb.brand = clamp(num(sb.brand, 50) - 1.5, 1, 100);
+      else state.brand = clamp(num(state.brand, 50) - 1.5, 1, 100);
+      if (state.eco && num(state.eco.devices, 0) > 0) state.eco.devices *= 0.94;
+      state.stats.osExpired = (state.stats.osExpired || 0) + 1;
+      S.pushNews(state, '📉 「' + p.name + '」承诺的 ' + p.osYears + ' 年系统更新已到期停更，老用户不满：口碑与品牌受损。', 'bad');
+    });
+  };
+
+  /* ---------------- 4. 社区 ---------------- */
+  S.communityEnsure = function (state) {
+    if (!state) return null;
+    if (!state.community || typeof state.community !== 'object') state.community = {};
+    var c = state.community;
+    c.level = intClamp(c.level, 0, D.COMMUNITY.levels.length - 1, 0);
+    ['members', 'loyalty', 'betaUsers', 'voteDay', 'fansDayDay', 'warnDay', 'lastScore'].forEach(function (k) {
+      if (!isFinite(Number(c[k]))) c[k] = k === 'lastScore' ? 62 : (k === 'voteDay' || k === 'fansDayDay' || k === 'warnDay' ? -999 : 0);
+    });
+    if (c.lastRisk !== 'low' && c.lastRisk !== 'warn' && c.lastRisk !== 'bad') c.lastRisk = 'low';
+    if (!c.vote || typeof c.vote !== 'object') c.vote = null;
+    if (!state.flags || typeof state.flags !== 'object') state.flags = {};
+    return c;
+  };
+  S.communityBuildInfo = function (state) {
+    var c = S.communityEnsure(state);
+    var def = D.COMMUNITY.levels[c.level];
+    if (c.level >= D.COMMUNITY.levels.length - 1) return { ok: false, msg: '社区已满级', cur: c.level, next: null };
+    var next = D.COMMUNITY.levels[c.level + 1];
+    if (num(state.brand, 0) < next.brandMin) return { ok: false, msg: '品牌值需达到 ' + next.brandMin, cur: c.level, next: next };
+    if (num(state.cash, 0) < next.cost) return { ok: false, msg: '现金不足，升级需 ' + fmtMoney(next.cost), cur: c.level, next: next };
+    return { ok: true, msg: '升级为「' + next.name + '」', cur: c.level, next: next };
+  };
+  S.communityBuild = function (state) {
+    var info = S.communityBuildInfo(state);
+    if (!info.ok) return info;
+    var next = info.next;
+    state.cash -= next.cost;
+    state.community.level++;
+    state.community.members = Math.max(state.community.members, next.baseMembers * 0.3);
+    S.pushNews(state, '🏘️ 官方社区升级为「' + next.name + '」，粉丝开始聚集。', 'good');
+    return { ok: true, msg: '升级为「' + next.name + '」', level: state.community.level };
+  };
+  S.recruitBeta = function (state) {
+    var c = S.communityEnsure(state);
+    if (c.betaUsers >= D.COMMUNITY.betaMax) return { ok: false, msg: '内测用户已满员' };
+    if (num(state.cash, 0) < D.COMMUNITY.betaCost) return { ok: false, msg: '现金不足，招募内测需 ' + fmtMoney(D.COMMUNITY.betaCost) };
+    state.cash -= D.COMMUNITY.betaCost;
+    c.betaUsers = Math.min(D.COMMUNITY.betaMax, c.betaUsers + D.COMMUNITY.betaCount);
+    S.pushNews(state, '🧪 招募了 ' + D.COMMUNITY.betaCount + ' 名内测用户，下一款新机口碑与热度将受益。', 'info');
+    return { ok: true, msg: '已招募 ' + D.COMMUNITY.betaCount + ' 名内测用户' };
+  };
+  S.runFeatureVote = function (state, topicId) {
+    var c = S.communityEnsure(state);
+    if (c.level < 1) return { ok: false, msg: '先建立官方社区' };
+    if (c.vote && state.day <= c.vote.untilDay) return { ok: false, msg: '已有进行中的功能投票' };
+    if (state.day - c.voteDay < D.COMMUNITY.voteCooldownDays) {
+      return { ok: false, msg: '投票冷却中（还需 ' + Math.ceil(D.COMMUNITY.voteCooldownDays - (state.day - c.voteDay)) + ' 天）' };
+    }
+    var topic = null;
+    (D.COMMUNITY_VOTES || []).forEach(function (t) { if (t.id === topicId) topic = t; });
+    if (!topic) return { ok: false, msg: '功能主题不存在' };
+    c.vote = {
+      topic: topic.id, name: topic.name, ratingBonus: topic.ratingBonus, buzzBonus: topic.buzzBonus,
+      untilDay: state.day + D.COMMUNITY.voteDays, day: state.day
+    };
+    c.voteDay = state.day;
+    var cap = D.COMMUNITY.levels[c.level].loyaltyCap;
+    c.loyalty = Math.min(cap, c.loyalty + 5);
+    state.brand = clamp(num(state.brand, 0) + 0.5, 1, 100);
+    S.pushNews(state, '🗳️ 社区功能投票开启：' + topic.name + '，90 天内新机将回应粉丝诉求。', 'good');
+    return { ok: true, msg: '投票已开启', vote: c.vote };
+  };
+  S.holdFansDay = function (state) {
+    var c = S.communityEnsure(state);
+    if (c.level < 1) return { ok: false, msg: '先建立官方社区' };
+    if (state.day - c.fansDayDay < D.COMMUNITY.fansDayDays) {
+      return { ok: false, msg: '粉丝节冷却中（还需 ' + Math.ceil(D.COMMUNITY.fansDayDays - (state.day - c.fansDayDay)) + ' 天）' };
+    }
+    if (num(state.cash, 0) < D.COMMUNITY.fansDayCost) return { ok: false, msg: '现金不足，举办粉丝节需 ' + fmtMoney(D.COMMUNITY.fansDayCost) };
+    var def = D.COMMUNITY.levels[c.level];
+    state.cash -= D.COMMUNITY.fansDayCost;
+    state.brand = clamp(num(state.brand, 0) + D.COMMUNITY.fansDayBrand, 1, 100);
+    c.loyalty = Math.min(def.loyaltyCap, c.loyalty + D.COMMUNITY.fansDayLoyalty);
+    c.members = Math.min(def.baseMembers * 20, Math.round(c.members * 1.2 + 1000));
+    state.flags.fansDay = D.COMMUNITY.fansDayDemandDays;
+    c.fansDayDay = state.day;
+    S.pushNews(state, '🎉 粉丝节开幕：核心粉丝狂欢，品牌与忠诚度一起上涨。', 'good');
+    return { ok: true, msg: '粉丝节已举办' };
+  };
+  S.communitySentiment = function (state) {
+    var c = S.communityEnsure(state);
+    var penalties = 0;
+    (state.products || []).forEach(function (p) {
+      if (!p || p.discontinued || p.active === false) return;
+      if (num(p.rating, 70) < 50) penalties += 6;
+      if (num(p.stockoutDays, 0) > 3) penalties += 5;
+      var cuts = Math.min(8, num(p.cutCount, 0));
+      if (cuts >= 2) penalties += Math.min(8, cuts * 2);
+      if (p.osExpired) penalties += 12;
+    });
+    if (state.shock && num(state.shock.demand, 1) < 1) penalties += 4;
+    if (state.flags && num(state.flags.demandHit, 0) > 0) penalties += 4;
+    var score = clamp(62 + c.loyalty * 0.35 + c.level * 4 - penalties, 0, 100);
+    var risk = score < D.COMMUNITY.badScore ? 'bad' : score < D.COMMUNITY.warnScore ? 'warn' : 'low';
+    var msg = '社区情绪平稳。';
+    if (risk === 'warn') msg = '舆情预警：社区出现不满苗头，建议提前安抚（粉丝节 / 功能投票 / 内测召回）。';
+    if (risk === 'bad') msg = '舆情危机预警：负面情绪正在社区发酵，售后投诉随时爆发——尽快办粉丝节、改善口碑或补上更新承诺。';
+    return { score: Math.round(score), risk: risk, msg: msg };
+  };
+  S.communityStats = function (state) {
+    var c = S.communityEnsure(state);
+    var def = D.COMMUNITY.levels[c.level];
+    var betaBonus = Math.min(D.COMMUNITY.betaRatingCap, c.betaUsers / D.COMMUNITY.betaCount * D.COMMUNITY.betaRatingStep);
+    var voteActive = c.vote && state.day <= c.vote.untilDay ? c.vote : null;
+    var sentiment = S.communitySentiment(state);
+    var fansLeft = Math.max(0, D.COMMUNITY.fansDayDays - (state.day - c.fansDayDay));
+    var voteCooldownLeft = Math.max(0, D.COMMUNITY.voteCooldownDays - (state.day - c.voteDay));
+    var fansDemand = num(state.flags && state.flags.fansDay, 0) > 0 ? D.COMMUNITY.fansDayDemandMult - 1 : 0;
+    return {
+      level: c.level, name: def.name, members: c.members, membersCap: def.baseMembers * 20,
+      loyalty: c.loyalty, loyaltyCap: def.loyaltyCap, betaUsers: c.betaUsers, betaBonus: betaBonus,
+      vote: voteActive, voteDaysLeft: voteActive ? Math.max(0, voteActive.untilDay - state.day) : 0,
+      voteCooldownLeft: voteCooldownLeft, fansDayLeft: fansLeft,
+      brandGrowth: def.brandBonus + c.loyalty * 0.0004,
+      demandMult: 1 + def.demandBonus + fansDemand,
+      ecoBonus: def.ecoBonus,
+      ratingBonus: (voteActive ? voteActive.ratingBonus : 0) + betaBonus,
+      buzzBonus: voteActive ? voteActive.buzzBonus : 0,
+      sentiment: sentiment
+    };
+  };
+  S.communityDailyTick = function (state) {
+    var c = S.communityEnsure(state);
+    var def = D.COMMUNITY.levels[c.level];
+    var prevSales = 0;
+    (state.products || []).forEach(function (p) { if (p && p.active !== false && !p.discontinued) prevSales += num(p.daySales, 0); });
+    if (c.level <= 0) {
+      c.loyalty = 0; c.members = 0;
+    } else {
+      var target = def.loyaltyCap * (0.45 + 0.55 * clamp(num(state.brand, 0) / 80, 0, 1));
+      c.loyalty += (target - c.loyalty) * 0.01;
+      c.members += c.level * (prevSales * 0.08 + state.brand * 2) + c.members * 0.004;
+      c.members = Math.min(def.baseMembers * 20, Math.max(0, c.members));
+    }
+    var sent = S.communitySentiment(state);
+    c.lastScore = sent.score; c.lastRisk = sent.risk;
+    if (sent.risk !== 'low' && state.day - c.warnDay >= D.COMMUNITY.warnCooldownDays) {
+      c.warnDay = state.day;
+      S.pushNews(state, '⚠️ ' + sent.msg + '（社区情绪分 ' + sent.score + '）', sent.risk === 'bad' ? 'bad' : 'warn');
+    }
+  };
+
+  /* ---------------- 5. 以旧换新 ---------------- */
+  S.tradeinEnsure = function (state) {
+    if (!state) return null;
+    if (!state.tradein || typeof state.tradein !== 'object') state.tradein = {};
+    if (typeof state.tradein.on !== 'boolean') state.tradein.on = false;
+    ['totalUnits', 'recycled'].forEach(function (k) {
+      if (!isFinite(Number(state.tradein[k]))) state.tradein[k] = 0;
+    });
+    return state.tradein;
+  };
+  function osResaleBonus(years) {
+    if (years === 2) return D.TRADEIN.os2;
+    if (years === 3) return D.TRADEIN.os3;
+    if (years === 5) return D.TRADEIN.os5;
+    return 0;
+  }
+  S.resaleRate = function (state, p) {
+    var t = D.TRADEIN;
+    p = p || {};
+    var v = t.baseRate + num(state.brand, 0) / t.brandDiv
+      + (num(p.rating, 70) - 65) / t.ratingDiv
+      + osResaleBonus(S.osNormalizeYears(p.osYears))
+      - Math.min(t.cutPenaltyMax, num(p.cutCount, 0) * t.cutPenalty);
+    return r3(clamp(v, t.min, t.max));
+  };
+  S.brandResaleRate = function (state) {
+    var list = state.products || [];
+    var wsum = 0, sum = 0;
+    list.forEach(function (p) {
+      if (!p) return;
+      var w = Math.max(1, num(p.sold, 0));
+      wsum += w; sum += S.resaleRate(state, p) * w;
+    });
+    if (wsum <= 0) return S.resaleRate(state, { rating: 70, osYears: 0 });
+    return r3(sum / wsum);
+  };
+  S.tradeinMult = function (state) {
+    var tr = S.tradeinEnsure(state);
+    var rr = S.brandResaleRate(state);
+    var resaleMult = 1 + clamp((rr - 0.35) * D.TRADEIN.resaleLiftK, D.TRADEIN.resaleLiftMin, D.TRADEIN.resaleLiftMax);
+    var onMult = tr.on ? 1 + D.TRADEIN.onLiftBase + rr * D.TRADEIN.onLiftK : 1;
+    return r3(resaleMult * onMult);
+  };
+  S.tradeInToggle = function (state, on) {
+    var tr = S.tradeinEnsure(state);
+    tr.on = !!on;
+    S.pushNews(state, tr.on
+      ? '♻️ 开启以旧换新：旧机折抵换新，带动复购并回收设备计入生态活跃设备。'
+      : '♻️ 已关闭以旧换新。', tr.on ? 'good' : 'info');
+    return { ok: true, msg: tr.on ? '已开启以旧换新' : '已关闭以旧换新' };
+  };
+  S.tradeinTick = function (state, totalSales) {
+    var tr = S.tradeinEnsure(state);
+    if (!tr.on || !(totalSales > 0)) return 0;
+    var rr = S.brandResaleRate(state);
+    var rate = clamp(D.TRADEIN.tradeRateBase + rr * D.TRADEIN.tradeRateK, D.TRADEIN.tradeRateMin, D.TRADEIN.tradeRateMax);
+    var units = Math.floor(totalSales * rate);
+    if (units <= 0) return 0;
+    var residual = S.refPrice(state.year) * D.TRADEIN.residualK * rr;
+    var subsidy = units * residual * D.TRADEIN.subsidyK;
+    state.stats.tradeinUnits = (state.stats.tradeinUnits || 0) + units;
+    state.stats.tradeinSubsidy = (state.stats.tradeinSubsidy || 0) + subsidy;
+    tr.totalUnits += units;
+    tr.recycled += units;
+    if (state.eco) state.eco.devices = num(state.eco.devices, 0) + units;
+    return subsidy;
+  };
+
+  /* ---------------- 6. 产品系列 ---------------- */
+  S.seriesEnsure = function (state) {
+    if (!state) return null;
+    if (!Array.isArray(state.series)) state.series = [];
+    D.SERIES_PRESETS.forEach(function (p) {
+      if (!state.series.some(function (x) { return x.id === p.id; })) {
+        state.series.push({
+          id: p.id, brandId: 'main', name: p.name, prefix: p.prefix, tier: p.tier,
+          builtin: true, asset: 0, gens: 0
+        });
+      }
+    });
+    state.series.forEach(function (s) {
+      s.brandId = s.brandId || 'main';
+      s.asset = isFinite(Number(s.asset)) ? clamp(s.asset, 0, 100) : 0;
+      s.tier = intClamp(s.tier, 1, 5, 3);
+      s.gens = num(s.gens, 0);
+    });
+    if (!Array.isArray(state.subBrands)) state.subBrands = [];
+    state.subBrands.forEach(function (sb) {
+      if (!Array.isArray(sb.series)) sb.series = [];
+      D.SUB_SERIES_PRESETS.forEach(function (p) {
+        var id = sb.id + '_' + p.id;
+        if (!sb.series.some(function (x) { return x.id === id; })) {
+          sb.series.push({
+            id: id, brandId: sb.id, name: p.name, prefix: p.prefix, tier: p.tier,
+            builtin: true, asset: 0, gens: 0
+          });
+        }
+      });
+      sb.series.forEach(function (s) {
+        s.brandId = sb.id;
+        s.asset = isFinite(Number(s.asset)) ? clamp(s.asset, 0, 100) : 0;
+        s.tier = intClamp(s.tier, 1, 5, 3);
+        s.gens = num(s.gens, 0);
+      });
+    });
+    (state.products || []).forEach(function (p) {
+      if (!p) return;
+      var pBrand = p.brandId || 'main';
+      var pList = state.series;
+      if (pBrand !== 'main') {
+        var sb0 = S.subBrand(state, pBrand);
+        pList = sb0 && sb0.series ? sb0.series : [];
+      }
+      var valid = p.seriesId && pList.some(function (s) { return s.id === p.seriesId; });
+      if (!valid) p.seriesId = pList.length ? pList[0].id : null;
+    });
+    return state.series;
+  };
+  S.seriesList = function (state, brandId) {
+    S.seriesEnsure(state);
+    if (!brandId || brandId === 'main') return state.series || [];
+    var sb = S.subBrand(state, brandId);
+    return sb && sb.series ? sb.series : [];
+  };
+  S.seriesFind = function (state, seriesId) {
+    if (!seriesId) return { ok: false };
+    var main = state.series || [];
+    for (var i = 0; i < main.length; i++) {
+      if (main[i].id === seriesId) return { ok: true, series: main[i], brandId: 'main' };
+    }
+    var subs = state.subBrands || [];
+    for (var j = 0; j < subs.length; j++) {
+      var list = subs[j].series || [];
+      for (var k = 0; k < list.length; k++) {
+        if (list[k].id === seriesId) return { ok: true, series: list[k], brandId: subs[j].id };
+      }
+    }
+    return { ok: false };
+  };
+  S.seriesMods = function (state, seriesId) {
+    var f = S.seriesFind(state, seriesId);
+    if (!f.ok) return null;
+    var asset = clamp(num(f.series.asset, 0), 0, 100);
+    var tier = intClamp(f.series.tier, 1, 5, 3);
+    var def = D.SERIES_TIERS[tier - 1] || D.SERIES_TIERS[2];
+    var ref = S.refPrice(state.year);
+    return {
+      asset: asset,
+      designAdd: r2(asset * 0.03),
+      ratingAdd: r2(asset * 0.01),
+      sellBias: 1 + Math.min(0.06, asset * 0.0006),
+      tier: tier,
+      tierName: def.name,
+      priceLo: ref * def.lo,
+      priceHi: ref * def.hi
+    };
+  };
+  function r2(v) { return Math.round(v * 100) / 100; }
+  S.seriesPriceBonus = function (state, seriesId, price) {
+    var m = S.seriesMods(state, seriesId);
+    if (!m || !isFinite(Number(price))) return 1;
+    return price >= m.priceLo && price <= m.priceHi ? 1.02 : 1;
+  };
+  S.addSeries = function (state, brandId, name, tier) {
+    S.seriesEnsure(state);
+    name = String(name == null ? '' : name).trim();
+    if (!name || name.length > 10) return { ok: false, msg: '系列名称需为 1~10 个字' };
+    var list = S.seriesList(state, brandId || 'main');
+    if (brandId && brandId !== 'main' && !S.subBrand(state, brandId)) return { ok: false, msg: '子品牌不存在' };
+    if (list.length >= 8) return { ok: false, msg: '每个品牌最多 8 个系列' };
+    if (list.some(function (s) { return s.name === name; })) return { ok: false, msg: '已有同名系列' };
+    var prefix = name.replace(/系列$/, '').trim();
+    prefix = prefix ? prefix + ' ' : '';
+    state.seriesSeq = Math.max(0, num(state.seriesSeq, 0)) + 1;
+    var series = {
+      id: 's' + state.seriesSeq, brandId: brandId || 'main', name: name, prefix: prefix,
+      tier: intClamp(tier, 1, 5, 3), builtin: false, asset: 0, gens: 0
+    };
+    list.push(series);
+    return { ok: true, msg: '已添加系列「' + name + '」', series: series };
+  };
+  S.setSeriesTier = function (state, seriesId, tier) {
+    var f = S.seriesFind(state, seriesId);
+    if (!f.ok) return { ok: false, msg: '系列不存在' };
+    var n = Math.round(Number(tier));
+    if (!isFinite(n) || n < 1 || n > 5) return { ok: false, msg: '等级需为 1~5' };
+    f.series.tier = n;
+    return { ok: true, msg: '「' + f.series.name + '」已调整为 ' + D.SERIES_TIERS[n - 1].name + '（Lv.' + n + '）' };
+  };
+  S.seriesProductName = function (state, seriesId, name) {
+    var base = String(name == null ? '' : name).trim();
+    var f = S.seriesFind(state, seriesId);
+    if (!f.ok || !f.series.prefix) return base;
+    var p = f.series.prefix;
+    if (base.indexOf(p) === 0 || base.indexOf(p.trim()) === 0) return base;
+    return (p + base).slice(0, 18);
+  };
+
+  /* ---------------- 7. 友商沙盘 ---------------- */
+  S.rivalsEnsure = function (state) {
+    if (!state) return null;
+    if (!Array.isArray(state.competitors)) state.competitors = [];
+    if (!Array.isArray(state.ownedBrands)) state.ownedBrands = [];
+    if (!Array.isArray(state.acquisitions)) state.acquisitions = [];
+    if (!state.stats || typeof state.stats !== 'object') state.stats = {};
+    if (!isFinite(Number(state.stats.acquired))) state.stats.acquired = 0;
+    if (!isFinite(Number(state.stats.rivalsDead))) state.stats.rivalsDead = 0;
+    state.competitors.forEach(function (c) {
+      if (!c.fin || typeof c.fin !== 'object') {
+        c.fin = {
+          cash: 1.5e9 + num(c.aware, 0.2) * 6e9,
+          share: clamp(0.05 + num(c.aware, 0.2) * 0.16 + num(c.tier, 3) * 0.03, 0.01, 0.30),
+          health: D.RIVAL_SANDBOX.healthInit,
+          alive: true, dead: false, acquired: false, acquiredDay: 0,
+          revenue: 0, profit: 0, lastMonthProfit: 0, lossStreak: 0,
+          poachDay: -999, bankruptDay: 0, distressDay: -999
+        };
+      }
+      var f = c.fin;
+      ['cash', 'share', 'health', 'revenue', 'profit', 'lastMonthProfit', 'lossStreak',
+        'poachDay', 'bankruptDay', 'distressDay', 'acquiredDay'].forEach(function (k) {
+        if (!isFinite(Number(f[k]))) f[k] = k === 'health' ? D.RIVAL_SANDBOX.healthInit : (k === 'poachDay' || k === 'distressDay' ? -999 : 0);
+      });
+      if (typeof f.alive !== 'boolean') f.alive = !(f.dead || f.acquired);
+      if (typeof f.dead !== 'boolean') f.dead = false;
+      if (typeof f.acquired !== 'boolean') f.acquired = false;
+    });
+    return state;
+  };
+  S.rivalsFinTick = function (state) {
+    S.rivalsEnsure(state);
+    var cn = regionById('cn');
+    var mktM = cn ? S.marketUnits(cn, state.year) / 12 : 0;
+    var refP = S.refPrice(state.year);
+    state.competitors.forEach(function (c, idx) {
+      var f = c.fin;
+      if (!f || !f.alive || f.acquired) return;
+      f.revenue = mktM * f.share * refP;
+      var noise = hashNoise(state, 40 + idx);
+      var SB = D.RIVAL_SANDBOX;
+      // V3.27.16：基础利润随档位与经营噪声波动，玩家份额越高对友商挤压越强（亏损 → 掉队 → 困境/破产）
+      var margin = num(SB.baseMargin, 0.06) + num(c.tier, 3) * num(SB.tierMargin, 0.015) + (noise - 0.5) * num(SB.noiseAmp, 0.16);
+      var playerShare = state.regions && state.regions[0] ? num(state.regions[0].share, 0) : 0;
+      var shareLine = num(SB.playerShareLine, 0.12);
+      if (playerShare > shareLine) {
+        margin -= (playerShare - shareLine) * num(SB.playerMarginK, 0.8);
+        if (playerShare > 0.20) f.health -= num(SB.playerPressure, 2);
+      }
+      f.profit = f.revenue * margin;
+      f.cash += f.profit;
+      f.lastMonthProfit = f.profit;
+      if (f.profit > 0) {
+        f.health += num(SB.gainProfit, 2);
+        f.lossStreak = 0;
+      } else {
+        f.health += num(SB.lossProfit, -16);
+        f.lossStreak++;
+      }
+      f.health = clamp(f.health, 0, 100);
+      f.share = clamp(f.share + (margin > 0.08 ? num(SB.shareGain, 0.001) : -num(SB.shareLoss, 0.003)), 0.01, 0.4);
+      if (f.health <= D.RIVAL_SANDBOX.deadAt || f.cash < -3e9) {
+        f.alive = false; f.dead = true; f.bankruptDay = state.day;
+        c.active = false; c.phones = [];
+        state.stats.rivalsDead = (state.stats.rivalsDead || 0) + 1;
+        S.pushNews(state, '💀 友商「' + c.name + '」资金链断裂，退出手机市场。', 'bad');
+        return;
+      }
+      if (f.health <= D.RIVAL_SANDBOX.distressAt && state.day - f.distressDay >= 60) {
+        f.distressDay = state.day;
+        S.pushNews(state, '⚠️ 友商「' + c.name + '」经营陷入困境（健康度 ' + Math.round(f.health) + '），可考虑低价收购或挖角团队。', 'warn');
+      }
+    });
+  };
+  S.rivalAcquireInfo = function (state, cid) {
+    S.rivalsEnsure(state);
+    var c = null;
+    state.competitors.forEach(function (x) { if (x.id === cid) c = x; });
+    if (!c || !c.fin) return { ok: false, msg: '友商不存在', cost: 0, c: null };
+    if (c.fin.acquired) return { ok: false, msg: '该友商已被收购', cost: 0, c: c };
+    if (c.fin.dead || !c.fin.alive) return { ok: false, msg: '该友商已退出市场', cost: 0, c: c };
+    var entry = c.entryYear || c.entry;
+    if (entry && state.year < entry) return { ok: false, msg: '该友商尚未进入市场', cost: 0, c: c };
+    if (c.fin.health > D.RIVAL_SANDBOX.acquireHealthMax) {
+      return { ok: false, msg: '经营尚可，拒绝出售（健康度需 ≤ 40）', cost: 0, c: c };
+    }
+    var base = c.fin.cash * 0.4 + (c.fin.revenue || 0) * 6 + 1e9 * (0.5 + num(c.aware, 0.2));
+    var cost = Math.max(D.RIVAL_SANDBOX.acquireMinCost,
+      Math.round(base * (0.4 + c.fin.health / 150) / 1e7) * 1e7);
+    if (num(state.cash, 0) < cost) return { ok: false, msg: '现金不足，收购需 ' + fmtMoney(cost), cost: cost, c: c };
+    return { ok: true, msg: '可收购「' + c.name + '」', cost: cost, c: c };
+  };
+  S.acquireRival = function (state, cid) {
+    var info = S.rivalAcquireInfo(state, cid);
+    if (!info.ok) return info;
+    var c = info.c, cost = info.cost;
+    state.cash -= cost;
+    c.fin.acquired = true; c.fin.alive = false; c.fin.acquiredDay = state.day;
+    c.active = false; c.phones = [];
+    state.acquisitions.unshift({ id: c.id, name: c.name, day: state.day, cost: cost });
+    state.ownedBrands.push({ id: c.id, name: c.name, day: state.day });
+    state.stats.acquired = (state.stats.acquired || 0) + 1;
+    state.brand = clamp(num(state.brand, 0) + D.RIVAL_SANDBOX.acquireBrandBase
+      + num(c.aware, 0.2) * D.RIVAL_SANDBOX.acquireBrandAware, 1, 100);
+    var tech = S.techEnsure(state);
+    tech.pts += D.RIVAL_SANDBOX.acquireTech;
+    tech.total += D.RIVAL_SANDBOX.acquireTech;
+    state.flags.acquireBoost = D.RIVAL_SANDBOX.acquireBoostDays;
+    S.pushNews(state, '🤝 成功收购困境友商「' + c.name + '」：接收渠道与团队，技术点 +4，品牌提升。', 'good');
+    return { ok: true, msg: '已收购「' + c.name + '」', cost: cost, acquisition: state.acquisitions[0] };
+  };
+  S.poachRivalTeam = function (state, cid) {
+    S.rivalsEnsure(state);
+    S.teamEnsure(state);
+    var c = null;
+    state.competitors.forEach(function (x) { if (x.id === cid) c = x; });
+    if (!c || !c.fin || !c.fin.alive || c.fin.dead || c.fin.acquired) {
+      return { ok: false, msg: '该友商已无法挖角', cost: 0 };
+    }
+    if (state.day - c.fin.poachDay < D.RIVAL_SANDBOX.poachCooldownDays) {
+      return { ok: false, msg: '挖角冷却中（还需 ' + Math.ceil(D.RIVAL_SANDBOX.poachCooldownDays - (state.day - c.fin.poachDay)) + ' 天）', cost: 0 };
+    }
+    var cost = D.RIVAL_SANDBOX.poachCost;
+    if (num(state.cash, 0) < cost) return { ok: false, msg: '现金不足，挖角团队需 ' + fmtMoney(cost), cost: cost };
+    state.cash -= cost;
+    c.fin.poachDay = state.day;
+    c.fin.health = clamp(c.fin.health - D.RIVAL_SANDBOX.poachHealthHit, 0, 100);
+    var team = state.team;
+    team.eng++; team.design++; team.supply++;
+    team.skill.eng = Math.min(D.TEAM.maxSkill, team.skill.eng + 1);
+    team.stars.push({ id: 'poach_' + state.day, name: c.name + ' 核心团队', role: 'eng', day: state.day });
+    S.pushNews(state, '🧲 从「' + c.name + '」挖来一支核心团队：工程师/设计师/供应链各 +1，骨干 +1，对方健康度下降。', 'good');
+    return { ok: true, msg: '挖角成功', cost: cost };
+  };
+
+  /* ---------------- 8. 大促 ---------------- */
+  S.dayOfYMD = function (y, m, d) {
+    return Math.round((Date.UTC(y, m - 1, d) - START_TS) / DAY);
+  };
+  S.promoEnsure = function (state) {
+    if (!state) return null;
+    if (!state.promoCal || typeof state.promoCal !== 'object') state.promoCal = {};
+    var p = state.promoCal;
+    if (!p.campaigns || typeof p.campaigns !== 'object') p.campaigns = {};
+    if (!p.rivalCutYear || typeof p.rivalCutYear !== 'object') p.rivalCutYear = {};
+    if (!Array.isArray(p.history)) p.history = [];
+    if (!isFinite(Number(p.lastSeasonDay))) p.lastSeasonDay = 0;
+    return p;
+  };
+  S.promoOccurrence = function (state, ev) {
+    var year = state.year || D.START_YEAR;
+    var startDay = S.dayOfYMD(year, ev.month, ev.from);
+    var endDay = S.dayOfYMD(year, ev.toMonth, ev.to);
+    if (state.day > endDay) {
+      year++;
+      startDay = S.dayOfYMD(year, ev.month, ev.from);
+      endDay = S.dayOfYMD(year, ev.toMonth, ev.to);
+    }
+    return { year: year, startDay: startDay, endDay: endDay };
+  };
+  S.promoCalendar = function (state) {
+    S.promoEnsure(state);
+    var day = state.day;
+    return D.PROMO_EVENTS.map(function (ev) {
+      var occ = S.promoOccurrence(state, ev);
+      var daysToStart = occ.startDay - day;
+      var camp = state.promoCal.campaigns[ev.id];
+      var current = camp && camp.year === occ.year ? camp : null;
+      var prepared = !!(current && !current.done);
+      var status = day >= occ.startDay && day <= occ.endDay ? 'active'
+        : (daysToStart > 0 && daysToStart <= ev.prepDays ? 'prep' : 'upcoming');
+      return {
+        id: ev.id, name: ev.name, desc: ev.desc, year: occ.year,
+        startDay: occ.startDay, endDay: occ.endDay, daysToStart: daysToStart,
+        status: status, demandMult: ev.demandMult, prepDays: ev.prepDays, recBudget: ev.recBudget,
+        prepared: prepared, budget: current ? num(current.budget, 0) : 0,
+        canPrep: day < occ.startDay && !(current && !current.done),
+        daysLeft: status === 'active' ? occ.endDay - day + 1 : 0
+      };
+    }).sort(function (a, b) { return a.startDay - b.startDay; });
+  };
+  S.promoPrep = function (state, eventId, budget) {
+    S.promoEnsure(state);
+    var ev = null;
+    D.PROMO_EVENTS.forEach(function (x) { if (x.id === eventId) ev = x; });
+    if (!ev) return { ok: false, msg: '促销活动不存在' };
+    budget = Math.round(num(budget, 0));
+    if (budget <= 0) return { ok: false, msg: '预算需大于 0' };
+    if (budget > num(state.cash, 0)) return { ok: false, msg: '现金不足，预算需 ' + fmtMoney(budget) };
+    var occ = S.promoOccurrence(state, ev);
+    if (state.day >= occ.startDay) return { ok: false, msg: '大促已开始，来不及备战了' };
+    var old = state.promoCal.campaigns[eventId];
+    if (old && old.year === occ.year && !old.done) return { ok: false, msg: '本届大促已备战' };
+    state.cash -= budget;
+    state.stats.promoSpend = (state.stats.promoSpend || 0) + budget;
+    state.promoCal.campaigns[eventId] = {
+      year: occ.year, budget: budget, prepDay: state.day, started: false, done: false, endedDay: 0
+    };
+    S.pushNews(state, '🎯 已为「' + ev.name + '」备战：预算 ' + fmtMoney(budget) + '，工厂提前备货。', 'info');
+    return { ok: true, msg: '已备战「' + ev.name + '」', campaign: state.promoCal.campaigns[eventId] };
+  };
+  function currentPromoCampaign(state, ev, occ) {
+    var c = state.promoCal.campaigns[ev.id];
+    return c && c.year === occ.year && !c.done ? c : null;
+  }
+  S.promoPrepBoost = function (state) {
+    S.promoEnsure(state);
+    var list = S.promoCalendar(state);
+    for (var i = 0; i < list.length; i++) {
+      var x = list[i];
+      if (x.prepared && x.daysToStart > 0 && x.daysToStart <= x.prepDays) return D.PROMO_CFG.prepBoost;
+    }
+    return 1;
+  };
+  S.promoDemandMult = function (state) {
+    var m = 1;
+    S.promoCalendar(state).forEach(function (x) {
+      if (x.status === 'active') m = Math.max(m, x.demandMult);
+    });
+    return m;
+  };
+  S.promoBudgetEffect = function (state) {
+    S.promoEnsure(state);
+    var day = state.day;
+    for (var i = 0; i < D.PROMO_EVENTS.length; i++) {
+      var ev = D.PROMO_EVENTS[i];
+      var occ = S.promoOccurrence(state, ev);
+      if (day < occ.startDay || day > occ.endDay) continue;
+      var camp = currentPromoCampaign(state, ev, occ);
+      if (camp && camp.budget > 0) {
+        var k = clamp(camp.budget / D.PROMO_CFG.budgetRef, 0.2, D.PROMO_CFG.budgetKMax);
+        return 1 + D.PROMO_CFG.budgetBaseLift * k;
+      }
+    }
+    return 1;
+  };
+  S.promoCostToday = function (state) {
+    S.promoEnsure(state);
+    var day = state.day, cost = 0;
+    D.PROMO_EVENTS.forEach(function (ev) {
+      var occ = S.promoOccurrence(state, ev);
+      if (day < occ.startDay || day > occ.endDay) return;
+      var camp = currentPromoCampaign(state, ev, occ);
+      if (camp && camp.budget > 0) {
+        var days = occ.endDay - occ.startDay + 1;
+        cost += camp.budget / days;
+      }
+    });
+    return cost;
+  };
+  S.promoTick = function (state) {
+    S.promoEnsure(state);
+    var writeDown = 0;
+    D.PROMO_EVENTS.forEach(function (ev) {
+      var occ = S.promoOccurrence(state, ev);
+      var camp = state.promoCal.campaigns[ev.id];
+      var current = camp && camp.year === occ.year ? camp : null;
+      if (state.day >= occ.startDay && state.day <= occ.endDay) {
+        if (state.promoCal.rivalCutYear[ev.id] !== occ.year) {
+          state.promoCal.rivalCutYear[ev.id] = occ.year;
+          (state.competitors || []).forEach(function (c) {
+            if (!c.active || !c.phones) return;
+            c.phones.forEach(function (cp) {
+              cp.price = Math.max(399, Math.round(cp.price * D.PROMO_CFG.rivalCut / 10) * 10 - 1);
+            });
+          });
+          if (current && !current.done) current.started = true;
+          S.pushNews(state, '🎉 「' + ev.name + '」大促开始！全行业集中放量并打起价格战（市场需求 ×'
+            + ev.demandMult + '）' + (current ? '，你的预算与备货开始生效。' : '，你未备战，只能眼看着同行抢量。'),
+            current ? 'good' : 'warn');
+        } else if (current && !current.started) {
+          current.started = true;
+        }
+      }
+      if (state.day > occ.endDay && current && current.started && !current.done) {
+        current.done = true;
+        current.endedDay = state.day;
+        state.promoCal.history.unshift({
+          id: ev.id, year: occ.year, budget: current.budget, endedDay: state.day
+        });
+        if (state.promoCal.history.length > 12) state.promoCal.history.length = 12;
+        S.pushNews(state, '🏁 「' + ev.name + '」大促收官，进入换季清库存阶段。', 'info');
+      }
+    });
+    if (state.day > 0 && state.day % D.PROMO_CFG.seasonDays === 0) {
+      (state.products || []).forEach(function (p) {
+        if (!p || p.discontinued || p.active === false) return;
+        if (num(p.stock, 0) > 0 && num(p.age, 0) > D.PROMO_CFG.writeDownAge) {
+          writeDown += p.stock * num(p.unitCost, 0) * D.PROMO_CFG.writeDownRate;
+        }
+      });
+      if (writeDown > 0) {
+        state.stats.writeDown = (state.stats.writeDown || 0) + writeDown;
+        S.pushNews(state, '📦 换季计提过季库存跌价 ' + fmtMoney(writeDown)
+          + '（库龄超 ' + D.PROMO_CFG.writeDownAge + ' 天的机型按 4% 计提）。', 'warn');
+      }
+    }
+    return { cost: S.promoCostToday(state), writeDown: writeDown };
+  };
+
+  /* ---------------- 9. 团队 ---------------- */
+  S.teamEnsure = function (state) {
+    if (!state) return null;
+    if (!state.team || typeof state.team !== 'object') state.team = {};
+    var t = state.team;
+    var d = { eng: 3, design: 2, supply: 1 };
+    Object.keys(d).forEach(function (k) { if (!isFinite(Number(t[k]))) t[k] = d[k]; });
+    if (!t.skill || typeof t.skill !== 'object') t.skill = { eng: 1, design: 1, supply: 1 };
+    ['eng', 'design', 'supply'].forEach(function (k) {
+      if (!isFinite(Number(t.skill[k]))) t.skill[k] = 1;
+      t.skill[k] = clamp(t.skill[k], 1, D.TEAM.maxSkill);
+    });
+    if (!Array.isArray(t.stars)) t.stars = [];
+    if (!isFinite(Number(t.retainUntil))) t.retainUntil = -999;
+    if (!isFinite(Number(t.lastPoachDay))) t.lastPoachDay = -999;
+    if (!isFinite(Number(t.totalHired))) t.totalHired = 0;
+    return t;
+  };
+  S.teamEffective = function (state) {
+    var t = S.teamEnsure(state);
+    var out = {};
+    ['eng', 'design', 'supply'].forEach(function (role) {
+      var stars = t.stars.filter(function (s) { return s.role === role; }).length;
+      out[role] = num(t[role], 0) * (1 + (num(t.skill[role], 1) - 1) * D.TEAM.skillStep) + stars * 0.5;
+    });
+    return out;
+  };
+  S.teamRdSpeed = function (state) {
+    var e = S.teamEffective(state);
+    return clamp(1 + (e.eng - 3) * 0.03 + (e.design - 2) * 0.008, 0.7, 2.2);
+  };
+  S.teamRdSuccess = function (state) {
+    var e = S.teamEffective(state);
+    return clamp((e.eng - 3) * 0.01 + (e.design - 2) * 0.006, -0.06, 0.12);
+  };
+  S.teamDesignBonus = function (state) {
+    var e = S.teamEffective(state);
+    return clamp((e.design - 2) * 0.35, 0, 2.5);
+  };
+  S.teamSupplyMult = function (state) {
+    var e = S.teamEffective(state);
+    return 1 - clamp((e.supply - 1) * 0.012, 0, 0.05);
+  };
+  S.teamSalaryDaily = function (state) {
+    var t = S.teamEnsure(state);
+    var salary = 0;
+    D.TEAM.roles.forEach(function (r) { salary += num(t[r.id], 0) * r.salary; });
+    salary += t.stars.length * D.TEAM.starSalary;
+    return salary / 30;
+  };
+  S.teamHire = function (state, roleId) {
+    var t = S.teamEnsure(state);
+    var r = roleById(roleId);
+    if (!r) return { ok: false, msg: '岗位不存在' };
+    if (t[roleId] >= D.TEAM.teamMax) return { ok: false, msg: '该岗位已满编' };
+    if (num(state.cash, 0) < r.hireCost) return { ok: false, msg: '现金不足，招聘需 ' + fmtMoney(r.hireCost) };
+    state.cash -= r.hireCost;
+    t[roleId]++;
+    t.totalHired++;
+    S.pushNews(state, '👥 招聘 1 名' + r.name + '，月薪 +' + fmtMoney(r.salary) + '。', 'info');
+    return { ok: true, msg: '已招聘 1 名' + r.name, cost: r.hireCost };
+  };
+  S.teamTrain = function (state, roleId) {
+    var t = S.teamEnsure(state);
+    var r = roleById(roleId);
+    if (!r) return { ok: false, msg: '岗位不存在' };
+    var skill = Math.round(num(t.skill[roleId], 1));
+    if (skill >= D.TEAM.maxSkill) return { ok: false, msg: '该岗位已培养到满级' };
+    var cost = D.TEAM.trainBaseCost * skill;
+    if (num(state.cash, 0) < cost) return { ok: false, msg: '现金不足，培养需 ' + fmtMoney(cost) };
+    state.cash -= cost;
+    t.skill[roleId] = skill + 1;
+    var star = null;
+    if (t.skill[roleId] >= D.TEAM.starSkillAt && !t.stars.some(function (s) { return s.id === 'star_' + roleId; })) {
+      star = { id: 'star_' + roleId, name: r.starName, role: roleId, day: state.day };
+      t.stars.push(star);
+      S.pushNews(state, '⭐ 骨干成长：' + r.starName + ' 成为团队核心。', 'good');
+    }
+    S.pushNews(state, '🎓 ' + r.name + '培养至 Lv.' + t.skill[roleId] + '。', 'info');
+    return { ok: true, msg: r.name + '已培养至 Lv.' + t.skill[roleId], cost: cost, star: star };
+  };
+  S.teamRetain = function (state) {
+    var t = S.teamEnsure(state);
+    if (num(state.cash, 0) < D.TEAM.retainCost) return { ok: false, msg: '现金不足，留人需 ' + fmtMoney(D.TEAM.retainCost) };
+    state.cash -= D.TEAM.retainCost;
+    t.retainUntil = state.day + D.TEAM.retainDays;
+    S.pushNews(state, '🛡️ 发放股权激励与留人奖金，180 天内骨干不会被友商挖走。', 'good');
+    return { ok: true, msg: '留人计划已生效', cost: D.TEAM.retainCost };
+  };
+  S.teamPoachTick = function (state) {
+    var t = S.teamEnsure(state);
+    if (!t.stars.length || state.day <= t.retainUntil) return { ok: false, msg: '当前没有可被挖走的骨干或处于保护期' };
+    if (hashNoise(state, 77) >= D.TEAM.poachChance) return { ok: false, msg: '本次未发生挖角' };
+    var star = t.stars.shift();
+    var role = star.role;
+    t.skill[role] = Math.max(1, num(t.skill[role], 1) - 1);
+    t.lastPoachDay = state.day;
+    state.stats.poached = (state.stats.poached || 0) + 1;
+    var r = roleById(role);
+    S.pushNews(state, '📉 骨干被挖角：友商高薪挖走了你的「' + star.name + '」，'
+      + (r ? r.name : role) + '技能等级下降。', 'bad');
+    return { ok: true, star: star };
+  };
+  S.teamInfo = function (state) {
+    var t = S.teamEnsure(state);
+    var eff = S.teamEffective(state);
+    return {
+      eff: eff, speed: S.teamRdSpeed(state), success: S.teamRdSuccess(state),
+      designBonus: S.teamDesignBonus(state), supplyMult: S.teamSupplyMult(state),
+      salaryDaily: S.teamSalaryDaily(state), salaryMonth: S.teamSalaryDaily(state) * 30,
+      stars: t.stars, retainDaysLeft: Math.max(0, t.retainUntil - state.day),
+      roles: D.TEAM.roles.map(function (r) {
+        var skill = Math.round(num(t.skill[r.id], 1));
+        var hasStar = t.stars.some(function (s) { return s.role === r.id; });
+        return {
+          id: r.id, name: r.name, desc: r.desc, count: t[r.id], skill: skill,
+          maxSkill: D.TEAM.maxSkill, eff: eff[r.id], salary: r.salary,
+          hireCost: r.hireCost, trainCost: D.TEAM.trainBaseCost * skill,
+          trainMaxed: skill >= D.TEAM.maxSkill, star: hasStar, starName: r.starName
+        };
+      }),
+      teamMax: D.TEAM.teamMax
+    };
+  };
+
+  /* ---------------- 10. 名人堂与传承 ---------------- */
+  S.hallEnsure = function (hall) {
+    hall = hall || {};
+    if (!Array.isArray(hall.runs)) hall.runs = [];
+    if (!hall.best || typeof hall.best !== 'object') hall.best = null;
+    if (!Array.isArray(hall.unlockedTemplates)) hall.unlockedTemplates = [];
+    return hall;
+  };
+  S.hallArchive = function (state) {
+    var tech = S.techEnsure(state);
+    var products = state.products || [];
+    var ratingSum = 0, ratingWeight = 0;
+    products.forEach(function (p) {
+      var w = Math.max(1, num(p.sold, 0));
+      ratingSum += num(p.rating, 60) * w;
+      ratingWeight += w;
+    });
+    var weightedRating = ratingWeight > 0 ? ratingSum / ratingWeight : num(state.brand, 60);
+    var share = Math.round(clamp((num(state.stats.bestShare, 0) / 0.20) * 100, 0, 100));
+    var profit = Math.round(clamp(Math.max(0, num(state.stats.profit, 0)) / 5e9 * 100, 0, 100));
+    var innovation = Math.round(clamp(
+      S.breakthroughCount(state) * 12
+      + num(tech.total != null ? tech.total : tech.pts, 0) * 1.5
+      + (tech.unlocked || []).length * 4
+      + num(state.stats.launched, 0) * 1.5, 0, 100));
+    var rating = Math.round(clamp((weightedRating - 50) * 2.2, 0, 100));
+    var dims = { share: share, profit: profit, innovation: innovation, rating: rating };
+    var total = Math.round(share * 0.25 + profit * 0.30 + innovation * 0.25 + rating * 0.20);
+    var grade = total >= 85 ? 'S' : total >= 70 ? 'A' : total >= 55 ? 'B' : total >= 40 ? 'C' : 'D';
+    return {
+      day: state.day, date: S.dateString(state.day), year: state.year,
+      brandName: state.brandName || '', brand: r1(state.brand),
+      units: Math.round(num(state.stats.units, 0)),
+      revenue: Math.round(num(state.stats.revenue, 0)),
+      profit: Math.round(num(state.stats.profit, 0)),
+      launched: num(state.stats.launched, 0),
+      bestShare: num(state.stats.bestShare, 0),
+      techTotal: num(tech.total != null ? tech.total : tech.pts, 0),
+      techUnlocked: (tech.unlocked || []).length,
+      breakthr: S.breakthroughCount(state),
+      dims: dims, total: total, grade: grade, finished: !!state.finished,
+      metrics: { share: share, profit: profit, innovation: innovation, rating: rating }
+    };
+  };
+  S.hallRecord = function (hall, archive) {
+    hall = S.hallEnsure(hall);
+    archive.recDay = archive.recDay || Date.now();
+    hall.runs.unshift(archive);
+    if (hall.runs.length > D.LEGACY_CFG.maxRuns) hall.runs.length = D.LEGACY_CFG.maxRuns;
+    if (!hall.best || archive.total > hall.best.total) hall.best = archive;
+    var eligible = [];
+    D.START_TEMPLATES.forEach(function (tpl) {
+      var best = hall.best;
+      if (best && tpl.needGrade.indexOf(best.grade) >= 0
+        && num(best.dims[tpl.needMetric], 0) >= tpl.needMin) {
+        eligible.push(tpl.id);
+      }
+    });
+    eligible.forEach(function (id) {
+      if (hall.unlockedTemplates.indexOf(id) < 0) hall.unlockedTemplates.push(id);
+    });
+    return hall;
+  };
+  S.hallUnlockedTemplates = function (hall) {
+    hall = S.hallEnsure(hall);
+    return D.START_TEMPLATES.filter(function (t) { return hall.unlockedTemplates.indexOf(t.id) >= 0; });
+  };
+  S.hallTechCarry = function (state) {
+    var tech = S.techEnsure(state);
+    var total = num(tech.total != null ? tech.total : tech.pts, 0);
+    return Math.min(D.LEGACY_CFG.techCarryMax, Math.floor(total * D.LEGACY_CFG.techCarryPct));
+  };
+  function applyCommunityBonus(state, bonus) {
+    var c = S.communityEnsure(state);
+    if (bonus.communityLv) {
+      c.level = Math.max(c.level, bonus.communityLv);
+      if (c.members < 3000) c.members = 3000;
+      if (bonus.loyalty && !(c.loyalty > 0)) c.loyalty = Math.max(c.loyalty, bonus.loyalty);
+    }
+  }
+  function applyStartBonus(state, b, applied, label) {
+    if (!b) return;
+    if (b.brand) state.brand = clamp(num(state.brand, 0) + b.brand, 1, 100);
+    if (b.launchRating) state.legacyLaunchRating = num(state.legacyLaunchRating, 0) + b.launchRating;
+    if (b.techPts) {
+      var tech = S.techEnsure(state);
+      tech.pts += b.techPts; tech.total += b.techPts;
+    }
+    if (b.successAdd) state.successAdd = num(state.successAdd, 0) + b.successAdd;
+    if (b.supplyEase) state.supply.easeBonus = clamp(num(state.supply.easeBonus, 0) + b.supplyEase, 0, 0.6);
+    if (b.supplyCost) state.supply.costBonus = clamp(num(state.supply.costBonus, 0) + b.supplyCost, 0, 0.15);
+    if (b.cash) state.cash = num(state.cash, 0) + b.cash;
+    if (b.capacity) state.capacity = num(state.capacity, 0) + b.capacity;
+    if (b.communityLv) applyCommunityBonus(state, b);
+    if (b.eng) state.team.eng += b.eng;
+    if (b.dualChip) state.supply.dual.chip = true;
+    if (label) applied.push(label);
+  }
+  S.applyLegacy = function (state, legacy) {
+    legacy = legacy || {};
+    S.ensureRound3(state);
+    var applied = [];
+    if (legacy.techCarry) {
+      var n = S.hallTechCarry(state);
+      if (n > 0) {
+        S.techEnsure(state).pts += n;
+        applied.push('技术传承 +' + n + ' 点');
+      }
+    }
+    var legacyDef = null;
+    D.LEGACIES.forEach(function (x) { if (x.id === legacy.legacyId) legacyDef = x; });
+    if (legacyDef) {
+      applyStartBonus(state, legacyDef.bonus, applied, '品牌遗产：' + legacyDef.name);
+    }
+    var tpl = null;
+    D.START_TEMPLATES.forEach(function (x) { if (x.id === legacy.templateId) tpl = x; });
+    if (tpl) {
+      applyStartBonus(state, tpl.bonus, applied, '开局模板：' + tpl.name);
+    }
+    state.legacy = {
+      techCarry: !!legacy.techCarry,
+      legacyId: legacy.legacyId || null,
+      templateId: legacy.templateId || null,
+      applied: applied
+    };
+    return { ok: true, applied: applied };
+  };
+  S.round3DailyTick = function (state) {
+    S.supplyContractTick(state);
+    S.communityDailyTick(state);
   };
 
 })(typeof window !== 'undefined' ? window : globalThis);
