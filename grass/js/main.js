@@ -1,7 +1,8 @@
 /* 割草 · 入口：three 场景 / 相机 / 灯光，把存档、界面、对局逻辑、循环接起来 */
 import * as THREE from 'three';
 import {
-  APP, MAPS, GRASS_SIZES, XP_MODE, CLEAR_BONUS_RATE, PROPS, ITEMS, findMap, findGrass, findXpDiff, findItem, computeCoinStats, dropMulOf
+  APP, MAPS, TOOLS, GRASS_SIZES, XP_MODE, CLEAR_BONUS_RATE, PROPS, ITEMS, findMap, findGrass, findXpDiff, findItem, computeCoinStats, dropMulOf,
+  seasonOf, rollWeather, findSeason, findTheme, THEMES, rebirthOf, skillFeatureOf
 } from './config.js';
 import {
   COIN_SLOTS, defaultSettings, loadSettings, saveSettings, loadCoinSave, saveCoinSave, coinSlotExists, clearCoinSlot,
@@ -16,7 +17,9 @@ import { createInput } from './input.js';
 import { createLoop, TICK_DT } from './loop.js';
 import {
   fmtNum, createGame, buyOrUpgradeTool, equipTool, buyAttr, buyOrSelectMap, buyOrPickXpTool,
-  buyItem as buyItemAction, assignItemSlot as assignItemAction, lightSkillAction, resetSkillAction, skillTreeView
+  buyItem as buyItemAction, assignItemSlot as assignItemAction, lightSkillAction, resetSkillAction, skillTreeView,
+  buyBarSlot as buyBarSlotAction, barSlotActionInfo, codexUnlockAction, codexView, themeActionInfo, buyTheme as buyThemeAction,
+  selectTheme as selectThemeAction, rebirthAction
 } from './game.js';
 import { createUi } from './ui.js';
 
@@ -107,6 +110,29 @@ let aiming = null;          /* 小型割草机等待选方向：{ slot, id } */
 let skillCtx = 'coin';      /* 技能树当前作用的存档：coin | xp */
 let skillTool = 'sickle';   /* 技能树当前查看/加点的工具 id */
 let statsCtx = 'coin';      /* 统计成就面板当前查看的存档 */
+let themeCtx = 'coin';      /* 外观商店当前作用的存档 */
+let codexCtx = 'coin';      /* 图鉴当前作用的存档 */
+let baseTheme = THEMES[0];
+
+/* 无障碍：左手模式 / 高对比度 / UI 缩放 / 震动强度 */
+function applyAccessibility() {
+  document.body.classList.toggle('lefty', !!settings.lefty);
+  document.body.classList.toggle('high-contrast', !!settings.highContrast);
+  const scale = [80, 100, 125].includes(Number(settings.uiScale)) ? Number(settings.uiScale) : 100;
+  document.body.classList.toggle('ui-scale-80', scale === 80);
+  document.body.classList.toggle('ui-scale-125', scale === 125);
+  document.body.dataset.uiScale = String(scale);
+}
+function applyThemeToField(field, save) {
+  if (!field || !field.setTheme) return;
+  const th = findTheme(save && save.theme);
+  baseTheme = th;
+  field.setTheme(th.tint);
+  scene.background.set(th.bg);
+}
+function sceneThemeFor(ctx) {
+  return ctx === 'xp' ? xpSave : coinSave();
+}
 const camFocus = { x: 0, z: 0 };
 let orbitAngle = 0.6, camTime = 0, shakeT = 0;
 
@@ -114,6 +140,19 @@ const game = createGame({
   player, fx, audio,
   getCoinSave: coinSave, getXpSave: () => xpSave,
   persistCoin, persistXp,
+  unlockCodex: (cat, id, mode, label) => {
+    const save = mode === 'xp' ? xpSave : coinSave();
+    const r = codexUnlockAction(save, mode, cat, id);
+    if (!r) return null;
+    if (game && game.state && game.state.run) {
+      if (mode === 'xp') game.state.run.codexDust = (game.state.run.codexDust || 0) + r.reward;
+      else game.state.run.codexReward = (game.state.run.codexReward || 0) + r.reward;
+    }
+    if (mode === 'xp') persistXp(); else persistCoin();
+    ui.toast(`📖 图鉴收录：${r.icon} ${r.name}，奖励 ${r.currency === 'xp' ? '✦' : '🪙'} ${fmtNum(r.reward)}`);
+    ui.refreshStart();
+    return r;
+  },
   onLevelUp: list => { ui.showLevelUp(list, game.state.run.level); },
   onFinish: result => {
     lastResult = result;
@@ -148,6 +187,7 @@ function rebuildPreview(ctx, force) {
     densityMul: 1   /* 菜单预览保持满密度，首屏观感优先 */
   });
   previewField.setFog(26 + sp.map.w * 0.15, 60 + sp.map.w * 0.5, FOG_COLOR);
+  applyThemeToField(previewField, sceneThemeFor(ctx));
 }
 
 function disposePreview() {
@@ -172,25 +212,29 @@ function beginRun(mode) {
   disposeRunField();
   const grass = findGrass(settings.grassId);
   const seed = (Date.now() & 0xffff) + 17;
+  const season = seasonOf(new Date());
+  const weather = rollWeather(Math.random);
   if (mode === 'coin') {
     const cs = coinSave();
     const map = findMap(cs.mapId);
     runField = createField({
       scene, mapW: map.w, sizeMul: grass.mul, yieldMul: grass.yieldMul, mode: 'coin',
       mapIdx: MAPS.indexOf(map), seed, dropMul: computeCoinStats(cs).drop,
-      propRespawnMin: 24, propRespawnMax: 42,
+      propRespawnMin: 24 * weather.propRespawnMul, propRespawnMax: 42 * weather.propRespawnMul,
       densityMul: qParams.densityMul   /* 低画质只降渲染密度（×0.6），逻辑株数与收益不变 */
     });
+    applyThemeToField(runField, cs);
   } else {
     const map = findMap(xpSave.mapId);
     const diff = findXpDiff(xpSave.diff);
     runField = createField({
       scene, mapW: map.w, sizeMul: grass.mul, yieldMul: grass.yieldMul, mode: 'xp',
-      mapIdx: MAPS.indexOf(map), seed, dropMul: dropMulOf(xpSave), toughMul: diff.toughMul,
-      regrowMin: XP_MODE.regrowMin * diff.regrowMul, regrowMax: XP_MODE.regrowMax * diff.regrowMul,
-      propRespawnMin: 14 * diff.regrowMul, propRespawnMax: 24 * diff.regrowMul,
+      mapIdx: MAPS.indexOf(map), seed, dropMul: dropMulOf(xpSave), toughMul: diff.toughMul * season.toughMul,
+      regrowMin: XP_MODE.regrowMin * diff.regrowMul * season.regrowMul, regrowMax: XP_MODE.regrowMax * diff.regrowMul * season.regrowMul,
+      propRespawnMin: 14 * diff.regrowMul * weather.propRespawnMul, propRespawnMax: 24 * diff.regrowMul * weather.propRespawnMul,
       densityMul: qParams.densityMul
     });
+    applyThemeToField(runField, xpSave);
   }
   const f = runField;
   player.pos.x = 0; player.pos.z = Math.min(f.half - 0.6, f.W * 0.22);
@@ -201,7 +245,7 @@ function beginRun(mode) {
   lastResult = null;
   aiming = null;
   view = 'hud';
-  game.startRun(mode, f);
+  game.startRun(mode, f, { season, weather });
   ui.setScreen('hud');
   ui.showHud();
   ui.updateHud();
@@ -226,6 +270,8 @@ const G = {
   activeSlot: () => activeSlotId,
   qualityInfo: () => ({ setting: settings.quality, effective: effectiveQuality, params: qParams, softwareGL, touch: isTouchDevice() }),
   statsCtx: () => statsCtx,
+  themeCtx: () => themeCtx,
+  codexCtx: () => codexCtx,
   playerPos: () => ({ x: player.pos.x, z: player.pos.z }),
   coinStats: () => computeCoinStats(coinSave()),
   shopCtx: () => shopCtx,
@@ -303,8 +349,12 @@ const G = {
       previewKey = '';
       if (view !== 'hud' && view !== 'result') rebuildPreview(view === 'xp' || (view === 'shop' && shopCtx === 'xp') ? 'xp' : 'coin', true);
     }
+    else if (key === 'lefty') { settings.lefty = !!val; applyAccessibility(); }
+    else if (key === 'highContrast') { settings.highContrast = !!val; applyAccessibility(); }
+    else if (key === 'uiScale') { settings.uiScale = [80, 100, 125].includes(Number(val)) ? Number(val) : 100; applyAccessibility(); }
+    else if (key === 'vibration') { settings.vibration = Math.max(0, Math.min(150, Number(val) || 0)); }
     saveSettings(settings);
-    if (key !== 'volume') ui.refreshStart();
+    if (key !== 'volume' && key !== 'vibration') ui.refreshStart();
   },
   setXpOpt(key, val) {
     if (key === 'duration') { if (![60, 120, 180, 300].includes(Number(val))) return; xpSave.duration = Number(val); }
@@ -361,6 +411,7 @@ const G = {
     if (r.ok) { audio.buy(); if (kind === 'xp') persistXp(); else persistCoin(); } else audio.deny();
     ui.toast(r.msg);
     ui.refreshShop(); if (kind === 'xp') ui.refreshXpHub(); else ui.refreshCoinHub();
+    return r;
   },
   assignItem(id, slotIdx) {
     const kind = shopCtx;
@@ -370,6 +421,88 @@ const G = {
     ui.toast(r.msg);
     ui.refreshShop();
   },
+  buyBarSlot() {
+    const kind = shopCtx;
+    const save = kind === 'xp' ? xpSave : coinSave();
+    const r = buyBarSlotAction(save, kind);
+    if (r.ok) { audio.buy(); if (kind === 'xp') persistXp(); else persistCoin(); } else audio.deny();
+    ui.toast(r.msg);
+    ui.refreshShop();
+    return r;
+  },
+  toggleAutoDouble() {
+    const kind = shopCtx;
+    const save = kind === 'xp' ? xpSave : coinSave();
+    save.autoDouble = !save.autoDouble;
+    if (kind === 'xp') persistXp(); else persistCoin();
+    audio.click();
+    ui.toast(save.autoDouble ? '已开启：草王现身时自动使用双倍收益卷轴' : '已关闭双倍收益卷轴自动使用');
+    ui.refreshShop();
+    return save.autoDouble;
+  },
+
+  /* ---- 图鉴 / 外观 / 转生 ---- */
+  openCodex(ctx) {
+    codexCtx = ctx === 'xp' ? 'xp' : 'coin';
+    audio.unlock(); audio.click();
+    view = 'codex';
+    ui.openCodex();
+  },
+  closeCodex() {
+    ui.closeSheet();
+    if (codexCtx === 'xp') { view = 'xp'; ui.setScreen('xp'); ui.refreshXpHub(); }
+    else { view = 'coin'; ui.setScreen('coin'); ui.refreshCoinHub(); }
+  },
+  openThemeShop(ctx) {
+    themeCtx = ctx === 'xp' ? 'xp' : 'coin';
+    audio.unlock(); audio.click();
+    view = 'themes';
+    ui.openThemes();
+  },
+  closeThemes() {
+    ui.closeSheet();
+    if (themeCtx === 'xp') { view = 'xp'; ui.setScreen('xp'); ui.refreshXpHub(); }
+    else { view = 'coin'; ui.setScreen('coin'); ui.refreshCoinHub(); }
+  },
+  buyTheme(id) {
+    const kind = themeCtx;
+    const save = kind === 'xp' ? xpSave : coinSave();
+    const r = buyThemeAction(save, id, kind);
+    if (r.ok) { audio.buy(); if (kind === 'xp') persistXp(); else persistCoin(); previewKey = ''; rebuildPreview(kind, true); }
+    else audio.deny();
+    ui.toast(r.msg);
+    ui.openThemes();
+  },
+  chooseTheme(id) {
+    const kind = themeCtx;
+    const save = kind === 'xp' ? xpSave : coinSave();
+    const r = selectThemeAction(save, id);
+    if (r.ok) { audio.buy(); if (kind === 'xp') persistXp(); else persistCoin(); previewKey = ''; rebuildPreview(kind, true); }
+    else audio.deny();
+    ui.toast(r.msg);
+    ui.openThemes();
+  },
+  askRebirth() {
+    const cs = coinSave();
+    const rb = rebirthOf(cs);
+    if (!rb.can) { audio.deny(); ui.toast(rb.why); return; }
+    const next = rb.tickets + 1;
+    ui.askConfirm({
+      title: `🌾 转生 · 第 ${next} 张田契？`,
+      text: `转生会清空当前存档的草币、工具 / 属性 / 田地解锁 / 道具栏与技能树，但保留统计、成就、图鉴、外观与已有田契。转生后永久获得：草币收益 +${next * 20}%、割力 +${next * 10}%、攻速 +${next * 5}%${rb.tickets === 0 ? '；首次转生立即赠送 10 万草币和「田契金穗」田皮，并保留迷你田 / 小田解锁' : ''}。`,
+      ok: '确认转生', danger: true,
+      onOk: () => {
+        const r = rebirthAction(cs);
+        if (!r.ok) { audio.deny(); ui.toast(r.msg); return; }
+        audio.clear && audio.clear(); audio.buy();
+        persistCoin();
+        previewKey = '';
+        rebuildPreview('coin', true);
+        ui.refreshCoinHub(); ui.refreshStart();
+        ui.toast(r.msg);
+      }
+    });
+  },
   useItemSlot(slotIdx, dir) {
     const S = game.state;
     if (!S.active || !S.run) return { ok: false, msg: '当前不在对局中' };
@@ -377,6 +510,12 @@ const G = {
     const save = kind === 'xp' ? xpSave : coinSave();
     const bar = Array.isArray(save.itemBar) ? save.itemBar : [];
     const id = bar[slotIdx];
+    if (slotIdx >= (save.barSlots || 3)) {
+      audio.deny();
+      const msg = `道具栏 ${slotIdx + 1} 格尚未解锁，去商店扩容`;
+      ui.toast(msg);
+      return { ok: false, msg };
+    }
     if (!id) {
       audio.deny();
       const msg = `道具栏 ${slotIdx + 1} 格为空，去商店买道具并放进来`;
@@ -531,7 +670,8 @@ const G = {
     activeSlotId = settings.coinSlot;
     audio.setEnabled(settings.sfx); audio.setVolume(settings.volume);
     applyQuality();
-    skillCtx = 'coin'; skillTool = coinSave().tool; statsCtx = 'coin';
+    applyAccessibility();
+    skillCtx = 'coin'; skillTool = coinSave().tool; statsCtx = 'coin'; themeCtx = 'coin'; codexCtx = 'coin';
     ui.closeSheet();
     leaveRun();
     disposePreview();
@@ -571,10 +711,33 @@ function updateCamera(dt) {
 
 /* ---------- 主循环 ---------- */
 const moveTmp = { x: 0, z: 0, mag: 0 };
+let gpPrev = [];
+function pollGamepad() {
+  if (typeof navigator === 'undefined' || !navigator.getGamepads) return null;
+  const pads = navigator.getGamepads ? navigator.getGamepads() : [];
+  let pad = null;
+  for (const p of pads || []) if (p && p.connected) { pad = p; break; }
+  if (!pad) { gpPrev = []; return null; }
+  const ax = pad.axes || [], bt = pad.buttons || [];
+  const pressed = i => !!(bt[i] && bt[i].pressed);
+  const edge = (i, fn) => { if (pressed(i) && !gpPrev[i]) fn(); gpPrev[i] = pressed(i); };
+  edge(0, () => G.useSkill());
+  edge(1, () => G.useItemSlot(0));
+  edge(2, () => G.useItemSlot(1));
+  edge(3, () => G.useItemSlot(2));
+  edge(9, () => G.openPause());
+  const lx = Math.abs(ax[0] || 0) > 0.2 ? ax[0] : 0;
+  const ly = Math.abs(ax[1] || 0) > 0.2 ? ax[1] : 0;
+  const mag = Math.min(1, Math.hypot(lx, ly));
+  if (mag > 0.15) return { x: lx, z: ly, mag };
+  return null;
+}
 function tick(dt) {
   const S = game.state;
   if (S.active) {
     input.getMove(moveTmp);
+    const gm = pollGamepad();
+    if (gm) { moveTmp.x = gm.x; moveTmp.z = gm.z; moveTmp.mag = gm.mag; }
     if (aiming && moveTmp.mag > 0.35 && (Math.abs(moveTmp.x) + Math.abs(moveTmp.z) > 1e-4)) {
       const a = aiming; aiming = null;
       G.useItemSlot(a.slot, { x: moveTmp.x, z: moveTmp.z });
@@ -591,7 +754,7 @@ function tick(dt) {
     player.update(dt, moveTmp.mag > 0.01 && !game.paused && S.active);
     if (S.active && S.run) {
       ui.updateHud();
-      if (S.run.combo >= 80 && Math.random() < 0.2) shakeT = Math.max(shakeT, settings.shake ? 0.12 : 0);
+      if (S.run.combo >= 80 && Math.random() < 0.2) shakeT = Math.max(shakeT, settings.shake ? 0.12 * ((settings.vibration ?? 100) / 100) : 0);
     }
   } else {
     if (previewField) previewField.update(dt);
@@ -631,6 +794,7 @@ document.addEventListener('visibilitychange', () => {
 });
 
 /* ---------- 初始界面 ---------- */
+applyAccessibility();
 rebuildPreview('coin', true);
 ui.setScreen('start');
 ui.refreshStart();
@@ -739,7 +903,21 @@ window.GRASS = {
     unlockToolDebug: (toolId, lv) => { /* 测试辅助：直接设置金币存档工具等级 */ const cs = coinSave(); cs.unlocked[toolId] = true; cs.tools[toolId] = lv; persistCoin(); return cs.tools[toolId]; },
     persist: () => { persistCoin(); persistXp(); },
     setQuality: v => { G.setSetting('quality', v); return { setting: settings.quality, effective: effectiveQuality, params: qParams }; },
-    qualityInfo: () => ({ setting: settings.quality, effective: effectiveQuality, params: qParams, softwareGL, touch: isTouchDevice() })
+    qualityInfo: () => ({ setting: settings.quality, effective: effectiveQuality, params: qParams, softwareGL, touch: isTouchDevice() }),
+    /* V0.1.2.1 新增测试 / 调试入口 */
+    openCodex: ctx => G.openCodex(ctx),
+    closeCodex: () => G.closeCodex(),
+    codexView: ctx => codexView(ctx === 'xp' ? xpSave : coinSave()),
+    openThemes: ctx => G.openThemeShop(ctx),
+    closeThemes: () => G.closeThemes(),
+    buyTheme: id => G.buyTheme(id),
+    chooseTheme: id => G.chooseTheme(id),
+    rebirthInfo: () => rebirthOf(coinSave()),
+    reborn: () => { const r = rebirthAction(coinSave()); if (r.ok) { persistCoin(); previewKey = ''; rebuildPreview('coin', true); ui.refreshCoinHub(); ui.refreshStart(); } return r; },
+    buyBarSlot: () => G.buyBarSlot(),
+    toggleAutoDouble: () => G.toggleAutoDouble(),
+    barSlotInfo: () => barSlotActionInfo(coinSave(), 'coin'),
+    spawnBossDebug: () => game.state.field && game.state.field.spawnBoss ? game.state.field.spawnBoss() : null
   },
   get settings() { return settings; },
   get coinSave() { return coinSave(); },
@@ -752,7 +930,8 @@ window.GRASS = {
   get quality() { return { setting: settings.quality, effective: effectiveQuality, params: qParams, softwareGL, touch: isTouchDevice() }; },
   get qParams() { return qParams; },
   get skillState() { return { ctx: skillCtx, toolId: skillTool }; },
-  get statsCtx() { return statsCtx; }
+  get statsCtx() { return statsCtx; },
+  get themeState() { return { ctx: themeCtx, theme: (themeCtx === 'xp' ? xpSave : coinSave()).theme }; }
 };
 
 /* 技能树视图（ui 与测试共用） */
@@ -761,6 +940,9 @@ function requireSkillView() {
   return skillTreeView(save, skillTool);
 }
 window.GRASS.skillView = () => requireSkillView();
+window.GRASS.TOOLS = TOOLS;
+window.GRASS.skillFeatureOf = skillFeatureOf;
+window.GRASS.skillTreeView = skillTreeView;
 
 /* confirmOk / confirmCancel 由 ui 闭包持有，这里通过按钮触发更可靠 */
 window.GRASS.api.confirmOk = () => { const b = document.querySelector('#sheet [data-act="confirm-ok"]'); if (b) b.click(); };
