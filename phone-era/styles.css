@@ -972,3 +972,66 @@ table.tbl th { background: rgba(255,255,255,.03); }
     .sku-line, .bubble.me, .advice { -webkit-backdrop-filter: blur(8px) saturate(125%); backdrop-filter: blur(8px) saturate(125%); }
   }
 }
+
+/* ---------------- V3.17.12 进阶开局 / IPO / 生态 / 子品牌独立化 / 技术树 / 助手 ---------------- */
+/* 概览 KPI 多出「总市值」时一行排五列，窄屏仍保持两列 */
+.kpis-5 { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+#startModePanel { margin-bottom: 16px; }
+.start-mode-panel .goal-progress { margin: 8px 0 6px; }
+#advancedStart .cards { margin-top: 8px; }
+#advancedStart .card { text-align: left; cursor: pointer; }
+
+/* 智能助手：建议正文与右侧操作按钮 */
+.advice-row { display: flex; gap: 12px; align-items: center; justify-content: space-between; }
+.advice-main { flex: 1 1 auto; min-width: 0; }
+.advice-act { flex: 0 0 auto; display: flex; align-items: center; }
+.advice-act .btn { white-space: nowrap; }
+
+/* 生态服务构成标签 */
+.eco-tags { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+
+/* 子品牌独立化区块 */
+.indep-box { margin-top: 8px; padding-top: 8px; border-top: 1px dashed var(--line); }
+.indep-box .row { margin-top: 6px; }
+
+/* 自研技术树节点 */
+.tech-branch .r-head { margin-bottom: 8px; }
+.tech-node {
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 9px 11px;
+  margin-bottom: 8px;
+  background: var(--panel-2);
+}
+.tech-node:last-child { margin-bottom: 0; }
+.tech-node.done { border-color: rgba(61, 220, 151, .42); background: rgba(13, 38, 28, .55); }
+.tech-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 4px; }
+.tech-head b { font-size: 12.5px; font-weight: 600; }
+.tech-foot { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-top: 7px; }
+.tech-foot .hint { flex: 1 1 160px; min-width: 0; }
+
+@media (min-width: 721px) {
+  @supports ((-webkit-backdrop-filter: blur(1px)) or (backdrop-filter: blur(1px))) {
+    .tech-node {
+      background-color: rgba(255,255,255,.035);
+      background-image: linear-gradient(180deg, rgba(255,255,255,.04), rgba(255,255,255,.008));
+      -webkit-backdrop-filter: blur(10px) saturate(130%);
+      backdrop-filter: blur(10px) saturate(130%);
+      box-shadow: inset 0 1px 0 rgba(255,255,255,.045);
+    }
+    .tech-node.done {
+      background-color: rgba(13, 38, 28, .50);
+      background-image: linear-gradient(180deg, rgba(61,220,151,.08), rgba(255,255,255,.008));
+    }
+    .indep-box { border-top-color: rgba(255,255,255,.10); }
+  }
+}
+@media (max-width: 720px) {
+  .kpis-5 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .advice-row { flex-direction: column; align-items: stretch; }
+  .advice-act { justify-content: flex-end; }
+  .advice-act .btn { width: 100%; }
+  @supports ((-webkit-backdrop-filter: blur(1px)) or (backdrop-filter: blur(1px))) {
+    .tech-node { -webkit-backdrop-filter: blur(7px) saturate(125%); backdrop-filter: blur(7px) saturate(125%); }
+  }
+}
