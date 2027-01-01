@@ -6,8 +6,14 @@ import {
 } from './config.js';
 import {
   COIN_SLOTS, defaultSettings, loadSettings, saveSettings, loadCoinSave, saveCoinSave, coinSlotExists, clearCoinSlot,
-  loadXpSave, saveXpSave, clearAllSaves
+  loadXpSave, saveXpSave, clearAllSaves, loadMeta, saveMeta
 } from './save.js';
+import {
+  FACILITIES, SPIRITS, NPCS, WORKSHOP_MAX_MAPS, WORKSHOP_GRID, WORKSHOP_SIZES, WORKSHOP_CHARS, workshopCharName,
+  facilityActionInfo, buyFacility, spiritActionInfo, upgradeSpirit, repInfo, ensureOrders, recordOrderResult,
+  claimOrder, refreshOrders, ordersRefreshState, encodeWorkshop, decodeWorkshop, saveWorkshopMap, deleteWorkshopMap, workshopMap,
+  blankWorkshopGrid, runPerks, fmtInt
+} from './meta.js';
 import { audio } from './audio.js';
 import { createField, createPropMesh, FOG_COLOR } from './field.js';
 import { qualityParams, resolveQuality, normalizeQuality, applyQualityClass, isTouchDevice } from './quality.js';
@@ -77,6 +83,10 @@ let activeSlotId = COIN_SLOTS.some(s => s.id === settings.coinSlot) ? settings.c
 const coinSave = () => coinSaves[activeSlotId];
 const persistCoin = () => saveCoinSave(activeSlotId, coinSave());
 const persistXp = () => saveXpSave(xpSave);
+let meta = loadMeta();
+ensureOrders(meta);
+const persistMeta = () => saveMeta(meta);
+let workshopRun = null;   /* 当前从工坊开局的 mapId，重开一局保持，回主界面清除 */
 
 audio.setEnabled(settings.sfx);
 audio.setVolume(settings.volume);
@@ -140,6 +150,8 @@ const game = createGame({
   player, fx, audio,
   getCoinSave: coinSave, getXpSave: () => xpSave,
   persistCoin, persistXp,
+  getMeta: () => meta, persistMeta,
+  onSecretReward: (list, info) => { ui.showSecretReward(list, info); },
   unlockCodex: (cat, id, mode, label) => {
     const save = mode === 'xp' ? xpSave : coinSave();
     const r = codexUnlockAction(save, mode, cat, id);
@@ -157,9 +169,23 @@ const game = createGame({
   onFinish: result => {
     lastResult = result;
     aiming = null;
+    /* 村庄订单进度（单局最高值）与工坊最佳清场时间 */
+    const newlyDone = recordOrderResult(meta, result);
+    let metaChanged = newlyDone > 0;
+    if (result.customMapId) {
+      const mp = workshopMap(meta, result.customMapId);
+      if (mp && result.reason === 'clear') {
+        const t = Math.round((result.time || 0) * 10) / 10;
+        if (!mp.bestClear || t < mp.bestClear) mp.bestClear = t;
+        meta.stats.workshopClears = (meta.stats.workshopClears || 0) + 1;
+        metaChanged = true;
+      }
+    }
+    if (metaChanged) persistMeta();
     view = 'result';
     ui.setScreen('result');
     ui.showResult(result);
+    if (newlyDone > 0) ui.toast(`📜 ${newlyDone} 个村庄订单已完成，回主界面领取奖励`);
     ui.refreshStart();
   }
 });
@@ -214,14 +240,20 @@ function beginRun(mode) {
   const seed = (Date.now() & 0xffff) + 17;
   const season = seasonOf(new Date());
   const weather = rollWeather(Math.random);
+  const perks = runPerks(meta, mode === 'coin');
+  let customId = null, customName = null;
   if (mode === 'coin') {
     const cs = coinSave();
-    const map = findMap(cs.mapId);
+    const wsMap = workshopRun ? workshopMap(meta, workshopRun) : null;
+    if (!wsMap) workshopRun = null;
+    const map = wsMap ? { id: 'custom', name: wsMap.name, w: wsMap.w } : findMap(cs.mapId);
+    if (wsMap) { customId = wsMap.id; customName = wsMap.name; }
     runField = createField({
       scene, mapW: map.w, sizeMul: grass.mul, yieldMul: grass.yieldMul, mode: 'coin',
-      mapIdx: MAPS.indexOf(map), seed, dropMul: computeCoinStats(cs).drop,
-      propRespawnMin: 24 * weather.propRespawnMul, propRespawnMax: 42 * weather.propRespawnMul,
-      densityMul: qParams.densityMul   /* 低画质只降渲染密度（×0.6），逻辑株数与收益不变 */
+      mapIdx: wsMap ? 0 : MAPS.indexOf(map), seed, dropMul: computeCoinStats(cs).drop * perks.propCountMul,
+      propRespawnMin: 24 * weather.propRespawnMul * perks.propRespawnMul, propRespawnMax: 42 * weather.propRespawnMul * perks.propRespawnMul,
+      densityMul: qParams.densityMul,   /* 低画质只降渲染密度（×0.6），逻辑株数与收益不变 */
+      customGrid: wsMap ? wsMap.grid : null
     });
     applyThemeToField(runField, cs);
   } else {
@@ -231,7 +263,7 @@ function beginRun(mode) {
       scene, mapW: map.w, sizeMul: grass.mul, yieldMul: grass.yieldMul, mode: 'xp',
       mapIdx: MAPS.indexOf(map), seed, dropMul: dropMulOf(xpSave), toughMul: diff.toughMul * season.toughMul,
       regrowMin: XP_MODE.regrowMin * diff.regrowMul * season.regrowMul, regrowMax: XP_MODE.regrowMax * diff.regrowMul * season.regrowMul,
-      propRespawnMin: 14 * diff.regrowMul * weather.propRespawnMul, propRespawnMax: 24 * diff.regrowMul * weather.propRespawnMul,
+      propRespawnMin: 14 * diff.regrowMul * weather.propRespawnMul * perks.propRespawnMul, propRespawnMax: 24 * diff.regrowMul * weather.propRespawnMul * perks.propRespawnMul,
       densityMul: qParams.densityMul
     });
     applyThemeToField(runField, xpSave);
@@ -245,7 +277,7 @@ function beginRun(mode) {
   lastResult = null;
   aiming = null;
   view = 'hud';
-  game.startRun(mode, f, { season, weather });
+  game.startRun(mode, f, { season, weather, perks, customMapId: customId, customMapName: customName });
   ui.setScreen('hud');
   ui.showHud();
   ui.updateHud();
@@ -283,6 +315,7 @@ const G = {
 
   showStart() {
     audio.unlock();
+    workshopRun = null;
     view = 'start';
     rebuildPreview('coin', false);
     ui.setScreen('start');
@@ -290,6 +323,7 @@ const G = {
   },
   showCoinHub() {
     audio.unlock();
+    workshopRun = null;
     view = 'coin';
     rebuildPreview('coin', false);
     ui.setScreen('coin');
@@ -306,6 +340,106 @@ const G = {
   closeShop() {
     if (shopCtx === 'xp') G.showXpHub(); else G.showCoinHub();
   },
+
+  /* ---------- V0.1.3 田庄养成：草灵 / 设施 / 订单 / 工坊 ---------- */
+  meta: () => meta,
+  perksInfo: () => runPerks(meta),
+  openSpirits() { audio.unlock(); ui.openSpirits(); },
+  spiritList() { return SPIRITS.map(s => spiritActionInfo(meta, s.id)); },
+  upgradeSpirit(id, pay) {
+    const r = upgradeSpirit(meta, id, pay === 'dust' ? 'dust' : 'coin', coinSave(), xpSave);
+    if (r.ok) { persistCoin(); persistXp(); persistMeta(); audio.buy(); }
+    else audio.deny();
+    ui.toast(r.msg);
+    if (ui.refreshSpirits) ui.refreshSpirits();
+    ui.refreshStart();
+    return r;
+  },
+  openFacilities() { audio.unlock(); ui.openFacilities(); },
+  facilityList() { return FACILITIES.map(f => facilityActionInfo(meta, f.id)); },
+  buyFacility(id) {
+    const r = buyFacility(meta, id, coinSave());
+    if (r.ok) { persistCoin(); persistMeta(); audio.buy(); }
+    else audio.deny();
+    ui.toast(r.msg);
+    if (ui.refreshFacilities) ui.refreshFacilities();
+    ui.refreshCoinHub();
+    return r;
+  },
+  openOrders() { audio.unlock(); ui.openOrders(); },
+  ordersInfo() {
+    ensureOrders(meta);
+    const rs = ordersRefreshState(meta);
+    return {
+      orders: meta.orders.list.map((o, i) => ({ ...o, idx: i, npcInfo: NPCS.find(n => n.id === o.npc) })),
+      npcs: NPCS.map(n => ({ ...n, rep: repInfo(meta, n.id) })),
+      canRefresh: rs.canRefresh, week: rs.week
+    };
+  },
+  claimOrder(idx) {
+    const r = claimOrder(meta, Number(idx), coinSave(), xpSave);
+    if (r.ok) { persistCoin(); persistXp(); persistMeta(); audio.buy(); }
+    else audio.deny();
+    ui.toast(r.msg);
+    if (ui.refreshOrders) ui.refreshOrders();
+    ui.refreshCoinHub();
+    return r;
+  },
+  refreshOrders() {
+    const r = refreshOrders(meta);
+    if (r.ok) { persistMeta(); audio.click(); } else audio.deny();
+    ui.toast(r.msg);
+    if (ui.refreshOrders) ui.refreshOrders();
+    return r;
+  },
+  openWorkshop() { audio.unlock(); ui.openWorkshop(); },
+  workshopInfo() {
+    return {
+      maps: meta.workshop.maps.map(m => ({
+        ...m,
+        grass: m.grid.split('').filter(c => c >= '0' && c <= '7').length,
+        props: m.grid.split('').filter(c => c >= 'a' && c <= 'f').length
+      })),
+      max: WORKSHOP_MAX_MAPS, sizes: WORKSHOP_SIZES, chars: WORKSHOP_CHARS, gridSize: WORKSHOP_GRID,
+      charName: workshopCharName, blankGrid: blankWorkshopGrid()
+    };
+  },
+  saveWorkshopMap(raw) {
+    const r = saveWorkshopMap(meta, raw);
+    if (r.ok) { persistMeta(); audio.click(); } else audio.deny();
+    ui.toast(r.msg);
+    return r;
+  },
+  deleteWorkshopMap(id) {
+    const ok = deleteWorkshopMap(meta, id);
+    if (ok) { persistMeta(); ui.toast('已删除工坊地图'); }
+    return { ok, msg: ok ? '已删除' : '地图不存在' };
+  },
+  encodeWorkshop(id) { const mp = workshopMap(meta, id); return mp ? encodeWorkshop(mp) : null; },
+  decodeWorkshop(code) { return decodeWorkshop(code); },
+  importWorkshopCode(code) {
+    const d = decodeWorkshop(code);
+    if (!d.ok) { audio.deny(); ui.toast(d.msg); return d; }
+    const name = '导入图' + (meta.workshop.maps.length + 1);
+    const r = saveWorkshopMap(meta, { id: 'w' + Date.now().toString(36) + Math.floor(Math.random() * 999), name, w: d.w, grid: d.grid });
+    if (r.ok) { persistMeta(); audio.buy(); ui.toast(`已导入为「${r.map.name}」（${d.w} 格田）`); }
+    else { audio.deny(); ui.toast(r.msg); }
+    return r;
+  },
+  startWorkshop(id) {
+    const mp = workshopMap(meta, id);
+    if (!mp) { ui.toast('工坊地图不存在'); return; }
+    workshopRun = id;
+    ui.closeSheet();
+    beginRun('coin');
+  },
+  chooseSecret(idx) {
+    const r = game.chooseSecret(Number(idx));
+    if (r && r.ok) ui.closeSheet();
+    return r;
+  },
+  startSecretDebug(type) { return game.enterSecret(type); },
+  spawnSecretDebug() { return game.spawnSecretPortal(); },
 
   selectSlot(id) {
     if (!COIN_SLOTS.some(s => s.id === id) || id === activeSlotId) return;
@@ -365,8 +499,8 @@ const G = {
     ui.refreshXpHub();
   },
 
-  startCoin() { beginRun('coin'); },
-  startXp() { beginRun('xp'); },
+  startCoin() { workshopRun = null; beginRun('coin'); },
+  startXp() { workshopRun = null; beginRun('xp'); },
 
   buyTool(id) {
     const r = buyOrUpgradeTool(coinSave(), id);
@@ -652,9 +786,12 @@ const G = {
   },
   retry() {
     const mode = lastResult && lastResult.mode === 'xp' ? 'xp' : 'coin';
+    const wsId = lastResult && lastResult.customMapId;
     disposeRunField();
     ui.closeSheet();
-    if (mode === 'xp') G.startXp(); else G.startCoin();
+    if (mode === 'xp') G.startXp();
+    else if (wsId && workshopMap(meta, wsId)) { workshopRun = wsId; beginRun('coin'); }
+    else G.startCoin();
   },
   backToHub() {
     const mode = lastResult && lastResult.mode === 'xp' ? 'xp' : 'coin';
@@ -666,6 +803,7 @@ const G = {
     clearAllSaves();
     settings = loadSettings();
     xpSave = loadXpSave();
+    meta = loadMeta(); ensureOrders(meta); workshopRun = null;
     for (const s of COIN_SLOTS) coinSaves[s.id] = loadCoinSave(s.id);
     activeSlotId = settings.coinSlot;
     audio.setEnabled(settings.sfx); audio.setVolume(settings.volume);
@@ -917,9 +1055,40 @@ window.GRASS = {
     buyBarSlot: () => G.buyBarSlot(),
     toggleAutoDouble: () => G.toggleAutoDouble(),
     barSlotInfo: () => barSlotActionInfo(coinSave(), 'coin'),
-    spawnBossDebug: () => game.state.field && game.state.field.spawnBoss ? game.state.field.spawnBoss() : null
+    spawnBossDebug: () => game.state.field && game.state.field.spawnBoss ? game.state.field.spawnBoss() : null,
+    /* V0.1.3 新增测试 / 调试入口 */
+    meta: () => meta,
+    persistMeta: () => persistMeta(),
+    perksInfo: () => G.perksInfo(),
+    openSpirits: () => G.openSpirits(),
+    closeSpirits: () => ui.closeSheet(),
+    spiritList: () => G.spiritList(),
+    upgradeSpirit: (id, pay) => G.upgradeSpirit(id, pay),
+    openFacilities: () => G.openFacilities(),
+    closeFacilities: () => ui.closeSheet(),
+    facilityList: () => G.facilityList(),
+    buyFacility: id => G.buyFacility(id),
+    openOrders: () => G.openOrders(),
+    closeOrders: () => ui.closeSheet(),
+    ordersInfo: () => G.ordersInfo(),
+    claimOrder: i => G.claimOrder(i),
+    refreshOrders: () => G.refreshOrders(),
+    openWorkshop: () => G.openWorkshop(),
+    closeWorkshop: () => ui.closeSheet(),
+    workshopInfo: () => G.workshopInfo(),
+    saveWorkshop: raw => G.saveWorkshopMap(raw),
+    deleteWorkshop: id => G.deleteWorkshopMap(id),
+    encodeWorkshop: id => G.encodeWorkshop(id),
+    decodeWorkshop: code => G.decodeWorkshop(code),
+    importWorkshop: code => G.importWorkshopCode(code),
+    startWorkshop: id => G.startWorkshop(id),
+    secretPortal: () => G.spawnSecretDebug(),
+    secretStart: type => G.startSecretDebug(type),
+    chooseSecret: i => G.chooseSecret(i),
+    secretState: () => (game.state.run ? game.state.run.secret : null)
   },
   get settings() { return settings; },
+  get meta() { return meta; },
   get coinSave() { return coinSave(); },
   get xpSave() { return xpSave; },
   get lastResult() { return lastResult; },
