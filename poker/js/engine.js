@@ -36,6 +36,33 @@ var Engine = (function () {
     [10, 20], [15, 30], [25, 50], [50, 100], [75, 150], [100, 200],
     [150, 300], [200, 400], [300, 600], [500, 1000], [750, 1500], [1000, 2000]
   ];
+  /* 锦标赛盲注结构预设：[{sb, bb, ante}]；standard 等同默认 LEVELS（第 5 级起自动前注 10% 大盲） */
+  function withAnte(levels, from) {
+    return levels.map(function (l, i) {
+      return { sb: l[0], bb: l[1], ante: i >= from ? Math.max(1, Math.round(l[1] * 0.1)) : 0 };
+    });
+  }
+  var STRUCT_PRESETS = {
+    standard: withAnte(LEVELS, 4),
+    turbo: withAnte([[10, 20], [20, 40], [30, 60], [50, 100], [75, 150], [100, 200], [150, 300], [200, 400], [300, 600], [500, 1000]], 3),
+    slow: withAnte([[10, 20], [15, 30], [15, 30], [20, 40], [25, 50], [30, 60], [40, 80], [50, 100], [60, 120], [80, 160], [100, 200], [125, 250]], 5)
+  };
+  function structPreset(name) {
+    var p = STRUCT_PRESETS[name] || STRUCT_PRESETS.standard;
+    return p.map(function (l) { return { sb: l.sb, bb: l.bb, ante: l.ante }; });
+  }
+  function normStructure(arr) {
+    if (!Array.isArray(arr)) return null;
+    var out = [];
+    for (var i = 0; i < arr.length && out.length < 40; i++) {
+      var it = arr[i] || {};
+      var sb = Math.max(1, Math.round(Number(it.sb) || 1));
+      var bb = Math.max(sb, Math.round(Number(it.bb) || sb));
+      var ante = Math.max(0, Math.round(Number(it.ante) || 0));
+      out.push({ sb: sb, bb: bb, ante: ante });
+    }
+    return out.length ? out : null;
+  }
   var STREET_NAMES = { preflop: '翻前', flop: '翻牌', turn: '转牌', river: '河牌' };
 
   var G = null;
@@ -99,11 +126,12 @@ var Engine = (function () {
   function newGame(cfg) {
     G = {
       cfg: cfg, mode: cfg.mode, handNo: 0, level: 0,
-      variant: cfg.variant === 'omaha' ? 'omaha' : 'holdem',
+      variant: (cfg.variant === 'omaha' || cfg.variant === 'omaha5') ? cfg.variant : 'holdem',
+      structure: cfg.mode === 'cash' ? null : normStructure(cfg.structure),
       players: [], board: [], boardPlan: [], deck: [], street: '', phase: 'idle',
       dealer: (Math.random() * cfg.players) | 0,
       sbIdx: -1, bbIdx: -1, toAct: -1, pending: [],
-      currentBet: 0, minRaise: cfg.bb, sb: cfg.sb, bb: cfg.bb,
+      currentBet: 0, minRaise: cfg.bb, sb: cfg.sb, bb: cfg.bb, ante: 0, startChips: [],
       log: [], result: null, rig: null, summary: null, note: '', handTimeline: []
     };
     var styleIds = AI_STYLES.map(function (_, i) { return i; });
@@ -120,7 +148,8 @@ var Engine = (function () {
         chips: cfg.mode === 'cash' ? cfg.stack : cfg.buyin,
         committed: 0, total: 0, hole: [], folded: false, allIn: false, out: false,
         place: 0, lastAction: '',
-        style: i === 0 ? null : AI_STYLES[styleIds[(i - 1) % styleIds.length]]
+        style: i === 0 ? null : AI_STYLES[styleIds[(i - 1) % styleIds.length]],
+        hud: { hands: 0, vpip: 0, pfr: 0, sd: 0, sdw: 0 }
       });
     }
     return G;
@@ -162,9 +191,11 @@ var Engine = (function () {
     return { holes: holes, board: board };
   }
 
+  function isOmaha() { return !!G && G.variant !== 'holdem'; }
+
   function heroCategory(deal) {
     var heroHole = deal.holes[0] || [];
-    if (G.variant === 'omaha') return Cards.classifyOmaha(heroHole, deal.board).cat;
+    if (isOmaha()) return Cards.classifyOmaha(heroHole, deal.board).cat;
     return Cards.classify(heroHole.concat(deal.board)).cat;
   }
 
@@ -172,7 +203,7 @@ var Engine = (function () {
   function sampleDeal(holeN, rig, custom) {
     var d = buildDeal(holeN, rig);
     if (!custom || (rig && rig.board)) return d;
-    var base = G.variant === 'omaha' ? Cards.PROBS_OMAHA : Cards.PROBS;
+    var base = G.variant === 'omaha5' ? Cards.PROBS_OMAHA5 : G.variant === 'omaha' ? Cards.PROBS_OMAHA : Cards.PROBS;
     var sum = 0, i;
     for (i = 0; i < 10; i++) sum += Math.max(0, Number(custom[i]) || 0);
     if (sum <= 0) return d;
@@ -194,15 +225,28 @@ var Engine = (function () {
     return best;
   }
 
-  /* 摊牌判牌（德州取7张最佳，奥马哈强制2+3） */
+  /* 摊牌判牌（德州取7张最佳，奥马哈类强制恰好 2 张底牌 + 3 张公共牌） */
   function evalPlayer(p) {
-    return G.variant === 'omaha'
+    return isOmaha()
       ? Cards.classifyOmaha(p.hole, G.board)
       : Cards.classify(p.hole.concat(G.board));
   }
 
+  function blindsAt(level) {
+    if (G.mode === 'cash') return { sb: G.cfg.sb, bb: G.cfg.bb, ante: 0 };
+    if (G.structure) {
+      var L = G.structure[Math.min(level, G.structure.length - 1)];
+      return { sb: L.sb, bb: L.bb, ante: L.ante };
+    }
+    var lv = LEVELS[Math.min(level, LEVELS.length - 1)];
+    return { sb: lv[0], bb: lv[1], ante: level >= 4 ? Math.max(1, Math.round(lv[1] * 0.1)) : 0 };
+  }
   function currentBlinds() {
     if (G.mode === 'cash') return [G.cfg.sb, G.cfg.bb];
+    if (G.structure) {
+      var L = G.structure[Math.min(G.level, G.structure.length - 1)];
+      return [L.sb, L.bb];
+    }
     return LEVELS[G.level];
   }
 
@@ -223,14 +267,16 @@ var Engine = (function () {
     G.handNo++;
     if (G.mode !== 'cash') {
       var lh = G.cfg.levelHands || 10;
-      if (G.handNo > 1 && (G.handNo - 1) % lh === 0 && G.level < LEVELS.length - 1) {
+      var maxLv = G.structure ? G.structure.length - 1 : LEVELS.length - 1;
+      if (G.handNo > 1 && (G.handNo - 1) % lh === 0 && G.level < maxLv) {
         G.level++;
-        log('⬆ 升盲至 ' + LEVELS[G.level][0] + '/' + LEVELS[G.level][1], 'hl');
+        var nb = blindsAt(G.level);
+        log('⬆ 升盲至 ' + nb.sb + '/' + nb.bb + (nb.ante ? ' · 前注 ' + nb.ante : ''), 'hl');
         emit('level');
       }
     }
-    var blinds = currentBlinds();
-    G.sb = blinds[0]; G.bb = blinds[1];
+    var bl = blindsAt(G.level);
+    G.sb = bl.sb; G.bb = bl.bb; G.ante = bl.ante || 0;
 
     G.board = []; G.street = 'preflop'; G.result = null; G.note = ''; G.handTimeline = [];
     G.currentBet = 0; G.minRaise = G.bb; G.toAct = -1; G.pending = [];
@@ -239,22 +285,23 @@ var Engine = (function () {
       p.committed = 0; p.total = 0; p.folded = false; p.allIn = false; p.lastAction = '';
       if (!p.out) p.hole = [];
     });
+    G.startChips = G.players.map(function (p) { return p.chips; });
 
     var rig = G.rig; G.rig = null;
     var alive = alivePlayers();
-    var holeN = G.variant === 'omaha' ? 4 : 2;
+    var holeN = G.variant === 'omaha5' ? 5 : G.variant === 'omaha' ? 4 : 2;
     var custom = null;
     if (!rig && G.cfg.customProb && G.cfg.customProb.on) {
-      custom = G.variant === 'omaha' ? G.cfg.customProb.omaha : G.cfg.customProb.holdem;
+      custom = G.variant === 'omaha5' ? G.cfg.customProb.omaha5
+        : G.variant === 'omaha' ? G.cfg.customProb.omaha : G.cfg.customProb.holdem;
     }
     var deal = sampleDeal(holeN, rig, custom);
     deal.holes.forEach(function (h, i) { if (h && G.players[i]) G.players[i].hole = h.slice(); });
     G.boardPlan = deal.board.slice(0, 5);
     G.board = [];
 
-    /* 前注（锦标赛第5级起） */
-    var ante = 0;
-    if (G.mode !== 'cash' && G.level >= 4) ante = Math.max(1, Math.round(G.bb * 0.1));
+    /* 前注（默认结构第 5 级起 10% 大盲；自定义结构按每级设定的前注） */
+    var ante = G.ante;
     if (ante) {
       alive.forEach(function (p) { payChips(p, ante); });
     }
@@ -293,19 +340,23 @@ var Engine = (function () {
     var p = G.players[G.toAct];
     if (!p) return false;
     var toCall = G.currentBet - p.committed;
+    var actKind = '';
 
     if (type === 'fold') {
       p.folded = true;
       p.lastAction = '弃牌';
+      actKind = 'fold';
       log(p.name + ' 弃牌');
     } else if (type === 'check') {
       if (toCall > 0) return false;
       p.lastAction = '过牌';
+      actKind = 'check';
       log(p.name + ' 过牌');
     } else if (type === 'call') {
       if (toCall <= 0) return false;
       var pay = payChips(p, toCall);
       p.lastAction = p.allIn ? ('全下 ' + pay) : ('跟注 ' + pay);
+      actKind = 'call';
       log(p.name + (p.allIn ? ' 全下 ' : ' 跟注 ') + pay + (pay < toCall ? '（不足，全下）' : ''));
     } else if (type === 'raise' || type === 'allin') {
       var maxTo = p.committed + p.chips;
@@ -317,6 +368,7 @@ var Engine = (function () {
         /* 全下但不足以超过当前注 → 当作跟注 */
         var pay2 = payChips(p, G.currentBet - p.committed);
         p.lastAction = p.allIn ? ('全下 ' + pay2) : ('跟注 ' + pay2);
+        actKind = 'call';
         log(p.name + (p.allIn ? ' 全下 ' : ' 跟注 ') + pay2);
       } else {
         var raiseSize = newBet - G.currentBet;
@@ -330,13 +382,14 @@ var Engine = (function () {
           G.pending = actorsLeft().map(function (x) { return x.id; });
         }
         p.lastAction = p.allIn ? ('全下至 ' + newBet) : (verb + newBet);
+        actKind = 'raise';
         log(p.name + (p.allIn ? ' 全下至 ' : ' ' + verb) + newBet);
       }
     } else {
       return false;
     }
 
-    recordAct(p.id, p.lastAction);
+    recordAct(p.id, p.lastAction, { kind: actKind });
     dropPending(p.id);
     emit('action', { type: type, pid: p.id, name: p.name, allIn: p.allIn, amt: p.committed });
     return advance();
@@ -425,9 +478,10 @@ var Engine = (function () {
     var showdown = inHand.length > 1;
     var pot = totalPot();
     var winnersInfo = [];
+    var evals = null;
 
     if (showdown) {
-      var evals = {};
+      evals = {};
       inHand.forEach(function (p) { evals[p.id] = evalPlayer(p); });
       var pots = computePots();
       pots.forEach(function (pt) {
@@ -443,7 +497,7 @@ var Engine = (function () {
         winnersInfo.push({
           amt: pt.amt,
           winners: ws.map(function (id) {
-            return { id: id, name: G.players[id].name, hand: Cards.describe(evals[id]), five: evals[id].five };
+            return { id: id, name: G.players[id].name, hand: Cards.describe(evals[id]), five: evals[id].five, cat: evals[id].cat };
           })
         });
         log('🏆 ' + ws.map(function (id) { return G.players[id].name; }).join('、') +
@@ -452,12 +506,45 @@ var Engine = (function () {
     } else {
       var w = inHand[0];
       w.chips += pot;
-      winnersInfo.push({ amt: pot, winners: [{ id: w.id, name: w.name, hand: null, five: null }] });
+      winnersInfo.push({ amt: pot, winners: [{ id: w.id, name: w.name, hand: null, five: null, cat: null }] });
       log('🏆 ' + w.name + ' 收下底池 ' + pot + '（其余人弃牌）', 'win');
     }
 
+    /* 对手 HUD：按本手行动时间线累计入池率 / 翻前加注率 / 摊牌 */
+    var tl = G.handTimeline;
+    G.players.forEach(function (p) {
+      if (p.isHero || !p.hud || !p.hole || !p.hole.length) return;
+      p.hud.hands++;
+      var vp = false, pf = false;
+      for (var ti = 0; ti < tl.length; ti++) {
+        var a = tl[ti];
+        if (a.pid !== p.id || a.blind || !a.kind || a.street !== 'preflop') continue;
+        if (a.kind === 'call' || a.kind === 'raise') vp = true;
+        if (a.kind === 'raise') pf = true;
+      }
+      if (vp) p.hud.vpip++;
+      if (pf) p.hud.pfr++;
+      if (showdown && !p.folded) {
+        p.hud.sd++;
+        var wonHud = winnersInfo.some(function (wi) {
+          return wi.winners.some(function (x) { return x.id === p.id; });
+        });
+        if (wonHud) p.hud.sdw++;
+      }
+    });
+
+    var hero0 = G.players[0];
+    var heroWonPots = 0;
+    winnersInfo.forEach(function (wi) {
+      if (wi.winners.some(function (x) { return x.id === 0; })) heroWonPots++;
+    });
+    var heroDelta = G.startChips && G.startChips.length ? (hero0.chips - G.startChips[0]) : 0;
+
     G.result = {
       showdown: showdown, pots: winnersInfo, pot: pot, board: G.board.slice(), handNo: G.handNo,
+      heroDelta: heroDelta, heroAllIn: !!hero0.allIn, heroFolded: !!hero0.folded,
+      heroWonPots: heroWonPots, heroCat: (showdown && evals && evals[0]) ? evals[0].cat : null,
+      bb: G.bb, sb: G.sb, ante: G.ante || 0, level: G.level,
       replay: {
         timeline: G.handTimeline.slice(),
         holes: G.players.map(function (p) {
@@ -589,8 +676,8 @@ var Engine = (function () {
     var eq = Cards.equity(p.hole, G.board, opp, 60, p.hole.length);
     var e = eq.win + eq.tie * 0.5;
     if (G.board.length === 0) {
-      /* 奥马哈翻前直接用蒙特卡洛胜率（4张底牌没有简化口诀） */
-      if (G.variant === 'omaha') return Math.max(0, Math.min(1, e));
+      /* 奥马哈类翻前直接用蒙特卡洛胜率（4/5 张底牌没有简化口诀） */
+      if (isOmaha()) return Math.max(0, Math.min(1, e));
       return Math.max(0, Math.min(1, preflopStrength(p.hole) * 0.35 + e * 0.65));
     }
     var ev = evalPlayer(p);
@@ -725,6 +812,7 @@ var Engine = (function () {
 
   return {
     LEVELS: LEVELS, STREET_NAMES: STREET_NAMES, AI_STYLES: AI_STYLES,
+    structPreset: structPreset, normStructure: normStructure,
     newGame: newGame, state: state, setHandler: setHandler, rigHand: rigHand,
     startHand: startHand, nextHand: nextHand, runoutStep: runoutStep,
     doAction: doAction, aiAct: aiAct, heroAct: heroAct, actionInfo: actionInfo,
