@@ -136,8 +136,11 @@ export function loadXpSave() {
 }
 export function saveXpSave(s) { return write(K_XP, s); }
 
-/* 清空全部存档（设置 + 金币 4 个槽位 + 经验玩法） */
+/* 清空全部存档（设置 + 金币 4 个槽位 + 经验玩法），并把默认进度写回 */
 export function clearAllSaves() {
   remove(K_SETTINGS); remove(K_XP);
   for (const s of COIN_SLOTS) remove(s.key);
+  write(K_SETTINGS, defaultSettings());
+  write(K_XP, defaultXpSave());
+  write(K_COIN, defaultCoinSave());
 }
