@@ -109,6 +109,7 @@ var Engine = (function () {
   function seatOfIdentity(g, id) {
     if (g && g.seatPlayer) {
       for (var i = 0; i < g.seatPlayer.length; i++) if (g.seatPlayer[i] === id) return i;
+      if (isMatch2v2(g)) return -1;   /* 2V2 比赛：不在场上（观战位）的身份不能操作，不能回落到同号座位 */
     }
     return (id >= 0 && id < (g ? g.count : 0)) ? id : -1;
   }
@@ -1113,7 +1114,7 @@ var Engine = (function () {
   return {
     SUIT: SUIT, TYPE_NAME: TYPE_NAME, TING_NAME: TING_NAME,
     rankName: rankName, cardLabel: cardLabel, playDesc: playDesc, rulesLabel: rulesLabel, tingDesc: tingDesc,
-    teamOf: teamOf, sameTeam: sameTeam, teamNames: teamNames,
+    teamOf: teamOf, teamOfIdentity: teamOfIdentity, sameTeam: sameTeam, teamNames: teamNames,
     teamColor: teamColor, teamLabel: teamLabel, isMatch2v2: isMatch2v2, matchOn: matchOn,
     identityOfSeat: identityOfSeat, seatOfIdentity: seatOfIdentity, viewSeatOfIdentity: viewSeatOfIdentity,
     newGame: newGame, state: state, snapshot: snapshot, restore: restore, clear: clear,
