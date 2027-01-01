@@ -24,7 +24,7 @@ var UI = (function () {
     if (dismiss && now - dismiss <= day) return '';
     var txt = last ? '距上次整库备份已超过 7 天（' + UT.fmtTime(last) + '）' : '本机数据尚未做过整库备份';
     return '<div class="banner bkbanner" style="border-color:var(--accent)">' +
-      '<span>💾 ' + txt + '。localStorage 清缓存会丢失全部赛事数据。</span>' +
+      '<span>💾 ' + txt + '。localStorage 清缓存会丢失全部赛事数据与界面设置。</span>' +
       '<span style="margin-left:auto"><button class="btn primary" data-act="export-all">立即导出整库</button> ' +
       '<button class="btn ghost" data-act="bk-dismiss">稍后再说</button></span></div>';
   }
@@ -328,7 +328,7 @@ var UI = (function () {
       '<button class="btn ghost" data-act="snaps-open">🕒 本地快照</button> ' +
       '<button class="btn ghost" data-act="keys-open">⌨ 快捷键</button>' +
       '<span class="hint-inline">只读对比与留档回退；导入/重置前会自动留一份本机快照</span>') +
-      '<p class="hint">全局设置对所有页面生效并保存在本机；以后新增的设置都会加在这里。</p>';
+      '<p class="hint">全局设置对所有页面生效并保存在本机，随「导出全部 / 导入」整库备份一同迁移；以后新增的设置都会加在这里。</p>';
   }
   /* 单赛事配色覆盖（数据随赛事 JSON 导出/导入，打开其它赛事自动回到全局或该赛事配色） */
   function tourThemeBody(t) {
@@ -8735,6 +8735,7 @@ var UI = (function () {
           autoSnapshot('恢复快照前');
           try {
             Store.importText(sItem.json);
+            loadUiPrefs(); // 快照含全局界面设置，一并生效
             closeModal(); nav('#/');
             toast('已恢复到 ' + sItem.reason + ' 的快照');
           } catch (e2) { toast('恢复失败：' + e2.message, false); }
@@ -10315,21 +10316,23 @@ var UI = (function () {
           if (pv.kind === 'db' && pv.conflict) {
             pendingImportText = txt;
             openModal('导入前核对 · 赛果差异',
-              '<p class="hint">整库导入将覆盖本机数据，请核对逐场比分与赛事变化后再确认：</p>' +
+              '<p class="hint">整库导入将覆盖本机数据与全局界面设置（主题/背景/玻璃透度/布局等），请核对逐场比分与赛事变化后再确认：</p>' +
               '<div id="impDiffBody" style="white-space:pre-wrap;line-height:1.7;font-size:13px;max-height:50vh;overflow:auto">' +
               esc(pv.lines.join('\n')) + '</div>',
               function () {
                 try {
                   Store.importText(pendingImportText); pendingImportText = null;
-                  render(); toast('已导入全部数据（覆盖）');
+                  loadUiPrefs(); // 整库备份自带全局设置，导入后同步生效
+                  render(); toast('已导入全部数据（覆盖，含界面设置）');
                 } catch (err) { toast('导入失败：' + err.message, false); return false; }
               }, '确认覆盖导入', 'modal-wide');
             return;
           }
           try {
             var r = Store.importText(txt);
+            loadUiPrefs(); // 整库备份自带全局设置，导入后同步生效
             render();
-            toast(r ? '已导入赛事：' + r.name : '已导入全部数据（覆盖）');
+            toast(r ? '已导入赛事：' + r.name : '已导入全部数据（覆盖，含界面设置）');
           } catch (err) { toast('导入失败：' + err.message, false); }
         };
         reader.readAsText(f);
