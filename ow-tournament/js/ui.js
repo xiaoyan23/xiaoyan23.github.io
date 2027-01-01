@@ -442,7 +442,8 @@ var UI = (function () {
   var showBlocks = {};        // 赛事页大阶段分组行展开状态（blkid → false=收起；换路由复位）
   var doneRows = {};          // 阶段最终结果队名顺序（sid → tid[]，供「复制队名」弹窗取用）
   var castSid = null, castMid = null; // 解说/导播大屏：当前阶段与焦点比赛
-  var boardTab = 'season';            // #/board 二级页：season=赛季积分榜 / data=跨赛事数据中心
+  var boardTab = 'season';            // #/board 二级页：season=赛季积分榜 / data=跨赛事数据中心 / league=跨赛事升降级联赛
+  var leagueSel = null, leagueSid = null; // 联赛二级页：当前查看的联赛 id 与赛季 id（null=当前赛季）
 
   /* ================= 基础 ================= */
   function $(id) { return document.getElementById(id); }
@@ -1262,7 +1263,8 @@ var UI = (function () {
     'sp-adopt': 1, 'sp-drop': 1, 'sp-lock': 1, 'sp-pick': 1, 'sp-reset': 1, 'sp-swap': 1,
     'copy-teamnames': 1, 'stage-rankdiff': 1,
     'cast-open': 1, 'cast-prev': 1, 'cast-next': 1, 'cast-pick': 1,
-    'board-tab': 1, 'df-apply': 1, 'df-csv': 1, 'df-h2h': 1, 'pack-export': 1
+    'board-tab': 1, 'df-apply': 1, 'df-csv': 1, 'df-h2h': 1, 'pack-export': 1,
+    'league-open': 1, 'lg-open': 1, 'lg-back': 1
   };
   /* 已封存阶段允许的动作：只读浏览/导出 + 解封本身（其余修改类动作一律拦截） */
   var SEALED_ALLOW = Object.assign({}, VIEWER_ACTS, { 'stage-seal': 1 });
@@ -2453,18 +2455,394 @@ var UI = (function () {
       '计数列分段互斥——冠军只进「冠军」列、Top3 只数第2/3名、Top10 只数第4~10名、Top5 只数第4~5名（与 Top10 并存时各自独立计数）；点队名看生涯战绩。</p></section>';
   }
 
-  /* 赛季积分榜二级页（#/board）：全部队伍（不封顶），吃同一套积分/展示列设置 */
+  /* 赛季积分榜二级页（#/board）：全部队伍（不封顶），吃同一套积分/展示列设置；第三 Tab 为跨赛事联赛 */
   function viewBoard() {
+    var sub = boardTab === 'data' ? '📊 跨赛事数据中心 · 总榜与交手矩阵'
+      : boardTab === 'league' ? '🏟️ 跨赛事升降级联赛 · 赛季积分与升降级'
+      : '🏆 赛季积分榜 · 全部队伍';
     return '<header class="topbar">' +
       '<div class="brand"><button class="brand-home" data-act="nav-list" title="回到赛事模拟器首页">' +
-      '<span class="logo">◉</span><span><h1>赛事模拟器</h1><div class="sub">' +
-      (boardTab === 'data' ? '📊 跨赛事数据中心 · 总榜与交手矩阵' : '🏆 赛季积分榜 · 全部队伍') + '</div></span></button></div>' +
+      '<span class="logo">◉</span><span><h1>赛事模拟器</h1><div class="sub">' + sub + '</div></span></button></div>' +
       '<div class="topbar-acts"><button class="btn' + (boardTab === 'season' ? ' primary' : ' ghost') +
       '" data-act="board-tab" data-v="season">🏆 赛季积分榜</button>' +
       '<button class="btn' + (boardTab === 'data' ? ' primary' : ' ghost') +
       '" data-act="board-tab" data-v="data">📊 数据中心</button>' +
+      '<button class="btn' + (boardTab === 'league' ? ' primary' : ' ghost') +
+      '" data-act="board-tab" data-v="league">🏟️ 联赛</button>' +
       '<button class="btn ghost" data-act="nav-list">← 返回首页</button></div></header>' +
-      '<main class="wrap">' + (boardTab === 'data' ? dataCenterHTML() : seasonBoard(true)) + '</main>';
+      '<main class="wrap">' + (boardTab === 'data' ? dataCenterHTML() : boardTab === 'league' ? leagueHTML() : seasonBoard(true)) + '</main>';
+  }
+
+  /* ---------- 🏟️ 跨赛事升降级联赛（大范围 1）：数据存 db.leagues（随整库备份/导入/多开同步）
+     模型：league { id, name, slots(1/2/3 每级升降名额), cur(当前赛季id), seasons:[ { id, name, closed, closedAt, champ, moves, divs:[ { id, name, teams:[队名] } ] } ] }
+     积分：沿用赛季积分榜 sbPts() 1~16 名映射，按「赛事最终总榜名次」(tourFinalRanks) 逐位计分，按队名聚合；
+     赛事归属：t.league = { lid, sid, did }（赛事页「⋯ 更多 → 🏟️ 联赛归属」标记）。
+     结算：相邻级别按积分榜顺序交换——下级前 N 名升、上级末 N 名降（N=min(slots, 人数-1)），生成下一赛季并复制名单。
+     与现有「赛季积分榜」「数据中心」「附加赛/LCQ」互不影响。 ---------- */
+  function lgStore() {
+    var d = Store.raw();
+    if (!d) return {};
+    if (!d.leagues || typeof d.leagues !== 'object' || Array.isArray(d.leagues)) d.leagues = {};
+    return d.leagues;
+  }
+  function lgAll() {
+    var r = lgStore();
+    return Object.keys(r).map(function (k) { return r[k]; })
+      .filter(function (x) { return x && typeof x === 'object' && Array.isArray(x.seasons); })
+      .sort(function (a, b) { return (a.createdAt || 0) - (b.createdAt || 0); });
+  }
+  function lgById(id) { var r = lgStore(); return (id && r[id] && typeof r[id] === 'object') ? r[id] : null; }
+  function lgSeason(lg, sid) {
+    if (!lg || !Array.isArray(lg.seasons) || !lg.seasons.length) return null;
+    var want = sid || lg.cur;
+    for (var i = 0; i < lg.seasons.length; i++) if (lg.seasons[i].id === want) return lg.seasons[i];
+    return lg.seasons[lg.seasons.length - 1];
+  }
+  function lgSlots(lg) { var n = parseInt(lg && lg.slots, 10); return (n === 2 || n === 3) ? n : 1; }
+  function lgDate(ts) {
+    if (!ts) return '—';
+    var d = new Date(ts);
+    return d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2);
+  }
+  /* 某个级别本赛季积分榜：归属该联赛/赛季/级别的已完赛赛事按总榜名次计分（含名单内未赛队 0 分，以及赛事出现的新队） */
+  function lgDivStandings(lg, season, div) {
+    var P = sbPts(), agg = {}, tours = [];
+    var need = {};
+    ((div && div.teams) || []).forEach(function (nm) { if (nm) need[nm] = 1; });
+    Store.list().forEach(function (t) {
+      var lb = t.league;
+      if (!lb || lb.lid !== lg.id || lb.sid !== season.id || lb.did !== div.id) return;
+      var last = t.stages[t.stages.length - 1];
+      var done = !!(last && last.status === 'done' && last.matches && last.matches.length);
+      tours.push({ t: t, done: done });
+      if (!done) return;
+      var pl = FT.placements(last), fr = null;
+      try { fr = tourFinalRanks(t); } catch (e) { fr = null; }
+      var entries = fr ? Object.keys(fr).map(function (tid) { return [tid, fr[tid]]; })
+        : pl.map(function (tid, i) { return [tid, i + 1]; });
+      entries.forEach(function (ent) {
+        var tm = findTeam(t, ent[0]);
+        if (!tm) return;
+        var place = ent[1];
+        var a = agg[tm.name] = agg[tm.name] ||
+          { name: tm.name, pts: 0, tours: 0, champs: 0, best: 99, inList: !!need[tm.name] };
+        a.tours++;
+        a.pts += place >= 1 && place <= P.length ? (Number(P[place - 1]) || 0) : 0;
+        if (place === 1) a.champs++;
+        if (place < a.best) a.best = place;
+      });
+    });
+    Object.keys(need).forEach(function (nm) {
+      if (!agg[nm]) agg[nm] = { name: nm, pts: 0, tours: 0, champs: 0, best: 99, inList: true };
+    });
+    // 排序与赛季积分榜一致：积分 ↓ → 最佳名次 ↑ → 冠军数 ↓ → 队名
+    var rows = Object.keys(agg).map(function (k) { return agg[k]; }).sort(function (a, b) {
+      return b.pts - a.pts || a.best - b.best || b.champs - a.champs || a.name.localeCompare(b.name, 'zh');
+    });
+    rows.forEach(function (r, i) { r.rank = i + 1; });
+    return { rows: rows, tours: tours };
+  }
+  /* 结算方案（只算不改）：每级积分榜 → 相邻级别交换名单 → 下一赛季名单 + 总冠军 */
+  function lgSettlePlan(lg) {
+    var season = lgSeason(lg, null);
+    if (!season) return { err: '没有可结算的赛季' };
+    if (season.closed) return { err: '当前赛季已结算' };
+    var divs = season.divs || [];
+    if (!divs.length) return { err: '联赛没有级别' };
+    var slots = lgSlots(lg);
+    var st = divs.map(function (dv) { return { div: dv, stand: lgDivStandings(lg, season, dv) }; });
+    var names = st.map(function (x) { return x.stand.rows.map(function (r) { return r.name; }); });
+    var sizes = names.map(function (a) { return a.length; });
+    // u[i]=级别 i 与上级 i-1 之间的交换人数（i=1..n-1）：不超过名额，且双方各自至少留 1 队
+    var u = [0];
+    for (var i = 1; i < st.length; i++) u[i] = Math.max(0, Math.min(slots, sizes[i - 1] - 1, sizes[i] - 1));
+    // 中间级同时与上级、下级交换：前 u[i] 与后 u[i+1] 不能重叠（不能既升又降）
+    for (var j = 1; j < st.length - 1; j++) {
+      var over = u[j] + u[j + 1] - sizes[j];
+      if (over > 0) u[j + 1] = Math.max(0, u[j + 1] - over);
+    }
+    var newLists = names.map(function (a) { return a.slice(); });
+    var moves = [];
+    for (var k = 1; k < st.length; k++) {
+      var n = u[k];
+      if (!n) continue;
+      var upGo = names[k].slice(0, n);                                // 下级前 n 名 → 升上级
+      var downGo = names[k - 1].slice(names[k - 1].length - n);       // 上级末 n 名 → 降下级
+      upGo.forEach(function (nm) {
+        var ix = newLists[k].indexOf(nm); if (ix >= 0) newLists[k].splice(ix, 1);
+        newLists[k - 1].push(nm);
+        moves.push({ name: nm, from: st[k].div.name, to: st[k - 1].div.name, dir: 'up' });
+      });
+      downGo.forEach(function (nm) {
+        var ix = newLists[k - 1].indexOf(nm); if (ix >= 0) newLists[k - 1].splice(ix, 1);
+        newLists[k].push(nm);
+        moves.push({ name: nm, from: st[k - 1].div.name, to: st[k].div.name, dir: 'down' });
+      });
+    }
+    var topRows = st[0].stand.rows;
+    var champ = (topRows.length && topRows[0].tours > 0) ? topRows[0].name : null; // 最高级积分第一（须有完赛赛事）
+    return { lg: lg, season: season, st: st, newLists: newLists, moves: moves, champ: champ, slots: slots };
+  }
+  /* 执行结算：旧赛季封存（记录冠军/升降）+ 生成下一赛季（同级别结构、新名单），当前赛季切到新赛季 */
+  function lgSettleApply(lg, plan) {
+    if (!plan || plan.err) return null;
+    var season = plan.season, now = Date.now();
+    season.closed = 1; season.closedAt = now;
+    season.champ = plan.champ || null;
+    season.moves = plan.moves.slice();
+    var sid = UT.uid('ls');
+    var ndivs = plan.st.map(function (x, i) { return { id: x.div.id, name: x.div.name, teams: plan.newLists[i].slice() }; });
+    lg.seasons.push({ id: sid, name: '第 ' + (lg.seasons.length + 1) + ' 赛季', createdAt: now, closed: 0, moves: [], divs: ndivs });
+    lg.cur = sid;
+    Store.save();
+    return sid;
+  }
+  /* 联赛列表视图 */
+  function leagueListView(lgs) {
+    var btn = Store.isViewer() ? '' : '<button class="btn primary" data-act="lg-new">＋ 新建联赛</button>';
+    var cards = lgs.length ? lgs.map(function (lg) {
+      var sn = lgSeason(lg, null);
+      var nT = 0;
+      (sn ? (sn.divs || []) : []).forEach(function (d) { nT += (d.teams || []).length; });
+      var closed = sn && sn.closed;
+      return '<div class="panel lg-card"><h2 style="margin:0 0 6px">🏟️ ' + esc(lg.name) +
+        '<span class="dim" style="font-weight:400;font-size:12px"> · ' + esc(sn ? sn.name : '') + '</span></h2>' +
+        '<div class="hint">' + (sn ? (sn.divs || []).length + ' 个级别 · 共 ' + nT + ' 支队伍 · ' : '') +
+        (closed ? '当前赛季已结算' + (sn.champ ? ' · 🏆 总冠军 ' + esc(sn.champ) : '') : '当前赛季进行中') +
+        ' · 每级升级 ' + lgSlots(lg) + ' / 降级 ' + lgSlots(lg) + '</div>' +
+        '<div class="addbar" style="margin-top:8px"><button class="btn primary" data-act="lg-open" data-lid="' + lg.id + '">进入</button>' +
+        (Store.isViewer() ? '' : '<button class="btn ghost" data-act="lg-del" data-lid="' + lg.id + '">删除</button>') +
+        '</div></div>';
+    }).join('') : '<div class="empty sm">还没有联赛。新建一个联赛，把多个赛事归属到赛季与级别，按积分自动升降级。</div>';
+    return '<section class="panel"><h2 style="display:flex;justify-content:space-between;align-items:center">' +
+      '<span>🏟️ 跨赛事升降级联赛</span>' + btn + '</h2>' +
+      '<p class="hint">一个联赛下分若干赛季、每赛季分若干级别（自上而下递减）。在赛事页「⋯ 更多 → 🏟️ 联赛归属」把赛事标记到某赛季某级别，' +
+      '赛事完赛后按「最终总榜名次」计入该级别积分榜（沿用赛季积分榜 1~16 名积分映射）。赛季结束点「结算」按名额自动升降级并生成下一赛季；最高级别赛季积分第一为赛季总冠军。</p>' +
+      cards + '</section>';
+  }
+  /* 联赛详情视图：赛季切换 + 各级别积分榜（升降区着色）+ 结算 */
+  function leagueDetailHTML(lg) {
+    if (!lg) return leagueListView([]);
+    var season = lgSeason(lg, leagueSid);
+    var isCur = !!(season && season.id === lg.cur);
+    var editable = isCur && !Store.isViewer();
+    var slots = lgSlots(lg);
+    var sOpts = lg.seasons.slice().reverse().map(function (s) {
+      return '<option value="' + s.id + '"' + (season && s.id === season.id ? ' selected' : '') + '>' +
+        esc(s.name) + (s.closed ? ' · 已结算' : ' · 进行中') + '</option>';
+    }).join('');
+    var head = '<div class="addbar" style="margin-bottom:8px"><button class="btn ghost" data-act="lg-back">← 联赛列表</button>' +
+      '<b style="font-size:16px">🏟️ ' + esc(lg.name) + '</b>' +
+      '<span class="dim">赛季</span><select class="sel" id="lgSeasonSel">' + sOpts + '</select>' +
+      (Store.isViewer() ? '' : '<button class="btn ghost" data-act="lg-settings" data-lid="' + lg.id + '">⚙ 联赛设置</button>') +
+      '</div>';
+    var status;
+    if (season && season.closed) {
+      status = '<div class="panel lg-banner closed">✓ 赛季已结算（' + lgDate(season.closedAt) + '）' +
+        (season.champ ? ' · 🏆 赛季总冠军：<b>' + esc(season.champ) + '</b>' : ' · 无总冠军（最高级别无完赛赛事）') +
+        (season.moves && season.moves.length ? ' · 升降级 ' + season.moves.length + ' 支队伍' : ' · 无升降级') +
+        '<span class="dim"> · 历史赛季只读</span></div>';
+    } else if (isCur) {
+      status = '<div class="panel lg-banner active">当前赛季进行中（每级升 ' + slots + ' / 降 ' + slots + '，名额可在「⚙ 联赛设置」改）。' +
+        '把赛事归属到本联赛级别后，完赛即按名次自动计分。' +
+        (editable ? ' <button class="btn primary" data-act="lg-settle" style="margin-left:8px">🏁 结算赛季并生成下一赛季</button>' : '') +
+        '</div>';
+    } else {
+      status = '<div class="panel lg-banner active">历史赛季查看中（非当前赛季，只读）。</div>';
+    }
+    var cards = ((season && season.divs) || []).map(function (dv, di) {
+      var stand = lgDivStandings(lg, season, dv);
+      var rows = stand.rows;
+      var eff = Math.max(0, Math.min(slots, rows.length - 1));
+      var riseN = di > 0 ? eff : 0;                 // 非最高级：前 eff 名升级区
+      var dropN = di < season.divs.length - 1 ? eff : 0; // 非最低级：末 eff 名降级区
+      var zoneTxt = (di > 0 ? '<span class="lg-tag up">前 ' + eff + ' 名升入上级</span>' : '<span class="lg-tag champ">最高级别 · 第 1 名胜者赛季总冠军</span>') +
+        (dropN ? ' <span class="lg-tag down">末 ' + eff + ' 名降入下级</span>' : '');
+      var rHtml = rows.length ? rows.map(function (r, ri) {
+        var cls = (dropN && ri >= rows.length - dropN) ? 'lg-drop' : (riseN && ri < riseN) ? 'lg-rise' : '';
+        return '<tr' + (cls ? ' class="' + cls + '"' : '') + '><td>' + (ri + 1) + '</td>' +
+          '<td class="l">' + esc(r.name) +
+          (r.inList ? '' : ' <span class="dim" title="不在当前名单内：赛事中出现的新队，结算时自动纳入">新</span>') + '</td>' +
+          '<td><b>' + r.pts + '</b></td><td>' + r.tours + '</td><td>' + r.champs + '</td>' +
+          '<td>' + (r.best === 99 ? '—' : '#' + r.best) + '</td></tr>';
+      }).join('') : '<tr><td colspan="6" class="dim">本级别还没有队伍与归属赛事，点「✎ 编辑名单」添加队伍，或在赛事页把赛事归属到本级别。</td></tr>';
+      var tourHtml = stand.tours.length
+        ? '<div class="hint" style="margin-top:6px">本级别赛事：' + stand.tours.map(function (x) {
+            return '<span class="team-link" data-act="open-t" data-id="' + x.t.id + '" title="点击打开赛事">' +
+              esc(x.t.name) + (x.done ? '（已完赛·已计入）' : '（未完成·不计分）') + '</span>';
+          }).join('、') + '</div>'
+        : '<div class="hint" style="margin-top:6px">尚无归属赛事：赛事页「⋯ 更多 → 🏟️ 联赛归属」把赛事标记到本级别。</div>';
+      return '<section class="panel lg-div"><h2 style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px">' +
+        '<span>' + esc(dv.name) + ' <span class="dim" style="font-weight:400;font-size:12px">' + rows.length + ' 队 · 名单 ' + (dv.teams || []).length + ' 队</span></span>' +
+        (editable ? '<button class="btn ghost" data-act="lg-div-edit" data-did="' + dv.id + '">✎ 编辑名单</button>' : '') +
+        '</h2><div style="margin:4px 0 6px">' + zoneTxt + '</div>' +
+        '<table class="stand"><thead><tr><th>#</th><th class="l">队伍</th><th>积分</th><th>参赛</th><th>冠军</th><th>最佳</th></tr></thead>' +
+        '<tbody>' + rHtml + '</tbody></table>' + tourHtml + '</section>';
+    }).join('');
+    return head + status + cards +
+      '<p class="hint">积分口径与赛季积分榜一致（⚙ 年度积分映射在首页赛季积分榜的「⚙ 设置」里调整）；「参赛」= 归属本级别的已完赛赛事数；' +
+      '绿色=升级区 / 红色=降级区；「新」= 不在名单内但出现在赛事中的队伍，结算时自动纳入名单。</p>';
+  }
+  function leagueHTML() {
+    if (leagueSel && !lgById(leagueSel)) leagueSel = null;
+    if (!leagueSel) return leagueListView(lgAll());
+    return leagueDetailHTML(lgById(leagueSel));
+  }
+  /* 联赛新建 / 设置 / 编辑名单 / 结算 / 赛事归属 弹窗 */
+  function openLgNew() {
+    if (Store.isViewer()) return;
+    openModal('🏟️ 新建联赛',
+      '<p class="hint">创建后可在「⚙ 联赛设置」里改名称、级别与升降名额；初始名单为空，可在各级别「✎ 编辑名单」里粘贴队伍名。</p>' +
+      '<div class="frow"><span class="flabel">联赛名称</span><span class="fvalue"><input class="inp" id="lgNName" placeholder="例如：OW 职业联赛" maxlength="24"></span></div>' +
+      '<div class="frow"><span class="flabel">级别数</span><span class="fvalue"><select class="sel" id="lgNDivN">' +
+      '<option value="2">2 个级别</option><option value="3">3 个级别</option><option value="4">4 个级别</option></select></span></div>' +
+      '<div class="frow"><span class="flabel">级别名称</span><span class="fvalue"><input class="inp" id="lgNDivs" value="超级联赛, 甲级联赛" placeholder="用逗号分隔，从高到低"></span></div>' +
+      '<div class="frow"><span class="flabel">升降名额</span><span class="fvalue"><select class="sel" id="lgNSlots">' +
+      '<option value="1">每级升 1 / 降 1（默认）</option><option value="2">每级升 2 / 降 2</option><option value="3">每级升 3 / 降 3</option></select></span></div>',
+      function (root) {
+        var nm = ((root.querySelector('#lgNName') || {}).value || '').trim();
+        if (!nm) { toast('请输入联赛名称', false); return false; }
+        var dn = parseInt((root.querySelector('#lgNDivN') || {}).value, 10) || 2;
+        var raw = ((root.querySelector('#lgNDivs') || {}).value || '').split(/[,，]/).map(function (x) { return x.trim(); }).filter(Boolean);
+        var defs = ['超级联赛', '甲级联赛', '乙级联赛', '丙级联赛'];
+        var names = [];
+        for (var i = 0; i < dn; i++) names.push(raw[i] || defs[i] || ('第 ' + (i + 1) + ' 级'));
+        var slots = parseInt((root.querySelector('#lgNSlots') || {}).value, 10) || 1;
+        var r = lgStore();
+        var lg = { id: UT.uid('lg'), name: nm, createdAt: Date.now(), slots: slots, cur: '', seasons: [] };
+        var sid = UT.uid('ls');
+        lg.seasons.push({ id: sid, name: '第 1 赛季', createdAt: Date.now(), closed: 0, moves: [],
+          divs: names.map(function (x) { return { id: UT.uid('ld'), name: x, teams: [] }; }) });
+        lg.cur = sid;
+        r[lg.id] = lg;
+        Store.save();
+        leagueSel = lg.id; leagueSid = null;
+        render();
+        toast('已创建联赛：' + lg.name);
+      }, '创建');
+  }
+  function openLgSettings(lg) {
+    if (!lg || Store.isViewer()) return;
+    var sn = lgSeason(lg, null);
+    var divTxt = ((sn && sn.divs) || []).map(function (d) { return d.name; }).join(', ');
+    openModal('⚙ 联赛设置 · ' + esc(lg.name),
+      '<div class="frow"><span class="flabel">联赛名称</span><span class="fvalue"><input class="inp" id="lgSName" value="' + esc(lg.name) + '" maxlength="24"></span></div>' +
+      '<div class="frow"><span class="flabel">当前赛季名</span><span class="fvalue"><input class="inp" id="lgSSeason" value="' + esc(sn ? sn.name : '第 1 赛季') + '" maxlength="24"></span></div>' +
+      '<div class="frow"><span class="flabel">级别名称</span><span class="fvalue"><input class="inp" id="lgSDivs" value="' + esc(divTxt) + '" placeholder="用逗号分隔，从高到低；数量需与现有级别一致"></span></div>' +
+      '<div class="frow"><span class="flabel">升降名额</span><span class="fvalue"><select class="sel" id="lgSSlots">' +
+      [1, 2, 3].map(function (n) { return '<option value="' + n + '"' + (lgSlots(lg) === n ? ' selected' : '') + '>每级升 ' + n + ' / 降 ' + n + '</option>'; }).join('') +
+      '</select></span></div>',
+      function (root) {
+        var nm = ((root.querySelector('#lgSName') || {}).value || '').trim();
+        if (!nm) { toast('联赛名称不能为空', false); return false; }
+        lg.name = nm;
+        lg.slots = parseInt((root.querySelector('#lgSSlots') || {}).value, 10) || 1;
+        var sName = ((root.querySelector('#lgSSeason') || {}).value || '').trim();
+        if (sn && sName) sn.name = sName;
+        var dn = ((root.querySelector('#lgSDivs') || {}).value || '').split(/[,，]/).map(function (x) { return x.trim(); }).filter(Boolean);
+        if (sn && dn.length === sn.divs.length) {
+          sn.divs.forEach(function (dv, i) { dv.name = dn[i]; });
+          // 同级别在所有赛季里保持同名（换赛季后仍一致）
+          lg.seasons.forEach(function (s2) {
+            (s2.divs || []).forEach(function (dv2, i2) {
+              for (var q = 0; q < sn.divs.length; q++) if (sn.divs[q].id === dv2.id) dv2.name = dn[q];
+            });
+          });
+        } else if (dn.length) toast('级别数量与现有不一致，级别名称未改', false);
+        Store.save(); render();
+      }, '保存');
+  }
+  function openLgDivEdit(lg, did) {
+    if (!lg || Store.isViewer()) return;
+    var sn = lgSeason(lg, null);
+    if (!sn || sn.closed) { toast('历史赛季只读，不能改名单', false); return; }
+    var dv = (sn.divs || []).filter(function (x) { return x.id === did; })[0];
+    if (!dv) return;
+    var stand = lgDivStandings(lg, sn, dv);
+    var cur = stand.rows.map(function (r) { return r.name; });
+    openModal('✎ 编辑名单 · ' + esc(sn.name) + ' · ' + esc(dv.name),
+      '<p class="hint">每行一个队伍名（一队一行），保存时自动去重；当前积分榜中出现的赛事新队已预填。名单只影响本级别归属与升降级结算，不改动任何赛事数据。</p>' +
+      '<textarea class="inp area" id="lgDivTeams" rows="9">' + esc(cur.join('\n')) + '</textarea>',
+      function () {
+        var ta = $('lgDivTeams');
+        var arr = String((ta && ta.value) || '').split(/[\r\n]+/).map(function (x) { return x.trim(); });
+        var out = [], seen = {};
+        arr.forEach(function (x) { if (x && !seen[x]) { seen[x] = 1; out.push(x); } });
+        dv.teams = out;
+        Store.save(); render();
+        toast('已保存「' + dv.name + '」名单（' + out.length + ' 队）');
+      }, '保存名单');
+  }
+  function openLgSettle(lg) {
+    if (!lg || Store.isViewer()) return;
+    var plan = lgSettlePlan(lg);
+    if (plan.err) { toast(plan.err, false); return; }
+    var html = '<p class="hint">结算后旧赛季封存为只读并记录赛季总冠军，同时自动生成下一赛季（按下方升降结果复制各级别名单）。此操作不可自动撤销，继续前可先导出备份。</p>' +
+      '<div style="margin:6px 0"><b>赛季总冠军：</b>' + (plan.champ ? '🏆 ' + esc(plan.champ) : '—（最高级别无完赛赛事）') + '</div>' +
+      '<div style="margin:6px 0"><b>升降级（每级名额 ' + plan.slots + '）：</b></div>' +
+      (plan.moves.length ? '<table class="stand"><thead><tr><th>队伍</th><th>方向</th><th class="l">变动</th></tr></thead><tbody>' +
+        plan.moves.map(function (m) {
+          return '<tr><td class="l">' + esc(m.name) + '</td><td>' + (m.dir === 'up' ? '↑ 升级' : '↓ 降级') + '</td>' +
+            '<td class="l">' + esc(m.from) + ' → ' + esc(m.to) + '</td></tr>';
+        }).join('') + '</tbody></table>'
+        : '<p class="hint">本次无升降级（级别队伍不足或名额为 0）。</p>') +
+      '<div style="margin:10px 0 4px"><b>下一赛季名单预览：</b></div>' +
+      plan.st.map(function (x, i) {
+        return '<div style="margin:4px 0"><span class="dim">' + esc(x.div.name) + '（' + plan.newLists[i].length + ' 队）：</span>' +
+          esc(plan.newLists[i].join('、') || '—') + '</div>';
+      }).join('');
+    openModal('🏁 结算赛季 · ' + esc(lg.name) + ' · ' + esc(plan.season.name), html, function () {
+      var sid = lgSettleApply(lg, plan);
+      if (!sid) return;
+      leagueSid = null; render();
+      toast('赛季已结算，已生成「' + lgSeason(lg, sid).name + '」' + (plan.champ ? ' · 总冠军 ' + plan.champ : ''));
+    }, '确认结算并生成下一赛季', 'modal-wide');
+  }
+  /* 赛事联赛归属：写 t.league = { lid, sid, did }（不校验/不改赛事其它数据） */
+  function lgFillBindSelects(root) {
+    if (!root) return;
+    var lSel = root.querySelector('#lgBindLeague'), sSel = root.querySelector('#lgBindSeason'), dSel = root.querySelector('#lgBindDiv');
+    if (!lSel || !sSel || !dSel) return;
+    var lg = lgById(lSel.value);
+    if (!lg) { sSel.innerHTML = '<option value="">—</option>'; dSel.innerHTML = '<option value="">—</option>'; return; }
+    var cur = (CT && CT.league && CT.league.lid === lg.id) ? CT.league : null;
+    sSel.innerHTML = lg.seasons.slice().reverse().map(function (s) {
+      return '<option value="' + s.id + '"' + (s.id === (cur ? cur.sid : lg.cur) ? ' selected' : '') + '>' +
+        esc(s.name) + (s.closed ? '（已结算）' : '（进行中）') + '</option>';
+    }).join('');
+    var sn = lgSeason(lg, sSel.value || lg.cur);
+    dSel.innerHTML = ((sn && sn.divs) || []).map(function (d) {
+      return '<option value="' + d.id + '"' + (cur && cur.did === d.id ? ' selected' : '') + '>' + esc(d.name) + '</option>';
+    }).join('');
+  }
+  function openLgBind(t) {
+    if (!t || Store.isViewer()) return;
+    var lgs = lgAll();
+    if (!lgs.length) {
+      toast('还没有联赛：先到「🏟️ 联赛」二级页新建联赛', false);
+      return;
+    }
+    var cur = t.league || null;
+    var lOpts = lgs.map(function (lg) {
+      return '<option value="' + lg.id + '"' + (cur && cur.lid === lg.id ? ' selected' : '') + '>' + esc(lg.name) + '</option>';
+    }).join('');
+    var html = '<p class="hint">把本赛事归属到某个联赛的赛季与级别：赛事最后阶段结束后，按「最终总榜名次」计入该级别赛季积分榜（不改赛事数据本身）。</p>' +
+      '<div class="frow"><span class="flabel">联赛</span><span class="fvalue"><select class="sel" id="lgBindLeague">' +
+      '<option value="">— 不归属任何联赛 —</option>' + lOpts + '</select></span></div>' +
+      '<div class="frow"><span class="flabel">赛季</span><span class="fvalue"><select class="sel" id="lgBindSeason"></select></span></div>' +
+      '<div class="frow"><span class="flabel">级别</span><span class="fvalue"><select class="sel" id="lgBindDiv"></select></span></div>' +
+      (cur ? '<p class="hint">当前归属：' + esc((lgById(cur.lid) || {}).name || '（联赛已删除）') + '</p>' : '');
+    openModal('🏟️ 联赛归属 · ' + esc(t.name), html, function (root) {
+      var lid = (root.querySelector('#lgBindLeague') || {}).value || '';
+      if (!lid) { delete t.league; Store.save(); render(); toast('已取消联赛归属'); return; }
+      var sid = (root.querySelector('#lgBindSeason') || {}).value || '';
+      var did = (root.querySelector('#lgBindDiv') || {}).value || '';
+      if (!sid || !did) { toast('请选择赛季与级别', false); return false; }
+      t.league = { lid: lid, sid: sid, did: did };
+      Store.save(); render();
+      toast('已归属到联赛级别');
+    }, '保存归属');
+    lgFillBindSelects($('modalBody'));
   }
 
   /* ---------- 📊 跨赛事数据中心（总榜 + CSV / 队伍交手矩阵 H2H） ---------- */
@@ -2918,6 +3296,7 @@ var UI = (function () {
       : '📋 赛事总览（赛季积分）';
     var ovbar = '<div class="ovbar"><button class="btn ghost" data-act="toggle-overview">' +
       ovLabel + (showOverview ? ' ▴' : ' ▾') + '</button>' +
+      '<button class="btn ghost" data-act="league-open" title="跨赛事升降级联赛（二级页）">🏟️ 联赛</button>' +
       '<button class="btn ghost" data-act="toggle-archived">📦 已归档赛事（' + archN + '）</button></div>';
     var ovBody = (showOverview && !showArchived)
       ? '<div class="ovbody">' + pendBar + seasonBoard() + '</div>' : '';
@@ -6051,6 +6430,10 @@ var UI = (function () {
         items += '<button class="btn" data-act="pack-apply-open" style="display:block;width:100%;margin:6px 0">' +
           '📥 套用赛制包到本赛事（清空现有赛程）</button>';
       }
+    }
+    if (!st && t && !Store.isViewer()) {
+      items += '<button class="btn" data-act="lg-bind" style="display:block;width:100%;margin:6px 0">' +
+        '🏟️ 联赛归属（把本赛事标记到联赛的赛季与级别）</button>';
     }
     items += '<button class="btn" data-act="keys-open" style="display:block;width:100%;margin:6px 0">⌨ 快捷键说明</button>' +
       '<button class="btn" data-act="snaps-open" style="display:block;width:100%;margin:6px 0">🕒 本地快照留档（一键回退）</button>';
@@ -9777,10 +10160,48 @@ var UI = (function () {
           toast('已刷新复活池：' + pool.length + ' 支队伍');
           break;
         }
-        case 'board-tab':
-          boardTab = el.getAttribute('data-v') === 'data' ? 'data' : 'season';
+        case 'board-tab': {
+          var bt = el.getAttribute('data-v');
+          boardTab = (bt === 'data' || bt === 'league') ? bt : 'season';
           render();
           break;
+        }
+        case 'league-open': // 首页「🏟️ 联赛」快捷入口 → 二级页联赛 Tab
+          boardTab = 'league';
+          nav('#/board');
+          break;
+        case 'lg-new': openLgNew(); break;
+        case 'lg-open': {
+          var lgo = lgById(el.getAttribute('data-lid'));
+          if (!lgo) break;
+          leagueSel = lgo.id; leagueSid = null;
+          render();
+          break;
+        }
+        case 'lg-back':
+          leagueSel = null; leagueSid = null; render();
+          break;
+        case 'lg-del': {
+          var lgd = lgById(el.getAttribute('data-lid'));
+          if (!lgd || Store.isViewer()) break;
+          var lgdId = lgd.id, lgdName = lgd.name;
+          confirmModal('删除联赛', '删除联赛「' + lgdName + '」及其全部赛季/级别/名单记录？已归属该联赛的赛事会解除归属，赛事本身数据不受影响。此操作不可撤销。', function () {
+            var r = lgStore();
+            delete r[lgdId];
+            Store.list().forEach(function (tx) { if (tx.league && tx.league.lid === lgdId) delete tx.league; });
+            if (leagueSel === lgdId) { leagueSel = null; leagueSid = null; }
+            Store.save(); render(); toast('已删除联赛「' + lgdName + '」');
+          });
+          break;
+        }
+        case 'lg-settings': openLgSettings(lgById(el.getAttribute('data-lid'))); break;
+        case 'lg-div-edit': {
+          var lge = lgById(leagueSel);
+          if (lge) openLgDivEdit(lge, el.getAttribute('data-did'));
+          break;
+        }
+        case 'lg-settle': openLgSettle(lgById(leagueSel)); break;
+        case 'lg-bind': if (t) openLgBind(t); break;
         case 'df-apply': case 'df-h2h':
           if (boardTab === 'data') render();
           break;
@@ -11101,6 +11522,14 @@ var UI = (function () {
       }
       if (el.id === 'castStageSel') {
         castSid = el.value; castMid = null; render();
+        return;
+      }
+      if (el.id === 'lgSeasonSel') {
+        leagueSid = el.value; render();
+        return;
+      }
+      if (el.id === 'lgBindLeague') {
+        lgFillBindSelects($('modalBody'));
         return;
       }
       if (el.id === 'dfSort' || el.id === 'h2hA' || el.id === 'h2hB') {
