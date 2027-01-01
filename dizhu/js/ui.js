@@ -12,6 +12,10 @@ var UI = (function () {
   var actx = null;
   var hintCycle = { key: '', idx: -1, moves: [], note: null };
   var replayState = null;
+  var pdkSel = [];
+  var pdkOverTs = 0;
+  var pdkAiTimer = null;
+  var pdkHintIdx = -1;
 
   var THEMES = [
     ['amber', '暖木琥珀', '#12161d', '#d7a061', '#e0a458'],
@@ -149,6 +153,8 @@ var UI = (function () {
     if (h === 'net') return 'net';
     if (h === 'room') return 'room';
     if (h === 'endgame') return 'endgame';
+    if (h === 'more') return 'more';
+    if (h === 'pdk') return 'pdk';
     return 'menu';
   }
   function nav(h) { location.hash = h; }
@@ -574,7 +580,7 @@ var UI = (function () {
       stat(rate, '人机胜率') +
       '</div>';
 
-    return topbar('斗地主', '小严23 · 人机对战 / 同屏作战 / 联机对战 / 残局挑战 · 标准 & 听用模式',
+    return topbar('斗地主', '小严23 · 人机对战 / 同屏作战 / 联机对战 / 残局挑战 / 征战 · 跑得快 · 标准 & 听用模式',
       '<button class="btn ghost" data-nav="settings">⚙ 我的设置</button>' +
       '<button class="btn ghost" data-nav="about">ⓘ 关于</button>', false) +
       '<div class="wrap narrow">' +
@@ -582,6 +588,11 @@ var UI = (function () {
       '<h1>斗地主</h1><div class="sub">纯本地运行 · 不联网 · 数据只存在你的浏览器里</div></div>' +
 
       '<section class="panel"><h2>选择模式</h2><div class="mode-grid two">' + modeCards + '</div></section>' +
+
+      '<section class="panel conquest-entry"><h2>征战 <span class="dim">（其他玩法入口）</span></h2>' +
+      '<div class="mode-grid"><div class="mode-card" data-nav="more" role="button" tabindex="0">' +
+      '<div class="mname">更多模式</div><div class="mdesc">在这里提供更多的除斗地主以外的其他模式；目前开放：跑得快（三人 · AI 对战）。</div></div></div>' +
+      '</section>' +
 
       '<section class="panel online-entry"><h2>联机对战 <span class="dim">（跨设备 · 房间码 + 手牌加密）</span></h2>' +
       '<p class="muted">和好友各用自己的设备，在同一个房间里对战：房主创建 6 位房间码，其他人在同一页面凭房间码加入。公共信令只转发密文，手牌只单独发给本人；支持断线重连、超时托管与一局后全员「继续 / 离开」。</p>' +
@@ -668,6 +679,8 @@ var UI = (function () {
       '<li>该玩家出完这一手后立刻回到隐藏过渡页：上方提示下一位由谁看牌，下方「我已就位」确认设备已交到对方手中。</li></ol>' +
       '<h3>提示升级（多候选循环）</h3>' +
       '<p>出牌阶段每点一次「提示」都会在所有可行牌型之间循环切换：第一下优先给出相对最优的牌型（能一手走完的排最前，跟牌时优先普通牌型，炸弹 / 王炸等排在后面），再点「提示」切换下一个候选。操作栏会显示「提示 1/N」、当前牌型名称以及这手牌消耗的关键牌（王炸 / 炸弹 / 大王 / 小王 / 2 / A / 万能牌）。手动选牌后会重新从最优候选开始。</p>' +
+      '<h3>征战 · 更多模式（三人跑得快 AI）</h3>' +
+      '<p>开始菜单「选择模式」下方的「征战 → 更多模式」用于收纳斗地主以外的玩法，目前开放三人跑得快 AI 对战（联机暂未开放）：无地主、三人各自为战，先出完手牌者获胜。首局黑桃 3 持有者先出且首手不限，之后默认上局赢家先出；牌库与牌型开关（16/15/17 张牌库、三带一 / 三带二 / 四带 X / 顺子 / 连对 / 三顺 / 飞机 / 3 张同点数炸弹逐个开启、有牌必出、放走包赔、炸弹与全关翻倍等）在跑得快设置页逐项配置，牌桌带记牌器、提示与规则说明。</p>' +
       '<h3>残局挑战</h3>' +
       '<p>开始菜单的「残局挑战」内置 6 个固定手牌的 2 人残局：你是 0 号位先出牌，电脑按关卡难度正常应对。用尽量少的出手次数先走完手牌即可通关；结算按出手次数与目标手数给出 1～3 星评级（≤ 目标手数 3 星，多 1 手 2 星，否则 1 星）并显示用时，每关最佳成绩保存在本机。失败可立即重试本关，通关后可进入下一关或复盘本局。</p>' +
       '<h3>对局复盘 / 回放</h3>' +
@@ -757,6 +770,407 @@ var UI = (function () {
       handoffHTML(G);
   }
 
+  /* ---------------- 征战 · 更多模式 · 跑得快（三人 AI） ---------------- */
+  function viewMore() {
+    return topbar('征战 · 更多模式', '小严23 · 除斗地主以外的其他玩法', '', true) +
+      '<div class="wrap narrow">' +
+      '<section class="panel"><h2>更多模式 <span class="dim">（在这里提供更多的除斗地主以外的其他模式）</span></h2>' +
+      '<p class="muted">这里收纳斗地主以外的其他牌类 / 休闲玩法。目前先开放三人跑得快（AI 对战，联机暂未开放），后续会继续加入更多模式。</p>' +
+      '<div class="mode-grid">' +
+        '<div class="mode-card on" data-nav="pdk" role="button" tabindex="0">' +
+          '<div class="mname">跑得快 <span class="tag">三人 · AI 对战</span></div>' +
+          '<div class="mdesc">去掉大小王和部分 2 / A 的三人争先出完玩法：无地主、各自为战，支持 16 / 15 / 17 张三种牌库与大量规则开关（三带一 / 三带二 / 四带 X / 飞机 / 连对 / 三顺 / 3 张同点数炸弹 / 有牌必出 / 放走包赔等）。</div>' +
+        '</div>' +
+      '</div>' +
+      '<div class="row wrap mt"><button class="btn primary" data-nav="pdk">▶ 进入跑得快</button>' +
+      '<button class="btn ghost" data-nav="">← 返回斗地主首页</button></div>' +
+      '<div class="fhint">联机对战暂未开放；本版本先完成 AI 作战。</div></section>' +
+      '<footer class="foot"><a class="foot-link" href="#/">← 回到斗地主首页</a> · <a class="foot-link" href="../games/">← 返回小游戏列表</a></footer>' +
+      '</div>';
+  }
+  function pdkOpt() {
+    if (!App.S.pdk) App.S.pdk = Pdk.normOpts({});
+    return App.S.pdk;
+  }
+  function pdkSeg(k, opts, cur, disabled) {
+    return opts.map(function (o) {
+      var on = String(cur) === String(o[0]);
+      return '<button type="button" class="btn' + (on ? ' on' : '') + '"' + (disabled ? ' disabled' : '') +
+        ' data-pdk-seg="' + k + '" data-pdk-val="' + esc(String(o[0])) + '">' + o[1] + '</button>';
+    }).join('');
+  }
+  function pdkSwitch(key, title, desc, on) {
+    return '<div class="switch-row"><div><div class="sr-t">' + title + '</div><div class="sr-d">' + desc + '</div></div>' +
+      '<div class="switch' + (on ? ' on' : '') + '" data-pdk-toggle="' + key + '"></div></div>';
+  }
+  function viewPdkMenu() {
+    var O = pdkOpt();
+    var db = Pdk.deckInfo(O.deck);
+    var deckCounts = {};
+    Pdk.buildDeck(O.deck).forEach(function (c) { deckCounts[c.r] = (deckCounts[c.r] || 0) + 1; });
+    var tbHtml = Pdk.RANK_KEYS.map(function (r) {
+      return pdkSwitch('tb:' + r, '3 张 ' + Pdk.rankName(r) + ' 算炸弹', '当前牌库有 ' + (deckCounts[r] || 0) + ' 张' + Pdk.rankName(r) + '；开启后任意 3 张同点数可作炸弹（4 张炸弹仍更大）', !!O.tripleBomb[r]);
+    }).join('');
+    var active = Pdk.state();
+    if (!active || active.phase !== 'play') active = Pdk.loadActive();
+    var resume = active && active.phase === 'play'
+      ? '<button class="btn good big" data-pdk-act="resume" style="margin-right:10px">▶ 继续跑得快（第 ' + active.handNo + ' 局 · 牌库 ' + active.deck + ' 张）</button>'
+      : '';
+    return topbar('跑得快', '三人 AI 对战 · 无地主 · 先出完手牌者胜',
+      '<button class="btn ghost" data-pdk-act="rules">ⓘ 规则</button>' +
+      '<button class="btn ghost" data-nav="more">← 更多模式</button>', true) +
+      '<div class="wrap narrow">' +
+      '<section class="panel"><h2>跑得快 <span class="dim">（征战 · 更多模式 · 三人 AI）</span></h2>' +
+      '<p class="muted">三人各自为战，最先出完手牌者获胜。首局由持有黑桃 3 的玩家先出（首手不限），之后默认由上一局赢家先出；牌库、牌型和计分都可以在下方逐项定制。</p>' +
+      '<div class="row wrap mt">' + resume + '<button class="btn primary big" data-pdk-act="start">▶ 开始跑得快</button>' +
+      '<button class="btn ghost" data-pdk-act="pdk-reset">恢复默认选项</button></div></section>' +
+
+      '<section class="panel"><h2>牌库与对局设置</h2>' +
+      '<div class="form-grid">' +
+        field('牌库张数', '<div class="seg">' + pdkSeg('deck', [['16', '16 张经典（48 张）'], ['15', '15 张（45 张）'], ['17', '17 张扩展（51 张）']], O.deck) + '</div>', db.desc + '（实际牌库 ' + db.count + ' 张，每人 ' + (db.count / 3) + ' 张）') +
+        field('AI 难度', '<div class="seg">' + pdkSeg('aiLevel', [['easy', '轻松'], ['normal', '普通'], ['hard', '老手']], O.aiLevel) + '</div>', '影响电脑玩家的出牌策略') +
+        field('底分', '<div class="seg">' + pdkSeg('base', [[1, '1 分'], [2, '2 分'], [5, '5 分']], O.base) + '</div>', '剩牌分数 = 剩余张数 × 底分 × 倍数') +
+      '</div>' +
+      pdkSwitch('everySpade3', '每局都是黑桃 3 先出', '默认关闭：首局黑桃 3 持有者先出（首手不限），之后由上一局赢家先出；开启后每局都由黑桃 3 持有者先出（首手不限）', !!O.everySpade3) +
+      '</section>' +
+
+      '<section class="panel"><h2>牌型开关 <span class="dim">（可选项很多，按习惯逐项开启 / 关闭）</span></h2>' +
+      '<h3 class="ro-h">三张与带牌</h3>' +
+      pdkSwitch('triple1', '启用三带一', '三张 + 任意 1 张单牌；关闭后三带一不可出（最后一手放宽时仍可一次走完）', O.triple1 !== false) +
+      pdkSwitch('triple2', '启用三带二', '三张 + 2 张带牌（默认不要求是一对，可用「三带二必须带对子」限制）；关闭后三带二不可出', O.triple2 !== false) +
+      pdkSwitch('triple2MustPair', '三带二必须带对子', '开启后三带二只能带一对；关闭后可带一对或任意两张单牌', !!O.triple2MustPair) +
+      pdkSwitch('bareTriple', '非最后一手也允许裸三张', '默认关闭：三张不带只在最后一手（且开启「最后一手放宽」）时可以一次走完', !!O.bareTriple) +
+      pdkSwitch('lastLoose', '最后一手放宽', '默认开启：手上只剩最后一手牌时，允许三带一、裸三张、飞机不带翅膀一次净手', O.lastLoose !== false) +
+      '<h3 class="ro-h">四带 X</h3>' +
+      pdkSwitch('four1', '启用四带一', '四张同点数 + 1 张单牌（不算炸弹，不能获得炸弹翻倍）', !!O.four1) +
+      pdkSwitch('four2', '启用四带二', '四张同点数 + 2 张牌（可两单或一对，不算炸弹）', O.four2 !== false) +
+      pdkSwitch('four3', '启用四带三', '四张同点数 + 3 张牌（不算炸弹）', O.four3 !== false) +
+      '<h3 class="ro-h">顺子 / 连对 / 三顺 / 飞机</h3>' +
+      pdkSwitch('straight', '启用顺子', '5 张及以上连续单牌（3～A，不含 2 和王）', O.straight !== false) +
+      '<div class="field"><label>顺子最少张数</label><div class="seg">' + pdkSeg('straightMin', [[5, '5 张起'], [6, '6 张起']], O.straightMin) + '</div></div>' +
+      pdkSwitch('pairstraight', '启用连对', '连续对子，按最大一对比较大小', O.pairstraight !== false) +
+      '<div class="field"><label>连对最少对数</label><div class="seg">' + pdkSeg('pairMin', [[2, '2 对起'], [3, '3 对起']], O.pairMin) + '</div></div>' +
+      pdkSwitch('triplestraight', '启用三顺（连续三张可单独出）', '两个及以上连续三张，不需要带翅膀（例如 777888）', O.triplestraight !== false) +
+      '<div class="field"><label>三顺 / 飞机最少连续组数</label><div class="seg">' + pdkSeg('tripleRunMin', [[2, '2 组起'], [3, '3 组起']], O.tripleRunMin) + '</div></div>' +
+      pdkSwitch('plane1', '启用飞机带单', '连续三张 + 同数量单牌翅膀（翅膀牌比较不影响大小）', O.plane1 !== false) +
+      pdkSwitch('plane2', '启用飞机带对', '连续三张 + 同数量对子翅膀（翅膀牌比较不影响大小）', O.plane2 !== false) +
+      '<h3 class="ro-h">炸弹</h3>' +
+      pdkSwitch('bomb4', '启用 4 张同点数炸弹', '4 张相同点数可压任意普通牌型；炸弹之间先看 3 张 / 4 张（4 张更大），同张数比点数', O.bomb4 !== false) +
+      '<div class="fhint" style="margin:8px 0 4px">三张同点数炸弹（按点数单独开关；开启后 3 张同点数可当炸弹，4 张炸弹始终大于 3 张炸弹）：</div>' +
+      '<div class="pdk-tb-grid">' + tbHtml + '</div>' +
+      '</section>' +
+
+      '<section class="panel"><h2>出牌与计分规则</h2>' +
+      pdkSwitch('mustBeat', '有牌必出', '默认开启：上家出牌后，只要手里有能压过的牌（含炸弹）就必须出牌，不能选择「不要」', O.mustBeat !== false) +
+      pdkSwitch('fangzou', '放走包赔', '默认开启：下家只剩 1 张（报单）时，你出单张若不是手中最大单牌，下家凭这张单牌走完则你包赔另一家的输分', O.fangzou !== false) +
+      pdkSwitch('reportAlert', '报单提醒', '默认开启：任意玩家只剩 1 张牌时在座位上标出「报单」', O.reportAlert !== false) +
+      pdkSwitch('bombDouble', '炸弹翻倍', '默认开启：每打出一个炸弹，本局最终得分全局 ×2（多个炸弹连续翻倍）', O.bombDouble !== false) +
+      pdkSwitch('allOutDouble', '全关翻倍', '默认开启：输家整局一张牌都没出过，该输家输分 ×2', O.allOutDouble !== false) +
+      pdkSwitch('oneCardFree', '剩 1 张不扣分', '默认关闭；开启后输家只剩 1 张时不计分', !!O.oneCardFree) +
+      '<div class="fhint">结算规则：赢家赢得所有输家的「剩余张数 × 底分 × 倍数」；炸弹与全关分别翻倍；放走包赔时放走者额外承担另一家的输分。</div>' +
+      '</section>' +
+
+      '<section class="panel"><h2>玩法与牌型说明</h2><details class="rules"><summary>展开查看：跑得快规则与当前选项</summary>' + pdkRulesHTML() + '</details></section>' +
+      '<footer class="foot"><a class="foot-link" href="#/more">← 返回更多模式</a> · <a class="foot-link" href="../games/">← 返回小游戏列表</a></footer>' +
+      '</div>';
+  }
+  function pdkRulesHTML() {
+    var O = pdkOpt();
+    var db = Pdk.deckInfo(O.deck);
+    var tbs = Pdk.RANK_KEYS.filter(function (r) { return O.tripleBomb[r]; }).map(function (r) { return '3 张 ' + Pdk.rankName(r); });
+    return '<div class="rules-body">' +
+      '<h3>三人跑得快（各自为战）</h3>' +
+      '<p>一副扑克去掉部分牌后的三人玩法：无地主、无队友，最先出完手中全部手牌者获胜。牌点从大到小为：2 ＞ A ＞ K ＞ Q ＞ J ＞ 10 ＞ 9 ＞ 8 ＞ 7 ＞ 6 ＞ 5 ＞ 4 ＞ 3（本模式牌库按下方选项可能包含大王）。</p>' +
+      '<p><b>牌库</b>：' + esc(db.desc) + '；每人 ' + (db.count / 3) + ' 张。</p>' +
+      '<p><b>先手</b>：首局由持有黑桃 3 的玩家先出，首手不限牌型；' + (O.everySpade3 ? '开启「每局黑桃 3 先出」后每局都如此。' : '之后每局由上一局赢家先出。') + '</p>' +
+      '<p><b>出牌</b>：同牌型且同张数才能比较，点数大的压过；炸弹可压任意普通牌型。' + (O.mustBeat ? '当前「有牌必出」开启：能压必须压，不能过。' : '当前「有牌必出」关闭：可以选择不要。') + '</p>' +
+      '<p><b>当前牌型开关</b>：三带一 ' + (O.triple1 ? '开' : '关') + '、三带二 ' + (O.triple2 ? '开' : '关') + (O.triple2MustPair ? '（必须带对子）' : '') + '、三带二带牌方式见设置；四带一 ' + (O.four1 ? '开' : '关') + '、四带二 ' + (O.four2 ? '开' : '关') + '、四带三 ' + (O.four3 ? '开' : '关') + '；顺子 ' + (O.straight ? ('开（' + O.straightMin + ' 张起，不含 2）') : '关') + '、连对 ' + (O.pairstraight ? ('开（' + O.pairMin + ' 对起）') : '关') + '、三顺 ' + (O.triplestraight ? '开' : '关') + '、飞机带单 ' + (O.plane1 ? '开' : '关') + '、飞机带对 ' + (O.plane2 ? '开' : '关') + '；4 张炸弹 ' + (O.bomb4 ? '开' : '关') + '；三张炸弹：' + (tbs.length ? esc(tbs.join('、')) : '无') + '。</p>' +
+      '<p><b>结算</b>：每个输家按「剩余牌数 × 底分 ' + O.base + ' × 倍数」扣分，赢家拿走全部输分。' + (O.bombDouble ? '每个炸弹全局 ×2（当前倍数按 2^炸弹数计算）；' : '炸弹不翻倍；') + (O.allOutDouble ? '一张未出（全关）再 ×2；' : '全关不翻倍；') + (O.oneCardFree ? '剩 1 张不扣分；' : '') + '放走包赔 ' + (O.fangzou ? '开启：下家报单时你出单张不是手中最大单牌，下家凭此走完则由你包赔另一家输分。' : '关闭。') + '</p>' +
+      '<p><b>操作</b>：点手牌选中，点「出牌」打出；「提示」会在合法出牌里循环切换；电脑会按当前规则自动跟牌 / 领出。</p>' +
+      '<p><b>可选项提示</b>：如需限制为「只能三带二」，关闭「启用三带一」并保持「启用三带二」开启即可；「三带二必须带对子」可进一步要求所带两张为一对。</p>' +
+      '</div>';
+  }
+  function pdkSeatHTML(G, seat, cls) {
+    var isTurn = G.phase === 'play' && G.turn === seat;
+    var nm = G.names[seat] || ('玩家' + (seat + 1));
+    var cnt = G.hands[seat] ? G.hands[seat].length : 0;
+    var sh = G.shown[seat];
+    var act = '';
+    if (sh && sh.kind === 'play') {
+      act = '<div class="act-play">' + pdkCardsRow(sh.cards) + '<div class="act-type">' + esc(Pdk.playDesc(sh.interp)) + '</div></div>';
+    } else if (sh && sh.kind === 'pass') {
+      act = '<div class="pass-tag">不要</div>';
+    }
+    var report = (G.phase === 'play' && cnt === 1 && G.opts.reportAlert) ? '<span class="tag tg-bad">报单</span>' : '';
+    return '<div class="seat ' + cls + (isTurn ? ' turn' : '') + '" data-seat="' + seat + '">' +
+      '<div class="seat-head"><span class="avatar">' + esc(String(nm).slice(0, 1) || '?') + '</span>' +
+      '<div class="seat-meta"><div class="seat-name">' + esc(nm) + (seat === 0 ? ' <span class="tag">你</span>' : '') + '</div>' +
+      '<div class="seat-tags">' + report + '<span class="cnt" title="剩余手牌">' + backCard(true) + ' <b>' + cnt + '</b></span></div></div></div>' +
+      (act ? '<div class="seat-act">' + act + '</div>' : '') + '</div>';
+  }
+  function pdkCardsRow(cards) {
+    var h = '';
+    (cards || []).forEach(function (c) { h += cardHTML(c, { sm: true, noCid: true }); });
+    return '<div class="cards-row">' + h + '</div>';
+  }
+  function pdkInfoHTML(G) {
+    var o = G.opts;
+    var chips = '<span class="chip">牌库 ' + esc(G.deck) + ' 张（' + G.deckCount + ' 张牌）</span>' +
+      '<span class="chip">底分 ' + o.base + '</span><span class="chip">倍数 ×' + (G.mult || 1) + '</span>' +
+      '<span class="chip">炸弹 ' + (G.bombCount || 0) + ' 个</span>' +
+      '<span class="chip">' + (o.mustBeat ? '有牌必出' : '可过牌') + '</span>' +
+      '<span class="chip">' + (o.fangzou ? '放走包赔' : '无放走包赔') + '</span>';
+    return '<div class="dz-info"><div class="ting-banner std"><span class="tb-t">跑得快 · 三人各自为战</span>' +
+      '<span class="tb-d">' + esc(Pdk.deckInfo(FIXDECK(G)).desc) + ' · 首局黑桃 3 先出（首手不限）' + (o.everySpade3 ? '，之后每局黑桃 3 先出' : '，之后上局赢家先出') + '</span></div>' +
+      '<div class="dz-meta">' + chips + '</div></div>';
+  }
+  function FIXDECK(G) { return G.opts.deck; }
+  function pdkStatusText(G) {
+    if (G.phase === 'over') {
+      return (G.winner === 0 ? '🎉 你赢了！' : esc(G.names[G.winner]) + ' 先出完手牌获胜') +
+        ' · 倍数 ×' + G.mult + (G.foul ? ' · 放走包赔' : '');
+    }
+    var s = '轮到 ' + esc(G.names[G.turn]);
+    if (G.last) s += ' 出牌 · 需压过 ' + esc(Pdk.playDesc(G.last.interp)) + '（' + esc(G.names[G.last.seat]) + '）';
+    else s += ' · 本轮首出（自由出牌）';
+    return s;
+  }
+  function pdkCounterHTML(G) {
+    if (App.S.showCounter === false) return '';
+    var ct = Pdk.counter(G, 0);
+    if (!ct) return '';
+    var items = '';
+    ct.items.forEach(function (it) {
+      items += '<div class="ctr-item' + (it.kind === 'joker' ? ' joker big' : '') + (it.count === 0 ? ' zero' : '') + '" data-ctr="' + it.key + '">' +
+        '<span class="ctr-r">' + esc(it.label) + '</span><span class="ctr-n">' + it.count + '</span></div>';
+    });
+    return '<div class="dz-counter"><div class="ctr-head"><span class="ctr-title">记牌器</span>' +
+      '<span class="ctr-sum">其他家还剩 <b>' + ct.total + '</b> 张</span><span class="ctr-tip">不含当前手牌与已出牌</span></div>' +
+      '<div class="ctr-grid">' + items + '</div></div>';
+  }
+  function pdkHandHTML(G) {
+    var cards = Pdk.sortHand(G.hands[0] || []);
+    var h = '';
+    cards.forEach(function (c) { h += cardHTML(c, { sel: pdkSel.indexOf(c.id) >= 0 }); });
+    var hcls = 'hand' + (cards.length > 15 ? ' many' : '') + (cards.length > 19 ? ' xmany' : '') + (cards.length > 24 ? ' xxmany' : '') + (cards.length > 30 ? ' xxxmany' : '');
+    return '<div class="' + hcls + '">' + h + '</div>';
+  }
+  function pdkMyZoneHTML(G) {
+    var sh = G.shown[0];
+    var meAct = '';
+    if (sh && sh.kind === 'play') meAct = '<div class="me-act">' + pdkCardsRow(sh.cards) + '<span class="dim">' + esc(Pdk.playDesc(sh.interp)) + '</span></div>';
+    else if (sh && sh.kind === 'pass') meAct = '<div class="me-act"><span class="pass-tag">不要</span></div>';
+    var sub = '剩 ' + G.hands[0].length + ' 张' + (pdkSel.length ? ' · <b class="gold-t">已选 ' + pdkSel.length + ' 张</b>' : '');
+    return '<div class="dz-me"><div class="me-head"><div class="me-title">你的手牌 <span class="dim">（' + esc(G.names[0]) + '）</span></div>' +
+      '<div class="me-sub">' + sub + '</div></div>' + meAct + pdkHandHTML(G) + '</div>';
+  }
+  function pdkActionsHTML(G) {
+    if (G.phase === 'over') {
+      return '<div class="dz-actions"><div class="act-hint">本局结束</div><div class="act-btns">' +
+        '<button class="btn primary" data-pdk-act="again">再来一局</button>' +
+        '<button class="btn ghost" data-nav="more">返回更多模式</button>' +
+        '<button class="btn ghost" data-nav="">返回首页</button></div></div>';
+    }
+    if (G.turn !== 0) {
+      return '<div class="dz-actions"><div class="act-hint">电脑「' + esc(G.names[G.turn]) + '」思考中…</div><div class="act-btns"></div></div>';
+    }
+    var prev = G.last ? G.last.interp : null;
+    var chk = pdkSel.length ? Pdk.canPlay(G, 0, pdkSel.slice()) : null;
+    var legal = Pdk.legalMoves(G, 0);
+    var canPass = !!prev && !(G.opts.mustBeat && legal.length > 0);
+    var selInfo = '';
+    if (pdkSel.length) {
+      if (chk && chk.ok) selInfo = ' · 已选「' + esc(Pdk.playDesc(chk.interp)) + '」';
+      else selInfo = ' · <span class="red-t">' + esc(chk ? chk.err : '') + '</span>';
+    }
+    var hint = prev ? '上家出「' + esc(Pdk.playDesc(prev)) + '」，选牌压过它，或点「不要」' : '本轮首出：选好牌后点「出牌」';
+    if (G.opts.reportAlert) {
+      var nx = Pdk.nextSeat(G, 0);
+      if (G.hands[nx].length === 1) hint += ' · ⚠ 下家「' + esc(G.names[nx]) + '」报单，出单张请出最大牌' + (G.opts.fangzou ? '（否则放走包赔）' : '');
+    }
+    if (prev && G.opts.mustBeat && legal.length > 0) hint += ' · 有牌必出，不能过牌';
+    return '<div class="dz-actions"><div class="act-hint">' + hint + '<span class="sel-info">' + selInfo + '</span></div>' +
+      '<div class="act-btns">' +
+        '<button class="btn primary" data-pdk-act="play"' + (chk && chk.ok ? '' : ' disabled') + '>出牌</button>' +
+        '<button class="btn ghost" data-pdk-act="hint">提示</button>' +
+        (pdkSel.length ? '<button class="btn ghost" data-pdk-act="clear">清空</button>' : '') +
+        '<button class="btn" data-pdk-act="pass"' + (canPass ? '' : ' disabled') + '>不要</button>' +
+      '</div></div>';
+  }
+  function viewPdkGame() {
+    var G = (typeof Pdk !== 'undefined') ? Pdk.state() : null;
+    if (!G) {
+      if (typeof Pdk !== 'undefined') G = Pdk.loadActive();
+      if (!G) return viewPdkMenu();
+    }
+    var top = topbar('跑得快', '三人 · ' + Pdk.rulesLabel(G),
+      '<button class="btn ghost" data-pdk-act="rules">ⓘ 规则</button>' +
+      '<button class="btn ghost" data-pdk-act="pdk-exit">← 退出对局</button>', true);
+    var rightSeat = Pdk.nextSeat(G, 0), leftSeat = Pdk.nextSeat(G, rightSeat);
+    var mid = '<div class="center-col"><div class="bottom-row"><span class="br-label">跑得快</span><span class="dim">先出完手牌者胜 · 无底牌</span></div>' +
+      '<div class="dz-status">' + pdkStatusText(G) + '</div></div>';
+    var table = '<div class="dz-table n3">' + pdkSeatHTML(G, leftSeat, 'seat-left') + mid + pdkSeatHTML(G, rightSeat, 'seat-right') + '</div>';
+    return top + '<div class="dz-wrap">' + pdkInfoHTML(G) + table + pdkCounterHTML(G) + pdkMyZoneHTML(G) + pdkActionsHTML(G) + '</div>';
+  }
+  function pdkStart(round) {
+    if (typeof Pdk === 'undefined') return;
+    pdkSel = []; pdkHintIdx = -1; pdkOverTs = 0;
+    if (pdkAiTimer) { clearTimeout(pdkAiTimer); pdkAiTimer = null; }
+    closeModal();
+    Pdk.newGame(Object.assign({}, pdkOpt(), { round: round || 1 }));
+    if (currentView() !== 'pdk') nav('pdk');
+    render();
+  }
+  function pdkResume() {
+    var G = Pdk.state() || Pdk.loadActive();
+    if (!G) { pdkStart(1); return; }
+    pdkSel = []; pdkHintIdx = -1; closeModal();
+    if (currentView() !== 'pdk') nav('pdk');
+    render();
+  }
+  function pdkToggleCard(id) {
+    var G = Pdk.state();
+    if (!G || G.phase !== 'play' || G.turn !== 0) return;
+    var ix = pdkSel.indexOf(id);
+    if (ix >= 0) pdkSel.splice(ix, 1); else pdkSel.push(id);
+    pdkHintIdx = -1;
+    beep(500, 0.035, 'sine', 0.02);
+    render();
+  }
+  function pdkDoPlay() {
+    var G = Pdk.state();
+    if (!G || G.phase !== 'play' || G.turn !== 0) return;
+    if (!pdkSel.length) { toast('请先选牌'); return; }
+    var r = Pdk.play(G, 0, pdkSel.slice());
+    if (!r.ok) { toast(r.err); beep(200, 0.12, 'sawtooth', 0.04); return; }
+    pdkSel = []; pdkHintIdx = -1;
+    beep(520, 0.06, 'triangle', 0.05);
+    render();
+  }
+  function pdkDoPass() {
+    var G = Pdk.state();
+    if (!G || G.phase !== 'play' || G.turn !== 0) return;
+    var r = Pdk.pass(G, 0);
+    if (!r.ok) { toast(r.err); return; }
+    pdkSel = []; pdkHintIdx = -1;
+    beep(300, 0.06, 'triangle', 0.04);
+    render();
+  }
+  function pdkDoHint() {
+    var G = Pdk.state();
+    if (!G || G.phase !== 'play' || G.turn !== 0) return;
+    var moves = Pdk.legalMoves(G, 0);
+    if (!moves.length) { toast(G.last ? '没有能压过上家的牌，只能点「不要」' : '暂无可提示牌型'); return; }
+    pdkHintIdx = (pdkHintIdx + 1) % moves.length;
+    var m = moves[pdkHintIdx];
+    pdkSel = m.cards.map(function (c) { return c.id; });
+    beep(560, 0.04, 'triangle', 0.035);
+    render();
+    toast('提示：' + Pdk.playDesc(m.interp));
+  }
+  function schedulePdkAI() {
+    if (pdkAiTimer) { clearTimeout(pdkAiTimer); pdkAiTimer = null; }
+    if (currentView() !== 'pdk' || typeof Pdk === 'undefined') return;
+    var G = Pdk.state();
+    if (!G || G.phase !== 'play' || G.turn === 0) return;
+    var delay = { fast: 300, normal: 600, slow: 950 }[App.S.aiSpeed];
+    if (delay === undefined) delay = 600;
+    pdkAiTimer = setTimeout(function () {
+      pdkAiTimer = null;
+      var G2 = Pdk.state();
+      if (!G2 || G2.phase !== 'play' || G2.turn === 0 || currentView() !== 'pdk') return;
+      Pdk.aiAct(G2, G2.turn);
+      render();
+    }, delay);
+  }
+  function pdkAfterRender() {
+    var G = (typeof Pdk !== 'undefined') ? Pdk.state() : null;
+    if (!G) return;
+    if (G.phase === 'over') {
+      if (pdkOverTs !== G.ts) {
+        pdkOverTs = G.ts;
+        playEndSound(G);
+        showPdkResultModal(G);
+      }
+      return;
+    }
+    schedulePdkAI();
+  }
+  function showPdkResultModal(G) {
+    var deltas = G.deltas || [0, 0, 0];
+    var title = G.winner === 0 ? '🎉 跑得快 · 你赢了！' : ('跑得快 · ' + esc(G.names[G.winner]) + ' 胜');
+    var rows = '';
+    for (var i = 0; i < 3; i++) {
+      var rem = G.hands[i].length;
+      var d = deltas[i] || 0;
+      rows += '<div class="res-row"><span>' + esc(G.names[i]) + (i === G.winner ? ' <span class="tag tg-good">胜</span>' : '') + '</span>' +
+        '<span>剩 <b>' + rem + '</b> 张 · 得分 <b class="' + (d >= 0 ? 'good-t' : 'red-t') + '">' + (d > 0 ? '+' : '') + d + '</b></span></div>';
+    }
+    var foul = G.foul ? ('<div class="muted">放走包赔：' + esc(G.names[G.foul.seat]) + ' 放走下家报单，替 ' + esc(G.names[G.foul.other]) + ' 承担 ' + G.foul.pay + ' 分。</div>') : '';
+    var logTail = (G.log || []).slice(-5).map(function (t) { return '<div class="res-log">· ' + esc(t) + '</div>'; }).join('');
+    var btns = [
+      { label: '再来一局', cls: 'primary', fn: function () { pdkStart(G.handNo + 1); } },
+      { label: '返回更多模式', cls: '', fn: function () { Pdk.clear(); pdkSel = []; nav('more'); render(); } },
+      { label: '返回首页', cls: 'ghost', fn: function () { Pdk.clear(); pdkSel = []; nav(''); render(); } }
+    ];
+    showModal(title,
+      '<div class="res-row"><span>牌库 ' + esc(G.deck) + ' 张 · 底分 ' + G.opts.base + ' × 倍数 <b>' + G.mult + '</b> · 炸弹 ' + G.bombCount + ' 个</span></div>' +
+      rows + foul + '<div class="res-log-box">' + logTail + '</div>', btns);
+  }
+  function onPdkSeg(key, val) {
+    var O = pdkOpt();
+    if (['base'].indexOf(key) >= 0) val = Number(val);
+    if (key === 'deck') {
+      if (['15', '16', '17'].indexOf(String(val)) < 0) return;
+      val = String(val);
+    }
+    if (key === 'aiLevel' && ['easy', 'normal', 'hard'].indexOf(val) < 0) return;
+    if (key === 'straightMin') val = Number(val) === 6 ? 6 : 5;
+    if (key === 'pairMin') val = Number(val) === 3 ? 3 : 2;
+    if (key === 'tripleRunMin') val = Number(val) === 3 ? 3 : 2;
+    O[key] = val;
+    App.saveSet();
+    beep(560, 0.04, 'triangle', 0.035);
+    render();
+  }
+  function onPdkToggle(key) {
+    var O = pdkOpt();
+    if (key.indexOf('tb:') === 0) {
+      var r = Number(key.slice(3));
+      if (!O.tripleBomb) O.tripleBomb = {};
+      O.tripleBomb[r] = !O.tripleBomb[r];
+    } else {
+      O[key] = !(O[key] !== false);
+    }
+    App.saveSet();
+    beep(560, 0.04, 'triangle', 0.035);
+    render();
+  }
+  function onPdkAct(act) {
+    if (act === 'start') { pdkStart(1); return; }
+    if (act === 'again') { var G = Pdk.state(); pdkStart(((G && G.handNo) || 1) + 1); return; }
+    if (act === 'resume') { pdkResume(); return; }
+    if (act === 'rules') { showModal('跑得快规则', pdkRulesHTML(), [{ label: '知道了', cls: 'primary' }]); return; }
+    if (act === 'pdk-reset') {
+      showModal('恢复跑得快默认选项？', '<p class="muted">牌库、牌型开关、三张炸弹、出牌与计分选项都会回到默认初始值（不影响斗地主设置与战绩）。</p>',
+        [{ label: '恢复默认', cls: 'primary', fn: function () { App.S.pdk = Pdk.normOpts({}); App.saveSet(); render(); toast('已恢复跑得快默认选项'); } }, { label: '取消', cls: 'ghost' }]);
+      return;
+    }
+    if (act === 'pdk-exit') {
+      var G2 = Pdk.state();
+      if (G2 && G2.phase === 'play') {
+        showModal('退出跑得快？', '<p class="muted">退出后当前这局进度会清空；个人选项会保留。</p>',
+          [{ label: '退出并返回更多模式', cls: 'danger', fn: function () { if (pdkAiTimer) { clearTimeout(pdkAiTimer); pdkAiTimer = null; } Pdk.clear(); pdkSel = []; nav('more'); render(); } },
+           { label: '继续对局', cls: 'ghost' }]);
+      } else { Pdk.clear(); pdkSel = []; nav('more'); render(); }
+      return;
+    }
+    if (act === 'play') { pdkDoPlay(); return; }
+    if (act === 'pass') { pdkDoPass(); return; }
+    if (act === 'hint') { pdkDoHint(); return; }
+    if (act === 'clear') { pdkSel = []; pdkHintIdx = -1; render(); return; }
+  }
+
   /* ---------------- 我的设置 ---------------- */
   function viewSettings() {
     var S = App.S, st = App.stats;
@@ -811,7 +1225,18 @@ var UI = (function () {
   /* ---------------- 关于 ---------------- */
   var CHANGELOG = [
     {
-      v: 'Beta V1.0.0.7', date: '2026-12-31', cur: true, items: [
+      v: 'Beta V1.0.1.1', date: '2027-01-01', cur: true, items: [
+        '新增「征战」板块与「更多模式」入口（开始菜单选择模式下方）：用于提供除斗地主以外的其他玩法，目前开放三人「跑得快」AI 对战（联机暂未开放）',
+        '三人跑得快：无地主各自为战，先出完手牌者胜；首局黑桃 3 持有者先出（首手不限），之后默认上局赢家先出',
+        '牌库提供 3 种可选：16 张经典（48 张）、15 张（45 张）、17 张扩展（51 张，在 16 张基础上加回 ♠A、♣2、大王）',
+        '跑得快提供大量规则开关：三带一 / 三带二 / 三带二必须带对子 / 裸三张 / 最后一手放宽、四带一 / 二 / 三、顺子（5 或 6 张起，不含 2）、连对（2 或 3 对起）、三顺、飞机带单 / 带对、4 张炸弹、3 张同点数炸弹按点数逐个开关（如 3 张 J、3 张 K、3 张 A）',
+        '跑得快出牌与计分：有牌必出、放走包赔（下家报单时出单张不是最大牌，下家凭此走完则由放走者承担另一家输分）、报单提醒、底分 1/2/5、炸弹全局翻倍、全关翻倍、剩 1 张不扣分',
+        '跑得快牌桌支持选择 AI 难度（轻松 / 普通 / 老手）、提示循环、清空、不要、记牌器、对局保存恢复与再来一局；规则说明与当前选项可在设置页展开查看',
+        '版本号与目录徽标更新为 Beta V1.0.1.1'
+      ]
+    },
+    {
+      v: 'Beta V1.0.0.7', date: '2026-12-31', cur: false, items: [
         '修复双人联机「集齐两人有时无法开始」：访客刷新 / 重连后，准备与心跳消息不再因旧连接编号被房主忽略；token 校验通过后自动更新连接并同步开局状态，房主端会立即刷新可开始状态',
         '点数癞子 / 天地癞子新增「启用 5 张及以上炸弹」开关（默认开启）：含癞子的 5 张及以上同点数牌可组成炸弹，5 张软炸可以压过 4 张硬炸（例如 3 张真牌 + 2 张癞子）；关闭后只允许 4 张炸弹，4 人两副牌的 4～8 张炸弹规则不变',
         '联机房间设置同步新增「启用 5 张及以上炸弹」选项，仅房主可修改并同步所有玩家对下一局生效',
@@ -915,9 +1340,9 @@ var UI = (function () {
       '<p class="muted">一个斗地主网页：可以单机挑战三档 AI（2 人 / 3 人 / 4 人）、同屏轮流作战（2 人 / 3 人 / 4 人，同一块屏幕交接设备看牌），也可以和好友联机对战（2 人 / 3 人 / 4 人，含四人 1 打 3、2 打 2 与全部听用模式，房间码 + 加密信令，房主设备权威判定），还可以挑战内置残局关卡并回放每局复盘。' +
       '支持标准模式与听用模式（万能听用牌），二人局可选简化版或「去 3 和 4」；四人支持 1 打 3（叫分地主，标准 / 全部听用模式）与 2 打 2 标准（对家一队、每人 27 张无底牌、随机先手）；单机数据只存浏览器，联机手牌端到端加密、只发给本人。界面采用柔光玻璃风格，可切换 6 套低饱和配色。</p>' +
       '<div class="row wrap mt" style="gap:16px">' +
-      '<span class="hint">版本 <b class="gold-t">Beta V1.0.0.7</b></span>' +
+      '<span class="hint">版本 <b class="gold-t">Beta V1.0.1.1</b></span>' +
       '<span class="hint">作者 ID：<b class="about-id">小严23</b></span>' +
-      '<span class="hint">类型：单机 AI / 同屏作战 / 联机对战 / 残局挑战</span>' +
+      '<span class="hint">类型：单机 AI / 同屏作战 / 联机对战 / 残局挑战 / 征战 · 跑得快</span>' +
       '</div></section>' +
       '<section class="panel"><h2>玩法与牌型</h2><details class="rules"><summary>展开查看：牌型大小 / 听用牌 / 同屏流程</summary>' + rulesHTML() + '</details></section>' +
       '<section class="panel"><h2>联系我</h2>' +
@@ -1382,17 +1807,21 @@ var UI = (function () {
     var G = Engine.state();
     if (v === 'game' && !G) { v = 'menu'; }
     if (v !== 'game' && aiTimer) { clearTimeout(aiTimer); aiTimer = null; }
+    if (v !== 'pdk' && pdkAiTimer) { clearTimeout(pdkAiTimer); pdkAiTimer = null; }
     if (v === 'menu') app.innerHTML = viewMenu();
     else if (v === 'names') app.innerHTML = viewNames();
     else if (v === 'settings') app.innerHTML = viewSettings();
     else if (v === 'about') app.innerHTML = viewAbout();
     else if (v === 'endgame') app.innerHTML = viewEndgame();
+    else if (v === 'more') app.innerHTML = viewMore();
+    else if (v === 'pdk') app.innerHTML = viewPdkGame();
     else if (v === 'net') app.innerHTML = (typeof Online !== 'undefined') ? Online.viewNet() : '';
     else if (v === 'room') app.innerHTML = (typeof Online !== 'undefined') ? Online.viewRoom() : '';
     else app.innerHTML = viewGame();
     afterRender(v);
   }
   function afterRender(v) {
+    if (v === 'pdk') { pdkAfterRender(); return; }
     if (v !== 'game') return;
     var G = Engine.state();
     if (!G) return;
@@ -1433,6 +1862,7 @@ var UI = (function () {
 
   /* ---------------- 事件 ---------------- */
   function toggleCard(id) {
+    if (currentView() === 'pdk') { pdkToggleCard(id); return; }
     var G = Engine.state();
     if (!G || G.phase !== 'play') return;
     if (viewingSeat(G) !== G.turn) return;
@@ -1501,6 +1931,7 @@ var UI = (function () {
     return ids;
   }
   function onPointerDown(e) {
+    if (currentView() === 'pdk') return;
     if (e.pointerType === 'mouse' && e.button !== 0) return;
     var t = e.target;
     var el = t && t.closest ? t.closest('.dz-me .hand .card[data-cid]') : null;
@@ -1613,6 +2044,18 @@ var UI = (function () {
       if (v === 'menu') return;
       var on = (typeof Online !== 'undefined') ? Online.state() : null;
       if ((v === 'net' || v === 'room') && on) { Online.confirmLeave(); return; }
+      if (v === 'pdk' && typeof Pdk !== 'undefined') {
+        var PG = Pdk.state();
+        if (PG && PG.phase === 'play') {
+          showModal('离开跑得快？', '<p class="muted">回首页后本局进度会保留，可在「征战 → 更多模式 → 跑得快」点「继续跑得快」恢复；也可以退出并清空本局。</p>',
+            [{ label: '回首页（保留进度）', cls: 'primary', fn: function () { if (pdkAiTimer) { clearTimeout(pdkAiTimer); pdkAiTimer = null; } pdkSel = []; nav(''); render(); } },
+             { label: '退出并清空本局', cls: 'danger', fn: function () { if (pdkAiTimer) { clearTimeout(pdkAiTimer); pdkAiTimer = null; } Pdk.clear(); pdkSel = []; nav(''); render(); } },
+             { label: '继续对局', cls: 'ghost' }]);
+          return;
+        }
+        if (pdkAiTimer) { clearTimeout(pdkAiTimer); pdkAiTimer = null; }
+        Pdk.clear(); pdkSel = []; closeModal(); nav(''); render(); return;
+      }
       if (v === 'game' && G) {
         if (G.mode === 'online') { if (typeof Online !== 'undefined') Online.confirmLeave(); return; }
         if (G.phase !== 'over') {
@@ -1661,6 +2104,13 @@ var UI = (function () {
     if (!t || !t.closest) return;
     var rpEl = t.closest('[data-rp]');
     if (rpEl) { if (!rpEl.disabled) onReplayClick(rpEl); return; }
+    var pel = t.closest('[data-pdk-act],[data-pdk-seg],[data-pdk-toggle]');
+    if (pel) {
+      if (pel.disabled) return;
+      if (pel.hasAttribute('data-pdk-act')) { onPdkAct(pel.getAttribute('data-pdk-act')); return; }
+      if (pel.hasAttribute('data-pdk-seg')) { onPdkSeg(pel.getAttribute('data-pdk-seg'), pel.getAttribute('data-pdk-val')); return; }
+      if (pel.hasAttribute('data-pdk-toggle')) { onPdkToggle(pel.getAttribute('data-pdk-toggle')); return; }
+    }
     var el = t.closest('[data-cid],[data-act],[data-nav],[data-bid],[data-seg],[data-mode],[data-toggle]');
     if (!el) return;
     if (el.hasAttribute('data-act')) {
