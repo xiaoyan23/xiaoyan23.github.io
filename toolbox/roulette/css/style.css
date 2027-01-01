@@ -571,7 +571,7 @@ input[type="number"], input[type="text"], select, textarea {
   .panel, .actionbar, .wheel-stage { background-color: var(--panel); border-color: var(--line); }
   .chip, .stat, .theme-card, .pal-btn { background: var(--panel-2); border-color: var(--line); }
   input[type="number"], input[type="text"], select, textarea { background-color: var(--input-bg); border-color: var(--line-2); }
-  .topbar { background: var(--topbar); border-bottom-color: var(--line); }
+  .topbar { background: linear-gradient(180deg, var(--topbar) 0%, var(--topbar) 70%, transparent 100%); border-bottom: 0; box-shadow: none; }
   .topbar::before { display: none; }
 }
 
@@ -583,70 +583,78 @@ input[type="number"], input[type="text"], select, textarea {
   }
 }
 
-/* ============ V0.1.10.6：顶栏整体纵向渐变柔光玻璃 + 顶栏按钮通透玻璃 ============ */
-/* 整个顶栏作为一块完整玻璃：越靠顶部越不透明、模糊越强；越靠底部越透明、模糊越轻，中间平滑过渡。
-   底色随主题 --topbar 变化（color-mix 让半透明分层跟着主题走）；不支持 color-mix 时退回默认 rgba 三层渐变。 */
+/* ============ V0.1.10.6：顶栏整体纵向渐变柔光玻璃 + 顶栏按钮通透玻璃（无底边线、与页面背景无缝过渡） ============ */
+/* 整个顶栏作为一块完整玻璃：越靠顶部越不透明、模糊越强；越靠底部越透明、模糊越轻，底部渐隐到完全透明。
+   不保留 border-bottom / 阴影硬线，背景与模糊都交给 ::before，且向下多延伸一段做柔化过渡。 */
 .topbar {
-  isolation: isolate;                    /* 让 ::before 模糊层位于文字和按钮之下 */
-  background-color: transparent;
-  background-image: linear-gradient(180deg,
-    rgba(18, 22, 29, .90) 0%,
-    rgba(18, 22, 29, .58) 50%,
-    rgba(18, 22, 29, .24) 100%);
-  background-image: linear-gradient(180deg,
-    color-mix(in srgb, var(--topbar) 90%, transparent) 0%,
-    color-mix(in srgb, var(--topbar) 58%, transparent) 50%,
-    color-mix(in srgb, var(--topbar) 24%, transparent) 100%);
+  isolation: isolate;                    /* 让 ::before 位于文字和按钮之下 */
+  background: transparent;               /* 不设底色 / 底边线 / 阴影：彻底去掉顶栏"框"的边界 */
+  border-bottom: 0;
+  box-shadow: none;
   -webkit-backdrop-filter: none;
   backdrop-filter: none;
-  border-bottom-color: var(--glass-line);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .08), 0 10px 28px -12px rgba(0, 0, 0, .55);
 }
-/* 模糊单独放在伪元素上：blur 24px + saturate 155%，再用 mask 让模糊自上而下由强变弱（#000 → 50% → 10%） */
+.topbar > * { position: relative; z-index: 1; }   /* 文字与按钮在背景模糊层之上 */
 .topbar::before {
-  content: ""; position: absolute; inset: 0; z-index: -1; pointer-events: none;
-  -webkit-backdrop-filter: blur(24px) saturate(155%);
-  backdrop-filter: blur(24px) saturate(155%);
-  -webkit-mask-image: linear-gradient(180deg, #000 0%, rgba(0, 0, 0, .50) 50%, rgba(0, 0, 0, .10) 100%);
-  mask-image: linear-gradient(180deg, #000 0%, rgba(0, 0, 0, .50) 50%, rgba(0, 0, 0, .10) 100%);
+  content: ""; position: absolute; left: 0; right: 0; top: 0; bottom: -16px; z-index: 0; pointer-events: none;
+  /* 底色随主题 --topbar 变化；不支持 color-mix 时回退默认 rgba 多层渐变 */
+  background-image: linear-gradient(180deg,
+    rgba(18, 22, 29, .80) 0%,
+    rgba(18, 22, 29, .58) 42%,
+    rgba(18, 22, 29, .30) 68%,
+    rgba(18, 22, 29, .08) 88%,
+    rgba(18, 22, 29, 0) 100%);
+  background-image: linear-gradient(180deg,
+    color-mix(in srgb, var(--topbar) 80%, transparent) 0%,
+    color-mix(in srgb, var(--topbar) 58%, transparent) 42%,
+    color-mix(in srgb, var(--topbar) 30%, transparent) 68%,
+    color-mix(in srgb, var(--topbar) 8%, transparent) 88%,
+    transparent 100%);
+  -webkit-backdrop-filter: blur(28px) saturate(165%);
+  backdrop-filter: blur(28px) saturate(165%);
+  /* mask 让模糊自上而下衰减到零：顶部最厚、底部完全透明，与页面画面无缝衔接 */
+  -webkit-mask-image: linear-gradient(180deg, #000 0%, rgba(0, 0, 0, .92) 24%, rgba(0, 0, 0, .58) 52%, rgba(0, 0, 0, .22) 78%, transparent 100%);
+  mask-image: linear-gradient(180deg, #000 0%, rgba(0, 0, 0, .92) 24%, rgba(0, 0, 0, .58) 52%, rgba(0, 0, 0, .22) 78%, transparent 100%);
 }
 
-/* 顶栏里的按键（设置 / 关于 / ← 轮盘 等）单独做更通透的玻璃：低透明度白色渐变 + 白色高光描边 + 内高光 + 轻阴影 */
+/* 顶栏里的按键（设置 / 关于 / ← 轮盘 等）：圆角玻璃胶囊，清晰突出（白色渐变底 + 白色高光描边 + 内高光 + 轻阴影 + 深色文字阴影） */
 .topbar .btn {
+  border-radius: 999px;
+  font-weight: 600;
   background-color: transparent;
-  background-image: linear-gradient(180deg, rgba(255, 255, 255, .13), rgba(255, 255, 255, .045));
-  border-color: rgba(255, 255, 255, .22);
+  background-image: linear-gradient(180deg, rgba(255, 255, 255, .14), rgba(255, 255, 255, .05));
+  border-color: rgba(255, 255, 255, .24);
   color: var(--text);
-  text-shadow: 0 1px 2px rgba(0, 0, 0, .55);
-  -webkit-backdrop-filter: blur(10px) saturate(150%);
-  backdrop-filter: blur(10px) saturate(150%);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .20), inset 0 -1px 0 rgba(0, 0, 0, .12), 0 2px 8px -2px rgba(0, 0, 0, .35);
+  text-shadow: 0 1px 2px rgba(0, 0, 0, .58);
+  -webkit-backdrop-filter: blur(16px) saturate(170%);
+  backdrop-filter: blur(16px) saturate(170%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .22), inset 0 -1px 0 rgba(0, 0, 0, .12), 0 2px 8px -2px rgba(0, 0, 0, .35);
   transition: background-color .15s, border-color .15s, box-shadow .15s, filter .15s, transform .05s;
 }
 .topbar .btn:hover {
-  background-color: rgba(255, 255, 255, .05);
-  background-image: linear-gradient(180deg, rgba(255, 255, 255, .19), rgba(255, 255, 255, .075));
-  border-color: rgba(255, 255, 255, .40);
-  border-color: color-mix(in srgb, var(--gold) 50%, rgba(255, 255, 255, .40));
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .28), inset 0 -1px 0 rgba(0, 0, 0, .10), 0 2px 12px -2px rgba(0, 0, 0, .42);
+  background-color: rgba(255, 255, 255, .06);
+  background-image: linear-gradient(180deg, rgba(255, 255, 255, .20), rgba(255, 255, 255, .08));
+  border-color: rgba(255, 255, 255, .42);
+  border-color: color-mix(in srgb, var(--gold) 50%, rgba(255, 255, 255, .42));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .30), inset 0 -1px 0 rgba(0, 0, 0, .10), 0 2px 12px -2px rgba(0, 0, 0, .42);
   filter: brightness(1.08);
-  text-shadow: 0 1px 2px rgba(0, 0, 0, .65);
+  text-shadow: 0 1px 2px rgba(0, 0, 0, .68);
 }
 
 /* 左上角图标按钮：同样做成通透圆形玻璃（白色渐变底 + 白色高光描边 + 内高光 + 轻阴影） */
 .topbar .brand-home {
   width: 40px; height: 40px; padding: 3px;
   background-color: transparent;
-  background-image: linear-gradient(180deg, rgba(255, 255, 255, .14), rgba(255, 255, 255, .045));
-  border: 1px solid rgba(255, 255, 255, .22);
-  -webkit-backdrop-filter: blur(10px) saturate(150%);
-  backdrop-filter: blur(10px) saturate(150%);
+  background-image: linear-gradient(180deg, rgba(255, 255, 255, .14), rgba(255, 255, 255, .05));
+  border: 1px solid rgba(255, 255, 255, .24);
+  -webkit-backdrop-filter: blur(16px) saturate(170%);
+  backdrop-filter: blur(16px) saturate(170%);
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, .22), inset 0 -1px 0 rgba(0, 0, 0, .12), 0 2px 8px -2px rgba(0, 0, 0, .35);
   transition: transform .12s, border-color .15s, box-shadow .15s, filter .15s;
 }
 .topbar .brand-home:hover {
-  border-color: rgba(255, 255, 255, .40);
-  border-color: color-mix(in srgb, var(--gold) 50%, rgba(255, 255, 255, .40));
+  border-color: rgba(255, 255, 255, .42);
+  border-color: color-mix(in srgb, var(--gold) 50%, rgba(255, 255, 255, .42));
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, .30), inset 0 -1px 0 rgba(0, 0, 0, .10), 0 2px 12px -2px rgba(0, 0, 0, .42);
   filter: brightness(1.08);
 }
