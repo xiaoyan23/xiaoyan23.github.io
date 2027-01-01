@@ -454,3 +454,62 @@ html, body {
   .start-card { gap: 10px; padding: 16px 18px 14px; }
   .brand-title { font-size: 32px; }
 }
+
+/* ===== V0.0.9：一次性道具栏 / 雷达 / 商店道具页 ===== */
+.item-bar {
+  position: absolute; left: 50%; bottom: max(20px, env(safe-area-inset-bottom)); transform: translateX(-50%);
+  display: flex; gap: 8px; z-index: 11;
+}
+.item-slot {
+  position: relative; width: 76px; min-height: 62px; padding: 8px 6px 6px; border-radius: 14px; cursor: pointer;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px;
+  color: #eaf6e2; font: inherit; font-size: 11px;
+  border: 1px solid rgba(255, 255, 255, .18);
+  background-color: rgba(20, 30, 25, .58);
+  -webkit-backdrop-filter: blur(14px) saturate(140%); backdrop-filter: blur(14px) saturate(140%);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, .28);
+  transition: transform .12s ease, border-color .12s ease, background-color .12s ease;
+}
+.item-slot:hover { transform: translateY(-2px); border-color: rgba(255, 215, 94, .6); }
+.item-slot:active { transform: translateY(0) scale(.97); }
+.item-slot.empty { opacity: .55; }
+.item-slot .is-key {
+  position: absolute; left: 5px; top: 4px; font-size: 10px; line-height: 1;
+  padding: 2px 5px; border-radius: 6px; color: #d8f3c0; background: rgba(0, 0, 0, .32);
+}
+.item-slot .is-ico { font-size: 20px; line-height: 1.1; }
+.item-slot .is-name { max-width: 68px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #d7e7cf; }
+.item-slot .is-cnt { font-size: 10.5px; color: #ffd75e; font-variant-numeric: tabular-nums; }
+.item-slot.aiming {
+  border-color: #ffd75e; background-color: rgba(94, 70, 16, .72);
+  box-shadow: 0 0 0 2px rgba(255, 215, 94, .35), 0 6px 18px rgba(0, 0, 0, .3);
+  animation: aimPulse 1s ease-in-out infinite;
+}
+@keyframes aimPulse { 50% { box-shadow: 0 0 0 5px rgba(255, 215, 94, .12), 0 6px 18px rgba(0, 0, 0, .3); } }
+
+.radar {
+  position: absolute; right: max(16px, env(safe-area-inset-right)); bottom: max(78px, calc(env(safe-area-inset-bottom) + 60px));
+  width: 128px; padding: 6px; border-radius: 14px; z-index: 9; pointer-events: none !important;
+  border: 1px solid rgba(255, 215, 94, .35);
+  background-color: rgba(10, 20, 16, .62);
+  -webkit-backdrop-filter: blur(12px) saturate(140%); backdrop-filter: blur(12px) saturate(140%);
+  box-shadow: 0 8px 22px rgba(0, 0, 0, .32);
+}
+.radar canvas { display: block; width: 116px; height: 116px; border-radius: 9px; background: rgba(6, 14, 10, .55); }
+.radar-text { margin-top: 4px; text-align: center; font-size: 11px; color: #ffe9a8; font-variant-numeric: tabular-nums; }
+
+.shop-item .assign-row { display: flex; gap: 4px; margin-top: 4px; }
+.shop-item .slot-assign { padding: 4px 8px; font-size: 11.5px; }
+.shop-item .slot-assign.on { background: rgba(255, 215, 94, .22); border-color: rgba(255, 215, 94, .65); color: #ffe9a8; }
+.si-btns { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; }
+
+@media (max-width: 640px) {
+  .item-bar { gap: 6px; bottom: max(18px, env(safe-area-inset-bottom)); }
+  .item-slot { width: 64px; min-height: 56px; padding: 7px 4px 5px; border-radius: 12px; }
+  .item-slot .is-ico { font-size: 17px; }
+  .item-slot .is-name { max-width: 56px; font-size: 10px; }
+  .radar { width: 112px; right: 10px; bottom: 74px; }
+  .radar canvas { width: 100px; height: 100px; }
+  .radar-text { font-size: 10px; }
+  .shop-item .assign-row { justify-content: flex-end; }
+}
