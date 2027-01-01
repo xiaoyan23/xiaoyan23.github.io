@@ -327,6 +327,7 @@ var UI = (function () {
       row('档案工具', '<button class="btn ghost" data-act="compare-open">⚖ 双档案对比（任选两份 JSON 看差异）</button> ' +
       '<button class="btn ghost" data-act="snaps-open">🕒 本地快照</button> ' +
       '<button class="btn ghost" data-act="keys-open">⌨ 快捷键</button>' +
+      (CT && !Store.isViewer() ? ' <button class="btn ghost" data-act="pack-apply-open">📥 套用赛制包</button>' : '') +
       '<span class="hint-inline">只读对比与留档回退；导入/重置前会自动留一份本机快照</span>') +
       '<p class="hint">全局设置对所有页面生效并保存在本机，随「导出全部 / 导入」整库备份一同迁移；以后新增的设置都会加在这里。</p>';
   }
@@ -440,6 +441,8 @@ var UI = (function () {
   var viewGroup = null;       // 循环/瑞士的单组视图（null = 全部组）
   var showBlocks = {};        // 赛事页大阶段分组行展开状态（blkid → false=收起；换路由复位）
   var doneRows = {};          // 阶段最终结果队名顺序（sid → tid[]，供「复制队名」弹窗取用）
+  var castSid = null, castMid = null; // 解说/导播大屏：当前阶段与焦点比赛
+  var boardTab = 'season';            // #/board 二级页：season=赛季积分榜 / data=跨赛事数据中心
 
   /* ================= 基础 ================= */
   function $(id) { return document.getElementById(id); }
@@ -1181,6 +1184,11 @@ var UI = (function () {
     var parts = h.split('/').filter(Boolean);
     if (parts[0] === 'about') return { view: 'about' };
     if (parts[0] === 'board') return { view: 'board' }; // 赛季积分榜二级页（全部队伍，沿用 hash 约定）
+    if (parts[0] === 'cast' && parts[1]) {
+      var ct0 = Store.get(parts[1]);
+      if (ct0) return { view: 'cast', t: ct0 };
+      return { view: 'list' };
+    }
     if (parts[0] === 't' && parts[1]) {
       var t = Store.get(parts[1]);
       if (!t) return { view: 'list' };
@@ -1251,8 +1259,13 @@ var UI = (function () {
     'guess-open': 1, 'poster-open': 1,
     'progress-open': 1, 'keys-open': 1, 'brlayout-open': 1, 'br-layout-set': 1,
     'color-code-copy': 1, 'color-code-apply': 1,
-    'sp-adopt': 1, 'sp-drop': 1, 'sp-lock': 1, 'sp-pick': 1, 'sp-reset': 1, 'sp-swap': 1
+    'sp-adopt': 1, 'sp-drop': 1, 'sp-lock': 1, 'sp-pick': 1, 'sp-reset': 1, 'sp-swap': 1,
+    'copy-teamnames': 1, 'stage-rankdiff': 1,
+    'cast-open': 1, 'cast-prev': 1, 'cast-next': 1, 'cast-pick': 1,
+    'board-tab': 1, 'df-apply': 1, 'df-csv': 1, 'df-h2h': 1, 'pack-export': 1
   };
+  /* 已封存阶段允许的动作：只读浏览/导出 + 解封本身（其余修改类动作一律拦截） */
+  var SEALED_ALLOW = Object.assign({}, VIEWER_ACTS, { 'stage-seal': 1 });
 
   function shareBanner() {
     if (typeof Store.isViewer === 'function' && Store.isViewer()) {
@@ -1290,12 +1303,13 @@ var UI = (function () {
     if (r.view === 'list') app.innerHTML = viewList();
     else if (r.view === 'about') app.innerHTML = viewAbout();
     else if (r.view === 'board') app.innerHTML = viewBoard();
+    else if (r.view === 'cast') app.innerHTML = viewCast(r.t);
     else if (r.view === 'tour') app.innerHTML = viewTour(r.t);
     else app.innerHTML = viewStage(r.t, r.st);
     var sb = shareBanner();
     if (sb) app.innerHTML = sb + app.innerHTML;
     applyBrLayoutPref();
-    if (r.view === 'stage' && (r.st.type === 'single' || r.st.type === 'double' || r.st.type === 'triple' || r.st.type === 'quad' || r.st.type === 'ladder' || r.st.type === 'king' || r.st.type === 'crossover')) {
+    if (r.view === 'stage' && (r.st.type === 'single' || r.st.type === 'double' || r.st.type === 'triple' || r.st.type === 'quad' || r.st.type === 'ladder' || r.st.type === 'king' || r.st.type === 'crossover' || r.st.type === 'bridge')) {
       // crossover：第二阶段对阵图与淘汰赛同管线（crossBody→bracketPanel），漏掉则 brwrap 绝对定位不生效→整块 0 高空白
       drawBrackets(r.t, previewPV || r.st); // 预览开启时按克隆阶段布局
       drawExConnects(previewPV || r.st);    // 精确赛区（.exrounds）结构连线，随渲染同批绘制
@@ -2430,9 +2444,254 @@ var UI = (function () {
   function viewBoard() {
     return '<header class="topbar">' +
       '<div class="brand"><button class="brand-home" data-act="nav-list" title="回到赛事模拟器首页">' +
-      '<span class="logo">◉</span><span><h1>赛事模拟器</h1><div class="sub">🏆 赛季积分榜 · 全部队伍</div></span></button></div>' +
-      '<div class="topbar-acts"><button class="btn ghost" data-act="nav-list">← 返回首页</button></div></header>' +
-      '<main class="wrap">' + seasonBoard(true) + '</main>';
+      '<span class="logo">◉</span><span><h1>赛事模拟器</h1><div class="sub">' +
+      (boardTab === 'data' ? '📊 跨赛事数据中心 · 总榜与交手矩阵' : '🏆 赛季积分榜 · 全部队伍') + '</div></span></button></div>' +
+      '<div class="topbar-acts"><button class="btn' + (boardTab === 'season' ? ' primary' : ' ghost') +
+      '" data-act="board-tab" data-v="season">🏆 赛季积分榜</button>' +
+      '<button class="btn' + (boardTab === 'data' ? ' primary' : ' ghost') +
+      '" data-act="board-tab" data-v="data">📊 数据中心</button>' +
+      '<button class="btn ghost" data-act="nav-list">← 返回首页</button></div></header>' +
+      '<main class="wrap">' + (boardTab === 'data' ? dataCenterHTML() : seasonBoard(true)) + '</main>';
+  }
+
+  /* ---------- 📊 跨赛事数据中心（总榜 + CSV / 队伍交手矩阵 H2H） ---------- */
+  function dataFactoryStats() {
+    var agg = {}, names = {}, meetings = [];
+    Store.list().forEach(function (t) {
+      var fr = null;
+      try { fr = tourFinalRanks(t); } catch (e) { fr = null; }
+      var inTours = {};
+      (t.teams || []).forEach(function (tm) {
+        names[tm.name] = 1;
+        inTours[tm.name] = 1;
+        var a = agg[tm.name] = agg[tm.name] || { name: tm.name, tours: 0, matches: 0, w: 0, l: 0, d: 0, pf: 0, pa: 0, champs: 0, best: 99 };
+      });
+      Object.keys(inTours).forEach(function (nm0) { if (agg[nm0]) agg[nm0].tours++; });
+      if (fr) Object.keys(fr).forEach(function (tid0) {
+        var tm0 = findTeam(t, tid0), p0 = fr[tid0], a0 = tm0 && agg[tm0.name];
+        if (!a0 || !p0) return;
+        if (p0 === 1) a0.champs++;
+        if (p0 < a0.best) a0.best = p0;
+      });
+      (t.stages || []).forEach(function (st) {
+        (st.matches || []).forEach(function (m) {
+          if (m.status !== 'done' || m.sa == null || m.sb == null) return;
+          var n1 = findTeam(t, m.t1), n2 = findTeam(t, m.t2);
+          if (!n1 || !n2) return;
+          var a1 = agg[n1.name], a2 = agg[n2.name];
+          if (a1) { a1.matches++; a1.pf += m.sa; a1.pa += m.sb; }
+          if (a2) { a2.matches++; a2.pf += m.sb; a2.pa += m.sa; }
+          if (m.sa > m.sb) { if (a1) a1.w++; if (a2) a2.l++; }
+          else if (m.sa < m.sb) { if (a2) a2.w++; if (a1) a1.l++; }
+          else { if (a1) a1.d++; if (a2) a2.d++; }
+          meetings.push({ tour: t.name, stage: st.name, round: m.round, a: n1.name, b: n2.name, sa: m.sa, sb: m.sb, at: t.createdAt || 0 });
+        });
+      });
+    });
+    var rows = Object.keys(agg).map(function (k) {
+      var r = agg[k];
+      r.wr = r.matches ? Math.round(1000 * r.w / r.matches) / 10 : 0;
+      if (r.best === 99) r.best = '—';
+      return r;
+    });
+    return { rows: rows, names: Object.keys(names).sort(), meetings: meetings };
+  }
+  function csvCell(v) {
+    var s = String(v == null ? '' : v);
+    return /[",\r\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
+  }
+  function downloadCsv(filename, header, rows) {
+    try {
+      var text = '\uFEFF' + [header].concat(rows).map(function (r) {
+        return r.map(csvCell).join(',');
+      }).join('\r\n');
+      var blob = new Blob([text], { type: 'text/csv;charset=utf-8' });
+      var url = URL.createObjectURL(blob);
+      var a = document.createElement('a');
+      a.href = url; a.download = filename;
+      document.body.appendChild(a); a.click(); document.body.removeChild(a);
+      setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
+      toast('已导出 CSV（' + rows.length + ' 行）');
+    } catch (e) { toast('导出失败：' + e.message, false); }
+  }
+  function dataCenterHTML() {
+    var d = dataFactoryStats();
+    var qKw = (document.getElementById('dfQ') || {}).value || '';
+    var sort = (document.getElementById('dfSort') || {}).value || 'wr';
+    var rows = d.rows.filter(function (r) { return !qKw || r.name.toLowerCase().indexOf(qKw.toLowerCase()) >= 0; });
+    var cmp = {
+      wr: function (a, b) { return b.wr - a.wr || b.w - a.w || b.matches - a.matches; },
+      matches: function (a, b) { return b.matches - a.matches || b.w - a.w; },
+      w: function (a, b) { return b.w - a.w || b.wr - a.wr; },
+      champs: function (a, b) { return b.champs - a.champs || b.wr - a.wr; },
+      tours: function (a, b) { return b.tours - a.tours || b.wr - a.wr; },
+      best: function (a, b) { return (a.best === '—' ? 999 : a.best) - (b.best === '—' ? 999 : b.best) || b.wr - a.wr; },
+      name: function (a, b) { return a.name.localeCompare(b.name, 'zh'); }
+    }[sort] || function (a, b) { return b.wr - a.wr; };
+    rows.sort(cmp);
+    var nameOpts = d.names.map(function (n) { return '<option value="' + esc(n) + '">' + esc(n) + '</option>'; }).join('');
+    var selA = (document.getElementById('h2hA') || {}).value;
+    var selB = (document.getElementById('h2hB') || {}).value;
+    if (!selA && d.names.length) selA = d.names[0];
+    if (!selB && d.names.length > 1) selB = d.names[1];
+    var h2h = null;
+    if (selA && selB && selA !== selB) {
+      var ml = d.meetings.filter(function (m) { return (m.a === selA && m.b === selB) || (m.a === selB && m.b === selA); });
+      var aw = 0, bw = 0, dr = 0, as = 0, bs = 0;
+      ml.forEach(function (m) {
+        var aFirst = m.a === selA;
+        var x = aFirst ? m.sa : m.sb, y = aFirst ? m.sb : m.sa;
+        as += x; bs += y;
+        if (x > y) aw++; else if (x < y) bw++; else dr++;
+      });
+      h2h = { list: ml, aw: aw, bw: bw, dr: dr, as: as, bs: bs };
+    }
+    var h2hHtml = '<section class="panel"><h2>队伍交手矩阵 H2H</h2>' +
+      '<div class="addbar"><span class="dim">队伍 A</span><select class="sel" id="h2hA">' + nameOpts + '</select>' +
+      '<span class="dim">对阵</span><select class="sel" id="h2hB">' + nameOpts + '</select>' +
+      '<button class="btn" data-act="df-h2h">查询</button></div>';
+    if (selA && selB && selA === selB) h2hHtml += '<p class="hint">请选择两支不同的队伍。</p>';
+    else if (h2h) {
+      h2hHtml += '<div class="h2h-sum"><b>' + esc(selA) + '</b> ' + h2h.aw + ' 胜 ' + h2h.dr + ' 平 ' + h2h.bw +
+        ' 负 <b>' + esc(selB) + '</b> · 大分 ' + h2h.as + ':' + h2h.bs +
+        ' · 胜率 ' + (h2h.list.length ? Math.round(1000 * h2h.aw / h2h.list.length) / 10 : 0) + '%（共 ' + h2h.list.length + ' 次交手）</div>';
+      h2hHtml += h2h.list.length
+        ? '<table class="stand"><thead><tr><th>赛事 / 阶段</th><th class="l">对阵</th><th>比分</th></tr></thead><tbody>' +
+          h2h.list.slice().reverse().slice(0, 30).map(function (m) {
+            return '<tr><td class="l dim">' + esc(m.tour) + ' · ' + esc(m.stage) + (m.round ? ' · R' + m.round : '') +
+              '</td><td class="l">' + esc(m.a) + ' vs ' + esc(m.b) + '</td><td>' + m.sa + ' : ' + m.sb + '</td></tr>';
+          }).join('') + '</tbody></table>'
+        : '<p class="hint">这两支队伍暂无已完赛交手记录。</p>';
+    }
+    h2hHtml += '</section>';
+    return '<section class="panel"><h2>跨赛事总榜 <span class="dim">' + rows.length + ' 支队伍</span>' +
+      '<button class="btn-mini" data-act="df-csv" style="margin-left:8px;font-weight:400">⬇ 导出 CSV</button></h2>' +
+      '<div class="addbar"><input class="inp" id="dfQ" placeholder="筛选队名" value="' + esc(qKw) + '">' +
+      '<select class="sel" id="dfSort">' +
+      [['wr', '按胜率'], ['matches', '按场次'], ['w', '按胜场'], ['champs', '按冠军数'], ['tours', '按参赛数'], ['best', '按最佳名次'], ['name', '按队名']]
+        .map(function (x) { return '<option value="' + x[0] + '"' + (sort === x[0] ? ' selected' : '') + '>' + x[1] + '</option>'; }).join('') +
+      '</select><button class="btn" data-act="df-apply">刷新 / 筛选</button></div>' +
+      '<table class="stand"><thead><tr><th>#</th><th class="l">队伍</th><th>赛事</th><th>场次</th><th>胜-负-平</th><th>胜率</th><th>冠军</th><th>最佳名次</th><th>大分</th></tr></thead><tbody>' +
+      (rows.length ? rows.map(function (r, i) {
+        return '<tr><td>' + (i + 1) + '</td><td class="l">' + esc(r.name) + '</td><td>' + r.tours + '</td><td>' + r.matches +
+          '</td><td>' + r.w + '-' + r.l + '-' + r.d + '</td><td>' + r.wr + '%</td><td>' + r.champs +
+          '</td><td>' + r.best + '</td><td>' + r.pf + ':' + r.pa + '</td></tr>';
+      }).join('') : '<tr><td colspan="9" class="dim">暂无完赛数据</td></tr>') + '</tbody></table></section>' + h2hHtml;
+  }
+
+  /* ---------- 📦 赛制包（阶段结构 + 来源配额 + 赛制规则，不含队伍与比分） ---------- */
+  function packOf(t) {
+    var stages = (t.stages || []).map(function (s) {
+      var cp = JSON.parse(JSON.stringify(s));
+      cp.teamIds = []; cp.matches = []; cp.groups = null; cp.status = 'draft';
+      cp.sealed = 0; cp.manualOrder = null; cp.lb2Order = null;
+      if (cp.prize && cp.prize.awards) cp.prize.awards = {};
+      return cp;
+    });
+    var blocks = (t.blocks || []).map(function (b) {
+      var cp = JSON.parse(JSON.stringify(b));
+      return cp;
+    });
+    return { app: 'ow-tournament-pack', v: 1, name: t.name, exportedAt: Date.now(), stages: stages, blocks: blocks };
+  }
+  function validatePack(o) {
+    if (!o || o.app !== 'ow-tournament-pack' || o.v !== 1) return '不是有效的赛制包（需要 app=ow-tournament-pack, v=1）';
+    if (!Array.isArray(o.stages) || !o.stages.length) return '赛制包缺少 stages 阶段列表';
+    for (var i = 0; i < o.stages.length; i++) {
+      var s = o.stages[i];
+      if (!s || !s.id || !s.name || !Stage.TYPES[s.type]) return '第 ' + (i + 1) + ' 个阶段无效（id/name/type）';
+      if (!s.config || typeof s.config !== 'object') return '第 ' + (i + 1) + ' 个阶段缺少 config';
+    }
+    return null;
+  }
+
+  /* ---------- 📺 解说/导播大屏（#/cast/<tid>，只读大字视图；不提供任何录分/改设置入口） ---------- */
+  function castStageOf(t) {
+    if (!t || !t.stages.length) return null;
+    var pick = castSid && t.stages.find(function (s) { return s.id === castSid; });
+    if (pick) return pick;
+    for (var i = t.stages.length - 1; i >= 0; i--) {
+      if (t.stages[i].status === 'active' || t.stages[i].status === 'done') return t.stages[i];
+    }
+    return t.stages[0];
+  }
+  function viewCast(t) {
+    var st = castStageOf(t);
+    if (!st) {
+      return '<header class="topbar"><div class="brand"><button class="brand-home" data-act="nav-tour" data-id="' + t.id + '">' +
+        '<span class="logo">◉</span><span><h1>' + esc(t.name) + '</h1><div class="sub">📺 解说大屏 · 只读</div></span></button></div>' +
+        '<div class="topbar-acts"><button class="btn ghost" data-act="nav-tour" data-id="' + t.id + '">← 返回赛事</button></div></header>' +
+        '<main class="wrap"><p class="hint">本赛事还没有阶段，请先在赛事页创建阶段。</p></main>';
+    }
+    var ms = st.matches || [];
+    var fi = ms.findIndex(function (m) { return m.id === castMid; });
+    if (fi < 0) {
+      fi = ms.findIndex(function (m) { return m.status === 'ready'; });
+      if (fi < 0) { fi = ms.findIndex(function (m) { return m.status === 'done'; }); }
+      if (fi < 0) fi = 0;
+      castMid = ms[fi] ? ms[fi].id : null;
+    }
+    var fm = ms[fi] || null;
+    var nm = function (tid) { var tm = findTeam(t, tid); return tm ? tm.name : '待定'; };
+    var scoreOf = function (m, side) {
+      if (!m || m.status !== 'done' || m.sa == null || m.sb == null) return '—';
+      return String(side === 1 ? m.sa : m.sb);
+    };
+    var statusTxt = { pending: '未开始', ready: '待录分', done: '已结束' }[fm ? fm.status : ''] || '—';
+    var prog = FT.progress(st);
+    var stageOpts = t.stages.map(function (s0) {
+      return '<option value="' + s0.id + '"' + (s0.id === st.id ? ' selected' : '') + '>' + esc(s0.name) +
+        '（' + Stage.TYPES[s0.type].name + '）</option>';
+    }).join('');
+    // 焦点场次卡
+    var focus = fm
+      ? '<div class="cast-meta">' + esc(st.name) + ' · ' + (fm.round ? '第 ' + fm.round + ' 轮 · ' : '') +
+        (fm.bo ? 'BO' + fm.bo : '') + ' · ' + statusTxt + '</div>' +
+        '<div class="cast-score">' +
+        '<div class="cast-side' + (fm.status === 'done' && FT.winnerOf(fm) === fm.t1 ? ' win' : '') + '">' +
+        '<div class="cast-tm">' + esc(nm(fm.t1)) + '</div><div class="cast-num">' + scoreOf(fm, 1) + '</div></div>' +
+        '<div class="cast-vs">VS</div>' +
+        '<div class="cast-side' + (fm.status === 'done' && FT.winnerOf(fm) === fm.t2 ? ' win' : '') + '">' +
+        '<div class="cast-tm">' + esc(nm(fm.t2)) + '</div><div class="cast-num">' + scoreOf(fm, 2) + '</div></div></div>'
+      : '<div class="cast-meta">本阶段暂无场次</div>';
+    // 待录/最近场次（只读切换焦点）
+    var queue = ms.filter(function (m0) { return m0.status === 'ready'; }).slice(0, 6);
+    if (!queue.length) queue = ms.slice(-6);
+    var queueHtml = queue.map(function (m0) {
+      var idx0 = ms.indexOf(m0);
+      return '<button class="cast-qitem' + (m0.id === castMid ? ' on' : '') + '" data-act="cast-pick" data-i="' + idx0 + '">' +
+        '<span class="dim">#' + (idx0 + 1) + (m0.round ? ' R' + m0.round : '') + '</span>' +
+        '<span class="cast-qnames">' + esc(nm(m0.t1)) + ' <span class="dim">vs</span> ' + esc(nm(m0.t2)) + '</span>' +
+        '<span class="dim">' + (m0.status === 'done' ? m0.sa + ':' + m0.sb : '待录') + '</span></button>';
+    }).join('') || '<p class="hint">暂无场次</p>';
+    // 实时榜（done 用 placements 序，其余按战绩排序）
+    var rec = FT.teamRecords(st);
+    var rankTids = st.status === 'done' && FT.placements(st).length
+      ? FT.placements(st).slice()
+      : st.teamIds.slice().sort(function (a, b) {
+        var ra = rec[a] || {}, rb = rec[b] || {};
+        return (rb.pts || 0) - (ra.pts || 0) || (rb.w || 0) - (ra.w || 0) || (ra.l || 0) - (rb.l || 0);
+      });
+    var rankHtml = rankTids.slice(0, 10).map(function (tid, i) {
+      var r = rec[tid] || { w: 0, l: 0, d: 0, pts: 0 };
+      return '<div class="cast-rrow"><span class="cast-rk">' + (i + 1) + '</span>' +
+        '<span class="cast-rn">' + esc(nm(tid)) + '</span>' +
+        '<span class="cast-rs">' + (r.pts || 0) + ' 分 · ' + (r.w || 0) + '胜' + (r.l || 0) + '负' + (r.d ? ' ' + r.d + '平' : '') + '</span></div>';
+    }).join('') || '<p class="hint">暂无队伍</p>';
+    return '<header class="topbar"><div class="brand"><button class="brand-home" data-act="nav-tour" data-id="' + t.id + '">' +
+      '<span class="logo">◉</span><span><h1>' + esc(t.name) + '</h1><div class="sub">📺 解说 / 导播大屏 · 只读</div></span></button></div>' +
+      '<div class="topbar-acts"><select class="sel" id="castStageSel">' + stageOpts + '</select>' +
+      '<span class="badge ok">' + prog.done + '/' + prog.total + ' 场</span>' +
+      '<button class="btn ghost" data-act="nav-tour" data-id="' + t.id + '">← 返回赛事</button></div></header>' +
+      '<main class="wrap cast-wrap"><section class="panel cast-main">' +
+      '<div class="cast-head"><span>当前焦点场次</span><span class="row-acts">' +
+      '<button class="btn-mini" data-act="cast-prev"' + (fi <= 0 ? ' disabled' : '') + '>‹ 上一场</button>' +
+      '<button class="btn-mini" data-act="cast-next"' + (fi >= ms.length - 1 ? ' disabled' : '') + '>下一场 ›</button>' +
+      '</span></div>' + focus + '</section>' +
+      '<div class="cast-side-col">' +
+      '<section class="panel"><h2>下一场 / 近期场次</h2><div class="cast-queue">' + queueHtml + '</div></section>' +
+      '<section class="panel"><h2>' + (st.status === 'done' ? '最终排名' : '实时战绩榜') + '</h2><div class="cast-rank">' + rankHtml + '</div></section>' +
+      '</div></main>';
   }
 
   /* 首页赛事卡片：arch=true 走归档视图（打开/取消归档/导出/删除，不显示「归档」） */
@@ -2690,7 +2949,8 @@ var UI = (function () {
       '</div></header>' +
       '<main class="wrap two-col">' +
       '<section class="panel">' +
-      '<h2>队伍 <span class="dim">' + t.teams.length + ' 支</span></h2>' +
+      '<h2>队伍 <span class="dim">' + t.teams.length + ' 支</span>' +
+        (!Store.isViewer() && !tourDone ? '<button class="btn-mini" data-act="team-batch-ren-open" style="margin-left:8px;font-weight:400" title="批量改名 / 前后缀 / 关键词替换">🔧 批量改名</button>' : '') + '</h2>' +
       (tourDone
         ? '<div class="addbar"><span class="dim">🏁 赛事已完赛，队伍名单与种子顺位已锁定，不能添加或调整。</span></div>'
         : '<div class="seg">' +
@@ -3152,6 +3412,12 @@ var UI = (function () {
         exactCfgHTML(st);
     } else if (st.type === 'king') {
       cfgHTML = kingCfgRows(st);
+    } else if (st.type === 'bridge') {
+      var bm = cfg.bridgeMain === 'double' ? 'double' : 'single';
+      cfgHTML = row('主干淘汰赛制', '<select class="sel" data-cfg="bridgeMain"' + (st.status !== 'draft' ? ' disabled' : '') + '>' +
+        '<option value="single"' + (bm === 'single' ? ' selected' : '') + '>单败淘汰（默认 · 1 败掉桥）</option>' +
+        '<option value="double"' + (bm === 'double' ? ' selected' : '') + '>双败淘汰（2 败掉桥）</option></select>' +
+        '<span class="hint-inline">主干决出前 2 名，其余各轮淘汰队按淘汰轮次分档进「名次桥」，档内小型淘汰树排定第 3~N 名；仅开赛前可改</span>');
     }
 
     // 参赛队伍（种子序）
@@ -4672,9 +4938,12 @@ var UI = (function () {
           return null;
         };
         doneRows[st.id] = plRows.map(function (rr0) { return rr0.tid; });
-        doneBanner += '<div class="plbox"><h4>最终结果 · 晋级关系优先' +
+        doneBanner += '<div class="plbox"><h4>最终结果 · 晋级关系优先' + (st.sealed ? ' <span class="badge ok">🔒 已封存</span>' : '') +
+          '<span style="display:flex;gap:6px;flex:none">' +
+          '<button class="btn-mini" data-act="stage-rankdiff" data-sid="' + st.id +
+          '" title="查看入阶段种子与本阶段名次升降">📈 晋级变化</button>' +
           '<button class="btn-mini" data-act="copy-teamnames" data-sid="' + st.id +
-          '" title="按当前名次顺序复制全部队伍名（可选编号/换行/分隔符）">📋 复制队名</button></h4><ol class="plist">' +
+          '" title="按当前名次顺序复制全部队伍名（可选编号/换行/分隔符）">📋 复制队名</button></span></h4><ol class="plist">' +
           plRows.map(function (row, i) {
             var tid = row.tid;
             var tm = findTeam(t, tid);
@@ -4741,8 +5010,8 @@ var UI = (function () {
       body += exactCfgHTML(st);
     } else if (st.type === 'ladder') {
       // 分级挑战赛：双败模式是草稿期设置（开赛后改会作废比分），局内无结构开关
-    } else if (st.type === 'king') {
-      // 擂台赛：夺冠条件与败场淘汰均为草稿期设置，局内无结构开关
+    } else if (st.type === 'king' || st.type === 'bridge') {
+      // 擂台赛 / 全员名次排定赛：主干赛制为草稿期设置，局内无结构开关
     } else {
       // 循环赛 / 瑞士轮：已创建的阶段也可改排名依据、积分规则与同分规则链
       body += '<div class="setsep"></div>' + rankCfgHTML(t, st);
@@ -5653,11 +5922,27 @@ var UI = (function () {
       items += '<button class="btn" data-act="poster-open" style="display:block;width:100%;margin:6px 0">' +
         '🖼 赛事总结海报（一键导出 PNG）</button>';
     }
+    if (st && st.status === 'done' && !Store.isViewer()) {
+      items += '<button class="btn' + (st.sealed ? ' primary' : '') + '" data-act="stage-seal" style="display:block;width:100%;margin:6px 0">' +
+        (st.sealed ? '🔓 解封阶段（恢复可编辑）' : '🔒 封存阶段（锁定为只读 · 可解封）') + '</button>';
+    }
     if (st) {
       items += '<button class="btn" data-act="progress-open" style="display:block;width:100%;margin:6px 0">' +
         '🎯 赛程进度环（只读）</button>';
       items += '<button class="btn" data-act="brlayout-open" style="display:block;width:100%;margin:6px 0">' +
         '🗂 对阵图布局切换</button>';
+    }
+    if (t && t.stages.length) {
+      items += '<button class="btn" data-act="cast-open" style="display:block;width:100%;margin:6px 0">' +
+        '📺 解说 / 导播大屏（只读 · 新窗口，焦点场次+待录+实时榜）</button>';
+    }
+    if (t) {
+      items += '<button class="btn" data-act="pack-export" style="display:block;width:100%;margin:6px 0">' +
+        '📦 导出赛制包（阶段结构 + 规则，不含队伍与比分）</button>';
+      if (!Store.isViewer()) {
+        items += '<button class="btn" data-act="pack-apply-open" style="display:block;width:100%;margin:6px 0">' +
+          '📥 套用赛制包到本赛事（清空现有赛程）</button>';
+      }
     }
     items += '<button class="btn" data-act="keys-open" style="display:block;width:100%;margin:6px 0">⌨ 快捷键说明</button>' +
       '<button class="btn" data-act="snaps-open" style="display:block;width:100%;margin:6px 0">🕒 本地快照留档（一键回退）</button>';
@@ -7865,7 +8150,35 @@ var UI = (function () {
         uiPrefs.elimCols + ',minmax(0,1fr))">' + (blocks || '<div class="empty sm">暂无对阵</div>') + '</div>' +
         crossSection(t, rst); // 跨组精确排名赛区（整块挂在分组网格之后，不进 .brwrap）
     }
-    return tabs + renderBracketBase(t, rst, null, '') + exactSection(t, rst, null);
+    return tabs + renderBracketBase(t, rst, null, '') + exactSection(t, rst, null) +
+      (st.type === 'bridge' ? bridgeSection(t, rst) : '');
+  }
+
+  /* 名次桥赛区（全员名次排定赛）：按淘汰轮次分档排位，复用精确排名赛区的连线与录分按钮 */
+  function bridgeSection(t, st) {
+    var ms = (st.matches || []).filter(function (m) {
+      return /^br\d/.test(m.stage || '') && m.status !== 'skipped';
+    });
+    if (!ms.length) return '';
+    var groups = {};
+    ms.forEach(function (m) {
+      var k = String(m.stage).split('x')[0];
+      (groups[k] = groups[k] || []).push(m);
+    });
+    var blocks = Object.keys(groups).sort(function (a, b) {
+      return parseInt(a.replace(/\D/g, ''), 10) - parseInt(b.replace(/\D/g, ''), 10);
+    }).map(function (k) {
+      var g = groups[k], lo = 999, hi = 0;
+      g.forEach(function (m) {
+        if (!m.bridge) return;
+        lo = Math.min(lo, m.bridge.winPlace);
+        hi = Math.max(hi, m.bridge.losePlace);
+      });
+      return exStageHTML(t, st, g, '第 ' + lo + '~' + hi + ' 名档', 'bridge');
+    }).join('');
+    return '<div class="exactbox"><div class="exact-title">名次桥 · 淘汰队分档排位' +
+      '<span class="dim">同一轮淘汰进入同档，档内小型淘汰树排定具体名次，完整产出 1~' + st.teamIds.length + ' 名</span></div>' +
+      blocks + '</div>';
   }
 
   /* ===== 精确赛区结构化渲染（结构视觉升级，无条件生效）=====
@@ -8732,6 +9045,46 @@ var UI = (function () {
     return rec(mid);
   }
 
+  function batchRenamePlan(t, mode, a, b) {
+    var affected = [];
+    (t.teams || []).forEach(function (tm) {
+      var oldN = tm.name, newN = oldN;
+      if (mode === 'replace' && a) newN = oldN.split(a).join(b);
+      else if (mode === 'prefix' && a) newN = a + oldN;
+      else if (mode === 'suffix' && a) newN = oldN + a;
+      else if (mode === 'delPrefix' && a && oldN.indexOf(a) === 0) newN = oldN.slice(a.length);
+      else if (mode === 'delSuffix' && a && oldN.slice(-a.length) === a) newN = oldN.slice(0, -a.length);
+      newN = String(newN).trim();
+      if (newN !== oldN) affected.push({ tm: tm, from: oldN, to: newN });
+    });
+    return affected;
+  }
+  function batchRenamePreview(t, mode, a, b) {
+    if (!a) return '请填写查找词或前后缀';
+    var plan = batchRenamePlan(t, mode, a, b);
+    if (!plan.length) return '没有匹配的队伍名';
+    return plan.map(function (x) { return x.from + '  →  ' + x.to; }).join('\n') + '\n\n共 ' + plan.length + ' 支队伍将改名';
+  }
+  function applyBatchRename(root) {
+    var t = CT;
+    if (!t || tourCompleted(t)) { toast('赛事已完赛，队伍名单已锁定', false); return false; }
+    var mode = root.querySelector('#rbMode').value;
+    var a = root.querySelector('#rbA').value;
+    var b = root.querySelector('#rbB').value;
+    if (!a) { toast('请填写查找词或前后缀', false); return false; }
+    var plan = batchRenamePlan(t, mode, a, b);
+    if (!plan.length) { toast('没有匹配的队伍名，未改动', false); return false; }
+    if (plan.some(function (x) { return !x.to; })) { toast('改名后存在空队名，请调整规则', false); return false; }
+    var seen = {}, dup = false;
+    t.teams.forEach(function (x) { if (seen[x.name]) dup = true; seen[x.name] = 1; });
+    plan.forEach(function (x) { if (seen[x.to] && x.to !== x.from) dup = true; });
+    if (dup) { toast('改名后将出现重名，请调整规则', false); return false; }
+    autoSnapshot('批量改名前');
+    plan.forEach(function (x) { x.tm.name = x.to; });
+    save(); render();
+    toast('已批量修改 ' + plan.length + ' 支队伍名');
+  }
+
   function onClick(e) {
     var el = e.target.closest ? e.target.closest('[data-act]') : null;
     if (!el) return;
@@ -8741,6 +9094,10 @@ var UI = (function () {
       return;
     }
     var t = CT, st = CS;
+    if (st && st.sealed && !SEALED_ALLOW[act]) {
+      toast('该阶段已封存（只读），如需修改请先在「⋯ 更多」解封', false);
+      return;
+    }
     try {
       switch (act) {
         case 'nav-list': nav('#/'); break;
@@ -9166,6 +9523,156 @@ var UI = (function () {
             if (n0) n0.addEventListener('change', cnSync);
           });
           cnSync();
+          break;
+        }
+        case 'stage-rankdiff': { // 阶段结束「📈 晋级变化」：入阶段种子 → 本阶段名次升降表（只读 + 一键复制）
+          var rdTids = doneRows[el.getAttribute('data-sid')] || [];
+          if (!rdTids.length || !t) { toast('当前没有名次数据', false); break; }
+          var rdLines = rdTids.map(function (tid0, i0) {
+            var tm0 = findTeam(t, tid0);
+            var nm0 = tm0 ? tm0.name : '—';
+            var sd0 = st && Array.isArray(st.teamIds) ? st.teamIds.indexOf(tid0) + 1 : 0;
+            if (!sd0 && Array.isArray(t.teams)) sd0 = t.teams.findIndex(function (x0) { return x0.id === tid0; }) + 1;
+            var d0 = sd0 > 0 ? sd0 - (i0 + 1) : null;
+            var tag0 = d0 == null ? '—' : (d0 > 0 ? '↑' + d0 : d0 < 0 ? '↓' + (-d0) : '—');
+            return { rank: i0 + 1, name: nm0, seed: sd0 || '—', tag: tag0 };
+          });
+          var rdHtml = '<p class="hint">口径：入阶段种子（本阶段参赛队伍初始顺位）→ 本阶段最终名次；↑ 表示名次上升，↓ 表示下降。</p>' +
+            '<table class="stand"><thead><tr><th>名次</th><th class="l">队伍</th><th>入阶段种子</th><th>变化</th></tr></thead><tbody>' +
+            rdLines.map(function (r0) {
+              var cl0 = r0.tag.charAt(0) === '↑' ? ' style="color:var(--ok)"' : r0.tag.charAt(0) === '↓' ? ' style="color:var(--err)"' : '';
+              return '<tr><td>' + r0.rank + '</td><td class="l">' + esc(r0.name) + '</td><td>' + r0.seed +
+                '</td><td' + cl0 + '>' + r0.tag + '</td></tr>';
+            }).join('') + '</tbody></table>';
+          openModal('晋级变化 · ' + esc(st ? st.name : ''), rdHtml, function () {
+            copyText(rdLines.map(function (r0) {
+              return r0.rank + '. ' + r0.name + '（种子 ' + r0.seed + '，' + r0.tag + '）';
+            }).join('\n'), '晋级变化表');
+          }, '复制表格');
+          break;
+        }
+        case 'stage-seal': { // 阶段页「⋯ 更多」：封存/解封阶段（仅已结束阶段，非观众）
+          if (!t || !st || st.status !== 'done' || Store.isViewer()) break;
+          autoSnapshot('封存状态变更前');
+          st.sealed = st.sealed ? 0 : 1;
+          save(); closeModal(); render();
+          toast(st.sealed ? '已封存「' + st.name + '」：禁改比分与设置，可在「⋯ 更多」解封' : '已解封「' + st.name + '」');
+          break;
+        }
+        case 'team-batch-ren-open': { // 队伍面板二级：批量改名 / 前后缀增删 / 关键词替换
+          if (!t || Store.isViewer()) break;
+          if (tourCompleted(t)) { toast('赛事已完赛，队伍名单已锁定', false); break; }
+          openModal('批量改名 · ' + esc(t.name),
+            '<p class="hint">按规则批量修改队名，下方实时预览受影响队伍；应用前会自动留本地快照。</p>' +
+            '<div class="frow"><span class="flabel">方式</span><span class="fvalue"><select class="sel" id="rbMode">' +
+            '<option value="replace">查找替换</option><option value="prefix">统一加前缀</option><option value="suffix">统一加后缀</option>' +
+            '<option value="delPrefix">删除前缀</option><option value="delSuffix">删除后缀</option></select></span></div>' +
+            '<div class="frow"><span class="flabel" id="rbALab">查找词</span><span class="fvalue"><input class="inp" id="rbA" placeholder="输入关键词或前后缀"></span></div>' +
+            '<div class="frow" id="rbBRow"><span class="flabel">替换为</span><span class="fvalue"><input class="inp" id="rbB" placeholder="留空=删除"></span></div>' +
+            '<textarea class="inp area" id="rbPreview" rows="7" readonly style="margin-top:8px"></textarea>',
+            function (root) { return applyBatchRename(root); }, '应用改名');
+          var rbSync = function () {
+            var md = ($('rbMode') || {}).value || 'replace';
+            if ($('rbBRow')) $('rbBRow').style.display = md === 'replace' ? '' : 'none';
+            if ($('rbALab')) $('rbALab').textContent = md.indexOf('Prefix') >= 0 || md === 'prefix' ? '前缀' :
+              md.indexOf('Suffix') >= 0 || md === 'suffix' ? '后缀' : '查找词';
+            var pv = $('rbPreview');
+            if (pv) pv.value = batchRenamePreview(t, md, ($('rbA') || {}).value || '', ($('rbB') || {}).value || '');
+          };
+          ['rbMode', 'rbA', 'rbB'].forEach(function (id0) {
+            var n0 = $(id0); if (n0) n0.addEventListener('input', rbSync);
+          });
+          rbSync();
+          break;
+        }
+        case 'pack-export': {
+          if (!t) break;
+          var pkTxt = JSON.stringify(packOf(t), null, 2);
+          closeModal();
+          openModal('导出赛制包 · ' + esc(t.name),
+            '<p class="hint">仅含阶段结构、来源配额与赛制规则；队伍名单、比分、封存状态均不带出，可复制到别处或下载 JSON 后套用。</p>' +
+            '<textarea class="inp area" id="packOut" rows="12" readonly style="font-size:12px">' + esc(pkTxt) + '</textarea>',
+            function () {
+              try {
+                var blob = new Blob([pkTxt], { type: 'application/json;charset=utf-8' });
+                var url = URL.createObjectURL(blob);
+                var a = document.createElement('a');
+                a.href = url; a.download = 'ow-pack-' + (t.name || 'tour').replace(/[\\/:*?"<>|]/g, '_') + '.json';
+                document.body.appendChild(a); a.click(); document.body.removeChild(a);
+                setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
+                toast('已下载赛制包 JSON');
+              } catch (e) { copyText(pkTxt, '赛制包'); }
+            }, '下载 JSON');
+          break;
+        }
+        case 'pack-apply-open': {
+          if (!t || Store.isViewer()) break;
+          closeModal();
+          openModal('套用赛制包 · ' + esc(t.name),
+            '<p class="hint">粘贴赛制包 JSON 后确认：当前赛事的阶段结构与赛程将被替换，队伍名单保留；操作前会自动留本地快照。</p>' +
+            '<textarea class="inp area" id="packIn" rows="12" placeholder="粘贴 app=ow-tournament-pack 的 JSON 内容"></textarea>',
+            function (root) {
+              var raw0 = root.querySelector('#packIn').value.trim();
+              var o0;
+              try { o0 = JSON.parse(raw0); } catch (e) { toast('JSON 解析失败：' + e.message, false); return false; }
+              var err0 = validatePack(o0);
+              if (err0) { toast(err0, false); return false; }
+              autoSnapshot('套用赛制包前');
+              t.stages = o0.stages.map(function (s0) {
+                var cp = JSON.parse(JSON.stringify(s0));
+                cp.teamIds = []; cp.matches = []; cp.groups = null; cp.status = 'draft';
+                cp.sealed = 0; cp.manualOrder = null; cp.lb2Order = null;
+                return cp;
+              });
+              t.blocks = (o0.blocks || []).map(function (b0) { return JSON.parse(JSON.stringify(b0)); });
+              refreshAllSrcStages(t);
+              save(); nav('#/t/' + t.id);
+              toast('已套用赛制包：' + t.stages.length + ' 个阶段（全部回到草稿）');
+            }, '确认套用');
+          break;
+        }
+        case 'board-tab':
+          boardTab = el.getAttribute('data-v') === 'data' ? 'data' : 'season';
+          render();
+          break;
+        case 'df-apply': case 'df-h2h':
+          if (boardTab === 'data') render();
+          break;
+        case 'df-csv': {
+          var dd = dataFactoryStats();
+          var kw0 = ($('dfQ') || {}).value || '';
+          var srt0 = ($('dfSort') || {}).value || 'wr';
+          var rows0 = dd.rows.filter(function (r0) { return !kw0 || r0.name.toLowerCase().indexOf(kw0.toLowerCase()) >= 0; });
+          rows0.sort(function (a0, b0) {
+            return srt0 === 'matches' ? b0.matches - a0.matches :
+              srt0 === 'w' ? b0.w - a0.w :
+              srt0 === 'champs' ? b0.champs - a0.champs :
+              srt0 === 'tours' ? b0.tours - a0.tours :
+              srt0 === 'best' ? (a0.best === '—' ? 999 : a0.best) - (b0.best === '—' ? 999 : b0.best) :
+              srt0 === 'name' ? a0.name.localeCompare(b0.name, 'zh') : b0.wr - a0.wr;
+          });
+          downloadCsv('ow-tournament-data.csv',
+            ['队伍', '参赛数', '场次', '胜', '负', '平', '胜率%', '冠军', '最佳名次', '大分得', '大分失'],
+            rows0.map(function (r0) { return [r0.name, r0.tours, r0.matches, r0.w, r0.l, r0.d, r0.wr, r0.champs, r0.best, r0.pf, r0.pa]; }));
+          break;
+        }
+        case 'cast-open': { // 解说/导播大屏：优先新窗口打开只读大屏，否则当前页跳转
+          if (!t) break;
+          var castUrl = location.href.split('#')[0] + '#/cast/' + t.id;
+          try {
+            var castWin = window.open(castUrl, '_blank');
+            if (castWin) { toast('已在新窗口打开解说大屏（只读）'); break; }
+          } catch (eC) { /* 回退当前页 */ }
+          nav('#/cast/' + t.id);
+          break;
+        }
+        case 'cast-prev': case 'cast-next': case 'cast-pick': {
+          var ct1 = CT, cst1 = castStageOf(ct1);
+          if (!cst1) break;
+          var cms = cst1.matches || [], ci = cms.findIndex(function (m) { return m.id === castMid; });
+          if (act === 'cast-pick') ci = parseInt(el.getAttribute('data-i'), 10);
+          else ci += (act === 'cast-prev' ? -1 : 1);
+          if (ci >= 0 && ci < cms.length) { castMid = cms[ci].id; render(); }
           break;
         }
         case 'stage-more': // 阶段页「⋯ 更多」二级菜单：本阶段战报（V1.0.28.264）
@@ -10363,6 +10870,10 @@ var UI = (function () {
       toast('只读共享模式：不能修改赛事数据', false);
       return;
     }
+    if (CS && CS.sealed && (el.hasAttribute('data-cfg') || el.hasAttribute('data-assign'))) {
+      toast('该阶段已封存（只读），需先解封', false);
+      return;
+    }
     var t = CT, st = CS;
     try {
       if (el.id === 'fileIn') {
@@ -10372,22 +10883,37 @@ var UI = (function () {
         reader.onload = function () {
           var txt = String(reader.result);
           el.value = '';
+          try {
+            var oChk = JSON.parse(txt);
+            if (oChk && oChk.app === 'ow-tournament-pack') {
+              toast('这是赛制包，请在赛事页「⋯ 更多」→「套用赛制包到本赛事」使用', false);
+              return;
+            }
+          } catch (eChk) { /* 交后续解析报错 */ }
           autoSnapshot('导入前自动留档');
           var pv = Store.previewImport(txt);
           if (pv.err) { toast('导入失败：' + pv.err, false); return; }
-          if (pv.kind === 'db' && pv.conflict) {
+          if (pv.kind === 'db') {
             pendingImportText = txt;
-            openModal('导入前核对 · 赛果差异',
-              '<p class="hint">整库导入将覆盖本机数据与全局界面设置（主题/背景/玻璃透度/布局等），请核对逐场比分与赛事变化后再确认：</p>' +
-              '<div id="impDiffBody" style="white-space:pre-wrap;line-height:1.7;font-size:13px;max-height:50vh;overflow:auto">' +
+            openModal('导入前核对 · 选择导入方式',
+              '<p class="hint">整库备份可选覆盖范围；默认覆盖本机全部数据与全局界面设置，请按需选择：</p>' +
+              '<label class="ck" style="display:flex;margin:6px 0"><input type="radio" name="impMode" value="replace" checked> 整库覆盖（赛事 + 全局设置）</label>' +
+              '<label class="ck" style="display:flex;margin:6px 0"><input type="radio" name="impMode" value="merge"> 仅新增不覆盖同名赛事（按赛事名称去重，不动本机设置）</label>' +
+              '<label class="ck" style="display:flex;margin:6px 0"><input type="radio" name="impMode" value="uiOnly"> 只导入全局界面设置（主题/背景/玻璃透度/布局等）</label>' +
+              '<div id="impDiffBody" style="white-space:pre-wrap;line-height:1.7;font-size:13px;max-height:44vh;overflow:auto;margin-top:10px">' +
               esc(pv.lines.join('\n')) + '</div>',
-              function () {
+              function (root) {
+                var picked = root.querySelector('input[name="impMode"]:checked');
+                var mode = picked ? picked.value : 'replace';
                 try {
-                  Store.importText(pendingImportText); pendingImportText = null;
-                  loadUiPrefs(); // 整库备份自带全局设置，导入后同步生效
-                  render(); toast('已导入全部数据（覆盖，含界面设置）');
+                  var rr = Store.importText(pendingImportText, { dbMode: mode }); pendingImportText = null;
+                  loadUiPrefs(); // 备份自带全局设置时同步生效
+                  render();
+                  if (rr && rr.merge) toast('已新增 ' + rr.added + ' 个赛事，跳过同名 ' + rr.skipped + ' 个');
+                  else if (rr && rr.uiOnly) toast('已仅导入全局界面设置');
+                  else toast('已导入全部数据（覆盖，含界面设置）');
                 } catch (err) { toast('导入失败：' + err.message, false); return false; }
-              }, '确认覆盖导入', 'modal-wide');
+              }, '确认导入', 'modal-wide');
             return;
           }
           try {
@@ -10401,6 +10927,14 @@ var UI = (function () {
         return;
       }
       // 创建阶段弹窗的类型/来源选择 → 联动显隐（不依赖当前阶段）
+      if (el.id === 'castStageSel') {
+        castSid = el.value; castMid = null; render();
+        return;
+      }
+      if (el.id === 'dfSort' || el.id === 'h2hA' || el.id === 'h2hB') {
+        if (boardTab === 'data') render();
+        return;
+      }
       if (el.id === 'nsKind' || el.id === 'ns2Kind' || el.id === 'nsSrc' || el.id === 'ns2Src') {
         syncStageModal($('modalBody'));
         return;
