@@ -1465,10 +1465,160 @@
     { id: 'eco4', branch: 'eco', tier: 4, name: '万物互联 OS',      cost: 12, year: 2024, req: ['eco3'], desc: '生态 ARPU +20%，IPO 估值 +5%', effect: { eco: 0.20, ipo: 0.05 } }
   ];
 
+  /* ---------------- V3.27.16 新功能配置（仅新增，不改动既有表） ---------------- */
+  D.SUPPLY = {
+    parts: [
+      { id: 'mem', name: '存储', weight: 0.30, amp: 0.22, period: 540, phase: 0.10, unit: 300, dualCost: 6e7, desc: '内存与闪存颗粒' },
+      { id: 'panel', name: '面板', weight: 0.20, amp: 0.16, period: 720, phase: 0.55, unit: 180, dualCost: 4e7, desc: 'OLED / LCD 屏幕面板' },
+      { id: 'chip', name: '芯片', weight: 0.25, amp: 0.18, period: 900, phase: 0.30, unit: 320, dualCost: 8e7, desc: 'SoC 晶圆代工与先进制程' }
+    ],
+    contractDays: 180,
+    contractPremium: 0.015,
+    stockMax: 300000,
+    stockLot: 10000,
+    dualEase: 0.4
+  };
+
+  D.FIN_CFG = { keepQuarters: 12, forecastDays: 90, warnRunwayDays: 30, burnWindowDays: 30 };
+
+  D.OS_PROMISE = [
+    { years: 0, name: '不承诺', cost: 0, rating: 0, perYear: 0, desc: '不做系统大版本更新承诺' },
+    { years: 2, name: '2 年更新', cost: 50, rating: 1.2, perYear: 10, desc: '承诺 2 年大版本更新，单台成本 +¥50，每年维护 ¥10/台' },
+    { years: 3, name: '3 年更新', cost: 80, rating: 1.8, perYear: 14, desc: '承诺 3 年大版本更新，单台成本 +¥80，每年维护 ¥14/台' },
+    { years: 5, name: '5 年更新', cost: 140, rating: 2.6, perYear: 20, desc: '承诺 5 年大版本更新，单台成本 +¥140，每年维护 ¥20/台' }
+  ];
+
+  D.COMMUNITY = {
+    levels: [
+      { lv: 0, name: '未建社区', cost: 0, brandMin: 0, baseMembers: 0, loyaltyCap: 0, brandBonus: 0, demandBonus: 0, ecoBonus: 0, desc: '还没有官方用户社区' },
+      { lv: 1, name: '官方社区', cost: 2e7, brandMin: 10, baseMembers: 3000, loyaltyCap: 40, brandBonus: 0.05, demandBonus: 0.01, ecoBonus: 0.02, desc: '论坛 + 官方群，日常运营' },
+      { lv: 2, name: '粉丝社区', cost: 6e7, brandMin: 30, baseMembers: 10000, loyaltyCap: 70, brandBonus: 0.10, demandBonus: 0.02, ecoBonus: 0.04, desc: '有内容、有活动、有核心粉丝' },
+      { lv: 3, name: '全域粉丝生态', cost: 1.5e8, brandMin: 50, baseMembers: 30000, loyaltyCap: 100, brandBonus: 0.16, demandBonus: 0.035, ecoBonus: 0.06, desc: '粉丝节、共创、口碑自来水' }
+    ],
+    betaCost: 3e6, betaCount: 500, betaMax: 2000, betaRatingStep: 1.5, betaRatingCap: 3,
+    voteDays: 90, voteCooldownDays: 120,
+    fansDayCost: 1.5e7, fansDayDays: 365, fansDayBrand: 2.5, fansDayLoyalty: 12, fansDayDemandDays: 30, fansDayDemandMult: 1.04,
+    warnScore: 50, badScore: 35, warnCooldownDays: 30
+  };
+
+  D.COMMUNITY_VOTES = [
+    { id: 'camera', name: '影像升级', desc: '90 天内新机口碑 +1.5', ratingBonus: 1.5, buzzBonus: 0 },
+    { id: 'battery', name: '续航快充', desc: '90 天内新机口碑 +1.5', ratingBonus: 1.5, buzzBonus: 0 },
+    { id: 'system', name: '系统流畅', desc: '90 天内新机口碑 +1.5', ratingBonus: 1.5, buzzBonus: 0 },
+    { id: 'price', name: '性价比', desc: '90 天内新机口碑 +1.2、首发热度 +0.05', ratingBonus: 1.2, buzzBonus: 0.05 }
+  ];
+
+  D.TRADEIN = {
+    baseRate: 0.30, brandDiv: 250, ratingDiv: 250,
+    os2: 0.03, os3: 0.05, os5: 0.08, cutPenalty: 0.01, cutPenaltyMax: 0.06,
+    min: 0.20, max: 0.72,
+    resaleLiftK: 0.25, resaleLiftMin: -0.03, resaleLiftMax: 0.08,
+    onLiftBase: 0.05, onLiftK: 0.05,
+    tradeRateBase: 0.12, tradeRateK: 0.25, tradeRateMin: 0.10, tradeRateMax: 0.30,
+    residualK: 0.45, subsidyK: 0.35
+  };
+
+  D.SERIES_PRESETS = [
+    { id: 'num', name: '数字系列', prefix: '', tier: 3 },
+    { id: 'note', name: 'Note 系列', prefix: 'Note ', tier: 2 },
+    { id: 'youth', name: '青春版', prefix: '青春版 ', tier: 1 },
+    { id: 'pro', name: 'Pro 系列', prefix: 'Pro ', tier: 4 },
+    { id: 'max', name: 'Max 系列', prefix: 'Max ', tier: 4 },
+    { id: 'fold', name: 'Fold 折叠', prefix: 'Fold ', tier: 5 }
+  ];
+
+  D.SUB_SERIES_PRESETS = [
+    { id: 'std', name: '标准系列', prefix: '', tier: 3 },
+    { id: 'lite', name: '轻享系列', prefix: '轻享 ', tier: 1 },
+    { id: 'power', name: '高能系列', prefix: '高能 ', tier: 4 }
+  ];
+
+  D.SERIES_TIERS = [
+    { lv: 1, name: '入门', lo: 0.30, hi: 0.85 },
+    { lv: 2, name: '中端', lo: 0.70, hi: 1.15 },
+    { lv: 3, name: '中高端', lo: 0.95, hi: 1.45 },
+    { lv: 4, name: '高端', lo: 1.25, hi: 1.85 },
+    { lv: 5, name: '旗舰', lo: 1.60, hi: 2.60 }
+  ];
+
+  D.RIVAL_SANDBOX = {
+    healthInit: 65, gainProfit: 2, lossProfit: -16, playerPressure: 2, playerShareLine: 0.12,
+    baseMargin: 0.06, tierMargin: 0.015, noiseAmp: 0.16, playerMarginK: 0.8,
+    shareGain: 0.001, shareLoss: 0.003,
+    distressAt: 40, deadAt: 0,
+    acquireHealthMax: 40, acquireMinCost: 5e8, acquireTech: 4, acquireBrandBase: 2, acquireBrandAware: 4, acquireBoostDays: 180,
+    poachCost: 8e7, poachCooldownDays: 180, poachHealthHit: 10
+  };
+
+  D.PROMO_CFG = {
+    prepBoost: 1.45,
+    rivalCut: 0.96,
+    budgetRef: 1.5e7,
+    budgetBaseLift: 0.05, budgetKMax: 2,
+    seasonDays: 90, writeDownAge: 120, writeDownRate: 0.04
+  };
+
+  D.PROMO_EVENTS = [
+    { id: 'cny', name: '春节年货节', month: 1, from: 5, toMonth: 1, to: 25, demandMult: 1.25, prepDays: 20, recBudget: 8e6, desc: '新年换机与送礼高峰' },
+    { id: '618', name: '618 年中大促', month: 6, from: 1, toMonth: 6, to: 18, demandMult: 1.45, prepDays: 30, recBudget: 1.5e7, desc: '上半年最大放量节点' },
+    { id: 'school', name: '开学季', month: 8, from: 15, toMonth: 9, to: 10, demandMult: 1.30, prepDays: 30, recBudget: 1e7, desc: '学生与年轻用户换机潮' },
+    { id: 'double11', name: '双11 全球狂欢', month: 11, from: 1, toMonth: 11, to: 11, demandMult: 1.55, prepDays: 30, recBudget: 2e7, desc: '全年最大电商战役，友商必打价格战' },
+    { id: 'blackfriday', name: '黑五', month: 11, from: 22, toMonth: 11, to: 30, demandMult: 1.35, prepDays: 20, recBudget: 1.2e7, desc: '海外与高端机促销窗口' }
+  ];
+
+  D.TEAM = {
+    roles: [
+      { id: 'eng', name: '工程师', hireCost: 800000, salary: 60000, starName: '首席工程师 · 老周', desc: '加快研发速度、提高研发成功率' },
+      { id: 'design', name: '设计师', hireCost: 600000, salary: 50000, starName: '设计主理人 · 阿岚', desc: '提升新机口碑与设计质感' },
+      { id: 'supply', name: '供应链专家', hireCost: 700000, salary: 45000, starName: '供应链操盘手 · 陈姐', desc: '降低物料采购成本（最多 -5%）' }
+    ],
+    trainBaseCost: 400000, maxSkill: 5, skillStep: 0.15,
+    starSalary: 30000, starSkillAt: 3,
+    retainCost: 2e7, retainDays: 180,
+    poachEveryDays: 90, poachChance: 0.22, teamMax: 30
+  };
+
+  D.LEGACY_CFG = { techCarryPct: 0.25, techCarryMax: 20, maxRuns: 30 };
+
+  D.LEGACIES = [
+    { id: 'brand', name: '品牌遗产 · 口碑', desc: '下一局开局品牌 +6、全部新机口碑 +1.5', bonus: { brand: 6, launchRating: 1.5 } },
+    { id: 'tech', name: '品牌遗产 · 专利库', desc: '下一局技术点 +8、研发成功率 +3%', bonus: { techPts: 8, successAdd: 0.03 } },
+    { id: 'supply', name: '品牌遗产 · 供应链人脉', desc: '下一局供应链周期波动 -20%、启动资金 +5000 万', bonus: { supplyEase: 0.2, cash: 5e7 } },
+    { id: 'fans', name: '品牌遗产 · 粉丝基础', desc: '下一局社区初始 Lv.1（3000 成员、忠诚 20）', bonus: { communityLv: 1, loyalty: 20 } },
+    { id: 'factory', name: '品牌遗产 · 产线遗产', desc: '下一局初始产能 +8000 台/天', bonus: { capacity: 8000 } },
+    { id: 'angel', name: '品牌遗产 · 天使投资', desc: '下一局启动资金 +1 亿', bonus: { cash: 1e8 } }
+  ];
+
+  D.START_TEMPLATES = [
+    { id: 'tpl_geek', name: '技术极客', needGrade: ['S', 'A', 'B'], needMetric: 'innovation', needMin: 55, need: '创新 ≥ 55 且评级 B 以上',
+      desc: '技术点 +6、研发成功率 +5%、工程师 +1', bonus: { techPts: 6, successAdd: 0.05, eng: 1 } },
+    { id: 'tpl_supply', name: '供应链大师', needGrade: ['S', 'A', 'B', 'C'], needMetric: 'profit', needMin: 40, need: '利润 ≥ 40 且评级 C 以上',
+      desc: '开局芯片双供应商已认证、供应链成本 -3%', bonus: { dualChip: true, supplyCost: 0.03 } },
+    { id: 'tpl_marketing', name: '营销奇才', needGrade: ['S', 'A', 'B'], needMetric: 'rating', needMin: 55, need: '口碑 ≥ 55 且评级 B 以上',
+      desc: '开局品牌 +5、社区 Lv.1、新机口碑 +1', bonus: { brand: 5, communityLv: 1, launchRating: 1 } }
+  ];
+
   /* ---------------- 版本与更新日志 ---------------- */
-  D.VERSION = 'V3.17.12';
+  D.VERSION = 'V3.27.16';
   D.AUTHOR = 'xy / 小严23';
   D.CHANGELOG = [
+    {
+      v: 'V3.27.16', date: '2027-01-01', time: '18:45',
+      items: [
+        '新增「界面主题色」：设置页提供 8 套主题色卡片（默认蓝 / 青瓷雾蓝 / 苔绿 / 暖木琥珀 / 豆沙赤陶 / 藕荷紫灰 / 樱霞玫红 / 墨玉青灰），点击即时切换并记在本机，主题色只改主色与背景氛围、不写入存档；所有面板沿用主题色变量，选中态保留主题主色高亮',
+        '新增「供应链价格周期与备料」：存储 / 面板 / 芯片按真实周期涨跌并直接联动整机物料成本；可提前签 180 天锁价长约（升水 1.5%）、认证双供应商（波动 -40%）、按台份备料元器件库存（按采购均价抵扣后续物料成本），踩准周期降本、踩错吃成本上涨；供应链页展示当前综合指数、周期阶段、30 天预测与累计降本',
+        '新增「财务中心」：按季度自动生成利润表、资产负债表与现金流量表，保留最近 12 季、页面展示最近 4 季；实时给出盈亏平衡点（台/天）、烧钱速度、现金安全垫与未来 90 天现金预测曲线，现金趋紧自动推送财务预警',
+        '新增「系统更新承诺」：立项页「包装与售后」下方可选 2 / 3 / 5 年大版本更新承诺（单台成本 +¥50~140，发布口碑 +1.2~2.6，改款可继承）；承诺期内按在用设备每年支付维护费，换取口碑加成、活跃设备留存与生态 ARPU 提升；超期停更触发老用户反噬，口碑、品牌与活跃设备一起下滑',
+        '新增「用户社区与粉丝运营」：可升级官方社区 → 粉丝社区 → 全域粉丝生态，招募内测用户为下一款新机换口碑与首发热度，发起功能投票（影像 / 续航 / 系统 / 性价比）让新机回应粉丝诉求，举办粉丝节短期拉升品牌、忠诚度与需求；社区情绪分在售后投诉爆发前提前给出舆情预警',
+        '新增「以旧换新与保值率」：品牌保值率由品牌、口碑、更新承诺与降价次数共同决定并影响新机销量；开启以旧换新后旧机回收折抵带动复购，回收设备计入生态活跃设备并持续贡献服务收入',
+        '新增「产品系列家族化」：内置数字系列 / Note 系列 / 青春版 / Pro 系列 / Max 系列 / Fold 折叠，也支持自建系列；品牌页统一管理每个系列的等级（入门 → 旗舰）与价位段，子品牌拥有独立命名与独立系列等级；立项可选所属系列，除数字系列外自动为机型名加上系列前缀（如 Note、青春版）；系列资产随历代销量积累，带来设计、口碑与销量加成',
+        '新增「友商经营沙盘与并购」：友商拥有现金、月营收与利润、份额与健康度，会亏损掉队、资金链断裂退出或被收购；玩家可收购困境友商（获得品牌、技术点与渠道加成）或挖角其核心团队（团队扩编并添骨干），行业格局随之变化',
+        '新增「促销日历与大促战役」：春节年货节 / 618 / 开学季 / 双11 / 黑五全年节点轮转，可提前投预算备战（备战期自动提高目标库存），大促期间市场需求放大、友商集体降价打价格战，预算越高销量加成越多；每 90 天换季对库龄超 120 天的过季库存计提 4% 跌价',
+        '新增「团队与人才体系」：可招聘与培养工程师、设计师、供应链专家，团队规模与技能等级影响研发速度、研发成功率、新机口碑与物料采购成本，薪资按日计入支出；培养出骨干后会被友商高薪挖角，可发股权激励留人 180 天',
+        '新增「名人堂与多周目传承」：通关自动生成品牌档案与份额 / 利润 / 创新 / 口碑四维评级并记入本机名人堂；可按 25% 比例（上限 20 点）带走技术点或选择一项品牌遗产（口碑 / 专利库 / 供应链人脉 / 粉丝基础 / 产线遗产 / 天使投资）带入下一局，达成条件还会解锁新的开局模板（技术极客 / 供应链大师 / 营销奇才）',
+        '新功能旧存档兼容：读档自动补齐供应链、财务中心、社区、以旧换新、产品系列、友商财务、促销日历、团队与名人堂字段，旧机型按数字系列与不承诺系统更新兜底；新增面板在 8 套主题色下均通过主题变量适配，选中态保持主题色高亮'
+      ]
+    },
     {
       v: 'V3.17.12', date: '2027-01-01', time: '15:05',
       items: [
