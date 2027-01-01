@@ -2,7 +2,7 @@
 
 export const APP = {
   name: '割草',
-  version: 'V0.1.1.2',
+  version: 'V0.1.2.1',
   subtitle: '3D 割草模拟 · 越割越快',
   author: '小严23',
   bilibili: 'https://b23.tv/B35VmGK',
@@ -152,6 +152,42 @@ export const KING = {
 };
 export const BOSS_RESPAWN_XP = 35;   /* 经验玩法里草王倒下后 35 秒可再次刷新 */
 
+/* ---------- 草王词缀（V0.1.2.1）：每只草王随机携带 1 个，改变打法 ---------- */
+export const KING_AFFIXES = [
+  { id: 'stone',  name: '磐石', icon: '🪨', hpMul: 1.5, rewardMul: 2.0, dropProps: 2, desc: '血量 ×1.5，赏金 ×2，奖励翻倍' },
+  { id: 'regen',  name: '再生', icon: '💚', hpMul: 1.0, regen: 0.5, rewardMul: 1.0, dropProps: 2, desc: '每秒回复 0.5 点硬度，要攒爆发一次割倒' },
+  { id: 'bounty', name: '丰饶', icon: '🎁', hpMul: 1.0, rewardMul: 1.0, dropProps: 3, desc: '倒下必掉 3 个道具草' },
+  { id: 'swift',  name: '疾行', icon: '👣', hpMul: 1.0, rewardMul: 1.2, speed: 1.15, dropProps: 2, desc: '缓慢朝玩家移动，赏金 ×1.2' }
+];
+export function findKingAffix(id) { return KING_AFFIXES.find(a => a.id === id) || KING_AFFIXES[0]; }
+
+/* ---------- 季节（7 天轮换，春→夏→秋→冬）与局内天气（V0.1.2.1） ---------- */
+export const SEASONS = [
+  { id: 'spring', name: '春', icon: '🌸', yieldMul: 1.10, speedMul: 1.0, toughMul: 1.0, regrowMul: 1.0, kingRewardMul: 1.0, desc: '草币 / 经验收益 +10%' },
+  { id: 'summer', name: '夏', icon: '☀️', yieldMul: 1.0, speedMul: 1.0, toughMul: 1.0, regrowMul: 0.8, kingRewardMul: 1.0, desc: '经验玩法草复生更快（间隔 ×0.8）' },
+  { id: 'autumn', name: '秋', icon: '🍂', yieldMul: 1.0, speedMul: 1.0, toughMul: 1.0, regrowMul: 1.0, kingRewardMul: 1.25, desc: '草王赏金 +25%' },
+  { id: 'winter', name: '冬', icon: '❄️', yieldMul: 1.0, speedMul: 0.95, toughMul: 1.15, regrowMul: 1.0, kingRewardMul: 1.0, desc: '移速 -5%，草硬度 +15%' }
+];
+export const SEASON_DAYS = 7;
+export function seasonOf(date) {
+  const d = date ? new Date(date) : new Date();
+  const day = Math.floor((d.getTime() - d.getTimezoneOffset() * 60000) / 86400000);
+  const idx = Math.floor(day / SEASON_DAYS) % SEASONS.length;
+  return SEASONS[(idx + SEASONS.length) % SEASONS.length];
+}
+export const WEATHERS = [
+  { id: 'clear', name: '晴', icon: '🌤️', windMul: 1.0, propRespawnMul: 1.0, fogNear: 26, fogFar: 66, desc: '无特殊影响' },
+  { id: 'rain',  name: '雨', icon: '🌧️', windMul: 0.85, propRespawnMul: 0.7, fogNear: 22, fogFar: 56, desc: '道具草复生更快（间隔 ×0.7）' },
+  { id: 'wind',  name: '风', icon: '🌬️', windMul: 1.7, propRespawnMul: 1.0, fogNear: 26, fogFar: 62, desc: '风更大，草叶摇摆更猛（无收益影响）' },
+  { id: 'dusk',  name: '雾', icon: '🌫️', windMul: 0.9, propRespawnMul: 1.1, fogNear: 17, fogFar: 46, desc: '视野更近，道具草略少' }
+];
+export function rollWeather(rng) {
+  const r = (typeof rng === 'function' ? rng() : Math.random());
+  return WEATHERS[Math.max(0, Math.min(WEATHERS.length - 1, Math.floor(r * WEATHERS.length)))];
+}
+export function findSeason(id) { return SEASONS.find(s => s.id === id) || SEASONS[0]; }
+export function findWeather(id) { return WEATHERS.find(w => w.id === id) || WEATHERS[0]; }
+
 /* ---------- 经验玩法（与金币玩法完全独立：自己的存档、自己的商店、自己的局内设置） ---------- */
 export const XP_MODE = { duration: 180, baseTool: 'sickle', regrowMin: 5.5, regrowMax: 9 };
 export const XP_DURATIONS = [
@@ -252,16 +288,77 @@ export const ITEMS = [
   { id: 'whirl',  name: '旋风清场',     icon: '🌀', color: 0x7dd3fc, price: 12000, dust: 180, desc: '在脚下放出大旋风，8 秒内持续大范围自动割草（半径约 4.4）。' },
   { id: 'double', name: '双倍收益卷轴', icon: '📜', color: 0xffb347, price: 10000, dust: 150, desc: '20 秒内草币 / 经验收益 ×2。' },
   { id: 'mower',  name: '小型割草机',   icon: '🚜', color: 0xf472b6, price: 15000, dust: 220, desc: '选择方向放出小割草机，一路向前割草，直到电量耗尽（14 秒）或冲出田地。' },
-  { id: 'drone',  name: '自动无人机',   icon: '🛸', color: 0xa78bfa, price: 18000, dust: 260, desc: '召唤无人机 15 秒，绕着你自动割草。' }
+  { id: 'drone',  name: '自动无人机',   icon: '🛸', color: 0xa78bfa, price: 18000, dust: 260, desc: '召唤无人机 15 秒，绕着你自动割草。' },
+  { id: 'grav',   name: '引力草球',     icon: '🔮', color: 0x60a5fa, price: 16000, dust: 230, desc: '放出一颗引力草球 10 秒，持续把周围约 7 格内的草吸向中心并割伤（每 0.2 秒一次范围伤害）。' },
+  { id: 'scarecrow', name: '稻草人',    icon: '🪄', color: 0xfbbf24, price: 14000, dust: 200, desc: '在原地立起稻草人 12 秒，自动收割周围约 3.4 格的草（每 0.35 秒一次）。' }
 ];
-export const ITEM_BAR_SLOTS = 3;
+/* V0.1.2.1：道具栏从 3 格扩到最多 5 格（前 3 格默认解锁，第 4/5 格用草币或星屑解锁） */
+export const ITEM_BAR_SLOTS = 5;
+export const ITEM_BAR_BASE_SLOTS = 3;
+export const ITEM_BAR_COSTS = {
+  4: { coin: 200000,  dust: 800 },
+  5: { coin: 2000000, dust: 6000 }
+};
+export function itemBarCost(slotNo, kind) {
+  const c = ITEM_BAR_COSTS[slotNo];
+  if (!c) return 0;
+  return kind === 'xp' ? c.dust : c.coin;
+}
 export const ITEM_TUNE = {
   lasher: { len: 9.5, width: 5.2 },
   whirl: { radius: 4.4, dur: 8, tick: 0.18, powerMul: 1.3, fxColor: 0x7dd3fc },
   drone: { radius: 2.6, orbitR: 2.6, dur: 15, tick: 0.22, radiusCut: 1.9, powerMul: 1.1, fxColor: 0xa78bfa },
   mower: { radius: 2.0, speed: 7.0, dur: 14, tick: 0.08, powerMul: 2.0, fxColor: 0xf472b6 },
-  double: { dur: 20, mult: 2 }
+  double: { dur: 20, mult: 2 },
+  grav: { radius: 7.0, dur: 10, tick: 0.2, powerMul: 1.2, fxColor: 0x60a5fa },
+  scarecrow: { radius: 3.4, dur: 12, tick: 0.35, powerMul: 1.0, fxColor: 0xfbbf24 }
 };
+
+/* ---------- 转生「田契」（V0.1.2.1）：任意一把工具满 Lv52 可转生 ----------
+   每张田契永久加成：草币/经验收益 +20%、割力 +10%、攻速 +5%；上限 20 张。 */
+export const REBIRTH = {
+  maxTickets: 20, coinRate: 0.20, powerRate: 0.10, rateRate: 0.05,
+  firstCoins: 100000, firstTheme: 'tier',
+  desc: '每张田契：草币/经验收益 +20%、割力 +10%、攻速 +5%（上限 20 张）；首次转生赠送 10 万草币与专属田皮，保留统计 / 成就 / 图鉴 / 外观。'
+};
+export function rebirthOf(save) {
+  const tickets = Math.max(0, Math.min(REBIRTH.maxTickets, Math.floor(Number(save && save.rebirth) || 0)));
+  return {
+    tickets, max: REBIRTH.maxTickets,
+    coinMul: 1 + tickets * REBIRTH.coinRate,
+    powerMul: 1 + tickets * REBIRTH.powerRate,
+    rateMul: 1 + tickets * REBIRTH.rateRate,
+    can: tickets < REBIRTH.maxTickets && TOOLS.some(t => save && save.unlocked && save.unlocked[t.id] && (save.tools && save.tools[t.id]) >= TOOL_MAX_LV),
+    why: tickets >= REBIRTH.maxTickets ? '田契已达上限 20 张' : '需要任意一把工具达到 Lv52'
+  };
+}
+
+/* ---------- 外观商店（V0.1.2.1）：田皮改变草田着色与天空底色 ---------- */
+export const THEMES = [
+  { id: 'default', name: '原野绿', icon: '🌿', price: 0, dust: 0, tint: [1, 1, 1], bg: 0x0c1512, desc: '默认的青绿草田' },
+  { id: 'dusk',    name: '黄昏田', icon: '🌇', price: 300000, dust: 1000, tint: [1.20, 0.86, 0.62], bg: 0x1b130d, desc: '暖橙夕照，草叶泛金' },
+  { id: 'star',    name: '星空田', icon: '🌌', price: 1200000, dust: 3500, tint: [0.78, 0.90, 1.28], bg: 0x080e1e, desc: '冷蓝星夜，草色清透' },
+  { id: 'snow',    name: '雪地田', icon: '❄️', price: 800000, dust: 2200, tint: [0.92, 1.04, 1.18], bg: 0x101a20, desc: '霜白雪光，清冷通透' },
+  { id: 'tier',    name: '田契金穗', icon: '🏅', price: 0, dust: 0, rebirthOnly: true, tint: [1.25, 1.08, 0.70], bg: 0x1a1708, desc: '首次转生专属，金色麦浪' }
+];
+export function findTheme(id) { return THEMES.find(t => t.id === id) || THEMES[0]; }
+export const THEME_PALETTES = Object.fromEntries(THEMES.map(t => [t.id, t]));
+
+/* ---------- 图鉴收集册（V0.1.2.1）：首次收录发少量草币 / 星屑 ---------- */
+export const CODEX_CATS = [
+  { id: 'kinds', name: '草丛图鉴', icon: '🌿', list: () => KINDS.map(k => ({ id: String(k.id), name: k.name, icon: k.icon || '🌿', desc: `硬度 ${k.toughMin}-${k.toughMax} · 收益 ×${k.yieldMul}` })), coin: 120, dust: 2 },
+  { id: 'props', name: '道具草图鉴', icon: '🍀', list: () => PROPS.map(p => ({ id: p.id, name: p.name, icon: p.icon, desc: p.desc })), coin: 180, dust: 3 },
+  { id: 'kings', name: '草王词缀', icon: '👑', list: () => KING_AFFIXES.map(a => ({ id: a.id, name: `${a.name}草王`, icon: a.icon, desc: a.desc })), coin: 1500, dust: 18 },
+  { id: 'items', name: '一次性道具', icon: '🎒', list: () => ITEMS.map(it => ({ id: it.id, name: it.name, icon: it.icon, desc: it.desc })), coin: 350, dust: 5 },
+  { id: 'combos', name: '道具草组合', icon: '🌀', list: () => COMBOS.map(c => ({ id: c.id, name: c.name, icon: c.icon, desc: c.desc })), coin: 600, dust: 8 },
+  { id: 'evos', name: '进化分支', icon: '🧬', list: () => Object.values(EVOLUTIONS).flatMap(e => e.branches.map(b => ({ id: b.id, name: b.name, icon: b.icon, desc: b.desc }))), coin: 900, dust: 12 }
+];
+export const CODEX_TOTAL = CODEX_CATS.reduce((s, c) => s + c.list().length, 0);
+export function codexReward(catId, mode) {
+  const c = CODEX_CATS.find(x => x.id === catId);
+  if (!c) return 0;
+  return mode === 'xp' ? c.dust : c.coin;
+}
 
 /* ---------- 统计与成就（V0.1.1.2）：金币 / 经验各自独立统计；成就 10 条，分别给少量草币 / 星屑 ---------- */
 export const ACHIEVEMENTS = [
@@ -285,15 +382,93 @@ export function findAch(id) { return ACHIEVEMENTS.find(a => a.id === id); }
      锋利常规：割力 +4%   疾风常规：攻速 +4%   丰收常规：收益 +4%（均按乘算累乘）
    三路 51 点全满且工具到达 Lv52 后，可用第 52 个额外点数点亮「终极节点」（不占路径点，是该工具提升最大的最终升级）。
    重置免费返还全部已用点。每把工具 9 个特性二选一；每把工具在 12 层特性节点处提供 2 个主动技能二选一（HUD 技能按钮 / 键盘 E 触发，有冷却）。 */
+/* V0.1.2.1：每条路线 4 个特性节点（第 4/8/12/17 个），其余普通节点逐点不同、三路多元化（含小范围移速 / 暴击 / 割幅 / 连斩 / 道具草等） */
 export const SKILL_PATHS = [
-  { id: 'edge',    name: '锋利', icon: '⚔️', normal: '割力 +4%',   stat: 'powerMul' },
-  { id: 'gale',    name: '疾风', icon: '⚡', normal: '攻速 +4%',   stat: 'rateMul' },
-  { id: 'harvest', name: '丰收', icon: '🌾', normal: '收益 +4%',   stat: 'luckMul' }
+  { id: 'edge',    name: '锋利', icon: '⚔️', normal: '逐点强化（割力 / 暴击 / 移速 / 割幅）', stat: 'powerMul' },
+  { id: 'gale',    name: '疾风', icon: '⚡', normal: '逐点强化（攻速 / 移速 / 割幅 / 连斩）', stat: 'rateMul' },
+  { id: 'harvest', name: '丰收', icon: '🌾', normal: '逐点强化（收益 / 道具草 / 暴击 / 移速）', stat: 'luckMul' }
 ];
 export const SKILL_NODES_PER_PATH = 17;
-export const SKILL_FEATURE_AT = [6, 12, 17];
+export const SKILL_FEATURE_AT = [4, 8, 12, 17];
 export const SKILL_NORMAL_STEP = 0.04;
 export const SKILL_POINTS_MAX = 52;   /* = TOOL_MAX_LV：51 路径点 + 1 终极点 */
+
+/* 普通节点逐点效果表（17 个位置；特性节点位置为 null）。label 用于技能树面板展示 */
+const nNode = (label, mods) => ({ label, mods });
+export const SKILL_NORMAL_NODES = {
+  edge: [
+    nNode('割力 +4%', { powerMul: 1.04 }),
+    nNode('暴击率 +2%', { critAdd: 0.02 }),
+    nNode('割力 +4%', { powerMul: 1.04 }),
+    null,
+    nNode('移速 +4%', { speedMul: 1.04 }),
+    nNode('割力 +5%', { powerMul: 1.05 }),
+    nNode('暴击收益 ×2.2', { critMult: 2.2 }),
+    null,
+    nNode('割力 +5%', { powerMul: 1.05 }),
+    nNode('暴击率 +3%', { critAdd: 0.03 }),
+    nNode('割力 +4% · 割幅 +3%', { powerMul: 1.04, rangeMul: 1.03 }),
+    null,
+    nNode('割力 +5%', { powerMul: 1.05 }),
+    nNode('移速 +4%', { speedMul: 1.04 }),
+    nNode('暴击率 +4%', { critAdd: 0.04 }),
+    nNode('割力 +6%', { powerMul: 1.06 }),
+    null
+  ],
+  gale: [
+    nNode('攻速 +4%', { rateMul: 1.04 }),
+    nNode('移速 +4%', { speedMul: 1.04 }),
+    nNode('攻速 +4%', { rateMul: 1.04 }),
+    null,
+    nNode('割幅 +3%', { rangeMul: 1.03 }),
+    nNode('攻速 +5%', { rateMul: 1.05 }),
+    nNode('连斩保持 +0.15 秒', { comboHold: 0.15 }),
+    null,
+    nNode('攻速 +4% · 移速 +3%', { rateMul: 1.04, speedMul: 1.03 }),
+    nNode('割幅 +4%', { rangeMul: 1.04 }),
+    nNode('攻速 +5%', { rateMul: 1.05 }),
+    null,
+    nNode('连斩加成 +3%', { comboBonus: 0.03 }),
+    nNode('移速 +5%', { speedMul: 1.05 }),
+    nNode('攻速 +5%', { rateMul: 1.05 }),
+    nNode('攻速 +4% · 移速 +3%', { rateMul: 1.04, speedMul: 1.03 }),
+    null
+  ],
+  harvest: [
+    nNode('收益 +4%', { luckMul: 1.04 }),
+    nNode('道具草掉落 +5%', { dropAdd: 0.05 }),
+    nNode('收益 +4%', { luckMul: 1.04 }),
+    null,
+    nNode('道具草增益时长 +5%', { propDurMul: 1.05 }),
+    nNode('收益 +5%', { luckMul: 1.05 }),
+    nNode('暴击率 +2%', { critAdd: 0.02 }),
+    null,
+    nNode('收益 +4% · 割幅 +3%', { luckMul: 1.04, rangeMul: 1.03 }),
+    nNode('道具草掉落 +8%', { dropAdd: 0.08 }),
+    nNode('收益 +5%', { luckMul: 1.05 }),
+    null,
+    nNode('道具草增益时长 +8%', { propDurMul: 1.08 }),
+    nNode('移速 +4%', { speedMul: 1.04 }),
+    nNode('收益 +6%', { luckMul: 1.06 }),
+    nNode('收益 +4% · 暴击率 +3%', { luckMul: 1.04, critAdd: 0.03 }),
+    null
+  ]
+};
+/* 第 4 节点新特性（每把工具每路新增 1 组二选一 → 每工具 12 组 / 24 特性，5 工具共 60 组 / 120 特性） */
+const NEW_FEAT4 = {
+  edge: [
+    { name: '重斩', icon: '💥', desc: '割力 +12%', mods: { powerMul: 1.12 } },
+    { name: '会心', icon: '🎯', desc: '暴击率 +6%，暴击收益 ×2.3', mods: { critAdd: 0.06, critMult: 2.3 } }
+  ],
+  gale: [
+    { name: '微步', icon: '👟', desc: '移速 +8%', mods: { speedMul: 1.08 } },
+    { name: '轻挥', icon: '⚡', desc: '攻速 +10%', mods: { rateMul: 1.10 } }
+  ],
+  harvest: [
+    { name: '精收', icon: '🌾', desc: '收益 +8%', mods: { luckMul: 1.08 } },
+    { name: '集露', icon: '💧', desc: '道具草掉落 +0.15，道具草增益时长 +10%', mods: { dropAdd: 0.15, propDurMul: 1.10 } }
+  ]
+};
 
 /* 特性写法：
    { id, name, icon, desc, mods? , active? }
@@ -543,6 +718,20 @@ export const TOOL_SKILLS = {
   }
 };
 
+/* V0.1.2.1：重排特性节点到第 4/8/12/17 个（旧 6→8，12/17 不变），并为每把工具每路补第 4 节点新特性 */
+for (const tool of Object.keys(TOOL_SKILLS)) {
+  const def = TOOL_SKILLS[tool];
+  for (const p of ['edge', 'gale', 'harvest']) {
+    const path = def[p];
+    if (!path) continue;
+    if (path[6] && !path[8]) path[8] = path[6];
+    delete path[6];
+    if (!path[4]) {
+      path[4] = { choices: NEW_FEAT4[p].map((c, ci) => Object.assign({}, c, { id: `${tool}_${p}4${ci ? 'b' : 'a'}` })) };
+    }
+  }
+}
+
 /* 技能树存档结构：{ [toolId]: { edge:[0|1|2 ×17], gale:[...], harvest:[...], ult: 0|1 } }
    常规节点用 1 表示点亮；特性节点用 1/2 表示选了 A/B；0 = 未点 */
 export function blankSkillTree() { return { edge: [], gale: [], harvest: [], ult: 0 }; }
@@ -645,7 +834,8 @@ export function skillMods(save, toolId) {
         applySkillMods(out, c);
         out.features++;
       } else {
-        out[p.stat] *= (1 + SKILL_NORMAL_STEP);
+        const nd = SKILL_NORMAL_NODES[p.id] && SKILL_NORMAL_NODES[p.id][i];
+        if (nd) applySkillMods(out, nd);
         out.normal++;
       }
     }
@@ -693,17 +883,19 @@ export function dropMulOf(save) {
 export function computeCoinStats(save) {
   const tool = findTool(save.tool);
   const tl = Math.max(1, Math.min(TOOL_MAX_LV, (save.tools && save.tools[tool.id]) || 1));
+  const rb = rebirthOf(save);
   const a = save.attrs || {};
   const lv = Math.max(1, tl) - 1;
   const s = skillMods(save, tool.id);
+  const se = seasonOf(new Date());
   return {
     toolId: tool.id, toolLv: Math.max(1, tl),
-    power: (tool.power * (1 + TOOL_LV.power * lv) + (a.power || 0) * 1.0) * s.powerMul,
-    rate: tool.rate * (1 + TOOL_LV.rate * lv) * (1 + (a.rate || 0) * 0.07) * s.rateMul,
+    power: (tool.power * (1 + TOOL_LV.power * lv) + (a.power || 0) * 1.0) * s.powerMul * rb.powerMul,
+    rate: tool.rate * (1 + TOOL_LV.rate * lv) * (1 + (a.rate || 0) * 0.07) * s.rateMul * rb.rateMul,
     range: tool.range * (1 + TOOL_LV.range * lv) * (1 + (a.range || 0) * 0.05) * s.rangeMul,
-    speed: BASE_SPEED * tool.speedMul * (1 + (a.speed || 0) * 0.04) * s.speedMul,
+    speed: BASE_SPEED * tool.speedMul * (1 + (a.speed || 0) * 0.04) * s.speedMul * se.speedMul,
     crit: Math.min(0.9, (a.crit || 0) * 0.03 + s.critAdd),
-    luck: (1 + (a.luck || 0) * 0.10) * s.luckMul,
+    luck: (1 + (a.luck || 0) * 0.10) * s.luckMul * rb.coinMul * se.yieldMul,
     drop: 1 + (a.drop || 0) * 0.10 + s.dropAdd,
     xpMul: 1,
     comboBonus: s.comboBonus,
@@ -720,14 +912,15 @@ export function computeCoinStats(save) {
 export function computeXpStats(run, perm) {
   const tool = findTool(run.toolId);
   const a = (perm && perm.attrs) || {};
+  const se = seasonOf(new Date());
   return {
     toolId: tool.id, toolLv: 1,
     power: tool.power * (run.powerMul || 1) + (run.powerAdd || 0) + (a.power || 0) * 0.8,
     rate: tool.rate * run.rateMul * (1 + (a.rate || 0) * 0.06),
     range: tool.range * run.rangeMul * (1 + (a.range || 0) * 0.05),
-    speed: BASE_SPEED * tool.speedMul * run.speedMul * (1 + (a.speed || 0) * 0.04),
+    speed: BASE_SPEED * tool.speedMul * run.speedMul * (1 + (a.speed || 0) * 0.04) * se.speedMul,
     crit: Math.min(0.9, run.critAdd + (a.crit || 0) * 0.03),
-    luck: run.luckMul || 1,
+    luck: (run.luckMul || 1) * se.yieldMul,
     drop: 1 + (a.drop || 0) * 0.10 + (run.dropAdd || 0),
     xpMul: run.xpMul * (1 + (a.xp || 0) * 0.08),
     comboBonus: run.comboBonus + (a.combo || 0) * 0.08,
