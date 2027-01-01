@@ -315,7 +315,17 @@
     var diff = D.DIFFICULTIES.filter(function (d) { return d.id === (opts.difficulty || 'normal'); })[0] || D.DIFFICULTIES[2];
     var origin = D.ORIGINS.filter(function (o) { return o.id === (opts.origin || 'small'); })[0] || D.ORIGINS[1];
     var style = D.STYLES.filter(function (s) { return s.id === (opts.style || 'geek'); })[0] || D.STYLES[0];
+    // V3.17.12 时代剧本：起始年份由剧本决定（覆盖外部传入的 startYear）
+    var scenarioDef = null;
+    if (opts.scenario && D.SCENARIOS) {
+      for (var sci = 0; sci < D.SCENARIOS.length; sci++) {
+        if (D.SCENARIOS[sci].id === opts.scenario) { scenarioDef = D.SCENARIOS[sci]; break; }
+      }
+    }
     var sy = Math.max(D.START_YEAR, Math.min(D.END_YEAR, opts.startYear || D.START_YEAR));
+    if (scenarioDef) sy = scenarioDef.year;
+    // V3.17.12 自定义启动资金（UI 换算后的元）；之后再参与剧本/挑战的资金倍率
+    var initCapital = (opts.startCapital != null) ? opts.startCapital : origin.capital;
 
     var state = {
       version: 1,
@@ -335,8 +345,8 @@
       rivalCounterplay: opts.rivalCounterplay !== false,   // 对手反制总开关（V3.8.0）
       subBrands: [],
       shock: null,
-      cash: origin.capital,
-      startCapital: origin.capital,
+      cash: initCapital,
+      startCapital: initCapital,
       credit: diff.credit,
       debt: 0,
       debtRate: diff.loanRate || 0.11,
@@ -378,10 +388,10 @@
       news: [],
       pendingEvent: null,
       eventCooldown: {},
-      stats: { launched: 0, units: 0, revenue: 0, profit: 0, bestMonth: 0, bestShare: 0, bestProduct: 0, peakCash: origin.capital, rd: 0 },
+      stats: { launched: 0, units: 0, revenue: 0, profit: 0, bestMonth: 0, bestShare: 0, bestProduct: 0, peakCash: initCapital, rd: 0, services: 0, ipoRaise: 0, spinCash: 0 },
       milestones: [],
       history: [],
-      monthAcc: { units: 0, revenue: 0, cost: 0, day: 0, profit: 0, lost: 0, capShortDays: 0, stockoutDays: 0 },
+      monthAcc: { units: 0, revenue: 0, cost: 0, day: 0, profit: 0, lost: 0, capShortDays: 0, stockoutDays: 0, services: 0 },
       gameOver: null,
       finished: false,
       lastEventDay: -999,
@@ -390,7 +400,15 @@
       patentCd: {},          // 起诉冷却（竞品 id -> day）
       rivalCooldown: {},     // 对手反制冷却
       stance: null,          // 已采纳的战略（V3.7.0 推演卡）
-      director: null         // 导演系统剧本站位（V3.7.0）
+      director: null,        // 导演系统剧本站位（V3.7.0）
+      /* V3.17.12 新功能状态（旧存档由 normalizeSave / ensure 兜底） */
+      ipo: null,             // 未上市为 null；上市后见 S.doIPO
+      eco: { devices: 0, level: 0, dayRevenue: 0, monthRevenue: 0, totalRevenue: 0 },
+      autoRival: false,      // 自动应对对手动作（默认关）
+      tech: { pts: 0, total: 0, unlocked: [] },
+      scenarioId: null, challengeId: null,
+      scenario: null, challenge: null,
+      growthMult: 1, rdCostMult: 1, successAdd: 0
     };
 
     state.competitors.forEach(function (c, i) {
@@ -405,6 +423,9 @@
     }
     S.seedMarket(state);
     S.directorTick(state);
+
+    // V3.17.12 开场模式：先应用资金/品牌/负债/开关修正，再推「公司成立」新闻
+    S.applyStartMode(state, opts.scenario || null, opts.challenge || null);
 
     S.pushNews(state, '公司成立。账上 ' + fmtMoney(state.cash) + '，团队 ' + (origin.id === 'garage' ? '六个人' : '几百号人') + '。', 'info');
     S.rollYearGoals(state);
@@ -1150,6 +1171,17 @@
     // 友商消息：按设置频率推送行业动态（V3.11.7）
     S.rivalNewsTick(state);
 
+    // V3.17.12 智能经营助手：自动应对对手动作（需开启「活的对手」与自动应对开关）
+    if (state.autoRival && S.rivalResponseActive(state)) {
+      S.rivalResponseList(state).forEach(function (act) {
+        var kind = S.rivalAutoKind(state, act);
+        if (!kind) return;
+        var defend = S.rivalDefend(state, act.id, kind);
+        // 现金不足/已在促销/已处理等失败情况直接忽略，不打断每日结算
+        if (defend && defend.ok) { /* 成功应对，新闻已由 rivalDefend 推送 */ }
+      });
+    }
+
     // 自动定价：每 7 天把价格拉回同价位中位数附近
     if (state.autoPrice && state.day % 7 === 0) {
       state.products.forEach(function (p) {
@@ -1311,6 +1343,8 @@
 
     var bands = S.bands(state.year);
     var totalSales = 0, totalRevenue = 0, dayLost = 0;
+    // V3.17.12 按品牌累计当日销量与营收（子品牌独立化财务用）
+    var brandRev = {}, brandUnits = {};
     var temp = 2.6;
     active.forEach(function (p) { p.dayShort = false; });
 
@@ -1363,8 +1397,18 @@
           p.dayWant = (p.dayWant || 0) + wantSell;
           totalSales += res.units;
           totalRevenue += res.revenue;
+          var bk = p.brandId || 'main';
+          brandRev[bk] = (brandRev[bk] || 0) + res.revenue;
+          brandUnits[bk] = (brandUnits[bk] || 0) + res.units;
         });
       });
+    });
+
+    // V3.17.12 当日各子品牌营收/销量累计到独立化财务字段
+    S.ensureSubBrands(state);
+    (state.subBrands || []).forEach(function (sb) {
+      sb.revCum = (sb.revCum || 0) + (brandRev[sb.id] || 0);
+      sb.unitsCum = (sb.unitsCum || 0) + (brandUnits[sb.id] || 0);
     });
 
     active.forEach(function (p) {
@@ -1393,6 +1437,9 @@
     active.forEach(function (p) {
       if (p.accIncome > 0 && p.daySales > 0) totalRevenue += p.daySales * p.accIncome;
     });
+    // V3.17.12 生态服务收入：按当日销量（激活设备 churn 后）与 ARPU 结算
+    var ecoRev = S.ecoTick(state, totalSales);
+    totalRevenue += ecoRev;
     var opex = S.fixedOpex(state);
     var fixedRegion = 0;
     state.regions.forEach(function (r) { if (r.entered && r.id !== 'cn') fixedRegion += 1.8e4; });
@@ -1403,6 +1450,7 @@
     state.stats.units += totalSales;
     state.stats.profit += netProfit;
     state.stats.rd += 0;
+    state.stats.services = (state.stats.services || 0) + ecoRev;
 
     // 月度累计（新增 profit / lost / capShortDays / stockoutDays 供经营月报使用）
     state.monthAcc.units += totalSales;
@@ -1411,8 +1459,12 @@
     state.monthAcc.day++;
     state.monthAcc.profit = (state.monthAcc.profit || 0) + netProfit;
     state.monthAcc.lost = (state.monthAcc.lost || 0) + dayLost;
+    state.monthAcc.services = (state.monthAcc.services || 0) + ecoRev;
     if (state.capShort > 1) state.monthAcc.capShortDays = (state.monthAcc.capShortDays || 0) + 1;
     if (active.some(function (p) { return p.dayShort; })) state.monthAcc.stockoutDays = (state.monthAcc.stockoutDays || 0) + 1;
+
+    // V3.17.12 IPO 股价/季报：在当日财务结算之后推进
+    if (state.ipo) S.ipoTick(state, netProfit);
 
     /* --- 口碑 / 品牌 --- */
     active.forEach(function (p) {
@@ -1447,9 +1499,15 @@
       d -= 0.004;
       return clamp(cur + d, 1, 100);
     }
-    state.brand = bumpBrand(state.brand, groups.main || { sales: 0, wsum: 0, acc: 0 }, state.style ? state.style.growth : 1);
+    // V3.17.12 挑战开局「品牌成长 ×1.25」作用于主品牌；独立化 Lv.3 子品牌成长 +15% 且每 30 天额外成长
+    var mainGrowth = (state.style ? state.style.growth : 1) * (state.growthMult || 1);
+    state.brand = bumpBrand(state.brand, groups.main || { sales: 0, wsum: 0, acc: 0 }, mainGrowth);
     (state.subBrands || []).forEach(function (sb) {
-      sb.brand = bumpBrand(sb.brand, groups[sb.id] || { sales: 0, wsum: 0, acc: 0 }, sb.growth || 1);
+      var sbGrowth = (sb.growth || 1) + ((sb.indep || 0) >= 3 ? 0.15 : 0);
+      sb.brand = bumpBrand(sb.brand, groups[sb.id] || { sales: 0, wsum: 0, acc: 0 }, sbGrowth);
+      if (state.day % 30 === 0 && (sb.indep || 0) >= 3) {
+        sb.brand = clamp(sb.brand + 0.6, 1, 100);
+      }
     });
 
     /* --- 份额 --- */
@@ -1470,7 +1528,8 @@
         sales: Math.round(totalSales), rev: Math.round(totalRevenue),
         cash: Math.round(state.cash), brand: Math.round(state.brand * 10) / 10,
         share: Math.round(cnShare * 10000) / 100,
-        stock: Math.round(stockEnd)   // 期末总库存（多指标曲线「库存周转」用）
+        stock: Math.round(stockEnd),  // 期末总库存（多指标曲线「库存周转」用）
+        mcap: state.ipo ? state.ipo.marketCap : undefined   // V3.17.12 总市值（IPO 曲线）
       });
       if (state.history.length > 9000) state.history.shift();
     }
@@ -1499,12 +1558,13 @@
         targetCover: runNow > 1 ? Math.round(daysW / runNow) : null,
         capacity: state.capacity, capShortDays: state.monthAcc.capShortDays || 0,
         lost: Math.round(state.monthAcc.lost || 0), stockoutDays: state.monthAcc.stockoutDays || 0,
+        services: Math.round(state.monthAcc.services || 0),   // V3.17.12 生态服务收入
         top: topList
       };
       if (!state.monthReports) state.monthReports = [];
       state.monthReports.unshift(rep);
       if (state.monthReports.length > 24) state.monthReports.length = 24;
-      state.monthAcc = { units: 0, revenue: 0, cost: 0, day: 0, profit: 0, lost: 0, capShortDays: 0, stockoutDays: 0 };
+      state.monthAcc = { units: 0, revenue: 0, cost: 0, day: 0, profit: 0, lost: 0, capShortDays: 0, stockoutDays: 0, services: 0 };
     }
 
     // 破产保护
@@ -1520,6 +1580,9 @@
 
     // 成就
     S.checkMilestones(state);
+
+    // V3.17.12 时代剧本 / 挑战开局目标结算（达成发奖、超时失败）
+    S.checkStartMode(state);
   };
 
   function fmtUnits(v) {
@@ -1791,6 +1854,7 @@
   };
 
   S.modifiers = function (state, brandId) {
+    S.techEnsure(state);
     var style = state.style || D.STYLES[0];
     var out = {
       bomMult: style.bomMult || 1,
@@ -1800,20 +1864,37 @@
       rdMult: (style.rdMult || 1) * (S.trait(state).rdMult || 1),
       buzzMult: (style.buzzMult || 1) * (S.channel(state).buzzMult || 1) * (S.trait(state).buzzMult || 1)
     };
+    var indepSb = null;
     if (brandId && brandId !== 'main') {
       var list = state.subBrands || [];
       for (var i = 0; i < list.length; i++) {
-        if (list[i].id === brandId) {
-          out.bomMult *= (list[i].bomMult || 1);
-          out.perfMult *= (list[i].perfMult || 1);
-          out.designAdd += (list[i].designAdd || 0);
-          var rl = list[i].rdLevel || 0;
-          out.perfMult *= 1 + rl * 0.02;
-          out.designAdd += rl * 2;
-          break;
+        if (list[i].id === brandId) { indepSb = list[i]; break; }
+      }
+      if (indepSb) {
+        // V3.17.12 独立化 Lv.1 起脱离主品牌调性约束（研发/营销系数仍保留）
+        if ((indepSb.indep || 0) >= 1) {
+          out.bomMult = 1;
+          out.perfMult = 1;
+          out.camMult = 1;
+          out.designAdd = 0;
         }
+        // 子品牌自身模板数值仍生效
+        out.bomMult *= (indepSb.bomMult || 1);
+        out.perfMult *= (indepSb.perfMult || 1);
+        out.designAdd += (indepSb.designAdd || 0);
+        var rl = indepSb.rdLevel || 0;
+        out.perfMult *= 1 + rl * 0.02;
+        out.designAdd += rl * 2;
+        if ((indepSb.indep || 0) >= 1) out.designAdd += 6;           // 独立设计语言
+        if ((indepSb.indep || 0) >= 2) out.bomMult *= 0.97;           // 独立渠道网络：成本 -3%
       }
     }
+    // V3.17.12 自研技术树：所有品牌（含主品牌）都吃技术加成
+    var tb = S.techBonus(state);
+    out.perfMult *= 1 + (tb.perf || 0);
+    out.camMult *= 1 + (tb.cam || 0);
+    out.designAdd += (tb.design || 0);
+    out.bomMult *= 1 + (tb.bom || 0);
     return out;
   };
 
@@ -1948,6 +2029,8 @@
     if (sbL) {
       if (sbL.featBonus) product.featN = clamp(product.featN + sbL.featBonus, 0, 1);
       if (sbL.signature) product.signature = sbL.signature.slice();
+      // V3.17.12 独立渠道网络：销量倾向 +4%
+      if ((sbL.indep || 0) >= 2) product.sellBias = (product.sellBias || 1) * 1.04;
     }
     product.skus = skus;
     product.price = Math.min.apply(null, skus.map(function (s) { return s.price; }));
@@ -2192,6 +2275,10 @@
       perfMult: tpl.perfMult,
       overseas: !!tpl.overseas,
       rdLevel: 0,
+      indep: 0,            // V3.17.12 独立化等级 0~4
+      spunOff: false,      // 是否已分拆独立融资
+      revCum: 0,           // 累计营收（分拆估值用）
+      unitsCum: 0,         // 累计销量
       launchedDay: state.day
     };
     state.subBrands.push(sb);
@@ -2340,7 +2427,9 @@
     var kind = D.RD_KINDS.filter(function (k) { return k.id === kindId; })[0];
     var tier = D.RD_TIERS.filter(function (t) { return t.id === tierId; })[0];
     if (!kind || !tier) return { ok: false, msg: '参数不对' };
-    var cost = Math.round(kind.base * tier.mult);
+    // V3.17.12 挑战「技术封锁」研发成本倍率 + 技术树研发成本效果（负数为下降）
+    var techRdCost = S.techBonus(state, 'rdCost') || 0;
+    var cost = Math.round(kind.base * tier.mult * (state.rdCostMult || 1) * (1 + techRdCost));
     if (state.cash < cost) return { ok: false, msg: '资金不足，需要 ' + fmtMoney(cost) };
     state.cash -= cost;
     state.stats.rd += cost;
@@ -2362,11 +2451,17 @@
   }
 
   S.completeResearch = function (state, proj) {
-    var success = clamp(0.55 + proj.quality * 0.14, 0.55, 0.95);
+    S.techEnsure(state);
+    // V3.17.12 挑战「技术封锁」成功率加成 + 技术树研发成功率加成；上限提升到 0.97
+    var success = clamp(0.55 + proj.quality * 0.14 + (state.successAdd || 0) + (S.techBonus(state, 'rdSuccess') || 0), 0.55, 0.97);
     state.rd = state.rd.filter(function (p) { return p.id !== proj.id; });
     if (rand(state) > success) {
       state.cash += Math.round(proj.cost * 0.3);
       S.pushNews(state, '研发失败：' + proj.name + ' 没做出来，退回三成预算。', 'bad');
+      // V3.17.12 失败也给 1 点技术点
+      state.tech.pts += 1;
+      state.tech.total += 1;
+      S.pushNews(state, '🧬 技术点 +1（共 ' + state.tech.pts + '），可在研发页「自研技术树」点亮永久加成。', 'good');
       return { ok: false };
     }
     var y = state.year;
@@ -2423,6 +2518,11 @@
     state.customParts[proj.kind].push(part);
     state.pendingResearch = { kind: proj.kind, id: part.id };
     S.pushNews(state, '🔬 研发成功：' + part.name + '，已可装到新机上。', 'good');
+    // V3.17.12 研发成功按质量给 3~5 点技术点
+    var tp = Math.round(2 + q);
+    state.tech.pts += tp;
+    state.tech.total += tp;
+    S.pushNews(state, '🧬 技术点 +' + tp + '（共 ' + state.tech.pts + '），可在研发页「自研技术树」点亮永久加成。', 'good');
     // 专利池（V3.7.0）：突破性研发顺便攒专利
     var pn = 1 + Math.floor(q / 2.2);
     state.patents = (state.patents || 0) + pn;
@@ -2571,6 +2671,869 @@
   S.shareOf = function (state) {
     var cn = state.regions[0];
     return cn.share || 0;
+  };
+
+  /* ======================================================================
+   * V3.17.12 功能 2：IPO 上市与市值
+   * ====================================================================== */
+  function ipoExchange(exId) {
+    var list = (D.IPOS || []);
+    for (var i = 0; i < list.length; i++) if (list[i].id === exId) return list[i];
+    return null;
+  }
+
+  S.ipoCheck = function (state, exId) {
+    var ex = ipoExchange(exId);
+    if (!ex) return { ok: false, msg: '没有这个交易所', ex: null };
+    if (state.ipo) return { ok: false, msg: '已上市', ex: ex };
+    if ((state.year || D.START_YEAR) < ex.minYear) {
+      return { ok: false, msg: '需到 ' + ex.minYear + ' 年', ex: ex };
+    }
+    var rev = S.annualRevenue(state);
+    if (rev < ex.revMin) {
+      return { ok: false, msg: '年营收需达到 ' + fmtMoney(ex.revMin), ex: ex, revenue: rev };
+    }
+    if ((state.brand || 0) < ex.brandMin) {
+      return { ok: false, msg: '品牌值需达到 ' + ex.brandMin, ex: ex, brand: state.brand || 0 };
+    }
+    return { ok: true, msg: '满足上市条件', ex: ex };
+  };
+
+  S.ipoEstimate = function (state, exId) {
+    var ex = ipoExchange(exId);
+    if (!ex) ex = (D.IPOS || [])[0];
+    if (!ex) return null;
+    var cfg = D.IPO_CFG || {};
+    var techIpo = 1 + (S.techBonus ? S.techBonus(state, 'ipo') : 0);
+    var rev = S.annualRevenue(state);
+    var fair = Math.max(
+      S.valuation(state),
+      rev * ex.pe * (0.65 + (state.brand || 0) / 160)
+    ) * techIpo;
+    var raise = fair * (cfg.floatPct != null ? cfg.floatPct : 0.25);
+    var fee = raise * ex.feeRate;
+    var net = raise - fee;
+    var post = fair + raise;
+    var shares = (cfg.shareBase != null ? cfg.shareBase : 1e9) / 0.8;
+    var offerPrice = Math.round(post / shares * 100) / 100;
+    var marketCap = Math.round(post);
+    return {
+      fair: fair, raise: raise, fee: fee, net: net, shares: shares,
+      offerPrice: offerPrice, marketCap: marketCap, pe: ex.pe
+    };
+  };
+
+  S.doIPO = function (state, exId) {
+    var chk = S.ipoCheck(state, exId);
+    if (!chk.ok) return { ok: false, msg: chk.msg, ipo: null };
+    var ex = chk.ex;
+    var est = S.ipoEstimate(state, exId);
+    state.cash = (state.cash || 0) + est.net;
+    state.stats.ipoRaise = (state.stats.ipoRaise || 0) + est.net;
+    state.brand = clamp((state.brand || 0) + 2, 1, 100);
+    var lastQp = null;
+    if (state.monthAcc && state.monthAcc.day > 0) {
+      lastQp = state.monthAcc.profit / state.monthAcc.day * 90;
+    }
+    var cfg = D.IPO_CFG || {};
+    var ipo = {
+      exchange: ex.id,
+      exchangeName: ex.name,
+      code: 'XY' + (1000 + ((state.seed || 0) % 9000)),
+      day: state.day,
+      shares: est.shares,
+      offerPrice: est.offerPrice,
+      price: est.offerPrice,
+      marketCap: est.marketCap,
+      raise: est.raise,
+      fee: est.fee,
+      net: est.net,
+      sentiment: 1.0,
+      history: [{ d: state.day, p: est.offerPrice, mc: est.marketCap }],
+      lastReportDay: state.day,
+      lastQuarterProfit: lastQp,
+      quarterProfit: 0,
+      seasonedDay: -999,
+      lockUntil: state.day + (cfg.lockDays != null ? cfg.lockDays : 180)
+    };
+    state.ipo = ipo;
+    S.pushNews(state, '🔔 公司在「' + ex.name + '」挂牌上市，发行价 ' + est.offerPrice +
+      ' 元/股，募资净额 ' + fmtMoney(est.net) + '，总市值 ' + fmtMoney(est.marketCap) + '。', 'good');
+    S.addMark(state, 'ipo', '上市');
+    return { ok: true, msg: '上市成功', ipo: ipo };
+  };
+
+  S.ipoTick = function (state, netProfit) {
+    var p = state.ipo;
+    if (!p) return;
+    var np = netProfit || 0;
+    p.quarterProfit = (p.quarterProfit || 0) + np;
+    var ex = ipoExchange(p.exchange);
+    var vol = ex ? ex.vol : 0.012;
+    var revDaily = Math.max(1, S.annualRevenue(state) / 365);
+    var fund;
+    if (np > 0) {
+      fund = Math.min(0.004, np / revDaily * 0.002);
+    } else {
+      fund = -Math.min(0.006, Math.abs(np) / revDaily * 0.002 - 0.0005);
+    }
+    var noise = (hashNoise(state, 11) * 2 - 1) * vol;
+    var ret = fund + noise + ((p.sentiment || 1) - 1) * 0.01;
+    p.price = Math.max(0.5, Math.round((p.price || 1) * (1 + ret) * 100) / 100);
+    p.marketCap = Math.round(p.price * p.shares);
+    p.sentiment = clamp((p.sentiment || 1) * 0.97 + 0.03 + (np > 0 ? 0.002 : -0.004), 0.6, 1.6);
+    if (!p.history) p.history = [];
+    p.history.push({ d: state.day, p: p.price, mc: p.marketCap });
+    if (p.history.length > 720) p.history.shift();
+
+    var lastReport = p.lastReportDay == null ? -999 : p.lastReportDay;
+    if (state.day - lastReport >= 90) {
+      var q = p.quarterProfit || 0;
+      var g;
+      if ((p.lastQuarterProfit || 0) > 0) {
+        g = (q - p.lastQuarterProfit) / p.lastQuarterProfit;
+      } else {
+        g = q > 0 ? 0.2 : -0.2;
+      }
+      var jump = clamp(g * 0.12, -0.12, 0.12);
+      p.price = Math.max(0.5, Math.round(p.price * (1 + jump) * 100) / 100);
+      p.marketCap = Math.round(p.price * p.shares);
+      var sign = g >= 0 ? '+' : '';
+      S.pushNews(state,
+        (g >= 0 ? '📈' : '📉') + '季报：净利 ' + fmtMoney(q) +
+        '，环比 ' + sign + (g * 100).toFixed(1) + '%，股价 ' + p.price +
+        ' 元，总市值 ' + fmtMoney(p.marketCap) + '。',
+        g >= 0 ? 'good' : 'bad');
+      p.lastQuarterProfit = q;
+      p.quarterProfit = 0;
+      p.lastReportDay = state.day;
+      p.sentiment = clamp((p.sentiment || 1) + clamp(g * 0.3, -0.15, 0.15), 0.6, 1.6);
+    }
+  };
+
+  S.ipoSeasoned = function (state) {
+    var p = state.ipo;
+    if (!p) return { ok: false, msg: '尚未上市' };
+    var cfg = D.IPO_CFG || {};
+    var cd = cfg.seasonedCd != null ? cfg.seasonedCd : 180;
+    var lastSeason = p.seasonedDay == null ? -999 : p.seasonedDay;
+    if (state.day - lastSeason < cd) {
+      return { ok: false, msg: '定向增发冷却中，还需 ' + (cd - (state.day - lastSeason)) + ' 天' };
+    }
+    var ex = ipoExchange(p.exchange) || { feeRate: 0.07 };
+    var gross = p.marketCap * (cfg.seasonedPct != null ? cfg.seasonedPct : 0.10);
+    var fee = gross * ex.feeRate;
+    var net = gross - fee;
+    state.cash = (state.cash || 0) + net;
+    p.shares *= 1.10;
+    p.price = Math.max(0.5, Math.round(p.price * 0.98 * 100) / 100);
+    p.marketCap = Math.round(p.price * p.shares);
+    p.seasonedDay = state.day;
+    state.stats.ipoRaise = (state.stats.ipoRaise || 0) + net;
+    S.pushNews(state, '💼 定向增发完成：募资净额 ' + fmtMoney(net) +
+      '，总股本增至 ' + (p.shares / 1e8).toFixed(2) + ' 亿股。', 'good');
+    return { ok: true, msg: '定向增发完成', net: net };
+  };
+
+  S.ipoMarketCap = function (state) {
+    return state.ipo ? (state.ipo.marketCap || 0) : 0;
+  };
+
+  /* ======================================================================
+   * V3.17.12 功能 3：生态服务收入
+   * ====================================================================== */
+  S.ecoEnsure = function (state) {
+    if (!state) return { devices: 0, level: 0, dayRevenue: 0, monthRevenue: 0, totalRevenue: 0 };
+    if (!state.eco || typeof state.eco !== 'object') {
+      state.eco = {
+        devices: Math.round(((state.stats && state.stats.units) || 0) * 0.35),
+        level: 0, dayRevenue: 0, monthRevenue: 0, totalRevenue: 0
+      };
+    }
+    var e = state.eco;
+    if (e.devices == null) e.devices = 0;
+    if (e.level == null) e.level = 0;
+    if (e.dayRevenue == null) e.dayRevenue = 0;
+    if (e.monthRevenue == null) e.monthRevenue = 0;
+    if (e.totalRevenue == null) e.totalRevenue = 0;
+    return e;
+  };
+
+  S.ecoArpu = function (state) {
+    var e = S.ecoEnsure(state);
+    var cfg = D.ECO || {};
+    var base = cfg.baseArpu != null ? cfg.baseArpu : 0.12;
+    var yearK = 1 + Math.max(0, (state.year || D.START_YEAR) - 2010) * 0.06;
+    var brandK = 0.7 + (state.brand || 0) / 150;
+    var techK = 1 + (S.techBonus ? S.techBonus(state, 'eco') : 0);
+    return base * (1 + 0.35 * (e.level || 0)) * yearK * brandK * techK;
+  };
+
+  S.ecoLines = function (state) {
+    var e = S.ecoEnsure(state);
+    var all = (D.ECO && D.ECO.lines) || [];
+    var picked = all.filter(function (l) { return (l.lv || 0) <= (e.level || 0); });
+    var sum = 0;
+    picked.forEach(function (l) { sum += (l.share || 0); });
+    return picked.map(function (l) {
+      var share = sum > 0 ? (l.share || 0) / sum : 0;
+      return {
+        id: l.id, name: l.name, share: share,
+        revenue: (e.dayRevenue || 0) * share
+      };
+    });
+  };
+
+  S.ecoTick = function (state, soldToday) {
+    var e = S.ecoEnsure(state);
+    var churn = (D.ECO && D.ECO.churn != null) ? D.ECO.churn : 0.00045;
+    e.devices = Math.max(0, (e.devices || 0) * (1 - churn) + (soldToday || 0));
+    e.dayRevenue = e.devices * S.ecoArpu(state);
+    e.monthRevenue = (e.monthRevenue || 0) + e.dayRevenue;
+    e.totalRevenue = (e.totalRevenue || 0) + e.dayRevenue;
+    return e.dayRevenue;
+  };
+
+  S.ecoUpgradeInfo = function (state) {
+    var e = S.ecoEnsure(state);
+    var levels = (D.ECO && D.ECO.levels) || [];
+    var lv = e.level || 0;
+    if (lv >= 5 || !levels[lv + 1]) {
+      return { ok: false, msg: '生态服务已满级', lv: lv, next: null };
+    }
+    var next = levels[lv + 1];
+    if ((e.devices || 0) < next.devMin) {
+      return { ok: false, msg: '活跃设备需达到 ' + next.devMin + ' 台', lv: lv, next: next };
+    }
+    if ((state.cash || 0) < next.cost) {
+      return { ok: false, msg: '现金不足，需要 ' + fmtMoney(next.cost), lv: lv, next: next };
+    }
+    return { ok: true, msg: '可以升级', lv: lv, next: next };
+  };
+
+  S.ecoUpgrade = function (state) {
+    var info = S.ecoUpgradeInfo(state);
+    if (!info.ok) return { ok: false, msg: info.msg };
+    var next = info.next;
+    state.cash = (state.cash || 0) - next.cost;
+    state.eco.level = next.lv;
+    S.pushNews(state, '🌐 生态服务升级到 Lv.' + next.lv + '「' + next.name + '」：' + next.desc, 'good');
+    return { ok: true, msg: '生态服务已升级到 Lv.' + next.lv };
+  };
+
+  /* ======================================================================
+   * V3.17.12 功能 5：子品牌独立化
+   * ====================================================================== */
+  S.ensureSubBrands = function (state) {
+    if (!state) return [];
+    if (!Array.isArray(state.subBrands)) state.subBrands = [];
+    state.subBrands.forEach(function (sb) {
+      if (sb.indep == null) sb.indep = 0;
+      if (sb.spunOff == null) sb.spunOff = false;
+      if (sb.revCum == null) sb.revCum = 0;
+      if (sb.unitsCum == null) sb.unitsCum = 0;
+    });
+    return state.subBrands;
+  };
+
+  S.canUpgradeIndep = function (state, sbId) {
+    S.ensureSubBrands(state);
+    var sb = null;
+    (state.subBrands || []).forEach(function (x) { if (x.id === sbId) sb = x; });
+    if (!sb) return { ok: false, msg: '没有这个子品牌', sb: null, def: null };
+    var indep = sb.indep || 0;
+    if (indep >= 4) return { ok: false, msg: '独立化已满级', sb: sb, def: null };
+    var def = (D.SUB_INDEP || [])[indep];
+    if (!def) return { ok: false, msg: '独立化已满级', sb: sb, def: null };
+    if ((sb.rdLevel || 0) < def.lv) {
+      return { ok: false, msg: '需要子品牌研发等级 Lv.' + def.lv, sb: sb, def: def };
+    }
+    if ((sb.brand || 0) < def.brandMin) {
+      return { ok: false, msg: '子品牌品牌值需达到 ' + def.brandMin, sb: sb, def: def };
+    }
+    if ((state.cash || 0) < def.cost) {
+      return { ok: false, msg: '现金不足，需要 ' + fmtMoney(def.cost), sb: sb, def: def };
+    }
+    return { ok: true, msg: '可以推进独立化', sb: sb, def: def };
+  };
+
+  S.upgradeIndep = function (state, sbId) {
+    var chk = S.canUpgradeIndep(state, sbId);
+    if (!chk.ok) return { ok: false, msg: chk.msg };
+    var sb = chk.sb, def = chk.def;
+    state.cash = (state.cash || 0) - def.cost;
+    sb.indep = def.lv;
+    S.pushNews(state, '🚀 子品牌「' + sb.name + '」完成独立化 Lv.' + def.lv +
+      '「' + def.name + '」：' + def.desc, 'good');
+    return { ok: true, msg: '独立化 Lv.' + def.lv + ' 已完成', sb: sb };
+  };
+
+  S.subBrandFinance = function (state, sbId) {
+    S.ensureSubBrands(state);
+    var sb = null;
+    (state.subBrands || []).forEach(function (x) { if (x.id === sbId) sb = x; });
+    if (!sb) return { revAnnual: 0, valuation: 0 };
+    var years = Math.max(0.25, (state.day || 0) / 365);
+    var revAnnual = (sb.revCum || 0) / years;
+    var valuation = Math.max(3e7, Math.round(revAnnual * 1.8 + (sb.brand || 0) * 1.5e6));
+    return { revAnnual: revAnnual, valuation: valuation };
+  };
+
+  S.canSpinOff = function (state, sbId) {
+    S.ensureSubBrands(state);
+    var sb = null;
+    (state.subBrands || []).forEach(function (x) { if (x.id === sbId) sb = x; });
+    if (!sb) return { ok: false, msg: '没有这个子品牌', val: 0, sb: null };
+    if ((sb.indep || 0) < 4) return { ok: false, msg: '需要独立化 Lv.4', val: 0, sb: sb };
+    if (sb.spunOff) return { ok: false, msg: '已经分拆独立融资过了', val: 0, sb: sb };
+    var fin = S.subBrandFinance(state, sbId);
+    return { ok: true, msg: '可以分拆', val: fin.valuation, sb: sb, finance: fin };
+  };
+
+  S.spinOffSubBrand = function (state, sbId) {
+    var chk = S.canSpinOff(state, sbId);
+    if (!chk.ok) return { ok: false, val: 0, msg: chk.msg };
+    var sb = chk.sb, val = chk.val;
+    state.cash = (state.cash || 0) + val;
+    sb.spunOff = true;
+    sb.spunOffDay = state.day;
+    sb.spunOffCash = val;
+    sb.growth = (sb.growth || 1) + 0.1;
+    state.stats.spinCash = (state.stats.spinCash || 0) + val;
+    S.pushNews(state, '🎉 子品牌「' + sb.name + '」分拆独立融资，按估值 ' +
+      fmtMoney(val) + ' 回笼现金，仍纳入合并报表。', 'good');
+    return { ok: true, val: val, msg: '分拆独立融资完成' };
+  };
+
+  /* ======================================================================
+   * V3.17.12 功能 6：时代剧本 / 挑战开局
+   * ====================================================================== */
+  S.goalBase = function (state) {
+    return {
+      units: (state.stats && state.stats.units) || 0,
+      launched: (state.stats && state.stats.launched) || 0,
+      breakthrough: S.breakthroughCount(state)
+    };
+  };
+
+  S.startGoalCur = function (state, modeObj) {
+    if (!modeObj || !modeObj.goal) return 0;
+    var g = modeObj.goal;
+    var base = modeObj.base || { units: 0, launched: 0, breakthrough: 0 };
+    switch (g.type) {
+      case 'brand':
+        return state.brand || 0;
+      case 'units':
+        return ((state.stats && state.stats.units) || 0) - (base.units || 0);
+      case 'launch':
+        return ((state.stats && state.stats.launched) || 0) - (base.launched || 0);
+      case 'valuation':
+        return S.valuation(state);
+      case 'share':
+        return (state.regions && state.regions[0] && state.regions[0].share) || 0;
+      case 'breakthrough':
+        return S.breakthroughCount(state) - (base.breakthrough || 0);
+      case 'debtfree':
+        return (state.debt || 0) <= 0 ? 1 : 0;
+    }
+    return 0;
+  };
+
+  S.startGoalReached = function (state, modeObj) {
+    if (!modeObj || !modeObj.goal) return false;
+    if (modeObj.goal.type === 'debtfree') return (state.debt || 0) <= 0;
+    return S.startGoalCur(state, modeObj) >= (modeObj.goal.target || 0);
+  };
+
+  S.applyStartMode = function (state, scenarioId, challengeId) {
+    if (!state) return;
+    var scDef = null, chDef = null;
+    (D.SCENARIOS || []).forEach(function (d) { if (d.id === scenarioId) scDef = d; });
+    (D.CHALLENGES || []).forEach(function (d) { if (d.id === challengeId) chDef = d; });
+
+    if (scDef) {
+      state.scenarioId = scDef.id;
+      var scMult = scDef.cashMult != null ? scDef.cashMult : 1;
+      state.cash = (state.cash || 0) * scMult;
+      if (state.startCapital != null) state.startCapital *= scMult;
+      if (state.stats && state.stats.peakCash != null) state.stats.peakCash *= scMult;
+      state.brand = clamp((state.brand || 0) + (scDef.brandAdd || 0), 1, 100);
+      state.scenario = {
+        id: scDef.id, name: scDef.name, year: scDef.year, desc: scDef.desc,
+        goal: scDef.goal, startDay: state.day,
+        deadlineDay: state.day + (scDef.goal.years || 0) * 365,
+        base: S.goalBase(state), done: false, failed: false
+      };
+      S.pushNews(state, '🎬 时代剧本「' + scDef.name + '」开启：' + scDef.desc +
+        '（目标：' + scDef.goal.desc + '）', 'info');
+    } else {
+      state.scenarioId = null;
+      state.scenario = null;
+    }
+
+    if (chDef) {
+      state.challengeId = chDef.id;
+      var chMult = chDef.cashMult != null ? chDef.cashMult : 1;
+      state.cash = (state.cash || 0) * chMult;
+      if (state.startCapital != null) state.startCapital *= chMult;
+      if (state.stats && state.stats.peakCash != null) state.stats.peakCash *= chMult;
+      state.brand = clamp((state.brand || 0) + (chDef.brandAdd || 0), 1, 100);
+      if (chDef.debtAdd) {
+        state.cash = (state.cash || 0) + chDef.debtAdd;
+        state.debt = (state.debt || 0) + chDef.debtAdd;
+      }
+      if (chDef.forceRivals) {
+        state.aiRivals = true;
+        state.rivalCounterplay = true;
+      }
+      if (chDef.rivalAggr) state.rivalAggr = chDef.rivalAggr;
+      if (chDef.growthMult != null) state.growthMult = chDef.growthMult;
+      if (chDef.rdCostMult != null) state.rdCostMult = chDef.rdCostMult;
+      if (chDef.successAdd != null) state.successAdd = chDef.successAdd;
+      state.challenge = {
+        id: chDef.id, name: chDef.name, desc: chDef.desc, goal: chDef.goal,
+        startDay: state.day,
+        deadlineDay: state.day + (chDef.goal.years || 0) * 365,
+        base: S.goalBase(state), done: false, failed: false
+      };
+      S.pushNews(state, '⚔️ 挑战开局「' + chDef.name + '」：' + chDef.desc +
+        '（目标：' + chDef.goal.desc + '）', 'info');
+    } else {
+      state.challengeId = null;
+      state.challenge = null;
+    }
+  };
+
+  S.checkStartMode = function (state) {
+    if (!state) return;
+    ['scenario', 'challenge'].forEach(function (k) {
+      var m = state[k];
+      if (!m || m.done || m.failed) return;
+      var goal = m.goal || {};
+      if (S.startGoalReached(state, m)) {
+        m.done = true;
+        var rewardCash = goal.rewardCash || 0;
+        var rewardBrand = goal.rewardBrand || 0;
+        if (rewardCash) state.cash = (state.cash || 0) + rewardCash;
+        if (rewardBrand) state.brand = clamp((state.brand || 0) + rewardBrand, 1, 100);
+        var kindName = k === 'scenario' ? '时代剧本' : '挑战开局';
+        S.pushNews(state, '🏆 ' + kindName + '「' + m.name + '」达成：' + goal.desc +
+          '，奖励 ' + fmtMoney(rewardCash) + ' / 品牌 +' + rewardBrand, 'good');
+        S.addMark(state, 'goal', m.name + '达成');
+      } else if (state.day > (m.deadlineDay || 0)) {
+        m.failed = true;
+        S.pushNews(state, '⏳ 「' + m.name + '」目标超时未达成（' + goal.desc + '）。', 'info');
+      }
+    });
+  };
+
+  S.startModeInfo = function (state) {
+    var out = [];
+    if (!state) return out;
+    ['scenario', 'challenge'].forEach(function (k) {
+      var m = state[k];
+      if (!m) return;
+      var goal = m.goal || {};
+      var type = goal.type || '';
+      var fmt = 'int';
+      if (type === 'units') fmt = 'num';
+      else if (type === 'valuation' || type === 'cash') fmt = 'cash';
+      else if (type === 'share') fmt = 'pct';
+      var finished = !!m.done || !!m.failed;
+      out.push({
+        kind: k,
+        id: m.id,
+        name: m.name,
+        desc: m.desc || '',
+        goalDesc: goal.desc || '',
+        fmt: fmt,
+        cur: S.startGoalCur(state, m),
+        target: goal.target || 0,
+        daysLeft: finished ? 0 : Math.max(0, (m.deadlineDay || 0) - (state.day || 0)),
+        done: !!m.done,
+        failed: !!m.failed,
+        rewardCash: goal.rewardCash || 0,
+        rewardBrand: goal.rewardBrand || 0
+      });
+    });
+    return out;
+  };
+
+  /* ======================================================================
+   * V3.17.12 功能 8：自研技术树
+   * ====================================================================== */
+  function techNodeById(id) {
+    var list = D.TECH_TREE || [];
+    for (var i = 0; i < list.length; i++) if (list[i].id === id) return list[i];
+    return null;
+  }
+
+  S.techEnsure = function (state) {
+    if (!state) return { pts: 0, total: 0, unlocked: [] };
+    if (!state.tech || typeof state.tech !== 'object') {
+      var n = S.breakthroughCount(state) * 4;
+      state.tech = { pts: n, total: n, unlocked: [] };
+    } else {
+      if (!Array.isArray(state.tech.unlocked)) state.tech.unlocked = [];
+      if (state.tech.pts == null) state.tech.pts = 0;
+      if (state.tech.total == null) state.tech.total = state.tech.pts;
+    }
+    return state.tech;
+  };
+
+  S.techBonus = function (state, key) {
+    var t = S.techEnsure(state);
+    var effects = {
+      perf: 0, cam: 0, design: 0, bom: 0,
+      rdCost: 0, rdSuccess: 0, eco: 0, ipo: 0
+    };
+    (D.TECH_TREE || []).forEach(function (node) {
+      if (t.unlocked.indexOf(node.id) < 0 || !node.effect) return;
+      Object.keys(node.effect).forEach(function (k) {
+        if (effects[k] === undefined) effects[k] = 0;
+        effects[k] += node.effect[k] || 0;
+      });
+    });
+    if (key) return effects[key] || 0;
+    return effects;
+  };
+
+  S.techNodeState = function (state, node) {
+    var t = S.techEnsure(state);
+    var unlocked = t.unlocked.indexOf(node.id) >= 0;
+    var prereqOk = (node.req || []).every(function (id) { return t.unlocked.indexOf(id) >= 0; });
+    var yearOk = (state.year || D.START_YEAR) >= (node.year || 0);
+    var affordable = (t.pts || 0) >= (node.cost || 0);
+    var reason = '';
+    if (unlocked) {
+      reason = '已点亮';
+    } else if (!prereqOk) {
+      var firstName = '';
+      (node.req || []).forEach(function (id) {
+        if (!firstName && t.unlocked.indexOf(id) < 0) {
+          var pre = techNodeById(id);
+          firstName = pre ? pre.name : id;
+        }
+      });
+      reason = '需要前置「' + firstName + '」';
+    } else if (!yearOk) {
+      reason = '需到 ' + node.year + ' 年';
+    } else if (!affordable) {
+      reason = '技术点不足（需 ' + node.cost + '，有 ' + (t.pts || 0) + '）';
+    }
+    var can = !unlocked && prereqOk && yearOk && affordable;
+    return {
+      unlocked: unlocked, prereqOk: prereqOk, yearOk: yearOk,
+      affordable: affordable, can: can, reason: reason
+    };
+  };
+
+  S.techUnlock = function (state, nodeId) {
+    var node = techNodeById(nodeId);
+    if (!node) return { ok: false, msg: '没有这个技术节点', node: null };
+    var st = S.techNodeState(state, node);
+    if (!st.can) return { ok: false, msg: st.reason, node: node };
+    var t = S.techEnsure(state);
+    t.pts -= node.cost;
+    t.unlocked.push(node.id);
+    S.pushNews(state, '🧬 自研技术树点亮「' + node.name + '」：' + node.desc, 'good');
+    return { ok: true, msg: '已点亮「' + node.name + '」', node: node };
+  };
+
+  S.techAvailable = function (state) {
+    return (D.TECH_TREE || []).filter(function (n) {
+      return S.techNodeState(state, n).can;
+    });
+  };
+
+  /* ======================================================================
+   * V3.17.12 功能 7：智能经营助手与减负批量操作
+   * ====================================================================== */
+  function liveProducts(state) {
+    return (state.products || []).filter(function (p) {
+      return p.active && !p.discontinued;
+    });
+  }
+
+  // 与 ui.js 等价的净收入单价：售价 × 渠道结算比例
+  function unitNetPrice(state, p) {
+    return (p.price || 0) * S.channelRate(state);
+  }
+
+  function productInefficient(state, p) {
+    return (unitNetPrice(state, p) < (p.unitCost || 0) && (p.age || 0) > 30)
+      || ((p.age || 0) > 180 && (p.lastSales || 0) < 30);
+  }
+
+  function coverDays(p) {
+    var denom = Math.max(1, p.lastWant || p.lastSales || 0);
+    return Math.max(0, (p.stock || 0) / denom);
+  }
+
+  S.assistantPlan = function (state) {
+    var plan = [];
+    var active = liveProducts(state);
+
+    // 1. 产能缺口（优先级 100）
+    if ((state.capShort || 0) > 1) {
+      var gap = Math.ceil(state.capShort * 1.08 / 100) * 100;
+      var cost = gap * 1500;
+      var cashOk = (state.cash - cost) >= Math.max(2e7, state.cash * 0.5);
+      plan.push({
+        id: 'capacity', tone: 'bad', title: '产能缺口',
+        detail: '排产超出产能 ' + Math.round(state.capShort) + ' 台/天，扩产 ' + gap +
+          ' 台/天需 ' + fmtMoney(cost) + (cashOk ? '' : '（现金不足）'),
+        label: '扩产 ' + gap + ' 台/天'
+      });
+    }
+
+    // 2. 库存压货（90）
+    var worst = null, worstCover = 0;
+    active.forEach(function (p) {
+      var c = coverDays(p);
+      if (c > worstCover) { worstCover = c; worst = p; }
+    });
+    if (worst && worstCover > 45) {
+      plan.push({
+        id: 'price-over', tone: 'warn', title: '库存压货',
+        detail: '「' + worst.name + '」可售约 ' + Math.round(worstCover) + ' 天，建议降价去库存',
+        label: '「' + worst.name + '」降价 6%'
+      });
+    }
+
+    // 3. 库存策略（40）
+    var stockNeed = 0;
+    active.forEach(function (p) {
+      var c = coverDays(p);
+      if (c > 45 || c < 4) stockNeed++;
+    });
+    if (stockNeed > 0) {
+      plan.push({
+        id: 'stockdays', tone: 'warn', title: '库存策略',
+        detail: '有 ' + stockNeed + ' 款机型库存可售天数过高或过低，建议统一优化库存策略天数',
+        label: '优化库存策略天数'
+      });
+    }
+
+    // 4. 现金充裕可提前还款（80）
+    if ((state.debt || 0) > 0 && state.cash > state.debt * 1.3 + 2e7) {
+      plan.push({
+        id: 'repay', tone: 'good', title: '现金充裕',
+        detail: '负债 ' + fmtMoney(state.debt) + '，年息约 ' +
+          fmtMoney(state.debt * (state.debtRate || 0.11)) + '，可提前还清',
+        label: '提前还清贷款'
+      });
+    }
+
+    // 5. 生态升级（60）
+    var ecoInfo = S.ecoUpgradeInfo(state);
+    if (ecoInfo.ok) {
+      var devN = S.ecoEnsure(state).devices;
+      plan.push({
+        id: 'eco', tone: 'good', title: '生态服务可升级',
+        detail: '活跃设备 ' + S.fmtUnits(devN) + ' 台，升级到「' + ecoInfo.next.name +
+          '」需 ' + fmtMoney(ecoInfo.next.cost),
+        label: '升级生态服务'
+      });
+    }
+
+    // 6. IPO（55）
+    if (!state.ipo) {
+      var ipoReady = false;
+      (D.IPOS || []).forEach(function (ex) {
+        if (S.ipoCheck(state, ex.id).ok) ipoReady = true;
+      });
+      if (ipoReady) {
+        plan.push({
+          id: 'ipo', tone: 'good', title: '可启动 IPO',
+          detail: '已达到上市门槛，去品牌页选择交易所',
+          label: '去品牌页 IPO', nav: 'brand'
+        });
+      }
+    }
+
+    // 7. 技术树（50）
+    var techAvail = S.techAvailable(state);
+    if (techAvail.length > 0) {
+      plan.push({
+        id: 'tech', tone: 'good', title: '技术树可点亮',
+        detail: '有 ' + techAvail.length + ' 个节点可点亮',
+        label: '去研发页点亮', nav: 'rd'
+      });
+    }
+
+    // 8. 子品牌独立化（45）
+    S.ensureSubBrands(state);
+    var indepSb = null;
+    (state.subBrands || []).forEach(function (sb) {
+      if (!indepSb && S.canUpgradeIndep(state, sb.id).ok) indepSb = sb;
+    });
+    if (indepSb) {
+      plan.push({
+        id: 'indep', tone: '', title: '子品牌可独立化',
+        detail: '「' + indepSb.name + '」可推进独立化 Lv.' + ((indepSb.indep || 0) + 1),
+        label: '去品牌页', nav: 'brand'
+      });
+    }
+
+    // 9. 研发闲置（30）
+    if ((state.rd || []).length === 0 && (state.year || D.START_YEAR) >= 2014 && (state.cash || 0) > 2e8) {
+      plan.push({
+        id: 'rd', tone: '', title: '研发中心闲置',
+        detail: '研发空着，对手可没闲着',
+        label: '去研发', nav: 'rd'
+      });
+    }
+
+    // 10. 低效机型（70）：至少保留一台在售，避免建议清空全部机型
+    var badModels = active.filter(function (p) { return productInefficient(state, p); });
+    if (badModels.length > 0 && active.length >= 2) {
+      plan.push({
+        id: 'prune', tone: 'warn', title: '低效机型',
+        detail: badModels.length + ' 款机型长期亏损或销量低迷',
+        label: '清理低效机型'
+      });
+    }
+
+    var priority = {
+      capacity: 100, 'price-over': 90, repay: 80, prune: 70,
+      eco: 60, ipo: 55, tech: 50, indep: 45, stockdays: 40, rd: 30
+    };
+    plan.sort(function (a, b) {
+      return (priority[b.id] || 0) - (priority[a.id] || 0);
+    });
+    return plan.slice(0, 4);
+  };
+
+  S.batchStockDays = function (state) {
+    var changed = 0;
+    liveProducts(state).forEach(function (p) {
+      var cover = coverDays(p);
+      if (cover > 45) {
+        p.stockDays = 10;
+        changed++;
+      } else if (cover < 4 || (p.stockoutDays || 0) > 2) {
+        p.stockDays = 26;
+        changed++;
+      }
+    });
+    if (!changed) return { ok: false, changed: 0, msg: '没有需要调整的机型' };
+    return { ok: true, changed: changed, msg: '已调整 ' + changed + ' 款机型的库存策略天数' };
+  };
+
+  S.batchPrune = function (state) {
+    var active = liveProducts(state);
+    var bad = active.filter(function (p) { return productInefficient(state, p); });
+    if (!bad.length) {
+      return { ok: false, count: 0, names: [], msg: '没有可清理的低效机型' };
+    }
+    var toPrune = bad;
+    // 全部低效时保留 lastSales 最高的一台
+    if (bad.length === active.length && active.length > 1) {
+      var keep = bad.slice().sort(function (a, b) {
+        return (b.lastSales || 0) - (a.lastSales || 0);
+      })[0];
+      toPrune = bad.filter(function (p) { return p !== keep; });
+    }
+    var names = [];
+    toPrune.forEach(function (p) {
+      names.push(p.name);
+      S.discontinue(state, p.id);
+    });
+    if (!names.length) {
+      return { ok: false, count: 0, names: [], msg: '没有可清理的低效机型' };
+    }
+    return {
+      ok: true, count: names.length, names: names,
+      msg: '已清理 ' + names.length + ' 款低效机型：' + names.join('、')
+    };
+  };
+
+  S.batchPrice = function (state, pct) {
+    var count = 0;
+    liveProducts(state).forEach(function (p) {
+      var target = Math.max(199, Math.round((p.price || 0) * (1 + (pct || 0)) / 10) * 10 - 1);
+      S.applyPrice(state, p, target);
+      count++;
+    });
+    return { ok: true, count: count };
+  };
+
+  S.assistantApply = function (state, id) {
+    if (!id) return { ok: false, msg: '未知建议' };
+    switch (id) {
+      case 'capacity': {
+        if ((state.capShort || 0) <= 1) return { ok: false, msg: '没有产能缺口' };
+        var gap = Math.ceil(state.capShort * 1.08 / 100) * 100;
+        var cost = gap * 1500;
+        if (state.cash < cost || state.cash - cost < Math.max(2e7, state.cash * 0.5)) {
+          return { ok: false, msg: '现金不足' };
+        }
+        if (!S.buyCapacity(state, gap)) return { ok: false, msg: '现金不足' };
+        return { ok: true, msg: '已扩产 ' + gap + ' 台/天' };
+      }
+      case 'price-over': {
+        var worst = null, wc = 0;
+        liveProducts(state).forEach(function (p) {
+          var c = coverDays(p);
+          if (c > wc) { wc = c; worst = p; }
+        });
+        if (!worst || wc <= 45) return { ok: false, msg: '没有库存过高的机型' };
+        var target = Math.max(199, Math.round(worst.price * 0.94 / 10) * 10 - 1);
+        S.applyPrice(state, worst, target);
+        return { ok: true, msg: '「' + worst.name + '」已降价至 ¥' + worst.price };
+      }
+      case 'stockdays': {
+        var bs = S.batchStockDays(state);
+        if (!bs.ok) return { ok: false, msg: bs.msg };
+        return { ok: true, msg: bs.msg };
+      }
+      case 'repay': {
+        var r = S.repay(state, state.debt || 0);
+        if (!r.ok) return { ok: false, msg: r.msg };
+        return { ok: true, msg: '已提前还清 ' + fmtMoney(r.amount) };
+      }
+      case 'eco':
+        return S.ecoUpgrade(state);
+      case 'prune':
+        return S.batchPrune(state);
+      case 'ipo':
+        return { ok: false, nav: 'brand', msg: '请在品牌页选择交易所上市' };
+      case 'tech':
+        return { ok: false, nav: 'rd', msg: '' };
+      case 'indep':
+        return { ok: false, nav: 'brand', msg: '' };
+      case 'rd':
+        return { ok: false, nav: 'rd', msg: '' };
+      default:
+        return { ok: false, msg: '未知建议' };
+    }
+  };
+
+  S.assistantApplyAll = function (state) {
+    var plan = S.assistantPlan(state);
+    var count = 0;
+    var msgs = [];
+    plan.forEach(function (item) {
+      if (!item || item.nav || !item.id) return;
+      var r = S.assistantApply(state, item.id);
+      if (r && r.ok) {
+        count++;
+        if (r.msg) msgs.push(r.msg);
+      }
+    });
+    return { ok: true, count: count, msgs: msgs };
+  };
+
+  /* 自动应对对手动作：同价位有机型且未促销 → 跟价；否则现金充足投公关，不足忽略 */
+  S.rivalAutoKind = function (state, act) {
+    if (act && act.action === 'pricecut') {
+      var info = S.rivalResponseInfo(state, act);
+      if (info && info.mine && !info.mine.promo) return 'promo';
+    }
+    var prCost = (D.RIVAL_RESPONSE && D.RIVAL_RESPONSE.prCost) || 8e6;
+    if ((state.cash || 0) > prCost * 2) return 'pr';
+    return 'dismiss';
   };
 
 })(typeof window !== 'undefined' ? window : globalThis);
