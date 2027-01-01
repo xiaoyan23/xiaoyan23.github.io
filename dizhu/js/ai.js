@@ -427,7 +427,7 @@ var AI = (function () {
       var th = baseTh * scale;
       var want = s >= th * 1.24 ? 3 : (s >= th * 1.08 ? 2 : (s >= th ? 1 : 0));
       var minScore = Math.max(1, (b.highest || 0) + 1);
-      var forced = !!(E.callForce && E.callForce(G, seat));
+      var forced = !(G.match && G.match.on && G.match.format === '2v2') && !!(E.callForce && E.callForce(G, seat));
       if (want < minScore) return forced ? String(Math.min(3, minScore)) : 'pass';
       return String(Math.min(3, want));
     }
