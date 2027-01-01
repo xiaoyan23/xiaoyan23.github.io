@@ -202,7 +202,7 @@ var UI = (function () {
     } catch (e) { return fb; }
   }
 
-  /* ---------------- 残局挑战（6 个经典杀法；红先，将死黑方过关） ---------------- */
+  /* ---------------- 残局挑战（12 个经典杀法；红先，将死黑方过关） ---------------- */
   var PUZZLES = [
     {
       id: 'p1', name: '双车错', level: '进阶', par: 2, goal: '两步内将死',
@@ -225,14 +225,44 @@ var UI = (function () {
       rows: ['R..aka...', '.........', '..N......', '.........', '.........', '.........', '.........', '.........', '.........', '...K.....']
     },
     {
-      id: 'p5', name: '卧槽马', level: '高手', par: 2, goal: '两步内将死',
-      desc: '先走一步等着（帅六平五），再看准时机跳马卧槽绝杀。',
+      id: 'p5', name: '卧槽马', level: '高手', par: 4, goal: '四步内将死',
+      desc: '先走一步等着（帅六平五），再运马控位、伺机跳马卧槽绝杀。',
       rows: ['...aka...', '........R', '.........', '....N....', '.........', '.........', '.........', '.........', '.........', '...K.....']
     },
     {
-      id: 'p6', name: '二鬼拍门', level: '高手', par: 2, goal: '两步内将死',
-      desc: '双兵深入九宫联手，配马控肋，两步破门。',
+      id: 'p6', name: '二鬼拍门', level: '高手', par: 4, goal: '四步内将死',
+      desc: '双兵深入九宫联手，配马控肋，逐步破门成杀。',
       rows: ['....k....', '.........', '...P.....', '....P.N..', '.........', '.........', '.........', '.........', '.........', '...K.....']
+    },
+    {
+      id: 'p7', name: '双马饮泉', level: '高手', par: 2, goal: '两步内将死',
+      desc: '双马交替跃槽、互相借力控位，把黑将的退路一一封死。',
+      rows: ['.N...k...', '.........', '.........', '.........', '........N', '.........', '.........', '.........', '....K....', '.........']
+    },
+    {
+      id: 'p8', name: '钓鱼马', level: '高手', par: 2, goal: '两步内将死',
+      desc: '车控将门、马跃高钓，马封住黑将两侧退路后两步成杀。',
+      rows: ['....k....', 'R........', '........N', '.........', '.........', '.........', '.........', '.........', '.........', '...K.....']
+    },
+    {
+      id: 'p9', name: '天地炮', level: '大师', par: 2, goal: '两步内将死',
+      desc: '炮沉底线、车镇下二路，天地呼应，借将力两步绝杀。',
+      rows: ['........C', '.....k...', '.........', '.........', '.........', '.........', '.........', '.........', '.........', '.R..K....']
+    },
+    {
+      id: 'p10', name: '夹车炮', level: '大师', par: 2, goal: '两步内将死',
+      desc: '双车左右夹击、炮镇中路，封死九宫退路，两步成杀。',
+      rows: ['.........', '.........', '...k.....', '.........', '......R..', '.C.......', '..R......', '.........', '.....K...', '.........']
+    },
+    {
+      id: 'p11', name: '三子归边', level: '大师', par: 2, goal: '两步内将死',
+      desc: '车马炮三子合围一侧，车控将门、马炮接应，两步绝杀。',
+      rows: ['.........', '.........', '...k.....', '........N', '......R..', '.........', '.........', '.........', '........C', '.....K...']
+    },
+    {
+      id: 'p12', name: '单车破双士', level: '大师', par: 3, goal: '三步内将死',
+      desc: '单车巧胜双士：车占中路逼将，再借帅力逐个破士，三步成杀。',
+      rows: ['...a.....', '.....a...', '....k....', '.........', '.........', '.........', '.........', '.........', '.....K...', '........R']
     }
   ];
   function rowsToBoard(rows) {
@@ -283,7 +313,7 @@ var UI = (function () {
     }).join('') +
       '<div class="mode-card pz-entry" data-nav="puzzles">' +
       '<div class="mname">残局挑战</div>' +
-      '<div class="mdesc">6 个经典杀法残局（双车错 / 马后炮 / 重炮 / 铁门栓 / 卧槽马 / 二鬼拍门），红先破局，成功即过关。</div></div>';
+      '<div class="mdesc">' + PUZZLES.length + ' 个经典杀法残局（双车错 / 马后炮 / 重炮 / … / 双马饮泉 / 单车破双士），红先破局，成功即过关。</div></div>';
 
     var st = App.stats;
     var donePz = PUZZLES.filter(function (p) { return App.puzzleDone[p.id] !== undefined; }).length;
@@ -349,7 +379,7 @@ var UI = (function () {
       '<div class="seg">' + seg('hintLimit', [[0, '不限'], [3, '3 次'], [5, '5 次'], [10, '10 次']], Number(S.hintLimit)) + '</div>',
       '每局可点「提示」看 AI 推荐着法；默认不限次数，开赛前可改为每局限 3 / 5 / 10 次') + '</div>';
 
-    return topbar('中国象棋', '小严23 · 楚河汉界 · V0.3.2.7',
+    return topbar('中国象棋', '小严23 · 楚河汉界 · V0.3.2.9',
       '<button class="btn ghost" data-nav="settings">⚙ 设置</button>' +
       '<button class="btn ghost" data-nav="about">ⓘ 关于</button>', false) +
       '<div class="wrap narrow">' +
@@ -462,7 +492,15 @@ var UI = (function () {
   /* ---------------- 关于页 ---------------- */
   var CHANGELOG = [
     {
-      v: 'V0.3.2.7', date: '2027-01-01', cur: true, items: [
+      v: 'V0.3.2.9', date: '2027-01-01', cur: true, items: [
+        '顶栏去除底部横线与阴影，改由向下延伸 14px 的渐变模糊层（blur 28px + saturate 165%）自然淡出，与背景画面几乎无缝过渡；标题增加深色文字阴影',
+        '残局挑战由 6 关扩展至 12 关：新增双马饮泉、钓鱼马、天地炮、夹车炮、三子归边、单车破双士，每关均校验最小将杀步数；卧槽马、二鬼拍门同步修正为目标步数 4 步，入口关卡数与残局页副标题改为动态显示',
+        '残局防守 AI 升级为专用 puzzle 难度：搜索深度 5、静态搜索 5 层、思考时限 2200ms，拦截与解杀更顽强',
+        '顶栏通透玻璃按钮与 6 套配色保持原有适配，不支持 backdrop-filter 的浏览器回退为无底边硬线的深色渐隐顶栏'
+      ]
+    },
+    {
+      v: 'V0.3.2.7', date: '2027-01-01', cur: false, items: [
         '顶部栏柔光玻璃改为整块纵向渐变：越靠顶部越不透明、背景模糊越强，越靠底部越透明、模糊越轻，中间平滑过渡（顶部约 90% → 中部约 58% → 底部约 24% 不透明）',
         '背景模糊由 .topbar::before 承载（blur 24px + saturate 155%），并用 mask-image 让模糊自上而下由强变弱；父级 isolation: isolate 保证模糊层位于文字与按钮下方',
         '顶栏按钮（设置 / 关于 / 返回等）与左上角「棋」图标按钮单独适配通透玻璃：低透明度白色渐变底、白色高光描边、内高光、轻阴影与深色文字阴影，悬停略微提亮并强化边框高光',
@@ -569,14 +607,14 @@ var UI = (function () {
       '<p class="muted">一个纯本地运行的中国象棋网页：楚河汉界、红黑对决，规则完整、AI 三档可选。' +
       '所有对局都在你的浏览器里进行——不联网、不上传、不依赖任何外部资源，数据只保存在本机浏览器的 localStorage 中。</p>' +
       '<div class="row wrap mt" style="gap:16px">' +
-      '<span class="hint">版本 <b class="gold-t">V0.3.2.7</b></span>' +
+      '<span class="hint">版本 <b class="gold-t">V0.3.2.9</b></span>' +
       '<span class="hint">作者 ID：<b class="about-id">小严23</b></span>' +
       '<span class="hint">类型：单机 · 纯本地存档</span>' +
       '</div></section>' +
       '<section class="panel"><h2>联系我</h2>' +
       '<a class="about-link" href="https://b23.tv/B35VmGK" target="_blank" rel="noopener">【小严23的个人空间-哔哩哔哩】 https://b23.tv/B35VmGK</a>' +
       '</section>' +
-      '<section class="panel"><h2>更新日志 <span class="dim">当前版本 V0.3.2.7（0.x 为公测阶段）</span></h2>' +
+      '<section class="panel"><h2>更新日志 <span class="dim">当前版本 V0.3.2.9（0.x 为公测阶段）</span></h2>' +
       '<div class="log">' + log + '</div></section>' +
       '<footer class="foot"><a class="foot-link" href="#/">← 回到开始菜单</a></footer>' +
       '</div>';
@@ -1245,7 +1283,7 @@ var UI = (function () {
         (done ? '再挑战' : '开始挑战') + '</button></div></div>';
     }).join('');
     var doneCount = PUZZLES.filter(function (p) { return App.puzzleDone[p.id] !== undefined; }).length;
-    return topbar('残局挑战', '每日残局 · 6 个经典杀法 · 自定义摆棋', '', true) +
+    return topbar('残局挑战', '每日残局 · ' + PUZZLES.length + ' 个经典杀法 · 自定义摆棋', '', true) +
       '<div class="wrap narrow">' +
       dailyHTML +
       '<section class="panel"><h2>关卡 <span class="dim">（已通关 ' + doneCount + ' / ' + PUZZLES.length + '）</span></h2>' +
@@ -2488,7 +2526,7 @@ var UI = (function () {
     if (!G || G.over || currentView() !== 'game') { thinking = false; return; }
     if (G.mode !== 'ai' || G.turn === G.humanSide) { thinking = false; render(); return; }
     var mv = null;
-    try { mv = AI.chooseMove(G, G.cfg.difficulty); } catch (e) { mv = null; }
+    try { mv = AI.chooseMove(G, G.puzzle ? 'puzzle' : G.cfg.difficulty); } catch (e) { mv = null; }
     var lms = Engine.legalMoves(G, G.turn);
     if (!lms.length) { thinking = false; render(); return; }
     var ok = false;
