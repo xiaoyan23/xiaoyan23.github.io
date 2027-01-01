@@ -89,5 +89,6 @@ export const audio = {
     [784, 988, 1175, 1568].forEach((f, i) => setTimeout(() => tone(f, 0.26, 'sine', 0.11), i * 90));
   },
   buy() { tone(880, 0.09, 'triangle', 0.09, 1175); setTimeout(() => tone(1175, 0.12, 'sine', 0.07), 70); },
+  buff() { if (throttle('buff', 120)) return; [659, 880, 1318].forEach((f, i) => setTimeout(() => tone(f, 0.16, 'sine', 0.09, f * 1.12), i * 55)); },
   deny() { tone(180, 0.12, 'sawtooth', 0.05, 120); }
 };
