@@ -2,9 +2,13 @@
    金币玩法与经验玩法完全独立：各自读取各自的存档对象，各自结算、各自写回。 */
 import {
   KINDS, PROPS, TOOLS, ATTRS, XP_ATTRS, MAPS, COMBO_HOLD, COMBO_MAX_COUNT, COMBO_STEP,
-  XP_UPGRADES, TOOL_EVOLVE, XP_GAIN, XP_DUST_DIV, xpNeed, findTool, findAttr, findXpAttr, findMap,
-  findXpDiff, toolUpCost, attrCost, computeCoinStats, computeXpStats,
-  ITEMS, ITEM_TUNE, ITEM_BAR_SLOTS, findItem, CLEAR_THRESHOLD, CLEAR_BONUS_RATE
+  COMBO_EMBRACE, comboEmbraceIndex, COMBOS, activeCombos, KING, BOSS_RESPAWN_XP,
+  EVOLUTIONS, findEvoBranch, XP_UPGRADES, XP_SPECS, ACHIEVEMENTS,
+  XP_GAIN, XP_DUST_DIV, xpNeed, findTool, findAttr, findXpAttr, findMap,
+  findXpDiff, toolUpCost, toolUpTotal, attrCost, computeCoinStats, computeXpStats,
+  ITEMS, ITEM_TUNE, ITEM_BAR_SLOTS, findItem, CLEAR_THRESHOLD, CLEAR_BONUS_RATE,
+  TOOL_MAX_LV, SKILL_NODES_PER_PATH, SKILL_FEATURE_AT, skillMods, skillTreeOf, skillPointsOf, skillSpent,
+  canLightSkill, lightSkill, resetSkills, skillFeatureOf, TOOL_SKILLS, SKILL_PATHS
 } from './config.js';
 
 export function fmtNum(n) {
@@ -17,7 +21,7 @@ export function fmtNum(n) {
 
 /* ================= 商店 / 存档操作（纯函数：直接修改传入的存档对象，返回 {ok,msg}） ================= */
 
-/* ---- 金币玩法 · 工具 ---- */
+/* ---- 金币玩法 · 工具（最高 Lv52；Lv→Lv+1 花费 = upBase × 1.18^(Lv-1)） ---- */
 export function toolActionInfo(save, toolId) {
   const tool = findTool(toolId);
   const unlocked = !!save.unlocked[tool.id];
@@ -25,30 +29,57 @@ export function toolActionInfo(save, toolId) {
   const wallet = save.coins;
   if (!unlocked) {
     const cost = tool.unlock;
-    return { tool, unlocked, lv: 0, maxed: false, cost, currency: 'coin', can: wallet >= cost, label: '解锁', equipped: false, need: cost - wallet };
+    return { tool, unlocked, lv: 0, maxed: false, cost, currency: 'coin', can: wallet >= cost, label: '解锁', equipped: false, need: cost - wallet, maxLv: TOOL_MAX_LV };
   }
-  if (lv >= 10) return { tool, unlocked, lv, maxed: true, cost: 0, currency: 'coin', can: false, label: '已满级', equipped: save.tool === tool.id, need: 0 };
+  if (lv >= TOOL_MAX_LV) return { tool, unlocked, lv, maxed: true, cost: 0, currency: 'coin', can: false, label: '已满级', equipped: save.tool === tool.id, need: 0, maxLv: TOOL_MAX_LV };
   const cost = toolUpCost(tool, lv);
-  return { tool, unlocked, lv, maxed: false, cost, currency: 'coin', can: wallet >= cost, label: '强化 Lv' + (lv + 1), equipped: save.tool === tool.id, need: cost - wallet };
+  return { tool, unlocked, lv, maxed: false, cost, currency: 'coin', can: wallet >= cost, label: '强化 Lv' + (lv + 1), equipped: save.tool === tool.id, need: cost - wallet, maxLv: TOOL_MAX_LV };
 }
 
 export function buyOrUpgradeTool(save, toolId) {
   const info = toolActionInfo(save, toolId);
   const tool = info.tool;
+  if (info.maxed) return { ok: false, msg: `${tool.name} 已经满级（Lv${TOOL_MAX_LV}）` };
   if (!info.can) return { ok: false, msg: `草币不够，还差 ${fmtNum(info.need)}` };
   save.coins -= info.cost;
   if (!info.unlocked) {
     save.unlocked[tool.id] = true; save.tools[tool.id] = 1; save.tool = tool.id;
-    return { ok: true, msg: `解锁 ${tool.name} 并已装备`, cost: info.cost };
+    return { ok: true, msg: `解锁 ${tool.name} 并已装备（Lv1 赠送 1 个技能点）`, cost: info.cost };
   }
-  save.tools[tool.id] = info.lv + 1;
-  return { ok: true, msg: `${tool.name} 强化到 Lv${info.lv + 1}`, cost: info.cost };
+  save.tools[tool.id] = Math.min(TOOL_MAX_LV, info.lv + 1);
+  return { ok: true, msg: `${tool.name} 强化到 Lv${info.lv + 1}（技能点 +1）`, cost: info.cost };
 }
 
 export function equipTool(save, toolId) {
   if (!save.unlocked[toolId]) return { ok: false, msg: '还没解锁这把工具' };
   save.tool = toolId;
   return { ok: true, msg: `已装备 ${findTool(toolId).name}` };
+}
+
+/* ---- 工具技能树操作（金币 / 经验存档通用：各自 save.tools + save.skills） ---- */
+export function lightSkillAction(save, toolId, path, index, choice) {
+  const before = skillSpent(skillTreeOf(save, toolId));
+  const feat = path === 'ult' ? null : skillFeatureOf(toolId, path, Number(index));
+  const r = lightSkill(save, toolId, path, Number(index), choice);
+  if (!r.ok) return { ok: false, msg: r.why };
+  if (path === 'ult') {
+    const def = skillMods; void def;
+    return { ok: true, msg: `🌟 终极节点点亮：${ultimateName(toolId)}！` };
+  }
+  if (feat) {
+    const c = feat.choices[(choice === 2 ? 2 : 1) - 1];
+    return { ok: true, msg: `已选择 ${c.icon} ${c.name}（${before + 1}/${skillPointsOf(save, toolId)} 点已用）` };
+  }
+  return { ok: true, msg: `已点亮节点（${before + 1}/${skillPointsOf(save, toolId)} 点已用）` };
+}
+function ultimateName(toolId) {
+  const d = TOOL_SKILLS[toolId] && TOOL_SKILLS[toolId].ult;
+  return d ? d.name : '终极';
+}
+export function resetSkillAction(save, toolId) {
+  const spent = skillSpent(skillTreeOf(save, toolId));
+  resetSkills(save, toolId);
+  return { ok: true, msg: spent > 0 ? `已重置 ${findTool(toolId).name} 技能树，免费返还 ${spent} 点` : '技能树本来就是空的' };
 }
 
 /* ---- 金币玩法 · 田地（在「升级与工具」里解锁 / 切换） ---- */
@@ -111,7 +142,9 @@ export function buyOrPickXpTool(xpSave, toolId) {
   xpSave.dust -= info.cost;
   xpSave.unlocked[info.tool.id] = true;
   xpSave.tool = info.tool.id;
-  return { ok: true, msg: `解锁 ${info.tool.name} 并设为初始工具`, cost: info.cost };
+  if (!xpSave.tools) xpSave.tools = {};
+  if (!(xpSave.tools[info.tool.id] >= 1)) xpSave.tools[info.tool.id] = 1;
+  return { ok: true, msg: `解锁 ${info.tool.name} 并设为初始工具（Lv1 赠送 1 个技能点）`, cost: info.cost };
 }
 
 /* ---- 一次性道具商店（金币 / 经验各自独立存档与 3 格道具栏） ---- */
@@ -148,24 +181,56 @@ export function assignItemSlot(save, itemId, slotIdx) {
   return { ok: true, msg: `已把 ${findItem(itemId).name} 放入道具栏 ${slotIdx + 1} 格` };
 }
 
-/* ---- 升级三选一 ---- */
+/* ---- 升级三选一（V0.1.1.2：到进化等级时出现该工具的两张专属分支卡，二选一本局锁定；其余从 7 强化 + 6 专精卡池抽） ---- */
+let _choicesRng = Math.random;   /* 测试可替换 */
 export function rollChoices(run) {
-  const idx = TOOLS.findIndex(t => t.id === run.toolId);
-  const nextTool = idx >= 0 && idx < TOOLS.length - 1 ? TOOLS[idx + 1] : null;
-  const evolveLv = TOOL_EVOLVE[run.toolId] || 2;
-  const toolChoice = nextTool && run.level >= evolveLv ? {
-    kind: 'tool', id: 'tool:' + nextTool.id, toolId: nextTool.id, icon: nextTool.icon, name: nextTool.name,
-    desc: `进化：${nextTool.name} · 割力 ${nextTool.power} / 攻速 ${nextTool.rate}/秒 / 割幅 ${nextTool.range}`
-  } : null;
-  const pool = XP_UPGRADES.slice();
-  for (let i = pool.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); const t = pool[i]; pool[i] = pool[j]; pool[j] = t; }
+  const evo = EVOLUTIONS[run.toolId];
   const picked = [];
-  if (toolChoice) picked.push(toolChoice);
-  const need = 3 - picked.length;
-  for (let i = 0; i < pool.length && picked.length < 3; i++) picked.push({ kind: 'attr', id: pool[i].id, icon: pool[i].icon, name: pool[i].name, desc: pool[i].desc });
-  /* 工具候选放在最后一张，前两张固定是属性 */
-  if (toolChoice) picked.push(picked.shift());
-  return picked;
+  if (evo && run.level >= evo.lv && !run.evo) {
+    for (const b of evo.branches) {
+      picked.push({
+        kind: 'tool', evo: true, id: 'evo:' + b.id, branchId: b.id, toolId: run.toolId,
+        icon: b.icon, name: b.name, desc: '进化分支：' + b.desc
+      });
+    }
+  }
+  const pool = XP_UPGRADES.map(u => ({ kind: 'attr', id: u.id, icon: u.icon, name: u.name, desc: u.desc }))
+    .concat(XP_SPECS.map(u => ({ kind: 'spec', id: u.id, icon: u.icon, name: u.name, desc: '流派专精：' + u.desc })));
+  for (let i = pool.length - 1; i > 0; i--) { const j = Math.floor(_choicesRng() * (i + 1)); const t = pool[i]; pool[i] = pool[j]; pool[j] = t; }
+  for (let i = 0; i < pool.length && picked.length < 3; i++) picked.push(pool[i]);
+  return picked.slice(0, 3);
+}
+export function choicesRng(fn) { _choicesRng = fn || Math.random; }
+
+/* 成就：按存档当前统计快照判断（金币给草币、经验给星屑），返回本次新解锁列表（已写入存档） */
+export function achSnapshot(save, mode) {
+  return {
+    runs: mode === 'xp' ? (save.runs || 0) : (save.harvests || 0),
+    clears: save.clears || 0,
+    totalCut: save.totalCut || 0,
+    bestCombo: mode === 'xp' ? (save.bestCombo || 0) : (save.maxCombo || 0),
+    totalKings: save.totalKings || 0,
+    combos: save.combos || 0,
+    totalTime: save.totalTime || 0,
+    bestScore: save.bestScore || 0
+  };
+}
+export function evalAchievements(save, mode) {
+  const snap = achSnapshot(save, mode);
+  if (!Array.isArray(save.ach)) save.ach = [];
+  const list = [];
+  for (const a of ACHIEVEMENTS) {
+    if (save.ach.includes(a.id)) continue;
+    if (!a.cond(snap)) continue;
+    save.ach.push(a.id);
+    if (mode === 'coin') save.coins += a.coin; else save.dust += a.dust;
+    list.push({ id: a.id, name: a.name, icon: a.icon, desc: a.desc, reward: mode === 'coin' ? a.coin : a.dust, currency: mode === 'coin' ? 'coin' : 'dust' });
+  }
+  return list;
+}
+export function achievementList(save) {
+  const got = Array.isArray(save.ach) ? save.ach : [];
+  return ACHIEVEMENTS.map(a => ({ id: a.id, name: a.name, icon: a.icon, desc: a.desc, coin: a.coin, dust: a.dust, done: got.includes(a.id) }));
 }
 
 /* ================= 对局状态机 ================= */
@@ -179,7 +244,14 @@ export function createGame(env) {
   const zeroBuffs = () => ({ rate: 0, speed: 0, crit: 0, power: 0, luck: 0, range: 0, double: 0 });
   const blankRun = () => ({
     combo: 0, comboTimer: 0, maxCombo: 0, swingTimer: 0.05, moves: 0,
-    buffs: zeroBuffs(), props: 0, whirl: null, drone: null, mower: null, autoCleared: 0, itemsUsed: 0
+    buffs: zeroBuffs(), props: 0, whirl: null, drone: null, mower: null, autoCleared: 0, itemsUsed: 0,
+    /* V0.1.1.2 */
+    embrace: null, comboMark: 0,
+    combosOn: [], comboTrig: 0, pushTimer: 0,
+    skillCd: 0, skillCdMax: 0, skillBuffs: [], skillsUsed: 0,
+    bossSpawned: false, bossKills: 0, kings: 0, lastBossAt: -999, bossReward: 0,
+    evo: null, pulse: null, pulseSwings: null, swingCount: 0,
+    powerMul: 1, critMult: 2, luckMul: 1, propDurMul: 1, dropAdd: 0, active: null
   });
   let currentChoices = null;
 
@@ -188,8 +260,13 @@ export function createGame(env) {
   function getCoinSave() { return env.getCoinSave(); }
   function getXpSave() { return env.getXpSave(); }
 
+  /* 当前生效的道具草组合（同时生效的两种增益） */
+  function combosNow() {
+    return S.run ? activeCombos(S.run.buffs) : [];
+  }
+
   function effStats() {
-    const st = S.stats, b = S.run.buffs, out = Object.assign({}, st);
+    const st = S.stats, b = S.run.buffs, r = S.run, out = Object.assign({}, st);
     if (b.rate > 0) out.rate *= propDef('rate').mult;
     if (b.speed > 0) out.speed *= propDef('speed').mult;
     if (b.crit > 0) out.crit = 1;
@@ -197,21 +274,91 @@ export function createGame(env) {
     if (b.range > 0) out.range *= propDef('range').mult;
     if (b.double > 0) out.luck *= ITEM_TUNE.double.mult;
     if (b.luck > 0) out.luck *= propDef('luck').mult;
+    /* 连斩「割意」临时增益 */
+    if (r.embrace && r.embrace.left > 0) applyMods(out, r.embrace.mods);
+    /* 技能树主动技能（如疾风步 / 引擎过载）的短时增益 */
+    for (const sb of r.skillBuffs || []) if (sb.left > 0) applyMods(out, sb.mods);
+    /* 道具草组合修正（三倍收益把 双倍×招财 的 ×4 压回 ×3 等） */
+    for (const c of activeCombos(b)) applyMods(out, c.mods);
     return out;
+  }
+  function applyMods(out, m) {
+    if (!m) return;
+    if (m.rateMul) out.rate *= m.rateMul;
+    if (m.speedMul) out.speed *= m.speedMul;
+    if (m.rangeMul) out.range *= m.rangeMul;
+    if (m.powerMul) out.power *= m.powerMul;
+    if (m.luckMul) out.luck *= m.luckMul;
+    if (m.critAdd) out.crit = Math.min(0.95, (out.crit || 0) + m.critAdd);
+    if (m.critMult) out.critMult = Math.max(out.critMult || 2, m.critMult);
+    if (m.comboHold) out.comboHold = (out.comboHold || 0) + m.comboHold;
   }
 
   function activeBuffs() {
     if (!S.run) return [];
+    const r = S.run;
     const list = [];
     for (const p of PROPS) {
-      const left = S.run.buffs[p.buff] || 0;
+      const left = r.buffs[p.buff] || 0;
       if (left > 0) list.push({ id: p.id, buff: p.buff, name: p.name, icon: p.icon, color: p.color, left });
     }
-    const r = S.run;
     if (r.buffs.double > 0) list.push({ id: 'double', buff: 'double', name: '双倍收益', icon: '📜', color: 0xffb347, left: r.buffs.double });
     if (r.whirl) list.push({ id: 'whirl', buff: 'whirl', name: '旋风清场', icon: '🌀', color: 0x7dd3fc, left: r.whirl.left });
     if (r.drone) list.push({ id: 'drone', buff: 'drone', name: '自动无人机', icon: '🛸', color: 0xa78bfa, left: r.drone.left });
+    for (const c of activeCombos(r.buffs)) list.push({ id: c.id, buff: 'combo', name: '组合·' + c.name, icon: c.icon, color: 0x5eead4, left: null, combo: true });
+    if (r.embrace && r.embrace.left > 0) list.push({ id: 'embrace', buff: 'embrace', name: r.embrace.name, icon: r.embrace.icon, color: 0xff9a4d, left: r.embrace.left });
+    for (const sb of r.skillBuffs || []) if (sb.left > 0) list.push({ id: sb.id, buff: 'skill', name: sb.name, icon: sb.icon || '✨', color: 0x7dd3fc, left: sb.left });
     return list;
+  }
+
+  /* 当前主动技能状态（HUD 技能按钮 + E 键）：没有主动技能时返回 null */
+  function activeSkill() {
+    if (!S.active || !S.run || !S.stats) return null;
+    const a = S.stats.active || S.run.active;
+    if (!a) return null;
+    const left = Math.max(0, S.run.skillCd || 0);
+    return { id: a.id, name: a.name, icon: a.icon, desc: a.desc, type: a.active.type, cd: a.active.cd, cdLeft: left, ready: left <= 0.001 };
+  }
+
+  /* 释放主动技能（HUD 技能按钮 / 键盘 E / 触屏点按） */
+  function useSkill() {
+    if (!S.active || !S.run || S.blocks.size > 0) return { ok: false, msg: '当前不在对局中' };
+    const r = S.run;
+    const sk = activeSkill();
+    if (!sk) return { ok: false, msg: '还没有主动技能：在工具技能树的特性节点里选择主动特性' };
+    if (sk.cdLeft > 0.001) return { ok: false, msg: `${sk.icon} ${sk.name} 冷却中 ${sk.cdLeft.toFixed(1)} 秒` };
+    const a = (S.stats.active || r.active).active;
+    const st = effStats(), f = S.field, p = env.player.pos;
+    const yaw = env.player.group ? env.player.group.rotation.y : 0;
+    const dx = Math.sin(yaw), dz = Math.cos(yaw);
+    if (a.type === 'radial') {
+      const rad = st.range * a.radiusMul;
+      const res = f.harvest(p.x, p.z, rad, st.power * a.powerMul);
+      env.fx.flashRing(p.x, p.z, rad, 0xffd75e, 0.5);
+      env.fx.burst(p.x, p.z, 24, 100, 1.3);
+      applyHarvest(res, { allowCrit: true });
+    } else if (a.type === 'cone') {
+      const rad = st.range * a.radiusMul;
+      const res = f.harvestCone(p.x, p.z, yaw, (a.halfDeg || 55) * Math.PI / 180, rad, st.power * a.powerMul);
+      env.fx.flashRing(p.x + dx * rad * 0.4, p.z + dz * rad * 0.4, rad * 0.7, 0xffd75e, 0.45);
+      env.fx.burst(p.x + dx * rad * 0.4, p.z + dz * rad * 0.4, 20, 100, 1.3);
+      applyHarvest(res, { allowCrit: true });
+    } else if (a.type === 'line') {
+      const len = st.range * a.lenMul, wid = st.range * a.widthMul;
+      const res = f.harvestRect(p.x, p.z, dx, dz, len, wid, st.power * a.powerMul);
+      env.fx.flashRing(p.x + dx * len * 0.45, p.z + dz * len * 0.45, wid * 0.6 + 0.4, 0xffd75e, 0.45);
+      env.fx.burst(p.x + dx * len * 0.45, p.z + dz * len * 0.45, 20, 100, 1.3);
+      applyHarvest(res, { allowCrit: true });
+    } else if (a.type === 'buff') {
+      r.skillBuffs.push({ id: sk.id, name: sk.name, icon: sk.icon, left: a.dur, mods: Object.assign({}, a.buffs) });
+      env.fx.flashRing(p.x, p.z, 2.4, 0x7dd3fc, 0.55);
+      env.fx.burst(p.x, p.z, 16, 103, 1.2);
+      applyHarvest({ cut: [], partial: 0, props: [] }, {});
+    }
+    r.skillCd = a.cd; r.skillCdMax = a.cd; r.skillsUsed = (r.skillsUsed || 0) + 1;
+    env.fx.floatText(p.x, 1.9, p.z, `${sk.icon} ${sk.name}！`, 'skill');
+    env.audio.skill && env.audio.skill();
+    return { ok: true, msg: `${sk.name} 释放！`, skill: sk.id };
   }
 
   /* 使用道具栏第 slotIdx 格的一次性道具；dir 用于割草机选方向（缺省时由外部先进入选方向流程） */
@@ -229,7 +376,6 @@ export function createGame(env) {
     }
     save.items[id] -= 1;
     r.itemsUsed++;
-    const st = effStats();
     if (id === 'lasher') {
       const yaw = env.player.group ? env.player.group.rotation.y : 0;
       const dx = dir ? dir.x : Math.sin(yaw), dz = dir ? dir.z : Math.cos(yaw);
@@ -266,6 +412,7 @@ export function createGame(env) {
       env.fx.floatText(p.x, 1.7, p.z, '🛸 自动无人机就位！', 'buff');
       env.audio.buff();
     }
+    checkCombos();
     if (S.mode === 'xp') { if (env.persistXp) env.persistXp(); } else if (env.persistCoin) env.persistCoin();
     return { ok: true, msg: `已使用 ${item.name}`, item: item.id };
   }
@@ -285,10 +432,17 @@ export function createGame(env) {
       const xs = getXpSave();
       const diff = findXpDiff(xs.diff);
       S.diff = diff; S.duration = xs.duration; S.timeLeft = xs.duration;
+      const toolId = xs.tool || 'sickle';
+      /* 经验玩法也接入工具技能树：经验存档记自己的工具等级（初始 Lv1 → 1 点），开局把已点亮节点的加成并入本局成长 */
+      const sk = skillMods(xs, toolId);
       S.run = Object.assign(base, {
         xp: 0, level: 1, need: xpNeed(1), pendingChoices: 0, totalYield: 0, cuts: 0, golds: 0, swings: 0,
-        toolId: xs.tool || 'sickle',
-        rateMul: 1, rangeMul: 1, powerAdd: 0, speedMul: 1, critAdd: 0, xpMul: 1, comboBonus: 0, comboHold: 0
+        toolId,
+        rateMul: sk.rateMul, rangeMul: sk.rangeMul, powerMul: sk.powerMul, powerAdd: 0,
+        speedMul: sk.speedMul, critAdd: sk.critAdd, critMult: sk.critMult, xpMul: 1,
+        comboBonus: sk.comboBonus, comboHold: sk.comboHold,
+        luckMul: sk.luckMul, dropAdd: sk.dropAdd, propDurMul: sk.propDurMul,
+        active: sk.active, skills: sk
       });
       S.stats = computeXpStats(S.run, xs);
     }
@@ -298,19 +452,25 @@ export function createGame(env) {
     env.player.setRangeVisible(true);
     env.player.triggerSwing(S.stats.rate);
     f.setFog(26, 66, 0x0c1512);
+    env.audio.setCombo && env.audio.setCombo(0);
   }
 
   function addXp(amount) {
     if (S.mode !== 'xp') return;
     const r = S.run;
     r.xp += amount;
-    let up = false;
+    let up = false, gained = 0;
     while (r.xp >= r.need) {
-      r.xp -= r.need; r.level += 1; r.need = xpNeed(r.level); r.pendingChoices += 1; up = true;
+      r.xp -= r.need; r.level += 1; r.need = xpNeed(r.level); r.pendingChoices += 1; up = true; gained += 1;
     }
     if (up) {
+      /* 每次升级：该工具在经验存档里的等级 +1（技能点 +1） */
+      const xs = getXpSave();
+      if (!xs.tools) xs.tools = {};
+      xs.tools[r.toolId] = Math.min(TOOL_MAX_LV, (xs.tools[r.toolId] || 1) + gained);
+      if (env.persistXp) env.persistXp();
       env.audio.levelUp();
-      env.fx.floatText(env.player.pos.x, 1.5, env.player.pos.z, '升级! Lv' + r.level, 'lvup');
+      env.fx.floatText(env.player.pos.x, 1.5, env.player.pos.z, '升级! Lv' + r.level + '（技能点 +' + gained + '）', 'lvup');
     }
     if (r.pendingChoices > 0 && !S.blocks.has('levelup')) {
       S.blocks.add('levelup');
@@ -319,6 +479,7 @@ export function createGame(env) {
     }
   }
 
+  /* 奖励/拾取结算：割断草丛、道具草、草王 */
   function applyHarvest(res, opts = {}) {
     const f = S.field, st = effStats(), r = S.run;
     const p = env.player.pos;
@@ -329,7 +490,8 @@ export function createGame(env) {
         const pd = f.props[pi];
         if (!pd) continue;
         const def = pd.prop;
-        r.buffs[def.buff] = Math.max(r.buffs[def.buff] || 0, def.dur);
+        const dur = def.dur * (st.propDurMul || 1);
+        r.buffs[def.buff] = Math.max(r.buffs[def.buff] || 0, dur);
         r.props++;
         const label = def.buff === 'crit' ? '必定暴击' : def.buff === 'luck' ? '收益翻倍' : def.buff === 'rate' ? '攻速暴涨'
           : def.buff === 'speed' ? '移速暴涨' : def.buff === 'range' ? '割幅扩大' : '割力割幅暴涨';
@@ -353,9 +515,23 @@ export function createGame(env) {
       r.combo = Math.min(COMBO_MAX_COUNT, r.combo + res.cut.length);
       r.comboTimer = COMBO_HOLD + (st.comboHold || 0);
       if (r.combo > r.maxCombo) r.maxCombo = r.combo;
+      /* 连斩奖励「割意」：50 连斩 → 割意，100 连斩 → 割意·狂 */
+      const embIdx = comboEmbraceIndex(r.combo);
+      if (embIdx > r.comboMark) {
+        for (let k = r.comboMark + 1; k <= embIdx; k++) {
+          const e = COMBO_EMBRACE[k - 1];
+          r.embrace = { tier: k, id: e.id, name: e.name, icon: e.icon, left: e.dur, dur: e.dur, mods: e.mods };
+          env.fx.sparkle(p.x, p.z, k >= 2 ? 0xff7a45 : 0xffd75e, 24, 1.4);
+          env.fx.flashRing(p.x, p.z, 2.6 + k * 0.6, k >= 2 ? 0xff7a45 : 0xffd75e, 0.55);
+          env.fx.floatText(p.x, 2.0, p.z, `${e.icon} ${e.name}！` + (k >= 2 ? '移速↑ 攻速↑ 割幅↑' : '移速↑ 攻速↑'), 'embrace');
+        }
+        r.comboMark = embIdx;
+      }
+      env.audio.setCombo && env.audio.setCombo(r.combo);
+      env.audio.cut && env.audio.cut(res.cut.length);
       const mult = 1 + r.combo * (COMBO_STEP + (st.comboBonus || 0));
       let gained = sum * mult * st.luck;
-      if (isCrit) gained *= 2;
+      if (isCrit) gained *= (st.critMult || 2);
       if (S.mode === 'coin') {
         r.coins += gained;
         r.totalYield += gained;
@@ -370,6 +546,52 @@ export function createGame(env) {
       if (res.golds > 0) env.audio.gold();
       if (isCrit) env.audio.crit();
     }
+
+    /* 草王：命中掉血/割倒发赏金 + 必掉 2 个道具草 */
+    if (res.boss && res.boss.hit) {
+      const b = res.boss;
+      if (b.killed) {
+        r.kings = (r.kings || 0) + 1; r.bossKills = (r.bossKills || 0) + 1;
+        let reward;
+        if (S.mode === 'coin') {
+          reward = Math.max(KING.rewardMin, Math.round(r.coins * KING.rewardRate));
+          r.coins += reward; r.totalYield += reward;
+        } else {
+          reward = Math.max(KING.rewardMin, Math.round(r.totalYield * KING.rewardRate));
+          r.totalYield += reward;
+          addXp(reward * st.xpMul * XP_GAIN);
+        }
+        r.bossReward = (r.bossReward || 0) + reward;
+        const drop = f.dropProps ? f.dropProps(b.x, b.z, KING.dropProps) : [];
+        env.fx.flashRing(b.x, b.z, 3.2, 0xff4d6d, 0.7);
+        env.fx.burst(b.x, b.z, 40, 102, 2.0);
+        env.fx.sparkle(b.x, b.z, 0xff4d6d, 32, 1.8);
+        env.fx.floatText(b.x, 2.5, b.z, `👑 草王倒下！+${fmtNum(reward)} 掉出 ${drop.length} 个道具草`, 'boss');
+        env.audio.clear && env.audio.clear();
+      } else {
+        env.fx.burst(b.x, b.z, 10, 102, 1.2);
+        env.fx.floatText(b.x, 2.3, b.z, `👑 草王 ${Math.max(1, Math.ceil(b.hp / b.maxHp * 100))}%`, 'boss');
+        env.audio.boss && env.audio.boss();
+      }
+    }
+  }
+
+  /* 道具草组合检测：新触发的组合 → 音效 / 特效 / 飘字，并累计触发次数 */
+  function checkCombos() {
+    const r = S.run;
+    if (!r) return;
+    const cur = activeCombos(r.buffs);
+    for (const c of cur) {
+      if (!r.combosOn.includes(c.id)) {
+        r.comboTrig = (r.comboTrig || 0) + 1;
+        const p = env.player.pos;
+        env.fx.sparkle(p.x, p.z, 0x5eead4, 20, 1.3);
+        env.fx.burst(p.x, p.z, 18, 103, 1.4);
+        env.fx.floatText(p.x, 2.05, p.z, `${c.icon} 组合·${c.name}！${c.desc.split('，')[0]}`, 'combo');
+        env.audio.chain && env.audio.chain();
+      }
+    }
+    r.combosOn = cur.map(c => c.id);
   }
 
   function doSwing() {
@@ -380,11 +602,51 @@ export function createGame(env) {
     env.player.triggerSwing(st.rate);
     env.audio.swing();
     applyHarvest(res, { allowCrit: true, ring: true });
+    /* 疾风镰分支：每 N 次挥割追加一次全向镰风 */
+    if (r.pulseSwings && S.active && S.blocks.size === 0) {
+      r.swingCount = (r.swingCount || 0) + 1;
+      if (r.swingCount >= r.pulseSwings.every) {
+        r.swingCount = 0;
+        firePulse(r.pulseSwings, '镰风');
+      }
+    }
+  }
+
+  /* 进化分支的自动技能（周期释放 / 挥割计数触发）以及普通自动脉冲 */
+  function firePulse(def, label) {
+    const f = S.field, st = effStats(), r = S.run, p = env.player.pos;
+    if (!f || !S.active) return;
+    const yaw = env.player.group ? env.player.group.rotation.y : 0;
+    const dx = Math.sin(yaw), dz = Math.cos(yaw);
+    let res;
+    if (def.shape === 'line') {
+      const len = st.range * def.lenMul, wid = st.range * def.widthMul;
+      res = f.harvestRect(p.x, p.z, dx, dz, len, wid, st.power * def.powerMul);
+      env.fx.flashRing(p.x + dx * len * 0.45, p.z + dz * len * 0.45, wid * 0.6 + 0.4, 0x84cc16, 0.4);
+    } else {
+      const rad = st.range * def.radiusMul;
+      res = f.harvest(p.x, p.z, rad, st.power * def.powerMul);
+      env.fx.flashRing(p.x, p.z, rad, 0x84cc16, 0.4);
+    }
+    env.fx.burst(p.x, p.z, 12, 3, 1.1);
+    env.fx.floatText(p.x, 1.75, p.z, '🌀 ' + (label || '连携斩') + '！', 'buff');
+    applyHarvest(res, { allowCrit: true });
   }
 
   /* 一次性道具的持续效果：旋风（定点）、无人机（绕人）、小型割草机（直线冲刺） */
   function updateItems(dt, st) {
     const f = S.field, r = S.run, p = env.player.pos;
+    /* 推草机组合：每 0.5 秒在脚下自动割一圈 */
+    if (r.combosOn.includes('weed_mower') && S.active && S.blocks.size === 0) {
+      r.pushTimer -= dt;
+      let pg = 0;
+      while (r.pushTimer <= 0 && pg++ < 4 && S.active && S.blocks.size === 0) {
+        r.pushTimer += 0.5;
+        const res = f.harvest(p.x, p.z, st.range * 0.9, st.power * 0.9);
+        env.fx.flashRing(p.x, p.z, st.range * 0.9, 0xf472b6, 0.14);
+        applyHarvest(res, { allowCrit: false });
+      }
+    } else r.pushTimer = 0;
     if (r.whirl) {
       const w = r.whirl, t = ITEM_TUNE.whirl;
       w.left -= dt; w.timer -= dt;
@@ -430,6 +692,29 @@ export function createGame(env) {
     }
   }
 
+  /* 草王刷新：已割 ≥ KING.spawnAt(80%) 必刷 1 株；经验玩法里被割倒后 BOSS_RESPAWN_XP 秒可再刷 */
+  function maybeSpawnBoss() {
+    const f = S.field, r = S.run;
+    if (!f || !f.spawnBoss) return;
+    const ratio = (f.total - f.remaining) / f.total;
+    if (ratio < KING.spawnAt - 1e-9) return;
+    if (f.boss && f.boss.alive) return;
+    if (!r.bossSpawned) {
+      const b = f.spawnBoss();
+      if (b) { r.bossSpawned = true; r.lastBossAt = S.t; onBossSpawn(b); }
+    } else if (S.mode === 'xp' && S.t - r.lastBossAt >= BOSS_RESPAWN_XP) {
+      const b = f.spawnBoss();
+      if (b) { r.lastBossAt = S.t; onBossSpawn(b); }
+    }
+  }
+  function onBossSpawn(b) {
+    env.fx.flashRing(b.x, b.z, 3.0, 0xff4d6d, 0.65);
+    env.fx.burst(b.x, b.z, 28, 102, 1.6);
+    env.fx.sparkle(b.x, b.z, 0xff4d6d, 20, 1.5);
+    env.fx.floatText(b.x, 2.6, b.z, '👑 草王现身！割倒有大额赏金', 'boss');
+    env.audio.boss && env.audio.boss();
+  }
+
   function step(dt, move) {
     if (!S.active || S.blocks.size > 0) return;
     const st = effStats(), f = S.field, r = S.run;
@@ -439,6 +724,14 @@ export function createGame(env) {
       S.timeLeft -= dt;
       if (S.timeLeft <= 0) { S.timeLeft = 0; finish('timeup'); return; }
     }
+    /* 连斩「割意」与技能增益倒计时 / 冷却 */
+    if (r.embrace) { r.embrace.left -= dt; if (r.embrace.left <= 0) r.embrace = null; }
+    if (r.skillCd > 0) r.skillCd = Math.max(0, r.skillCd - dt);
+    for (let i = (r.skillBuffs ? r.skillBuffs.length : 0) - 1; i >= 0; i--) {
+      r.skillBuffs[i].left -= dt;
+      if (r.skillBuffs[i].left <= 0) r.skillBuffs.splice(i, 1);
+    }
+    checkCombos();
     const mv = move || { x: 0, z: 0, mag: 0 };
     const mag = mv.mag || 0;
     let dx = 0, dz = 0;
@@ -455,7 +748,12 @@ export function createGame(env) {
     p.z = Math.max(-lim, Math.min(lim, p.z + dz));
     if (r.combo > 0) {
       r.comboTimer -= dt;
-      if (r.comboTimer <= 0) { r.combo = 0; r.comboTimer = 0; }
+      if (r.comboTimer <= 0) {
+        const had = r.combo;
+        r.combo = 0; r.comboTimer = 0; r.comboMark = 0; r.embrace = null;
+        env.audio.setCombo && env.audio.setCombo(0);
+        if (had >= 50) env.audio.comboBreak && env.audio.comboBreak();
+      }
     }
     r.swingTimer -= dt;
     let guard = 0;
@@ -468,8 +766,26 @@ export function createGame(env) {
     if (!S.active || S.blocks.size > 0) { if (S.active) f.update(dt); return; }
     updateItems(dt, st);
     if (!S.active) return;
-    /* 清空阈值：已割比例达 95% 即自动清掉剩余草并按清场结算发奖励 */
-    if (S.active && S.mode === 'coin' && f.remaining <= f.total * (1 - CLEAR_THRESHOLD) + 1e-9) {
+    /* 经验玩法进化分支的周期自动脉冲 */
+    if (S.mode === 'xp' && r.pulse && S.active && S.blocks.size === 0) {
+      r.pulse.timer -= dt;
+      let pg = 0;
+      while (r.pulse.timer <= 0 && pg++ < 4 && S.active && S.blocks.size === 0) {
+        r.pulse.timer += r.pulse.def.every;
+        firePulse(r.pulse.def, '进化连携');
+      }
+      if (!S.active) return;
+    }
+    /* 草王刷新检查（已割 ≥80%） */
+    maybeSpawnBoss();
+    /* 清空阈值：已割比例达 95% 即自动清掉剩余草并按清场结算发奖励；若草王还在场，先把它一并割倒（照常发赏金并掉道具草） */
+    const effRemain = f.remaining - ((f.boss && f.boss.alive) ? 1 : 0);
+    if (S.active && S.mode === 'coin' && effRemain <= f.total * (1 - CLEAR_THRESHOLD) + 1e-9) {
+      if (f.boss && f.boss.alive) {
+        const b = f.boss;
+        const bres = f.harvest(b.x, b.z, (b.r || 0.9) + 0.2, 1e9);
+        applyHarvest(bres, { allowCrit: false });
+      }
       const auto = f.clearRest();
       r.autoCleared = auto;
       f.update(dt);
@@ -484,14 +800,30 @@ export function createGame(env) {
     const c = currentChoices[index];
     if (!c) return false;
     const r = S.run;
-    if (c.kind === 'tool') {
-      r.toolId = c.toolId;
-      env.player.setTool(r.toolId);
-    } else {
+    if (c.kind === 'tool' && c.branchId) {
+      /* 双分支进化：二选一，本局锁定 */
+      const br = findEvoBranch(r.toolId, c.branchId);
+      if (!br) return false;
+      r.evo = br.id;
+      const m = br.mods || {};
+      if (m.powerMul) r.powerMul *= m.powerMul;
+      if (m.rateMul) r.rateMul *= m.rateMul;
+      if (m.rangeMul) r.rangeMul *= m.rangeMul;
+      if (m.speedMul) r.speedMul *= m.speedMul;
+      if (m.critAdd) r.critAdd += m.critAdd;
+      if (m.critMult) r.critMult = Math.max(r.critMult, m.critMult);
+      if (br.pulse) r.pulse = { def: br.pulse, timer: br.pulse.every * 0.5 };
+      if (br.pulseSwings) { r.pulseSwings = Object.assign({}, br.pulseSwings); r.swingCount = 0; }
+      if (env.fx) { const p = env.player.pos; env.fx.flashRing(p.x, p.z, 3, 0x84cc16, 0.6); env.fx.sparkle(p.x, p.z, 0x84cc16, 24, 1.4); env.fx.floatText(p.x, 2.0, p.z, `🌀 进化·${br.name}`, 'lvup'); }
+    } else if (c.kind === 'spec') {
+      const up = XP_SPECS.find(u => u.id === c.id);
+      if (!up) return false;
+      up.apply(r);
+    } else if (c.kind === 'attr') {
       const up = XP_UPGRADES.find(u => u.id === c.id);
       if (!up) return false;
       up.apply(r);
-    }
+    } else return false;
     r.pendingChoices = Math.max(0, r.pendingChoices - 1);
     S.stats = computeXpStats(r, getXpSave());
     env.player.setRange(S.stats.range);
@@ -515,15 +847,38 @@ export function createGame(env) {
       const base = Math.floor(r.coins);
       const bonus = reason === 'clear' ? Math.floor(base * CLEAR_BONUS_RATE) : 0;
       const total = base + bonus;
+      const prevBest = cs.bestHarvest || 0;
+      const prevMap = Object.assign({ time: 0, coins: 0, combo: 0 }, (cs.bestByMap && cs.bestByMap[cs.mapId]) || {});
+      const prevBestCombo = cs.maxCombo || 0;
+      const rec = {};
+      rec.bestHarvest = base > prevBest;
+      rec.combo = r.maxCombo > prevBestCombo;
+      rec.fastestClear = reason === 'clear' && (prevMap.time <= 0 || S.t < prevMap.time);
+      if (rec.bestHarvest) cs.bestHarvest = base;
       cs.coins += total; cs.totalCoins = (cs.totalCoins || 0) + total;
       cs.harvests = (cs.harvests || 0) + 1; cs.totalCut = (cs.totalCut || 0) + r.cuts;
-      if (base > (cs.bestHarvest || 0)) cs.bestHarvest = base;
+      cs.totalTime = (cs.totalTime || 0) + S.t;
+      cs.totalProps = (cs.totalProps || 0) + r.props;
+      cs.totalItems = (cs.totalItems || 0) + (r.itemsUsed || 0);
+      cs.totalKings = (cs.totalKings || 0) + (r.kings || 0);
+      cs.maxCombo = Math.max(prevBestCombo, r.maxCombo);
+      cs.combos = (cs.combos || 0) + (r.comboTrig || 0);
+      if (reason === 'clear') cs.clears = (cs.clears || 0) + 1;
+      if (!cs.bestByMap) cs.bestByMap = {};
+      const mb = Object.assign({ time: 0, coins: 0, combo: 0 }, cs.bestByMap[cs.mapId] || {});
+      mb.combo = Math.max(mb.combo || 0, r.maxCombo);
+      mb.coins = Math.max(mb.coins || 0, base);
+      if (reason === 'clear' && (mb.time <= 0 || S.t < mb.time)) mb.time = Math.round(S.t * 10) / 10;
+      cs.bestByMap[cs.mapId] = mb;
+      const newAch = evalAchievements(cs, 'coin');
       env.persistCoin();
       result = {
         mode: 'coin', reason, runCoins: r.coins, base, bonus, total, coins: cs.coins,
         cuts: r.cuts, golds: r.golds, props: r.props, maxCombo: r.maxCombo, swings: r.swings,
         time: S.t, mapId: cs.mapId, toolId: S.stats.toolId, remain: f.remaining,
-        autoCleared: reason === 'clear' ? (r.autoCleared || 0) : 0, itemsUsed: r.itemsUsed, bonusRate: CLEAR_BONUS_RATE
+        autoCleared: reason === 'clear' ? (r.autoCleared || 0) : 0, itemsUsed: r.itemsUsed, bonusRate: CLEAR_BONUS_RATE,
+        rec, prevBest, prevClearTime: prevMap.time || 0, fastestClear: mb.time || 0,
+        newAch, kings: r.kings || 0, bossReward: r.bossReward || 0, combos: r.comboTrig || 0, skillsUsed: r.skillsUsed || 0
       };
     } else {
       const xs = getXpSave();
@@ -531,22 +886,41 @@ export function createGame(env) {
       const abandon = reason === 'abandon';
       const dust = abandon ? 0 : (score > 0 ? Math.max(1, Math.floor(score / XP_DUST_DIV)) : 0);
       const rec = {};
+      let prevBestScore = xs.bestScore || 0;
+      let newAch = [];
+      let prevMap = Object.assign({ time: 0, coins: 0, combo: 0, score: 0 }, (xs.bestByMap && xs.bestByMap[xs.mapId]) || {});
       if (!abandon) {
+        prevBestScore = xs.bestScore || 0;
         rec.bestScore = score > xs.bestScore; if (rec.bestScore) xs.bestScore = score;
         rec.bestLevel = r.level > xs.bestLevel; if (rec.bestLevel) xs.bestLevel = r.level;
         rec.bestCombo = r.maxCombo > xs.bestCombo; if (rec.bestCombo) xs.bestCombo = r.maxCombo;
+        rec.mapBest = score > (prevMap.score || 0);
         xs.runs += 1; xs.totalCut = (xs.totalCut || 0) + r.cuts; xs.dust += dust;
+        xs.totalTime = (xs.totalTime || 0) + (S.duration - S.timeLeft);
+        xs.totalProps = (xs.totalProps || 0) + r.props;
+        xs.totalItems = (xs.totalItems || 0) + (r.itemsUsed || 0);
+        xs.totalKings = (xs.totalKings || 0) + (r.kings || 0);
+        xs.combos = (xs.combos || 0) + (r.comboTrig || 0);
+        if (!xs.bestByMap) xs.bestByMap = {};
+        const mb = Object.assign({ time: 0, coins: 0, combo: 0, score: 0 }, xs.bestByMap[xs.mapId] || {});
+        mb.combo = Math.max(mb.combo || 0, r.maxCombo);
+        mb.score = Math.max(mb.score || 0, score);
+        xs.bestByMap[xs.mapId] = mb;
+        newAch = evalAchievements(xs, 'xp');
         env.persistXp();
       }
       result = {
         mode: 'xp', reason, abandon, score, dust, dustTotal: xs.dust, level: r.level, cuts: r.cuts, golds: r.golds,
         props: r.props, maxCombo: r.maxCombo, swings: r.swings, time: S.duration - S.timeLeft, duration: S.duration,
-        toolId: r.toolId, diff: xs.diff, rec
+        toolId: r.toolId, diff: xs.diff, rec, prevBestScore, newAch, kings: r.kings || 0, bossReward: r.bossReward || 0,
+        combos: r.comboTrig || 0, evo: r.evo || null, skillsUsed: r.skillsUsed || 0
       };
     }
     S.blocks.clear();
     currentChoices = null;
     env.player.setRangeVisible(false);
+    env.audio.setCombo && env.audio.setCombo(0);
+    if (reason === 'clear' && S.mode === 'coin') env.audio.clear && env.audio.clear();
     env.audio.finish();
     env.onFinish(result);
     return result;
@@ -558,8 +932,8 @@ export function createGame(env) {
 
   const game = {
     state: S,
-    startRun, step, doSwing, chooseUpgrade, finish, reset, useItem,
-    effStats, activeBuffs, addXp,
+    startRun, step, doSwing, chooseUpgrade, finish, reset, useItem, useSkill,
+    effStats, activeBuffs, addXp, combosNow, activeSkill,
     get paused() { return S.blocks.size > 0; },
     get blocks() { return S.blocks; },
     get choices() { return currentChoices; },
@@ -569,4 +943,34 @@ export function createGame(env) {
     unblock(r) { S.blocks.delete(r); }
   };
   return game;
+}
+
+/* 技能树展示用：返回三路 17 节点 + 终极节点的完整视图数据 */
+export function skillTreeView(save, toolId) {
+  const sk = skillTreeOf(save, toolId);
+  const earned = skillPointsOf(save, toolId);
+  const spent = skillSpent(sk);
+  const paths = SKILL_PATHS.map(p => ({
+    id: p.id, name: p.name, icon: p.icon, normal: p.normal, stat: p.stat,
+    nodes: Array.from({ length: SKILL_NODES_PER_PATH }, (_, i) => {
+      const index = i + 1;
+      const v = sk[p.id][i] || 0;
+      const feat = skillFeatureOf(toolId, p.id, index);
+      const prevOk = index === 1 || !!sk[p.id][i - 1];
+      const can = canLightSkill(save, toolId, p.id, index, feat ? 1 : undefined).ok;
+      return {
+        index, feature: !!feat, lit: !!v, choice: v, prevOk, can,
+        choices: feat ? feat.choices.map((c, ci) => ({
+          slot: ci + 1, id: c.id, name: c.name, icon: c.icon, desc: c.desc, active: !!c.active, chosen: v === ci + 1,
+          canPick: canLightSkill(save, toolId, p.id, index, ci + 1).ok
+        })) : null
+      };
+    })
+  }));
+  const ultDef = TOOL_SKILLS[toolId] ? TOOL_SKILLS[toolId].ult : null;
+  const ult = {
+    name: ultDef ? ultDef.name : '终极', icon: ultDef ? ultDef.icon : '👑', desc: ultDef ? ultDef.desc : '',
+    lit: !!sk.ult, can: canLightSkill(save, toolId, 'ult').ok, why: canLightSkill(save, toolId, 'ult').why
+  };
+  return { toolId, tool: findTool(toolId), earned, spent, left: earned - spent, paths, ult, maxLv: TOOL_MAX_LV };
 }
