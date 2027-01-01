@@ -808,9 +808,13 @@ var UI = (function () {
     var db = Pdk.deckInfo(O.deck);
     var deckCounts = {};
     Pdk.buildDeck(O.deck).forEach(function (c) { deckCounts[c.r] = (deckCounts[c.r] || 0) + 1; });
-    var tbHtml = Pdk.RANK_KEYS.map(function (r) {
+    var tbRow = function (r) {
       return pdkSwitch('tb:' + r, '3 张 ' + Pdk.rankName(r) + ' 算炸弹', '当前牌库有 ' + (deckCounts[r] || 0) + ' 张' + Pdk.rankName(r) + '；开启后任意 3 张同点数可作炸弹（4 张炸弹仍更大）', !!O.tripleBomb[r]);
-    }).join('');
+    };
+    var tbMain = [13, 14].map(tbRow).join('');
+    var otherTbRanks = Pdk.RANK_KEYS.filter(function (r) { return r !== 13 && r !== 14; });
+    var tbOthersOn = otherTbRanks.filter(function (r) { return O.tripleBomb[r]; }).length;
+    var tbOthers = otherTbRanks.map(tbRow).join('');
     var active = Pdk.state();
     if (!active || active.phase !== 'play') active = Pdk.loadActive();
     var resume = active && active.phase === 'play'
@@ -857,7 +861,9 @@ var UI = (function () {
       '<h3 class="ro-h">炸弹</h3>' +
       pdkSwitch('bomb4', '启用 4 张同点数炸弹', '4 张相同点数可压任意普通牌型；炸弹之间先看 3 张 / 4 张（4 张更大），同张数比点数', O.bomb4 !== false) +
       '<div class="fhint" style="margin:8px 0 4px">三张同点数炸弹（按点数单独开关；开启后 3 张同点数可当炸弹，4 张炸弹始终大于 3 张炸弹）：</div>' +
-      '<div class="pdk-tb-grid">' + tbHtml + '</div>' +
+      '<div class="pdk-tb-grid pdk-tb-main">' + tbMain + '</div>' +
+      '<details class="rules pdk-tb-more"><summary>二级菜单：其他点数的三张炸弹（3～Q、2）' + (tbOthersOn ? ' · 已开启 ' + tbOthersOn + ' 个' : '') + '</summary>' +
+      '<div class="pdk-tb-grid">' + tbOthers + '</div></details>' +
       '</section>' +
 
       '<section class="panel"><h2>出牌与计分规则</h2>' +
