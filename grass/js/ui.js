@@ -195,7 +195,7 @@ export function createUi(G) {
           </div>
           <div class="si-btns">${btn}</div></div>`;
       }).join('');
-      el.shopNote.textContent = isXp ? '星屑来自经验玩法每次试炼结算（得分 ÷ 500，向下取整）；放弃不计。' : '属性永久生效并保存在当前存档里；「道具草」等级越高，田里出现的道具草越多。';
+      el.shopNote.textContent = isXp ? '星屑来自经验玩法每次试炼结算（得分 ÷ 25000，向下取整）；放弃不计。' : '属性永久生效并保存在当前存档里；「道具草」等级越高，田里出现的道具草越多。';
     } else {
       html = MAPS.map(m => {
         const info = mapActionInfo(cs, m.id);
@@ -368,11 +368,13 @@ export function createUi(G) {
   function confirmOk() {
     const fn = confirmInfo && confirmInfo.onOk;
     confirmInfo = null;
+    setSheet(null, null);
     if (fn) fn();
   }
   function confirmCancel() {
     const fn = confirmInfo && confirmInfo.onCancel;
     confirmInfo = null;
+    setSheet(null, null);
     if (fn) fn();
   }
 
@@ -507,6 +509,14 @@ export function createUi(G) {
   el.btnXpShop.addEventListener('click', () => G.openShop('xp'));
   el.btnXpBack.addEventListener('click', () => G.showStart());
   el.btnShopBack.addEventListener('click', () => G.closeShop());
+  const shopClick = e => {
+    const t = e.target.closest('[data-act]');
+    if (!t || t.disabled) return;
+    G.audioClick();
+    onAct(t.dataset.act, t, e);
+  };
+  el.shopTabs.addEventListener('click', shopClick);
+  el.shopList.addEventListener('click', shopClick);
   el.slotList.addEventListener('click', e => {
     const t = e.target.closest('[data-act]');
     if (!t || t.disabled) return;
