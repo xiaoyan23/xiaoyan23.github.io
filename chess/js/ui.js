@@ -349,7 +349,7 @@ var UI = (function () {
       '<div class="seg">' + seg('hintLimit', [[0, '不限'], [3, '3 次'], [5, '5 次'], [10, '10 次']], Number(S.hintLimit)) + '</div>',
       '每局可点「提示」看 AI 推荐着法；默认不限次数，开赛前可改为每局限 3 / 5 / 10 次') + '</div>';
 
-    return topbar('中国象棋', '小严23 · 楚河汉界 · V0.3.2.6',
+    return topbar('中国象棋', '小严23 · 楚河汉界 · V0.3.1.7',
       '<button class="btn ghost" data-nav="settings">⚙ 设置</button>' +
       '<button class="btn ghost" data-nav="about">ⓘ 关于</button>', false) +
       '<div class="wrap narrow">' +
@@ -462,7 +462,15 @@ var UI = (function () {
   /* ---------------- 关于页 ---------------- */
   var CHANGELOG = [
     {
-      v: 'V0.3.2.6', date: '2026-12-30', cur: true, items: [
+      v: 'V0.3.1.7', date: '2027-01-01', cur: true, items: [
+        '顶部栏柔光玻璃改为整块纵向渐变：越靠顶部越不透明、背景模糊越强，越靠底部越透明、模糊越轻，中间平滑过渡（顶部约 90% → 中部约 58% → 底部约 24% 不透明）',
+        '背景模糊由 .topbar::before 承载（blur 24px + saturate 155%），并用 mask-image 让模糊自上而下由强变弱；父级 isolation: isolate 保证模糊层位于文字与按钮下方',
+        '顶栏按钮（设置 / 关于 / 返回等）与左上角「棋」图标按钮单独适配通透玻璃：低透明度白色渐变底、白色高光描边、内高光、轻阴影与深色文字阴影，悬停略微提亮并强化边框高光',
+        '6 套界面配色沿用主题变量自动适配渐变色调；不支持 backdrop-filter 的浏览器回退为不透明顶栏'
+      ]
+    },
+    {
+      v: 'V0.3.2.6', date: '2026-12-30', cur: false, items: [
         '新增「杀棋预警」：轮到你走棋时若对方下一步可直接绝杀，操作栏会显示红色警告与对方威胁着法；走子后若留给对方一步杀也会立即提示（设置页可关闭）',
         '新增「长将 / 长捉判负」可选开关（默认关闭）：开启后三次重复局面不再一律判和，循环内一方连续将军判长将负、连续捉子判长捉负，并显示具体判罚原因',
         '新增「每日残局」：按日期每天自动轮换一关经典残局，展示今日残局卡片与今日通关状态，完成会记录当天结果',
@@ -561,14 +569,14 @@ var UI = (function () {
       '<p class="muted">一个纯本地运行的中国象棋网页：楚河汉界、红黑对决，规则完整、AI 三档可选。' +
       '所有对局都在你的浏览器里进行——不联网、不上传、不依赖任何外部资源，数据只保存在本机浏览器的 localStorage 中。</p>' +
       '<div class="row wrap mt" style="gap:16px">' +
-      '<span class="hint">版本 <b class="gold-t">V0.3.2.6</b></span>' +
+      '<span class="hint">版本 <b class="gold-t">V0.3.1.7</b></span>' +
       '<span class="hint">作者 ID：<b class="about-id">小严23</b></span>' +
       '<span class="hint">类型：单机 · 纯本地存档</span>' +
       '</div></section>' +
       '<section class="panel"><h2>联系我</h2>' +
       '<a class="about-link" href="https://b23.tv/B35VmGK" target="_blank" rel="noopener">【小严23的个人空间-哔哩哔哩】 https://b23.tv/B35VmGK</a>' +
       '</section>' +
-      '<section class="panel"><h2>更新日志 <span class="dim">当前版本 V0.3.2.6（0.x 为公测阶段）</span></h2>' +
+      '<section class="panel"><h2>更新日志 <span class="dim">当前版本 V0.3.1.7（0.x 为公测阶段）</span></h2>' +
       '<div class="log">' + log + '</div></section>' +
       '<footer class="foot"><a class="foot-link" href="#/">← 回到开始菜单</a></footer>' +
       '</div>';
