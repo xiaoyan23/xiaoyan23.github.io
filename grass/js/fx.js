@@ -41,14 +41,18 @@ export function createFx(scene, floatsEl, camera) {
   let cursor = 0;
 
   const PALETTE = [
-    [0.35, 0.78, 0.30],  /* 翠草 */
-    [0.62, 0.90, 0.30],  /* 长草 */
-    [0.30, 0.72, 0.70],  /* 铁线草 */
-    [1.00, 0.80, 0.30]   /* 金草 */
+    [0.35, 0.78, 0.30],  /* 0 翠草 */
+    [0.62, 0.90, 0.30],  /* 1 长草 */
+    [0.30, 0.72, 0.70],  /* 2 铁线草 */
+    [1.00, 0.80, 0.30],  /* 3 金草 */
+    [0.68, 0.55, 0.98],  /* 4 紫云英 */
+    [0.55, 0.86, 0.99],  /* 5 露珠草 */
+    [0.78, 0.38, 0.20],  /* 6 荆棘草 */
+    [1.00, 0.95, 0.74]   /* 7 星辉草 */
   ];
 
   function burst(x, z, count, kind) {
-    const c = PALETTE[kind === undefined ? 0 : Math.min(3, kind)];
+    const c = PALETTE[((kind | 0) % PALETTE.length + PALETTE.length) % PALETTE.length];
     for (let n = 0; n < count; n++) {
       const i = cursor; cursor = (cursor + 1) % MAXP;
       pos[i * 3] = x + (Math.random() - 0.5) * 0.35;
