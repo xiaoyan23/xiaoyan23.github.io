@@ -1,0 +1,116 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>关于 · MOBA 3D 底座</title>
+<style>
+  html, body { margin:0; padding:0; }
+  body { min-height:100vh; box-sizing:border-box; padding:26px 16px 40px;
+         font-family: system-ui, -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif;
+         background-color:#0e1116; color:#e6edf3;
+         background-image:
+           radial-gradient(640px 440px at 16% 6%, rgba(96,165,250,.10), transparent 65%),
+           radial-gradient(620px 440px at 86% 18%, rgba(244,114,182,.08), transparent 65%),
+           radial-gradient(680px 480px at 50% 98%, rgba(125,211,252,.08), transparent 70%);
+         background-attachment:fixed;
+         -webkit-tap-highlight-color:transparent; }
+  .wrap { max-width:720px; margin:0 auto; display:flex; flex-direction:column; gap:16px; }
+  .top { display:flex; align-items:center; justify-content:space-between; gap:10px; }
+  .top h1 { margin:0; font-size:18px; font-weight:600; color:#9aa7b5; letter-spacing:2px; }
+  .btn { color:#cfd8e3; text-decoration:none; font-size:13px; padding:8px 12px; white-space:nowrap;
+         border:1px solid rgba(255,255,255,.12); border-radius:10px;
+         background-color:rgba(22,27,35,.55);
+         background-image:linear-gradient(180deg, rgba(255,255,255,.06), rgba(255,255,255,.01));
+         -webkit-backdrop-filter:blur(14px) saturate(140%); backdrop-filter:blur(14px) saturate(140%);
+         transition:border-color .15s, color .15s; }
+  .btn:hover { border-color:rgba(255,255,255,.26); color:#fff; }
+  .panel { padding:20px 22px; border-radius:16px; box-sizing:border-box;
+           border:1px solid rgba(255,255,255,.09);
+           background-color:rgba(22,27,35,.62);
+           background-image:linear-gradient(180deg, rgba(255,255,255,.07), rgba(255,255,255,.015) 55%, rgba(255,255,255,.01));
+           -webkit-backdrop-filter:blur(18px) saturate(140%); backdrop-filter:blur(18px) saturate(140%);
+           box-shadow:inset 0 1px 0 rgba(255,255,255,.08), 0 14px 32px -18px rgba(0,0,0,.65); }
+  @supports not ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))) {
+    .panel, .btn { background-color:rgba(21,26,33,.96); }
+  }
+  .panel h2 { margin:0 0 10px; font-size:16px; font-weight:700; color:#f1f5f9; }
+  .panel h2 .dim { font-weight:400; font-size:12.5px; color:#8b96a5; margin-left:6px; }
+  .panel p { margin:0; color:#a7b3c2; font-size:13.5px; line-height:1.85; }
+  .meta { display:flex; flex-wrap:wrap; gap:8px 18px; margin-top:14px; font-size:13px; color:#8b96a5; }
+  .meta b { color:#7dd3fc; font-weight:600; }
+  .about-id { color:#fcd34d; font-size:15px; }
+  .about-link { display:block; margin:6px 0 0; color:#7dd3fc; font-size:13.5px; line-height:1.7;
+                word-break:break-all; text-decoration:none; }
+  .about-link:hover { text-decoration:underline; }
+  .logentry { border-left:2px solid rgba(255,255,255,.14); padding:2px 0 2px 12px; margin-bottom:16px; }
+  .logentry:last-child { margin-bottom:0; }
+  .logentry.cur { border-color:#fcd34d; }
+  .logver { display:flex; gap:10px; align-items:baseline; flex-wrap:wrap; }
+  .logver .ver { font-weight:700; font-size:13.5px; font-family:ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; color:#e6edf3; }
+  .logver .badge { font-size:11px; background:#1f7a3d; color:#eaffef; border-radius:5px; padding:1px 7px; }
+  .logver .dim { font-size:12.5px; color:#8b96a5; }
+  .logentry ul { margin:6px 0 0; padding-left:18px; color:#9aa7b5; font-size:12.5px; line-height:1.85; }
+  .logentry li { margin:3px 0; }
+  footer { display:flex; flex-wrap:wrap; gap:8px 16px; justify-content:center; padding-top:4px; }
+  footer a { color:#8b96a5; font-size:12.5px; text-decoration:none; }
+  footer a:hover { color:#cfd8e3; }
+  @media (max-width:520px) {
+    body { padding:16px 12px 28px; }
+    .panel { padding:16px 16px; border-radius:14px; }
+    .top h1 { font-size:16px; }
+  }
+</style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="top">
+      <h1>关于</h1>
+      <a class="btn" href="./">← 返回游戏</a>
+    </div>
+
+    <section class="panel">
+      <h2>关于</h2>
+      <p>一个 3D 低模 MOBA 底座：斜俯视固定相机，点选 / 拖拽框选蓝方单位、摇杆走位，蓝红双英雄加小兵自动对线的单机战斗原型，带 2 个主动技能（突进斩 / 震地）、冷却、阵亡复活的完整循环；地图石头为真实碰撞与寻路障碍，支持绕障寻路。联机接口已预留，后续面向「联机打 AI」。</p>
+      <div class="meta">
+        <span>版本 <b>V0.0.1.5</b></span>
+        <span>作者 ID：<b class="about-id">小严23</b></span>
+        <span>类型：测试合集 · 3D 底座样机 · 预留联机</span>
+      </div>
+    </section>
+
+    <section class="panel">
+      <h2>联系我</h2>
+      <a class="about-link" href="https://b23.tv/B35VmGK" target="_blank" rel="noopener">【小严23的个人空间-哔哩哔哩】 https://b23.tv/B35VmGK</a>
+    </section>
+
+    <section class="panel">
+      <h2>更新日志<span class="dim">当前版本 V0.0.1.5（0.x 为公测阶段）</span></h2>
+      <div class="logentry cur">
+        <div class="logver"><span class="ver">V0.0.1.5</span><span class="badge">当前</span><span class="dim">2027-01-01</span></div>
+        <ul>
+          <li>操作与相机手感包：相机改为 52° 斜俯视并平滑跟随英雄，新增 WASD / 方向键平移（偏移上限 6）、滚轮与双指捏合缩放（距离 15～38）；摇杆加入死区；新增拖拽框选蓝方单位，多选后可点地面或点敌人统一下令</li>
+          <li>多单位战斗原型（单机 AI）：蓝红英雄各 1 名，每 10 秒双方各出 3 名小兵沿兵线推进并对战；自动索敌普攻；技能 1「突进斩」（按住瞄准、松手突进，冷却 4 秒，伤害 35）、技能 2「震地」（半径 3.2，冷却 6 秒，伤害 30），也可用键盘 Q / E 或 1 / 2 释放；红方英雄贴脸自动放震地；英雄阵亡 6 秒后基地满血复活；统计击杀 / 死亡 / 补刀与蓝红比分；单位互相挤开，碰到石头或边界会被推出</li>
+          <li>地形与寻路：新增 0.75 格 A* 网格寻路（圆形障碍膨胀、视线拉直平滑），地图 8 块低模石头变为真实碰撞与寻路障碍，点到石头内会自动改走最近可走位置并绕行</li>
+          <li>界面：HUD 新增比分、击杀 / 死亡 / 补刀、技能按钮与冷却读秒、框选矩形、伤害飘字与选中环；无 GPU 的软件渲染环境自动关闭实时阴影</li>
+          <li>新增「关于」页：作者、联系方式与更新日志（游戏画面右上角可进入）</li>
+        </ul>
+      </div>
+      <div class="logentry">
+        <div class="logver"><span class="ver">V0.0.1</span><span class="dim">2026-12-31</span></div>
+        <ul>
+          <li>首个版本：测试合集内新增 three.js 3D 低模底座样机（three.js 0.188.0 本地单文件 ESM 引入，不走 CDN / npm / 打包工具）</li>
+          <li>斜俯视固定相机 + 低模地面、石头与单位；点地面移动、点选单位、触屏虚拟摇杆</li>
+          <li>固定 30Hz 逻辑循环与渲染插值；WebGL 不可用时显示降级提示；联机接口预留（当前离线占位）</li>
+        </ul>
+      </div>
+    </section>
+
+    <footer>
+      <a href="./">← 回到游戏</a>
+      <a href="../">← 返回测试合集</a>
+      <a href="../../">← 返回项目合集</a>
+    </footer>
+  </div>
+</body>
+</html>
