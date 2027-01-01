@@ -1150,3 +1150,17 @@ body.viewer [data-act="sc-swap"], body.viewer .scfoot { display: none !important
   .cast-score { gap: 8px; padding: 16px 4px 24px; }
   .cast-num { font-size: 56px; }
 }
+
+/* ---------- 🏟️ 跨赛事升降级联赛（大范围 1） ---------- */
+.lg-card { margin: 10px 0; }
+.lg-banner { padding: 10px 12px; margin: 8px 0; font-size: 13px; }
+.lg-banner.closed { border-left: 3px solid var(--ok); }
+.lg-banner.active { border-left: 3px solid var(--accent); }
+.lg-div { margin: 10px 0; }
+.lg-tag { display: inline-block; font-size: 12px; padding: 1px 8px; border-radius: 10px;
+  border: 1px solid var(--line2); color: var(--dim); }
+.lg-tag.up { color: var(--ok); border-color: var(--ok); }
+.lg-tag.down { color: var(--err); border-color: var(--err); }
+.lg-tag.champ { color: var(--win); border-color: var(--win); }
+.lg-rise { background: color-mix(in srgb, var(--ok) 12%, transparent); }
+.lg-drop { background: color-mix(in srgb, var(--err) 10%, transparent); }
