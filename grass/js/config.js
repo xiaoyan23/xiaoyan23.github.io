@@ -19,9 +19,9 @@ export const RADAR_AT = 0.80;
 export const MAPS = [
   { id: 'xs', name: '迷你田', w: 16, unlock: 0,     desc: '16×16 · 起步' },
   { id: 's',  name: '小田',   w: 24, unlock: 0,     desc: '24×24 · 试手' },
-  { id: 'm',  name: '标准田', w: 36, unlock: 20000,   desc: '36×36 · 推荐' },
-  { id: 'l',  name: '大田',   w: 48, unlock: 180000,  desc: '48×48 · 进阶' },
-  { id: 'xl', name: '超级田', w: 62, unlock: 1000000, desc: '62×62 · 割草机主场' }
+  { id: 'm',  name: '标准田', w: 36, unlock: 45000,  desc: '36×36 · 推荐' },
+  { id: 'l',  name: '大田',   w: 48, unlock: 700000, desc: '48×48 · 进阶' },
+  { id: 'xl', name: '超级田', w: 62, unlock: 4000000, desc: '62×62 · 割草机主场' }
 ];
 
 /* 草的大小：mul 控制草株高宽，yieldMul 控制单株收益 */
@@ -61,17 +61,17 @@ export const PROP_DENSITY = 0.0016;
 
 /* ---------- 工具（5 把，金币玩法里逐把解锁并单独强化到 TOOL_MAX_LV 级） ---------- */
 export const TOOLS = [
-  { id: 'sickle', name: '小镰刀',     icon: '🌾', unlock: 0,       xpUnlock: 0,     upBase: 360,   power: 1.3,  rate: 2.3, range: 1.5,  speedMul: 1.0,  desc: '一把顺手的小镰刀，轻快灵活，适合起步。' },
-  { id: 'scythe', name: '镰刀',       icon: '⚔️', unlock: 90000,   xpUnlock: 400,   upBase: 1440,  power: 2.7,  rate: 2.7, range: 1.95, speedMul: 1.0,  desc: '更长的刃口，割得更快、范围更宽。' },
-  { id: 'long',   name: '长柄大镰',   icon: '🌀', unlock: 520000,  xpUnlock: 3500,  upBase: 5400,  power: 4.8,  rate: 2.5, range: 2.8,  speedMul: 0.97, desc: '抡一圈割一片，长草也扛不住。' },
-  { id: 'twin',   name: '双刃回旋镰', icon: '✳️', unlock: 2400000, xpUnlock: 15000, upBase: 15600, power: 8.0,  rate: 3.6, range: 3.5,  speedMul: 1.0,  desc: '双刃绕身旋转，走到哪削到哪。' },
-  { id: 'mower',  name: '割草机',     icon: '🛻', unlock: 10000000, xpUnlock: 60000, upBase: 39000, power: 14.0, rate: 5.8, range: 4.4,  speedMul: 1.06, desc: '引擎一响，荆棘草也成片倒下。' }
+  { id: 'sickle', name: '小镰刀',     icon: '🌾', unlock: 0,       xpUnlock: 0,     upBase: 4800,  power: 1.3,  rate: 2.3, range: 1.5,  speedMul: 1.0,  desc: '一把顺手的小镰刀，轻快灵活，适合起步。' },
+  { id: 'scythe', name: '镰刀',       icon: '⚔️', unlock: 90000,   xpUnlock: 400,   upBase: 19200, power: 2.7,  rate: 2.7, range: 1.95, speedMul: 1.0,  desc: '更长的刃口，割得更快、范围更宽。' },
+  { id: 'long',   name: '长柄大镰',   icon: '🌀', unlock: 520000,  xpUnlock: 3500,  upBase: 72000, power: 4.8,  rate: 2.5, range: 2.8,  speedMul: 0.97, desc: '抡一圈割一片，长草也扛不住。' },
+  { id: 'twin',   name: '双刃回旋镰', icon: '✳️', unlock: 2400000, xpUnlock: 15000, upBase: 208000, power: 8.0, rate: 3.6, range: 3.5,  speedMul: 1.0,  desc: '双刃绕身旋转，走到哪削到哪。' },
+  { id: 'mower',  name: '割草机',     icon: '🛻', unlock: 10000000, xpUnlock: 60000, upBase: 520000, power: 14.0, rate: 5.8, range: 4.4,  speedMul: 1.06, desc: '引擎一响，荆棘草也成片倒下。' }
 ];
 /* V0.1.1.2：工具最高 Lv52（含 Lv1），Lv1→Lv52 共 51 次强化；每次强化花费 = upBase × 1.18^(lv-1)（lv 为当前等级） */
 export const TOOL_MAX_LV = 52;
 export const TOOL_UP_RATE = 1.18;
-/* 每比 1 级多 1 级带来的加成（成长放缓：Lv52 时割力 ×4.06、攻速 ×2.275、割幅 ×1.612） */
-export const TOOL_LV = { power: 0.06, rate: 0.025, range: 0.012 };
+/* 每比 1 级多 1 级带来的加成（成长放缓：Lv52 时割力 ×3.55、攻速 ×2.02、割幅 ×1.408） */
+export const TOOL_LV = { power: 0.05, rate: 0.02, range: 0.008 };
 /* 当前等级 lv → lv+1 的强化花费（lv 1..51） */
 export function toolUpCost(tool, lv) {
   return Math.round(tool.upBase * Math.pow(TOOL_UP_RATE, lv - 1));
@@ -83,15 +83,15 @@ export function toolUpTotal(tool) {
   return s;
 }
 
-/* 金币玩法的永久属性（含道具草掉落概率）——V0.1.3.3 成长放缓：单项属性每级加成约减半、基础价 ×2.5、成长 1.48~1.50 */
+/* 金币玩法的永久属性（含道具草掉落概率）——成长放缓：基础价 ×5、成长 1.48~1.50，每级加成大幅调低 */
 export const ATTRS = [
-  { id: 'power', name: '割力',   icon: '⚔️', max: 20, base: 450,  growth: 1.50, step: 0.4,   effect: v => `割力 +${(v * 0.4).toFixed(1)}` },
-  { id: 'rate',  name: '攻速',   icon: '⚡', max: 20, base: 490,  growth: 1.50, step: 0.035, effect: v => `攻速 +${Math.round(v * 3.5)}%` },
-  { id: 'range', name: '割幅',   icon: '⭕', max: 20, base: 450,  growth: 1.50, step: 0.02,  effect: v => `割草范围 +${Math.round(v * 2)}%` },
-  { id: 'speed', name: '脚步',   icon: '👟', max: 15, base: 380,  growth: 1.48, step: 0.02,  effect: v => `移动速度 +${Math.round(v * 2)}%` },
-  { id: 'crit',  name: '暴击',   icon: '💥', max: 15, base: 680,  growth: 1.50, step: 0.015, effect: v => `暴击率 +${(v * 1.5).toFixed(1)}%（暴击：一刀更狠、收益×2）` },
-  { id: 'luck',  name: '财运',   icon: '🍀', max: 20, base: 530,  growth: 1.50, step: 0.05,  effect: v => `草币收益 +${Math.round(v * 5)}%` },
-  { id: 'drop',  name: '道具草', icon: '🌱', max: 20, base: 1125, growth: 1.50, step: 0.05,  effect: v => `道具草掉落概率 +${Math.round(v * 5)}%（同一块田里出现更多道具草）` }
+  { id: 'power', name: '割力',   icon: '⚔️', max: 20, base: 2250, growth: 1.50, step: 0.15,  effect: v => `割力 +${(v * 0.15).toFixed(2)}` },
+  { id: 'rate',  name: '攻速',   icon: '⚡', max: 20, base: 2450, growth: 1.50, step: 0.015, effect: v => `攻速 +${Math.round(v * 1.5)}%` },
+  { id: 'range', name: '割幅',   icon: '⭕', max: 20, base: 2250, growth: 1.50, step: 0.01,  effect: v => `割草范围 +${Math.round(v * 1)}%` },
+  { id: 'speed', name: '脚步',   icon: '👟', max: 15, base: 1900, growth: 1.48, step: 0.01,  effect: v => `移动速度 +${Math.round(v * 1)}%` },
+  { id: 'crit',  name: '暴击',   icon: '💥', max: 15, base: 3400, growth: 1.50, step: 0.008, effect: v => `暴击率 +${(v * 0.8).toFixed(1)}%（暴击：一刀更狠、收益×2）` },
+  { id: 'luck',  name: '财运',   icon: '🍀', max: 20, base: 2650, growth: 1.50, step: 0.025, effect: v => `草币收益 +${(v * 2.5).toFixed(1)}%` },
+  { id: 'drop',  name: '道具草', icon: '🌱', max: 20, base: 5625, growth: 1.50, step: 0.025, effect: v => `道具草掉落概率 +${(v * 2.5).toFixed(1)}%（同一块田里出现更多道具草）` }
 ];
 /* 当前等级 lv → lv+1 的花费 */
 export function attrCost(attr, lv) {
@@ -346,12 +346,12 @@ export const THEME_PALETTES = Object.fromEntries(THEMES.map(t => [t.id, t]));
 
 /* ---------- 图鉴收集册（V0.1.2.1）：首次收录发少量草币 / 星屑 ---------- */
 export const CODEX_CATS = [
-  { id: 'kinds', name: '草丛图鉴', icon: '🌿', list: () => KINDS.map(k => ({ id: String(k.id), name: k.name, icon: k.icon || '🌿', desc: `硬度 ${k.toughMin}-${k.toughMax} · 收益 ×${k.yieldMul}` })), coin: 120, dust: 2 },
-  { id: 'props', name: '道具草图鉴', icon: '🍀', list: () => PROPS.map(p => ({ id: p.id, name: p.name, icon: p.icon, desc: p.desc })), coin: 180, dust: 3 },
-  { id: 'kings', name: '草王词缀', icon: '👑', list: () => KING_AFFIXES.map(a => ({ id: a.id, name: `${a.name}草王`, icon: a.icon, desc: a.desc })), coin: 1500, dust: 18 },
-  { id: 'items', name: '一次性道具', icon: '🎒', list: () => ITEMS.map(it => ({ id: it.id, name: it.name, icon: it.icon, desc: it.desc })), coin: 350, dust: 5 },
-  { id: 'combos', name: '道具草组合', icon: '🌀', list: () => COMBOS.map(c => ({ id: c.id, name: c.name, icon: c.icon, desc: c.desc })), coin: 600, dust: 8 },
-  { id: 'evos', name: '进化分支', icon: '🧬', list: () => Object.values(EVOLUTIONS).flatMap(e => e.branches.map(b => ({ id: b.id, name: b.name, icon: b.icon, desc: b.desc }))), coin: 900, dust: 12 }
+  { id: 'kinds', name: '草丛图鉴', icon: '🌿', list: () => KINDS.map(k => ({ id: String(k.id), name: k.name, icon: k.icon || '🌿', desc: `硬度 ${k.toughMin}-${k.toughMax} · 收益 ×${k.yieldMul}` })), coin: 30, dust: 2 },
+  { id: 'props', name: '道具草图鉴', icon: '🍀', list: () => PROPS.map(p => ({ id: p.id, name: p.name, icon: p.icon, desc: p.desc })), coin: 50, dust: 3 },
+  { id: 'kings', name: '草王词缀', icon: '👑', list: () => KING_AFFIXES.map(a => ({ id: a.id, name: `${a.name}草王`, icon: a.icon, desc: a.desc })), coin: 400, dust: 18 },
+  { id: 'items', name: '一次性道具', icon: '🎒', list: () => ITEMS.map(it => ({ id: it.id, name: it.name, icon: it.icon, desc: it.desc })), coin: 100, dust: 5 },
+  { id: 'combos', name: '道具草组合', icon: '🌀', list: () => COMBOS.map(c => ({ id: c.id, name: c.name, icon: c.icon, desc: c.desc })), coin: 150, dust: 8 },
+  { id: 'evos', name: '进化分支', icon: '🧬', list: () => Object.values(EVOLUTIONS).flatMap(e => e.branches.map(b => ({ id: b.id, name: b.name, icon: b.icon, desc: b.desc }))), coin: 250, dust: 12 }
 ];
 export const CODEX_TOTAL = CODEX_CATS.reduce((s, c) => s + c.list().length, 0);
 export function codexReward(catId, mode) {
@@ -362,16 +362,16 @@ export function codexReward(catId, mode) {
 
 /* ---------- 统计与成就（V0.1.1.2）：金币 / 经验各自独立统计；成就 10 条，分别给少量草币 / 星屑 ---------- */
 export const ACHIEVEMENTS = [
-  { id: 'a_run',      name: '初次开镰', icon: '🌱', desc: '完成 1 局结算',        coin: 300,  dust: 5,  cond: s => s.runs >= 1 },
-  { id: 'a_cuts1k',   name: '小试牛刀', icon: '🌿', desc: '累计割草 1,000 丛',   coin: 600,  dust: 8,  cond: s => s.totalCut >= 1000 },
-  { id: 'a_cuts10k',  name: '割草好手', icon: '🍀', desc: '累计割草 10,000 丛',  coin: 2500, dust: 25, cond: s => s.totalCut >= 10000 },
-  { id: 'a_cuts50k',  name: '割草狂人', icon: '🌾', desc: '累计割草 50,000 丛',  coin: 8000, dust: 60, cond: s => s.totalCut >= 50000 },
-  { id: 'a_combo100', name: '百连斩',   icon: '🔥', desc: '单局最高连斩达到 100', coin: 1000, dust: 12, cond: s => s.bestCombo >= 100 },
-  { id: 'a_combo300', name: '三百连斩', icon: '🌋', desc: '单局最高连斩达到 300', coin: 3500, dust: 30, cond: s => s.bestCombo >= 300 },
-  { id: 'a_king1',    name: '屠王者',   icon: '👑', desc: '割倒 1 只草王',        coin: 1200, dust: 15, cond: s => s.totalKings >= 1 },
-  { id: 'a_king10',   name: '草王猎人', icon: '🏆', desc: '累计割倒 10 只草王',   coin: 6000, dust: 50, cond: s => s.totalKings >= 10 },
-  { id: 'a_combo5',   name: '组合达人', icon: '🌪️', desc: '累计触发 8 次道具草组合', coin: 1500, dust: 15, cond: s => (s.combos || 0) >= 8 },
-  { id: 'a_time30',   name: '勤劳农夫', icon: '⏰', desc: '累计游玩 30 分钟',     coin: 2000, dust: 20, cond: s => s.totalTime >= 1800 }
+  { id: 'a_run',      name: '初次开镰', icon: '🌱', desc: '完成 1 局结算',        coin: 80,   dust: 5,  cond: s => s.runs >= 1 },
+  { id: 'a_cuts1k',   name: '小试牛刀', icon: '🌿', desc: '累计割草 1,000 丛',   coin: 150,  dust: 8,  cond: s => s.totalCut >= 1000 },
+  { id: 'a_cuts10k',  name: '割草好手', icon: '🍀', desc: '累计割草 10,000 丛',  coin: 600,  dust: 25, cond: s => s.totalCut >= 10000 },
+  { id: 'a_cuts50k',  name: '割草狂人', icon: '🌾', desc: '累计割草 50,000 丛',  coin: 1800, dust: 60, cond: s => s.totalCut >= 50000 },
+  { id: 'a_combo100', name: '百连斩',   icon: '🔥', desc: '单局最高连斩达到 100', coin: 250,  dust: 12, cond: s => s.bestCombo >= 100 },
+  { id: 'a_combo300', name: '三百连斩', icon: '🌋', desc: '单局最高连斩达到 300', coin: 800,  dust: 30, cond: s => s.bestCombo >= 300 },
+  { id: 'a_king1',    name: '屠王者',   icon: '👑', desc: '割倒 1 只草王',        coin: 300,  dust: 15, cond: s => s.totalKings >= 1 },
+  { id: 'a_king10',   name: '草王猎人', icon: '🏆', desc: '累计割倒 10 只草王',   coin: 1500, dust: 50, cond: s => s.totalKings >= 10 },
+  { id: 'a_combo5',   name: '组合达人', icon: '🌪️', desc: '累计触发 8 次道具草组合', coin: 400,  dust: 15, cond: s => (s.combos || 0) >= 8 },
+  { id: 'a_time30',   name: '勤劳农夫', icon: '⏰', desc: '累计游玩 30 分钟',     coin: 500,  dust: 20, cond: s => s.totalTime >= 1800 }
 ];
 export function findAch(id) { return ACHIEVEMENTS.find(a => a.id === id); }
 
