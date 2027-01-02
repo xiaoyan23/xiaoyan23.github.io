@@ -328,6 +328,8 @@ export function createField({ scene, mapW, sizeMul = 1, yieldMul = 1, mode = 'co
   const span = mapW - margin * 2;
   const kindCounts = new Array(KINDS.length).fill(0);
   const customPropCells = [];
+  const customMechCells = [];
+  const customMechChars = 'ghijk';
 
   for (let gy = 0; gy < rows; gy++) {
     for (let gx = 0; gx < cols; gx++) {
@@ -342,6 +344,8 @@ export function createField({ scene, mapW, sizeMul = 1, yieldMul = 1, mode = 'co
         else if (ch >= 'a' && ch <= 'f') {
           const pi = Math.min(PROPS.length - 1, ch.charCodeAt(0) - 97);
           if (PROPS[pi]) customPropCells.push({ x, z, def: PROPS[pi] });
+        } else if (customMechChars.indexOf(ch) >= 0) {
+          customMechCells.push({ x, z, ch });
         }
       } else {
         let roll = rng() * wSum;
@@ -371,7 +375,7 @@ export function createField({ scene, mapW, sizeMul = 1, yieldMul = 1, mode = 'co
     }
   }
 
-  const totalGrass = useCustom ? kindCounts.reduce((a, b) => a + b, 0) : count;
+  let totalGrass = useCustom ? kindCounts.reduce((a, b) => a + b, 0) : count;
   let standing = totalGrass;
   let fieldTime = 0;
   let animDirty = false;
@@ -535,6 +539,62 @@ export function createField({ scene, mapW, sizeMul = 1, yieldMul = 1, mode = 'co
       props.push({ index: props.length, type: def.id, prop: def, x, z, mesh: m, active: true, respawnAt: 0, phase: rng() * 6.28 });
     }
     activeProps = props.length;
+  }
+
+  /* ---------- 工坊机关格（V0.1.3.10）：石墙 / 风道 / 宝箱 / 泉眼 / 毒草 ---------- */
+  const walls = [], vents = [], chests = [], springs = [], poisons = [];
+  const mechGroup = new THREE.Group();
+  group.add(mechGroup);
+  if (useCustom && customMechCells.length) {
+    for (const mc of customMechCells) {
+      const { x, z, ch } = mc;
+      if (ch === 'g') {
+        const mat = new THREE.MeshLambertMaterial({ color: 0x6b7280, flatShading: true });
+        const mesh = new THREE.Mesh(new THREE.BoxGeometry(0.72, 0.95, 0.72), mat);
+        mesh.position.set(x, 0.475, z); mechGroup.add(mesh);
+        walls.push({ x, z, r: 0.5, mesh });
+      } else if (ch === 'h') {
+        const mat = new THREE.MeshLambertMaterial({ color: 0x67e8f9, transparent: true, opacity: 0.55 });
+        const mesh = new THREE.Mesh(new THREE.CylinderGeometry(1.1, 1.1, 0.05, 20), mat);
+        mesh.position.set(x, 0.03, z); mechGroup.add(mesh);
+        const arrow = new THREE.Mesh(new THREE.ConeGeometry(0.22, 0.5, 4), new THREE.MeshLambertMaterial({ color: 0xbae6fd }));
+        arrow.position.set(x, 0.5, z); arrow.rotation.x = Math.PI / 2; mechGroup.add(arrow);
+        vents.push({ x, z, r: 1.15, mesh, arrow });
+      } else if (ch === 'i') {
+        const box = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.44, 0.5), new THREE.MeshLambertMaterial({ color: 0xb45309, flatShading: true }));
+        box.position.set(x, 0.22, z); mechGroup.add(box);
+        const lid = new THREE.Mesh(new THREE.BoxGeometry(0.66, 0.1, 0.54), new THREE.MeshLambertMaterial({ color: 0xfbbf24, flatShading: true }));
+        lid.position.set(x, 0.48, z); mechGroup.add(lid);
+        chests.push({ x, z, r: 1.0, opened: false, mesh: box, lid });
+      } else if (ch === 'j') {
+        const mat = new THREE.MeshLambertMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.6 });
+        const mesh = new THREE.Mesh(new THREE.CylinderGeometry(1.0, 1.0, 0.045, 20), mat);
+        mesh.position.set(x, 0.025, z); mechGroup.add(mesh);
+        springs.push({ x, z, r: 1.15, mesh });
+      } else if (ch === 'k') {
+        const mat = new THREE.MeshLambertMaterial({ color: 0x7c3aed, transparent: true, opacity: 0.62 });
+        const mesh = new THREE.Mesh(new THREE.ConeGeometry(0.55, 0.7, 5), mat);
+        mesh.position.set(x, 0.35, z); mechGroup.add(mesh);
+        poisons.push({ x, z, r: 1.0, mesh });
+      }
+    }
+  }
+  function openChest(idx) {
+    const c = chests[idx];
+    if (!c || c.opened) return false;
+    c.opened = true;
+    if (c.lid) { c.lid.position.y = 0.62; c.lid.rotation.z = 0.5; }
+    return true;
+  }
+  function nearestStanding(x, z) {
+    let best = -1, bd = Infinity;
+    const R = 7;
+    for (let i = 0; i < count; i++) {
+      if (state[i] !== 0) continue;
+      const dx = px[i] - x, dz = pz[i] - z, d = dx * dx + dz * dz;
+      if (d < bd && d <= R * R) { bd = d; best = i; }
+    }
+    return best < 0 ? null : { x: px[best], z: pz[best], index: best };
   }
 
   /* ---------- 草王（V0.1.1.2）：已割 ≥80% 时由 game 层调用 spawnBoss() 从剩余站立草里刷出 1 株 ---------- */
@@ -858,6 +918,7 @@ export function createField({ scene, mapW, sizeMul = 1, yieldMul = 1, mode = 'co
     get time() { return fieldTime; },
     get kindCounts() { return kindCounts.slice(); },
     get boss() { return boss; },
+    walls, vents, chests, springs, poisons, openChest, nearestStanding,
     spawnBoss, dropProps, harvestCone,
     harvest, harvestRect, clearRest, update, dispose,
     setWind(v) { uniforms.uWind.value = v; },
