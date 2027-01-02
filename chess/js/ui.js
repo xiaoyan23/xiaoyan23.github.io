@@ -474,7 +474,7 @@ var UI = (function () {
       '<div class="seg">' + seg('hintLimit', [[0, '不限'], [3, '3 次'], [5, '5 次'], [10, '10 次']], Number(S.hintLimit)) + '</div>',
       '每局可点「提示」看 AI 推荐着法；默认不限次数，开赛前可改为每局限 3 / 5 / 10 次') + '</div>';
 
-    return topbar('中国象棋', '小严23 · 楚河汉界 · V0.3.2.10',
+    return topbar('中国象棋', '小严23 · 楚河汉界 · V0.4.1.1',
       '<button class="btn ghost" data-nav="settings">' + ic('settings') + '设置</button>' +
       '<button class="btn ghost" data-nav="about">' + ic('info') + '关于</button>', false) +
       '<div class="wrap narrow">' +
@@ -592,7 +592,19 @@ var UI = (function () {
   /* ---------------- 关于页 ---------------- */
   var CHANGELOG = [
     {
-      v: 'V0.3.2.10', date: '2027-01-02', cur: true, items: [
+      v: 'V0.4.1.1', date: '2027-01-03', cur: true, items: [
+        '新增棋盘视角设置（执黑自动翻转 / 始终翻转 / 不翻转）与对局、回放内「翻转棋盘」按钮；人机执黑默认自动从黑方视角看棋盘',
+        '残局挑战扩至 24 关：新增挂角马、双马连将、白脸将、双炮锁宫、车马冷着、车炮抽杀、双炮夹击、双兵破门、车马兵杀、车马兵巧胜、双车胁士、车炮巧胜，每关均校验合法性与最小将杀步数；新增三星评价、上中下篇章节分组与下一关连续挑战',
+        '残局页新增通关进度条与筛选（全部 / 未通关 / 已通关 / 入门 / 进阶 / 高手 / 大师）；最近对局新增模式筛选与单局删除',
+        'AI 新增「大师」档（深度 5 + 开局库）与 7 条常见开局；对局中自动识别开局并显示名称',
+        '复盘增强：新增形势曲线（红方视角）、关键失误一键跳转与当前手推荐变化（3 手）',
+        '自定义残局工坊 2.0：支持残局名称、局面合法性与将死 / 困毙校验、我的残局管理，以及 CQ1: 分享码生成与导入',
+        '棋谱与成绩分享：最近对局支持棋谱文本导出（txt）/ 复制 / 导入；单局、统计页与终局弹窗可生成 720×960 成绩分享卡图片',
+        '新增独立「数据统计」页：胜率趋势、对局分布、平均 / 最短 / 最长步数、开局统计与棋盘热力图；手机端顶栏改为单行紧凑布局'
+      ]
+    },
+    {
+      v: 'V0.3.2.10', date: '2027-01-02', cur: false, items: [
         '界面按 de-ai-ui 规范做一轮去 AI 味优化：保留柔光玻璃与 6 套主题色，统一现代无衬线字体栈与全局 tabular-nums 等宽数字',
         '间距、圆角与描边按 8px 栅格收敛：面板 14px、弹窗 16px、按钮 10px、内卡片 12px、标签 6–8px；降低成功 / 认输按钮与杀棋预警的饱和度并收敛多余发光',
         '界面装饰 Emoji 与感叹号清理为 1.5px 单色线性 SVG 图标（设置 / 关于 / 今日残局 / 自定义摆棋 / 最近对局 / 残局挑战 / 多人排行 / 回放控制等），排行榜改用冠军 / 亚军 / 季军 / 第四名等文字名次',
@@ -712,17 +724,17 @@ var UI = (function () {
     return topbar('关于', '中国象棋 · 更新日志', '', true) +
       '<div class="wrap narrow">' +
       '<section class="panel"><h2>关于</h2>' +
-      '<p class="muted">一个纯本地运行的中国象棋网页：楚河汉界、红黑对决，规则完整、AI 三档可选。' +
+      '<p class="muted">一个纯本地运行的中国象棋网页：楚河汉界、红黑对决，规则完整、AI 四档可选。' +
       '所有对局都在你的浏览器里进行——不联网、不上传、不依赖任何外部资源，数据只保存在本机浏览器的 localStorage 中。</p>' +
       '<div class="row wrap mt" style="gap:16px">' +
-      '<span class="hint">版本 <b class="gold-t">V0.3.2.10</b></span>' +
+      '<span class="hint">版本 <b class="gold-t">V0.4.1.1</b></span>' +
       '<span class="hint">作者 ID：<b class="about-id">小严23</b></span>' +
       '<span class="hint">类型：单机 · 纯本地存档</span>' +
       '</div></section>' +
       '<section class="panel"><h2>联系我</h2>' +
       '<a class="about-link" href="https://b23.tv/B35VmGK" target="_blank" rel="noopener">【小严23的个人空间-哔哩哔哩】 https://b23.tv/B35VmGK</a>' +
       '</section>' +
-      '<section class="panel"><h2>更新日志 <span class="dim">当前版本 V0.3.2.10（0.x 为公测阶段）</span></h2>' +
+      '<section class="panel"><h2>更新日志 <span class="dim">当前版本 V0.4.1.1（0.x 为公测阶段）</span></h2>' +
       '<div class="log">' + log + '</div></section>' +
       '<footer class="foot"><a class="foot-link" href="#/">← 回到开始菜单</a></footer>' +
       '</div>';
@@ -3286,11 +3298,17 @@ var UI = (function () {
       body = '<p class="muted">终局原因：' + reason + '</p>' + statLine();
       drawTone();
     }
-    showModal(title, body, [
+    var resBtns = [
       { label: '再来一局', cls: 'primary', fn: restartGame },
-      { label: '复盘评价', cls: 'ghost', fn: function () { openReplayById(G.savedId); } },
-      { label: '回首页', cls: 'ghost', fn: function () { nav(''); } }
-    ]);
+      { label: '复盘评价', cls: 'ghost', fn: function () { openReplayById(G.savedId); } }
+    ];
+    if (G.savedId) resBtns.push({ label: '成绩分享卡', cls: 'ghost', fn: function () {
+      var rec = null;
+      for (var i = 0; i < App.games.length; i++) if (App.games[i].id === G.savedId) rec = App.games[i];
+      openShareCard(rec || App.games[0] || null);
+    } });
+    resBtns.push({ label: '回首页', cls: 'ghost', fn: function () { nav(''); } });
+    showModal(title, body, resBtns);
   }
 
   /* ---------------- 对局动作 ---------------- */
