@@ -27,14 +27,15 @@ var Online = (function () {
   var boardInfo = null;           /* 最近一次积分榜（房主结束比赛 / 有玩家退出比赛时展示） */
   var inviteCode = '';            /* 分享链接带来的房间码（?join=123456） */
   var QUICK_PHRASES = [
-    '快点吧，等得花儿都谢了', '打得漂亮！', '队友顶住，别急', '不要走，决战到天亮',
-    '稳住，我们能赢', '你这牌出得有点东西', '哈哈哈', '辛苦啦，再来一局', '抱歉，刚才手滑了', '好牌！'
+    '快点吧，等得花儿都谢了', '打得漂亮', '队友顶住，别急', '不要走，决战到天亮',
+    '稳住，我们能赢', '你这牌出得有点东西', '哈哈哈', '辛苦啦，再来一局', '抱歉，刚才手滑了', '好牌'
   ];
   var QUICK_EMOJIS = ['😀', '😂', '🤔', '👍', '👏', '😅', '😎', '😭', '🔥', '🎉', '🙏', '🐶'];
   var CHAT_MAX = 40;
   var CHAT_GAP_MS = 450;
   function chatAllowed() { return !(window.App && App.S && App.S.quickChat === false); }
   function cleanChatText(s) { return String(s || '').replace(/[\u0000-\u001f<>]/g, '').trim().slice(0, CHAT_MAX); }
+  function oic(name) { return (typeof UI !== 'undefined' && UI.icon) ? UI.icon(name) : ''; }
 
   function clone(o) { return JSON.parse(JSON.stringify(o)); }
   function esc(s) {
@@ -103,11 +104,10 @@ var Online = (function () {
   function boardHTML(board) {
     if (!board || !board.rows || !board.rows.length) return '';
     var rows = board.rows.map(function (r, i) {
-      var medal = i === 0 ? '🥇' : (i === 1 ? '🥈' : (i === 2 ? '🥉' : (i + 1) + '.'));
       var txt = r.score > 0 ? ('+' + r.score) : String(r.score);
       var cls = r.score > 0 ? 'plus' : (r.score < 0 ? 'minus' : '');
       return '<div class="bd-row' + (R && r.seat === R.mySeat ? ' me' : '') + '">' +
-        '<span class="bd-rank">' + medal + '</span>' +
+        '<span class="bd-rank">' + (i + 1) + '</span>' +
         '<span class="bd-name">' + esc(r.name) + '</span>' +
         '<span class="bd-score ' + cls + '">' + txt + '</span></div>';
     }).join('');
@@ -1566,8 +1566,8 @@ var Online = (function () {
     if (!R) return '';
     if (!chatAllowed()) return '';
     return '<div class="net-chat-bar' + (compact ? ' compact' : '') + '">' + chatLogHTML(compact ? 3 : 8) +
-      '<div class="nc-btns"><button class="btn ghost" data-oact="quick-chat">💬 快捷短语</button>' +
-      '<button class="btn ghost" data-oact="quick-emoji">😀 表情</button></div></div>';
+      '<div class="nc-btns"><button class="btn ghost" data-oact="quick-chat">' + oic('chat') + '快捷短语</button>' +
+      '<button class="btn ghost" data-oact="quick-emoji">' + oic('smile') + '表情</button></div></div>';
   }
 
   /* ---- 房主收到 ready（走 pub） ---- */
@@ -1785,15 +1785,15 @@ var Online = (function () {
     else if (R && R.pending) status = '正在连接信令服务器并加入房间…';
     else if (R && R.error) status = R.error;
     else if (!R && netNotice) status = netNotice;
-    return header('联机对战', '房间码 + 公共信令（EMQX）· 手牌端到端加密', '<button class="btn ghost" data-nav="settings">⚙ 我的设置</button>', true) +
+    return header('联机对战', '房间码 + 公共信令（EMQX）· 手牌端到端加密', '<button class="btn ghost" data-nav="settings">' + oic('gear') + '我的设置</button>', true) +
       '<div class="wrap narrow">' +
-      (boardInfo ? '<section class="panel board-panel"><h2>🏆 积分榜 <span class="dim">（' + esc(boardInfo.reason || boardInfo.title || '') + '）</span></h2>' + boardHTML(boardInfo) + '</section>' : '') +
+      (boardInfo ? '<section class="panel board-panel"><h2>' + oic('trophy') + '积分榜 <span class="dim">（' + esc(boardInfo.reason || boardInfo.title || '') + '）</span></h2>' + boardHTML(boardInfo) + '</section>' : '') +
       '<section class="panel"><h2>你的昵称</h2>' +
       '<input class="net-input" type="text" maxlength="8" data-oname placeholder="最多 8 个字，房间内可见" value="' + esc(nm) + '">' +
       '<div class="fhint">昵称只在房间内可见，不收集其他信息；进入房间后还可以在房间里改名。</div></section>' +
       '<section class="panel"><h2>创建房间 <span class="dim">（你成为房主 · 房间号 6 位）</span></h2>' +
       '<p class="muted">点「创建房间」后自动成为房主：你的手机会负责整局的权威判定（发牌、校验叫地主 / 出牌、超时与托管）。创建后房间内有「分享房间」按钮，好友点开分享链接可直接进入房间。</p>' +
-      '<button class="btn good big" data-oact="create"' + (busy ? ' disabled' : '') + '>＋ 创建房间</button></section>' +
+      '<button class="btn good big" data-oact="create"' + (busy ? ' disabled' : '') + '>' + oic('play') + '创建房间</button></section>' +
       '<section class="panel"><h2>加入房间</h2>' +
       '<div class="row wrap"><input class="net-input code" type="tel" inputmode="numeric" maxlength="6" data-ocode placeholder="输入 6 位房间码" value="' + esc(R && R.code && !R.reauthing ? R.code : (inviteCode || '')) + '">' +
       '<button class="btn primary big" data-oact="join"' + (busy ? ' disabled' : '') + '>加入房间</button></div>' +
@@ -1849,7 +1849,7 @@ var Online = (function () {
       '<div><span class="dim">AI 难度</span> ' + ap + '（用于超时 / 掉线托管）</div>' +
       '<div class="cfg-tags">' + opts.map(function (x) { return '<span class="chip">' + x + '</span>'; }).join('') + '</div>' +
       '<div class="cfg-tags">' + to.map(function (x) { return '<span class="chip">' + x + '</span>'; }).join('') + '</div>' +
-      (cfg.presetName ? '<div class="cfg-tags"><span class="chip gold-t">📌 规则方案：' + esc(cfg.presetName) + '</span></div>' : '') +
+      (cfg.presetName ? '<div class="cfg-tags"><span class="chip gold-t">' + oic('pin') + '规则方案：' + esc(cfg.presetName) + '</span></div>' : '') +
       '<div class="fhint">' + (cfg.timeoutAI && cfg.timeoutAutoPass ? '超时 AI 托管与自动过牌同时开启时，优先由 AI 托管代打。' : (!cfg.timeoutAI && !cfg.timeoutAutoPass ? '超时两个开关都关闭：超时不会自动操作，会一直等待当前玩家。' : '')) + '</div>' +
       '</div>';
   }
@@ -1988,14 +1988,14 @@ var Online = (function () {
     if (isHost) {
       if (occ < cfg.count) statusLine = '等待玩家加入：' + occ + ' / ' + cfg.count + ' 人（把房间码发给好友）';
       else if (!canStart) statusLine = '人齐了，等待所有玩家点击「准备」…';
-      else statusLine = '所有人都已准备，可以开始对局！';
+      else statusLine = '所有人都已准备，可以开始对局';
     } else {
       if (occ < cfg.count) statusLine = '等待其他玩家加入：' + occ + ' / ' + cfg.count + ' 人';
       else if (seats[R.mySeat] && !seats[R.mySeat].ready) statusLine = '请点击「准备」，人齐并全部准备后由房主开始';
       else statusLine = '已准备，等待房主开始对局…';
     }
     var actions = isHost
-      ? '<div class="row wrap mt"><button class="btn primary big" data-oact="start-room"' + (canStart ? '' : ' disabled') + '>▶ 开始对局</button>' +
+      ? '<div class="row wrap mt"><button class="btn primary big" data-oact="start-room"' + (canStart ? '' : ' disabled') + '>' + oic('play') + '开始对局</button>' +
         '<button class="btn good" data-oact="share-room">分享房间</button>' +
         '<button class="btn ghost" data-oact="copy-code">复制房间码</button>' +
         '<button class="btn danger" data-oact="room-leave">解散房间</button></div>'
@@ -2021,7 +2021,7 @@ var Online = (function () {
       '<section class="panel"><h2>玩家座位 <span class="dim">（' + cfg.count + ' 人局）</span></h2>' +
       '<div class="rs-grid' + (cfg.count === 2 ? ' two' : (cfg.count === 4 ? ' four' : '')) + '">' + seatCards + '</div>' +
       '<div class="hint mt">' + esc(statusLine) + '</div>' + actions + '</section>' +
-      '<section class="panel"><h2>🏆 积分榜 <span class="dim">（累计积分 · 默认 0 分，继续比赛时沿用）</span></h2>' +
+      '<section class="panel"><h2>' + oic('trophy') + '积分榜 <span class="dim">（累计积分 · 默认 0 分，继续比赛时沿用）</span></h2>' +
       roomScoresHTML() +
       (isHost ? '<div class="score-actions"><button class="btn danger" data-oact="reset-scores"' + ((R.G || R.overState) ? ' disabled' : '') + '>重置积分</button></div>' +
         '<div class="fhint">重置后当前累计积分与最近积分榜清零，历史对局记录保留；仅房主可操作。</div>' : '') +
@@ -2047,8 +2047,8 @@ var Online = (function () {
   function bannerText() {
     if (!R) return '';
     var parts = [];
-    if (R.netOnline === false) parts.push('⚠ 网络断开，正在重连信令服务器…');
-    if (R.role === 'guest' && R.hostOffline) parts.push('⚠ 房主暂时离线，等待房主重连…');
+    if (R.netOnline === false) parts.push('网络断开，正在重连信令服务器…');
+    if (R.role === 'guest' && R.hostOffline) parts.push('房主暂时离线，等待房主重连…');
     if (R.role === 'guest' && !R.hostOffline && R.lastHostSeen && Net.connected()) {
       var ago = Math.round((now() - R.lastHostSeen) / 1000);
       if (ago >= 4) parts.push('（房主心跳：' + ago + ' 秒前）');
@@ -2113,9 +2113,9 @@ var Online = (function () {
     var m22 = !!(mm && mm.format === '2v2');
     var ll = G.winSide === 'landlord';
     var title = m22
-      ? ('🏆 ' + Engine.teamLabel(G, G.winTeam) + '（' + Engine.teamNames(G, G.winTeam) + '）获胜！')
-      : (ll ? '👑 地主胜！' : '🌾 农民胜！');
-    if (mm && mm.over) title = '🏁 比赛结束 · 第 ' + mm.total + ' 局结束 — ' + title;
+      ? (oic('trophy') + Engine.teamLabel(G, G.winTeam) + '（' + Engine.teamNames(G, G.winTeam) + '）获胜')
+      : (ll ? '地主胜' : '农民胜');
+    if (mm && mm.over) title = oic('flag') + '比赛结束 · 第 ' + mm.total + ' 局结束 — ' + title;
     else if (mm) title = '第 ' + mm.round + ' / ' + mm.total + ' 局结束 — ' + title;
     var tags = m22
       ? ((G.spring ? '<span class="tag tg-good">春天 +' + G.bidScore + ' 分</span>' : '') + (G.antiSpring ? '<span class="tag tg-good">反春 +' + G.bidScore + ' 分</span>' : ''))
@@ -2163,7 +2163,7 @@ var Online = (function () {
           ? '全部 ' + mm.total + ' 局比赛已结束，上面即最终积分榜。全员点「再来一场」将清零积分开始一场新比赛；任何人离开或房主离开时会展示积分榜。'
           : '全员点「继续」后沿用当前积分进入第 ' + Math.min(mm.total, mm.round + 1) + ' / ' + mm.total + ' 局（2V2 每局重新抽签分座位）；任何人离开或房主结束会展示当前积分榜。')
         : '全员点「继续」后，房间沿用当前全部设置自动开始下一局（座位、凭证和当前积分保留并继续累加）；任何人点「离开」则该玩家离开房间、座位回收并展示积分榜，房主点「离开」则结束比赛、房间解散并展示积分榜。') + '</div>' +
-      ((G.replay && G.replay.steps && G.replay.steps.length) ? '<div class="ov-btns"><button class="btn ghost" data-oact="over-replay">🃏 复盘回放</button></div>' : '') +
+      ((G.replay && G.replay.steps && G.replay.steps.length) ? '<div class="ov-btns"><button class="btn ghost" data-oact="over-replay">' + oic('cards') + '复盘回放</button></div>' : '') +
       btns;
     try { UI.showModal(title, body, [], true); } catch (e) {}
   }
@@ -2176,7 +2176,7 @@ var Online = (function () {
         var dl = R.role === 'host' ? (R.deadlineAt || 0) : (R.pubDeadlineAt || 0);
         if (dl) {
           var left = Math.max(0, Math.ceil((dl - now()) / 1000));
-          el.textContent = '⏱ 超时倒计时 ' + left + 's';
+          el.textContent = '超时倒计时 ' + left + 's';
         } else el.textContent = '（未开启超时自动处理）';
       }
     }
@@ -2319,7 +2319,7 @@ var Online = (function () {
       : '<div class="qc-list">' + QUICK_PHRASES.map(function (t) {
           return '<button type="button" class="btn qc-phrase" data-oact="send-quick" data-kind="phrase" data-text="' + esc(t) + '">' + esc(t) + '</button>';
         }).join('') + '</div><div class="fhint">点短语立即发送；短时间连发会节流（约 0.45 秒一条）。</div>';
-    try { UI.showModal(isEmoji ? '😀 发送表情' : '💬 快捷短语', body + '<div class="row wrap mt"><button class="btn ghost" data-oact="close-quick">关闭</button></div>', [], true); } catch (e) {}
+    try { UI.showModal(isEmoji ? (oic('smile') + '发送表情') : (oic('chat') + '快捷短语'), body + '<div class="row wrap mt"><button class="btn ghost" data-oact="close-quick">关闭</button></div>', [], true); } catch (e) {}
   }
   function onShareClick() {
     if (!R) return;
