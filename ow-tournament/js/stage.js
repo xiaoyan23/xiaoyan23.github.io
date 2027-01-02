@@ -18,7 +18,7 @@ var Stage = (function () {
     ladder: { name: '分级挑战赛', icon: '⇶' },
     king:   { name: '擂台赛', icon: '♛' },
     bridge: { name: '全员名次排定赛', icon: '⌗' },
-    revive: { name: '复活赛 / 外卡池', icon: '♻' }
+    revive: { name: '复活赛 / 外卡池', icon: '⟳' }
   };
 
   function typeName(t) { return TYPES[t] ? TYPES[t].name : t; }
