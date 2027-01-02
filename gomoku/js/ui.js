@@ -35,6 +35,24 @@ var UI = (function () {
   function fmt(n) { return Number(n).toLocaleString('zh-CN'); }
   function pad2(n) { return (n < 10 ? '0' : '') + n; }
   function $(id) { return document.getElementById(id); }
+  /* 单色线性图标（1.5px 线宽，随文字颜色）；统一替代界面装饰性 Emoji */
+  function ico(name) {
+    var paths = {
+      settings: '<circle cx="8" cy="8" r="2.2"/><path d="M8 1.8v1.4M8 12.8v1.4M1.8 8h1.4M12.8 8h1.4M3.6 3.6l1 1M11.4 11.4l1 1M12.4 3.6l-1 1M4.6 11.4l-1 1"/>',
+      info: '<circle cx="8" cy="8" r="6"/><path d="M8 7.2v4M8 4.9h.01"/>',
+      play: '<path d="M4.6 3.2 12 8l-7.4 4.8V3.2Z"/>',
+      trophy: '<path d="M5 2.5h6v3.2a3 3 0 0 1-6 0V2.5Z"/><path d="M5 4H3v1.1a2 2 0 0 0 2 2M11 4h2v1.1a2 2 0 0 1-2 2M8 8.7v2.7M5.6 13.5h4.8"/>',
+      bulb: '<path d="M6 11.1a4.2 4.2 0 1 1 4 0v1.4H6v-1.4Z"/><path d="M6.6 14.2h2.8"/>',
+      link: '<path d="M6.8 9.2a3 3 0 0 0 4.2 0l1.4-1.4a3 3 0 0 0-4.2-4.2L7.3 4.5"/><path d="M9.2 6.8a3 3 0 0 0-4.2 0L3.6 8.2a3 3 0 0 0 4.2 4.2l.9-.9"/>',
+      qr: '<rect x="2.5" y="2.5" width="4" height="4" rx=".5"/><rect x="9.5" y="2.5" width="4" height="4" rx=".5"/><rect x="2.5" y="9.5" width="4" height="4" rx=".5"/><path d="M9.5 9.5h1.5v1.5H9.5zM12 12h1.5v1.5H12zM9.5 12v1.5h1.5M12 9.5v1.5"/>',
+      copy: '<rect x="5.5" y="5.5" width="8" height="8" rx="1.2"/><path d="M3.5 10.5H3a1 1 0 0 1-1-1V3a1 1 0 0 1 1-1h6.5a1 1 0 0 1 1 1v.5"/>',
+      replay: '<path d="M3 8a5 5 0 1 0 1.6-3.7L3 6"/><path d="M3 2.8V6h3.2"/><path d="M8 5v3l2 1.2"/>',
+      award: '<circle cx="8" cy="6" r="3.2"/><path d="M5.7 8.7 5 14l3-1.7 3 1.7-.7-5.3"/>',
+      history: '<path d="M3 8a5 5 0 1 0 1.6-3.7L3 6"/><path d="M3 2.8V6h3.2M8 5v3l2 1.2"/>',
+      check: '<path d="m3.2 8.4 3.1 3.1 6.5-6.8"/>'
+    };
+    return '<svg class="ico" viewBox="0 0 16 16" aria-hidden="true">' + (paths[name] || '') + '</svg>';
+  }
 
   var toastTimer = null;
   function toast(msg) {
@@ -214,7 +232,7 @@ var UI = (function () {
       var on = cur === t[0];
       return '<button type="button" class="theme-card' + (on ? ' on' : '') + '" data-seg="theme" data-val="' + t[0] + '">' +
         '<span class="sw" style="background:linear-gradient(90deg,' + t[2] + ' 0 33%,' + t[3] + ' 33% 67%,' + t[4] + ' 67% 100%)"></span>' +
-        '<span class="tn">' + t[1] + '</span>' + (on ? '<span class="tk">✓</span>' : '') + '</button>';
+        '<span class="tn">' + t[1] + '</span>' + (on ? '<span class="tk">' + ico('check') + '</span>' : '') + '</button>';
     }).join('') + '</div>';
   }
   function cssv(name, fb) {
@@ -334,8 +352,8 @@ var UI = (function () {
     var mIsElim = (mSize === 4 || mSize === 6);
 
     return topbar('五子棋', '小严23 · 人机 / 双人 / 多人 · V0.3.1.8',
-      '<button class="btn ghost" data-nav="settings">⚙ 设置</button>' +
-      '<button class="btn ghost" data-nav="about">ⓘ 关于</button>', false) +
+      '<button class="btn ghost" data-nav="settings">' + ico('settings') + '设置</button>' +
+      '<button class="btn ghost" data-nav="about">' + ico('info') + '关于</button>', false) +
       '<div class="wrap narrow">' +
       '<div class="menu-hero"><div class="logo-big">' +
       '<span class="stone big b"></span><span class="stone big w"></span></div>' +
@@ -356,7 +374,7 @@ var UI = (function () {
             mIsElim ? '三局两胜先赢两局夺冠，每局交换黑白' : '仅 4 / 6 人淘汰赛生效（已置灰）') +
           field('提示次数',
             '<div class="seg">' + seg('hintLimit', [['-1', '无限制'], ['3', '3 次'], ['5', '5 次'], ['10', '10 次']], String(S.hintLimit)) + '</div>',
-            '对局中「💡 提示」每局可用次数，默认无限制，开赛前可自选') +
+            '对局中「提示」每局可用次数，默认无限制，开赛前可自选') +
           '</div>' +
           '<div class="hint mt">点击下方按钮进入报名页：按人数填写每位玩家的名字后开始对战。</div>'
         : '<div class="form-grid">' +
@@ -371,16 +389,16 @@ var UI = (function () {
             !isAi ? (isPvp ? '双人对战没有让子（已置灰）' : '此项已置灰') : 'AI 让你 2 或 3 颗黑子（天元 + 对角星位预置），你执黑、AI 执白先行') +
           field('提示次数',
             '<div class="seg">' + seg('hintLimit', [['-1', '无限制'], ['3', '3 次'], ['5', '5 次'], ['10', '10 次']], String(S.hintLimit)) + '</div>',
-            '对局中「💡 提示」每局可用次数，默认无限制，开赛前可自选') +
+            '对局中「提示」每局可用次数，默认无限制，开赛前可自选') +
           '</div>') +
       '<div class="mt">' + resumeBtn() +
-      '<button class="btn primary big" data-act="start-game">' + (isMulti ? '▶ 设置名字，开始对战' : '▶ 开始游戏') + '</button></div>' +
+      '<button class="btn primary big" data-act="start-game">' + ico('play') + (isMulti ? '设置名字，开始对战' : '开始游戏') + '</button></div>' +
       '</section>' +
 
       puzzlePanel() +
 
       '<section class="panel"><h2>我的战绩 <span class="dim">（本地存档）</span></h2>' + stats +
-      '<div class="row wrap mt"><button class="btn" data-nav="multi-rank">🏆 多人排行（' + (App.multiRecords ? App.multiRecords.length : 0) + '）</button></div></section>' +
+      '<div class="row wrap mt"><button class="btn" data-nav="multi-rank">' + ico('trophy') + '多人排行（' + (App.multiRecords ? App.multiRecords.length : 0) + '）</button></div></section>' +
 
       recentPanel() +
 
@@ -396,12 +414,12 @@ var UI = (function () {
     if (G.mode === 'multi' && multi && multi.stage === 'running') {
       var m = multi.matches[multi.cur];
       var nm = m ? (esc(multi.names[m.a]) + ' vs ' + esc(multi.names[m.b])) : '继续';
-      return '<button class="btn good big" data-act="resume-game" style="margin-right:10px">' +
-        '▶ 继续多人对战（' + esc(m ? m.label : '') + ' · ' + nm + '）</button>';
+      return '<button class="btn good big" data-act="resume-game" style="margin-right:8px">' +
+        ico('play') + '继续多人对战（' + esc(m ? m.label : '') + ' · ' + nm + '）</button>';
     }
     var modeName = G.puzzle ? ('残局 · ' + G.puzzle.name) : (G.mode === 'pvp' ? '双人对战' : (G.mode === 'multi' ? '多人对战' : ('人机 · ' + (DIFF_NAMES[G.difficulty] || '普通'))));
-    return '<button class="btn good big" data-act="resume-game" style="margin-right:10px">' +
-      '▶ 继续对局（' + esc(modeName) + ' · 第 ' + (G.moves.length + 1) + ' 手）</button>';
+    return '<button class="btn good big" data-act="resume-game" style="margin-right:8px">' +
+      ico('play') + '继续对局（' + esc(modeName) + ' · 第 ' + (G.moves.length + 1) + ' 手）</button>';
   }
 
   /* 残局练习入口 */
@@ -455,7 +473,7 @@ var UI = (function () {
     },
     {
       v: 'V0.3.1.5', date: '2026-12-30', items: [
-        '棋谱回放页新增「🔗 复制分享链接」与「📱 分享二维码」：任何一局棋谱（人机 / 双人 / 多人 / 残局 / 让子局）都能一键分享',
+        '棋谱回放页新增「复制分享链接」与「分享二维码」：任何一局棋谱（人机 / 双人 / 多人 / 残局 / 让子局）都能一键分享',
         '分享链接为纯前端生成：棋谱内容压缩编码在链接 #/share/… 里，不经过服务器、不上传数据；好友打开链接即可直接逐步回放、查看每手评价，不会写入对方的「最近棋谱」记录',
         '分享二维码由本页纯本地生成（SVG，不联网、不调用外部接口），颜色对比高、带静区白底，手机相机或微信「扫一扫」即可打开同一局棋谱',
         '编码采用紧凑二进制：每手只占 1 字节并按首手自动还原黑白，最多支持 225 手满盘；同时保留让子 / 残局预置子、胜负与结束方式；链接过长或损坏时给出友好提示'
@@ -481,7 +499,7 @@ var UI = (function () {
     },
     {
       v: 'V0.2.8', date: '2026-12-30', items: [
-        '「💡 提示」改为默认无使用限制：对局中可反复使用、不扣次数；开赛前（首页开局设置 / 设置页默认参数 / 多人报名页）可选提示次数：无限制（默认）/ 3 次 / 5 次 / 10 次，用完按钮置灰',
+        '「提示」改为默认无使用限制：对局中可反复使用、不扣次数；开赛前（首页开局设置 / 设置页默认参数 / 多人报名页）可选提示次数：无限制（默认）/ 3 次 / 5 次 / 10 次，用完按钮置灰',
         '多人对战新增「6 人 · 轮空淘汰」：报名时填好 6 位玩家名字后，可自定义点选 2 支轮空队，其余 4 支队伍随机抽签两两打首轮',
         '6 人赛程：首轮 2 位胜者随机分别对阵 2 支轮空队打半决赛 → 半决赛 2 位胜者进决赛（决赛可选一场定胜负 / 三局两胜，每局交换黑白）；淘汰赛和棋换色加赛',
         '6 人赛可选「季军战」（半决赛负者决第 3 / 4 名）与「5~6 名战」（首轮负者决第 5 / 6 名），开关在报名页选择；关闭时对应名次并列（并列第 3 / 并列第 5），排行榜与名人堂同步支持',
@@ -494,7 +512,7 @@ var UI = (function () {
         '3 人轮流对战：第 1 场 1 打 2 → 第 2 场 2 打 3 → 第 3 场 1 打 3，每人各执黑先手一次；胜 2 分 / 和 1 分 / 负 0 分，同分看胜场与相互胜负，排出 1–3 名',
         '4 人随机淘汰赛：抽签两两半决赛 → 半决赛负者打季军赛 → 胜者打决赛，完整排出冠军 / 亚军 / 季军 / 第四名；淘汰赛和棋换色加赛，决赛可选「一场定胜负 / 三局两胜」（每局交换黑白）',
         '赛后自动生成本届排行榜并保存到「多人排行」（最多保留最近 30 届，仅存本机）；进行中的多人赛刷新后可继续',
-        '多人排行页：可在「🏅 名人堂总榜」与「📜 历届记录」之间切换 —— 总榜按玩家名字累计夺冠次数、前二次数、参赛届数、胜场与胜率；历届记录展示每届名次、每场结果与用时',
+        '多人排行页：可在「名人堂总榜」与「历届记录」之间切换 —— 总榜按玩家名字累计夺冠次数、前二次数、参赛届数、胜场与胜率；历届记录展示每届名次、每场结果与用时',
         '新增可选「对局计时」（设置页 → 对局计时）：每方 5 / 10 / 15 分钟包干，超时判负；人机 / 双人 / 多人通用，多人赛同时记录每场用时',
         '首页战绩与设置数据面板新增「多人对局」统计'
       ]
@@ -515,7 +533,7 @@ var UI = (function () {
         '对局存档：进行中的对局自动存本机，刷新或重开浏览器后首页可「继续对局」（残局、让子局同样支持）',
         '最近棋谱：每局结束后存进「最近棋谱」（最多 20 局），可逐手回放：开局 / 上一步 / 下一步 / 终局',
         '复盘标注：AI 逐手评价棋谱，标出失误手 / 疑问手 / 漏防 / 错失胜机并给出 AI 推荐落点',
-        '提示功能：对局中「💡 提示」按钮让 AI 给出推荐落点（棋盘上金色虚线圈出），每局 3 次',
+        '提示功能：对局中「提示」按钮让 AI 给出推荐落点（棋盘上金色虚线圈出），每局 3 次',
         '让子开局：人机可设「让二子 / 让三子」，你执黑、天元 + 对角星位预置黑子，AI 执白先行',
         '残局练习：3 个经典残局（冲四成五 / 双活三 / 四三杀），从预置局面开始练手，可复盘'
       ]
@@ -607,7 +625,7 @@ var UI = (function () {
         mIsElim ? '三局两胜先赢两局夺冠，每局交换黑白' : '仅 4 / 6 人淘汰赛生效（已置灰）') +
       field('提示次数',
         '<div class="seg">' + seg('hintLimit', [['-1', '无限制'], ['3', '3 次'], ['5', '5 次'], ['10', '10 次']], String(S.hintLimit)) + '</div>',
-        '对局中「💡 提示」每局可用次数，默认无限制') +
+        '对局中「提示」每局可用次数，默认无限制') +
       '</div></section>' +
 
       '<section class="panel"><h2>对局体验</h2>' +
