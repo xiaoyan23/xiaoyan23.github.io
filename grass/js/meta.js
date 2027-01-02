@@ -1,45 +1,47 @@
 /* 割草 · 田庄养成（V0.1.3）：草灵伙伴 / 田埂设施 / 村庄订单 / 草田工坊 / 秘境常量
    所有数值集中在此，保持现有经济风格：小步加成、费用递增、不超模。 */
 
-/* ---------------- 田埂设施：10 种 × 最高 Lv12，全部用草币升级（匠人声望可减价） ---------------- */
+/* ---------------- 田埂设施：10 种 × 最高 Lv12，全部用草币升级（匠人声望可减价）
+   V0.1.3.3 成长放缓：每级效果约减半，基础价 ×2.5、统一成长 ×1.50 ---------------- */
 export const FACILITY_MAX_LV = 12;
 export const FACILITIES = [
-  { id: 'whetstone', name: '磨刀石', icon: '🪨', base: 1500, growth: 1.42, desc: '每级割力 +1.5%，满级 +18%' },
-  { id: 'compost', name: '堆肥坑', icon: '🌱', base: 1800, growth: 1.45, desc: '每级草币收益 +2%，满级 +24%' },
-  { id: 'irrigation', name: '灌溉渠', icon: '💧', base: 1600, growth: 1.42, desc: '每级道具草复生间隔 -3%，满级 -36%' },
-  { id: 'barn', name: '草料仓', icon: '🏚️', base: 1400, growth: 1.40, desc: '每级连斩保持 +0.2 秒，满级 +2.4 秒' },
-  { id: 'lantern', name: '石灯', icon: '🏮', base: 1700, growth: 1.42, desc: '每级割幅 +1.2%，满级 +14.4%' },
-  { id: 'cart', name: '运输车', icon: '🛒', base: 1900, growth: 1.42, desc: '每级道具草增益时长 +2%，满级 +24%' },
-  { id: 'windmill', name: '风车', icon: '🌬️', base: 2200, growth: 1.44, desc: 'Lv1 起每 40.5 秒吹倒前方一片草，满级 24 秒一次' },
-  { id: 'beehive', name: '蜂箱', icon: '🐝', base: 2000, growth: 1.43, desc: '每级道具草数量 +3%，满级 +36%' },
-  { id: 'scaretape', name: '驱鸟幡', icon: '🎏', base: 2400, growth: 1.45, desc: '每级草王赏金 +3%，满级 +36%' },
-  { id: 'threshing', name: '晒谷场', icon: '🌾', base: 2100, growth: 1.42, desc: '每级清场奖励 +0.5%，满级 +6%' }
+  { id: 'whetstone', name: '磨刀石', icon: '🪨', base: 3750, growth: 1.50, desc: '每级割力 +0.8%，满级 +9.6%' },
+  { id: 'compost', name: '堆肥坑', icon: '🌱', base: 4500, growth: 1.50, desc: '每级草币收益 +1%，满级 +12%' },
+  { id: 'irrigation', name: '灌溉渠', icon: '💧', base: 4000, growth: 1.50, desc: '每级道具草复生间隔 -1.5%，满级 -18%' },
+  { id: 'barn', name: '草料仓', icon: '🏚️', base: 3500, growth: 1.50, desc: '每级连斩保持 +0.1 秒，满级 +1.2 秒' },
+  { id: 'lantern', name: '石灯', icon: '🏮', base: 4250, growth: 1.50, desc: '每级割幅 +0.6%，满级 +7.2%' },
+  { id: 'cart', name: '运输车', icon: '🛒', base: 4750, growth: 1.50, desc: '每级道具草增益时长 +1%，满级 +12%' },
+  { id: 'windmill', name: '风车', icon: '🌬️', base: 5500, growth: 1.50, desc: 'Lv1 起每 40.5 秒吹倒前方一片草（0.65×割力），满级 24 秒一次' },
+  { id: 'beehive', name: '蜂箱', icon: '🐝', base: 5000, growth: 1.50, desc: '每级道具草数量 +1.5%，满级 +18%' },
+  { id: 'scaretape', name: '驱鸟幡', icon: '🎏', base: 6000, growth: 1.50, desc: '每级草王赏金 +1.5%，满级 +18%' },
+  { id: 'threshing', name: '晒谷场', icon: '🌾', base: 5250, growth: 1.50, desc: '每级清场奖励 +0.25%，满级 +3%' }
 ];
 
-/* ---------------- 草灵伙伴：4 系 × 3 阶 × 最高 Lv20；Lv1~10 花草币，Lv11 起可改用星屑 ---------------- */
+/* ---------------- 草灵伙伴：4 系 × 3 阶 × 最高 Lv20；Lv1~10 花草币，Lv11 起可改用星屑 ----------------
+   V0.1.3.3 成长放缓：基础价 1600、成长 ×1.38，每级效果约减半，阶段额外加成同步减半 */
 export const SPIRIT_MAX_LV = 20;
 export const SPIRIT_DUST_FROM = 11;
 export const SPIRIT_STAGE_NAMES = ['幼生', '成长', '觉醒'];
 export const SPIRITS = [
-  { id: 'qing', name: '青团', icon: '🟢', base: 800, growth: 1.30, desc: '每级草币/经验收益 +1%，满级 +20%' },
-  { id: 'fire', name: '火团', icon: '🔴', base: 800, growth: 1.30, desc: '每级割力 +1.5%，满级 +30%' },
-  { id: 'wind', name: '风团', icon: '🟣', base: 800, growth: 1.30, desc: '每级攻速 +0.5%、移速 +0.4%' },
-  { id: 'thunder', name: '雷团', icon: '🟡', base: 800, growth: 1.30, desc: '每级连斩保持 +0.08 秒，满级 +1.6 秒' }
+  { id: 'qing', name: '青团', icon: '🟢', base: 1600, growth: 1.38, desc: '每级草币/经验收益 +0.5%，满级 +10%' },
+  { id: 'fire', name: '火团', icon: '🔴', base: 1600, growth: 1.38, desc: '每级割力 +0.75%，满级 +15%' },
+  { id: 'wind', name: '风团', icon: '🟣', base: 1600, growth: 1.38, desc: '每级攻速 +0.25%、移速 +0.2%' },
+  { id: 'thunder', name: '雷团', icon: '🟡', base: 1600, growth: 1.38, desc: '每级连斩保持 +0.04 秒，满级 +0.8 秒' }
 ];
 export function spiritStage(lv) { return lv >= 14 ? 3 : lv >= 7 ? 2 : lv >= 1 ? 1 : 0; }
 export function spiritCost(lv) {
   return {
-    coin: Math.round(800 * Math.pow(1.30, lv)),
-    dust: Math.round(10 * Math.pow(1.30, lv)),
+    coin: Math.round(1600 * Math.pow(1.38, lv)),
+    dust: Math.round(10 * Math.pow(1.38, lv)),
     dustUnlocked: lv >= SPIRIT_DUST_FROM
   };
 }
 export function spiritEffectText(id, lv) {
   const s = spiritStage(lv);
-  if (id === 'qing') return `收益 +${lv}%` + (s >= 2 ? '，清场奖励 +3%' : '') + (s >= 3 ? '，再 +5%' : '');
-  if (id === 'fire') return `割力 +${(lv * 1.5).toFixed(1)}%` + (s >= 2 ? '，暴击率 +3%' : '') + (s >= 3 ? '，暴击伤害 +0.3 倍' : '');
-  if (id === 'wind') return `攻速 +${(lv * 0.5).toFixed(1)}%、移速 +${(lv * 0.4).toFixed(1)}%` + (s >= 2 ? '，移速再 +4%' : '') + (s >= 3 ? '，攻速再 +5%' : '');
-  return `连斩保持 +${(lv * 0.08).toFixed(2)} 秒` + (s >= 2 ? '，割幅 +3%' : '') + (s >= 3 ? '，主动技能冷却 -10%' : '');
+  if (id === 'qing') return `收益 +${(lv * 0.5).toFixed(1)}%` + (s >= 2 ? '，清场奖励 +2%' : '') + (s >= 3 ? '，再 +3%' : '');
+  if (id === 'fire') return `割力 +${(lv * 0.75).toFixed(2)}%` + (s >= 2 ? '，暴击率 +2%' : '') + (s >= 3 ? '，暴击伤害 +0.15 倍' : '');
+  if (id === 'wind') return `攻速 +${(lv * 0.25).toFixed(2)}%、移速 +${(lv * 0.2).toFixed(1)}%` + (s >= 2 ? '，移速再 +2%' : '') + (s >= 3 ? '，攻速再 +2.5%' : '');
+  return `连斩保持 +${(lv * 0.04).toFixed(2)} 秒` + (s >= 2 ? '，割幅 +2%' : '') + (s >= 3 ? '，主动技能冷却 -5%' : '');
 }
 
 /* ---------------- 村庄订单与声望：3 位 NPC，各最高 10 级声望 ---------------- */
@@ -189,16 +191,16 @@ export function runPerks(meta, includeFacilities = true) {
     comboHoldAdd: 0, propRespawnMul: 1, propDurMul: 1, propCountMul: 1, kingRewardMul: 1,
     clearBonusAdd: 0, skillCdMul: 1, windmillEvery: 0
   };
-  p.powerMul *= 1 + 0.015 * lv('whetstone');
-  p.yieldMul *= 1 + 0.02 * lv('compost');
-  p.propRespawnMul *= Math.max(0.2, 1 - 0.03 * lv('irrigation'));
-  p.comboHoldAdd += 0.2 * lv('barn');
-  p.rangeMul *= 1 + 0.012 * lv('lantern');
-  p.propDurMul *= 1 + 0.02 * lv('cart');
+  p.powerMul *= 1 + 0.008 * lv('whetstone');
+  p.yieldMul *= 1 + 0.01 * lv('compost');
+  p.propRespawnMul *= Math.max(0.2, 1 - 0.015 * lv('irrigation'));
+  p.comboHoldAdd += 0.1 * lv('barn');
+  p.rangeMul *= 1 + 0.006 * lv('lantern');
+  p.propDurMul *= 1 + 0.01 * lv('cart');
   if (lv('windmill') > 0) p.windmillEvery = 42 - 1.5 * lv('windmill');
-  p.propCountMul *= 1 + 0.03 * lv('beehive');
-  p.kingRewardMul *= 1 + 0.03 * lv('scaretape');
-  p.clearBonusAdd += 0.005 * lv('threshing');
+  p.propCountMul *= 1 + 0.015 * lv('beehive');
+  p.kingRewardMul *= 1 + 0.015 * lv('scaretape');
+  p.clearBonusAdd += 0.0025 * lv('threshing');
   /* 声望被动（金币玩法设施体系） */
   if (includeFacilities) {
     p.yieldMul *= 1 + 0.005 * repLevel(m, 'grain');
@@ -207,23 +209,23 @@ export function runPerks(meta, includeFacilities = true) {
   /* 草灵伙伴：金币与经验玩法通用 */
   const q = m.spirits.qing || 0, fi = m.spirits.fire || 0, wi = m.spirits.wind || 0, th = m.spirits.thunder || 0;
   if (q > 0) {
-    p.yieldMul *= 1 + 0.01 * q;
-    if (spiritStage(q) >= 2) p.clearBonusAdd += 0.03;
-    if (spiritStage(q) >= 3) p.clearBonusAdd += 0.05;
+    p.yieldMul *= 1 + 0.005 * q;
+    if (spiritStage(q) >= 2) p.clearBonusAdd += 0.02;
+    if (spiritStage(q) >= 3) p.clearBonusAdd += 0.03;
   }
   if (fi > 0) {
-    p.powerMul *= 1 + 0.015 * fi;
-    if (spiritStage(fi) >= 2) p.critAdd += 0.03;
-    if (spiritStage(fi) >= 3) p.critMultAdd += 0.3;
+    p.powerMul *= 1 + 0.0075 * fi;
+    if (spiritStage(fi) >= 2) p.critAdd += 0.02;
+    if (spiritStage(fi) >= 3) p.critMultAdd += 0.15;
   }
   if (wi > 0) {
-    p.rateMul *= 1 + 0.005 * wi + (spiritStage(wi) >= 3 ? 0.05 : 0);
-    p.speedMul *= 1 + 0.004 * wi + (spiritStage(wi) >= 2 ? 0.04 : 0);
+    p.rateMul *= 1 + 0.0025 * wi + (spiritStage(wi) >= 3 ? 0.025 : 0);
+    p.speedMul *= 1 + 0.002 * wi + (spiritStage(wi) >= 2 ? 0.02 : 0);
   }
   if (th > 0) {
-    p.comboHoldAdd += 0.08 * th;
-    if (spiritStage(th) >= 2) p.rangeMul *= 1.03;
-    if (spiritStage(th) >= 3) p.skillCdMul *= 0.90;
+    p.comboHoldAdd += 0.04 * th;
+    if (spiritStage(th) >= 2) p.rangeMul *= 1.02;
+    if (spiritStage(th) >= 3) p.skillCdMul *= 0.95;
   }
   p.propRespawnMul = Math.max(0.45, Math.min(1.2, p.propRespawnMul));
   return p;
