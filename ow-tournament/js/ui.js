@@ -42,7 +42,7 @@ var UI = (function () {
     { k: 'teal', n: '深海青' }, { k: 'brown', n: '暖炭棕' },
     { k: 'crimson', n: '暗红夜' }, { k: 'slate', n: '石墨灰' }
   ];
-  var uiPrefs = { theme: 'orange', bg: 'navy', themeCustom: '', bgCustom: '', glass: 68, cols: 3, standCols: 2, wide: 0, winColor: 1, loseColor: 1, loseAlpha: 38, scoreSize: 100, scoreLayout: 'horizontal', fastScore: 0, srcOrd: 'group', brLayout: 'classic' };
+  var uiPrefs = { theme: 'orange', bg: 'navy', themeCustom: '', bgCustom: '', glass: 68, cols: 3, standCols: 2, wide: 0, winColor: 1, loseColor: 1, loseAlpha: 38, scoreSize: 100, scoreLayout: 'horizontal', fastScore: 0, srcOrd: 'group', brLayout: 'classic', showNo: 1 };
   /* 实验室开放式自定义：显式 opt-in，克隆件按普通正式赛事对待，仅带标记与指定小字 */
   var LAB_NOTE = '暂为实验室功能，如有bug请向作者汇报';
   function labNoteHTML(cls) { return '<div class="lab-note' + (cls ? ' ' + cls : '') + '">' + UT.ic('alert') + ' ' + LAB_NOTE + '</div>'; }
@@ -78,6 +78,7 @@ var UI = (function () {
       }
       if ('scoreColor' in o) { delete o.scoreColor; migrated = true; }
       Object.assign(uiPrefs, o);
+      if (o.showNo == null) uiPrefs.showNo = 1; // 旧设置/旧备份没有编号开关 → 默认启用
     }
     if (uiPrefs.cols !== 2 && uiPrefs.cols !== 3) uiPrefs.cols = 3;
     if (uiPrefs.elimCols !== 1 && uiPrefs.elimCols !== 2) uiPrefs.elimCols = 2; // 淘汰赛每排：3太挤
@@ -336,6 +337,9 @@ var UI = (function () {
       '<option value="ladder"' + (uiPrefs.brLayout === 'ladder' ? ' selected' : '') + '>横向阶梯</option>' +
       '<option value="compact"' + (uiPrefs.brLayout === 'compact' ? ' selected' : '') + '>紧凑卡片流</option></select>' +
       '<span class="hint-inline">仅改变对阵图排布密度与连线，不改赛程与比分</span>') +
+      row('比赛编号', '<label class="ck"><input type="checkbox" data-uifld="showNo"' +
+      (uiPrefs.showNo ? ' checked' : '') + '> 启用比赛编号</label>' +
+      '<span class="hint-inline">在循环/瑞士赛程与淘汰赛对阵图各场旁显示小号「#编号」：每组独立从 1 起编，淘汰赛先胜者组再败者组、总决赛最后，重置加赛紧跟主赛；可在阶段页「赛程设置」里对单个阶段覆盖</span>') +
       row('配色分享码', '<input class="inp" id="colorCodeIn" placeholder="粘贴 SM1.… 短码" style="width:240px">' +
       ' <button class="btn-mini" data-act="color-code-apply">套用</button>' +
       ' <button class="btn-mini" data-act="color-code-copy">复制当前配色码</button>' +
@@ -438,6 +442,10 @@ var UI = (function () {
     var lastCnt = 0;
     visM.forEach(function (x) { if (x.round === lastR) lastCnt++; });
     if (pos === vis.length - 1 && lastCnt === 1) return base + '决赛';
+    /* 组内非第一轮按距结尾的位置命名：倒数第二轮=半决赛、倒数第三轮=1/4决赛；
+     * 第一轮与更早轮次保持「第 N 轮」（不使用 1/8 决赛）。 */
+    if (pos > 0 && pos === vis.length - 2) return base + '半决赛';
+    if (pos > 0 && pos === vis.length - 3) return base + '1/4决赛';
     return base + '第 ' + (pos + 1) + ' 轮';
   }
 
@@ -485,8 +493,16 @@ var UI = (function () {
     $('modalBody').innerHTML = bodyHTML;
     $('modalOk').textContent = okText || '确定';
     $('modalMask').hidden = false;
+    syncModalHead();
     var first = $('modalBody').querySelector('input,select');
     if (first) { first.focus(); if (first.select) first.select(); }
+  }
+  /* 浮层标题栏高度写入 CSS 变量：内容顶部留出等量安全区，标题换行/移动端也能自适应 */
+  function syncModalHead() {
+    var md = document.querySelector('#modalMask .modal'), mt = $('modalTitle');
+    if (!md || !mt) return;
+    var h = mt.offsetHeight || 0;
+    if (h > 0) md.style.setProperty('--mt-h', h + 'px');
   }
   var collabLockMid = '';
   function closeModal() {
@@ -1642,7 +1658,12 @@ var UI = (function () {
   /* ================= 赛事列表 ================= */
   /* ================= 关于 / 更新日志 ================= */
   var CHANGELOG = [
-    { v: 'Beta V1.1.39.12', date: '2027-01-03', cur: true, items: [
+    { v: 'Beta V1.1.41.13', date: '2027-01-03', cur: true, items: [
+      '小组赛（循环赛 / 瑞士轮 / 特殊瑞士轮）的比赛编号进一步缩小并降低对比度，不再抢比分与队名；淘汰赛编号保持原样',
+      '弹窗顶部标题栏改为与底部对称的渐变模糊柔光玻璃：越靠顶部越模糊、向下渐隐融入正文，长内容可滚动到标题下方而不被遮挡',
+      '淘汰赛轮次命名扩展：胜者组 / 败者组 / 一败组 / 二败组 / 三败组及分级挑战赛，只要不是该组第一轮，倒数第三轮称「1/4决赛」、倒数第二轮称「半决赛」、末轮称「决赛」（如「一败组1/4决赛」「三败组半决赛」）；不使用「1/8决赛」，更早轮次仍为「第 N 轮」'
+    ] },
+    { v: 'Beta V1.1.39.12', date: '2027-01-03', items: [
       '实验室自定义赛制增强（均为二级入口，主页零新增按钮）：新增「标准双败 vs 自定义入口」对比模拟、等待位/掉落泳道图、败者掉落顺序（顺位/逆序/按种子）、相邻种子深度加轮预设、规则体检（轮空均衡/重复相遇/等待位强度/场次偏少）',
       '自定义淘汰赛优化：生成前对阵树只读预览、槽位模板跨赛事复用、校验增强（重复首轮对位/超槽位上限）、启用实验室自动打破自定义排位且双向互斥、多组与后续已开赛阶段边界保护、配置变更写入协作操作日志与诊断摘要',
       '「显示分享进程（反馈bug）」诊断摘要还原实验室入口槽位与掉落顺序，便于快速复现问题',
@@ -2701,7 +2722,7 @@ var UI = (function () {
       '<a class="about-link" href="https://xiaoyan23.github.io/" target="_blank" rel="noopener">我的其他项目 · https://xiaoyan23.github.io/</a>' +
       '</section>' +
       '<section class="panel">' +
-      '<h2>更新日志 <span class="dim">当前版本 Beta V1.1.39.12（Beta 公测阶段）</span></h2>' +
+      '<h2>更新日志 <span class="dim">当前版本 Beta V1.1.41.13（Beta 公测阶段）</span></h2>' +
       '<div class="log">' + log + '</div>' +
       '</section>' +
       '</main>';
@@ -6240,6 +6261,12 @@ var UI = (function () {
     var body = row('阶段名称', '<input class="inp" data-fld="name" value="' + esc(st.name) + '" maxlength="30">') +
       row('阶段类型', kindSel(st)) +
       row('赛制标注', boSel(st.bo));
+    var noCur = st.config && st.config.showNo;
+    body += row('比赛编号', '<select class="sel" data-stage-no>' +
+      '<option value=""' + (noCur == null ? ' selected' : '') + '>跟随全局</option>' +
+      '<option value="1"' + (noCur === 1 || noCur === '1' ? ' selected' : '') + '>启用</option>' +
+      '<option value="0"' + (noCur === 0 || noCur === '0' ? ' selected' : '') + '>关闭</option></select>' +
+      '<span class="hint-inline">只影响本阶段赛程列表 / 对阵图的小号 #编号显示，不改赛程与比分</span>');
     if (st.type === 'single') {
       body += exactCfgHTML(st);
     } else if (st.type === 'double') {
@@ -6726,6 +6753,36 @@ var UI = (function () {
     finish();
   }
 
+
+  /* ---------- 比赛编号（FT.matchNumbers 动态算，不落库；全局开关 + 每阶段覆盖） ---------- */
+  var _noCache = { st: null, arr: null, sig: '', map: null };
+  function stageNoOn(st) {
+    var v = st && st.config ? st.config.showNo : undefined;
+    if (v === 0 || v === '0' || v === false) return false;
+    if (v === 1 || v === '1' || v === true) return true;
+    return !!uiPrefs.showNo;
+  }
+  function stageNoMap(st) {
+    st = (st && st._noSrc) || st; // 回看/子集渲染沿原阶段算编号，编号不因隐藏场次而漂移
+    if (!st || !st.matches || typeof FT === 'undefined' || !FT.matchNumbers) return null;
+    var nd = 0, nr = 0, ns = 0;
+    for (var i = 0; i < st.matches.length; i++) {
+      var s = st.matches[i].status;
+      if (s === 'done') nd++; else if (s === 'ready') nr++; else if (s === 'skipped') ns++;
+    }
+    var sig = (st.type || '') + '|' + st.matches.length + '|' + nd + '|' + nr + '|' + ns;
+    if (_noCache.st === st && _noCache.arr === st.matches && _noCache.sig === sig) return _noCache.map;
+    var map = null;
+    try { map = FT.matchNumbers(st).byMid; } catch (e) { map = null; }
+    _noCache = { st: st, arr: st.matches, sig: sig, map: map };
+    return map;
+  }
+  function matchNoHTML(st, m) {
+    if (!stageNoOn(st)) return '';
+    var map = stageNoMap(st);
+    if (!map || map[m.id] == null) return '';
+    return '<span class="mno" title="比赛编号（每组独立计算）">#' + map[m.id] + '</span>';
+  }
 
   /* ---------- 轮次列表（循环 / 瑞士） ---------- */
   function roundBlock(t, st, r, matches, extraHead, hideHead) {
@@ -7868,7 +7925,9 @@ var UI = (function () {
   }
 
   function mrow(t, st, m) {
-    var cls = 'mrow st-' + m.status;
+    var noHTML = matchNoHTML(st, m);
+    var grpNo = !!(noHTML && (st.type === 'rr' || st.type === 'swiss' || st.type === 'swissko'));
+    var cls = 'mrow st-' + m.status + (noHTML ? ' has-no' : '') + (grpNo ? ' grp-no' : '');
     /* 显示侧序（boxSides）：混源掉落框走得更远的一侧排前（横排=左/首位）；只换显示，数据侧不变 */
     var ord = boxSides(st, m), f1 = ord[0], f2 = ord[1];
     var n1 = sideDisp(st, m, f1), n2 = sideDisp(st, m, f2);
@@ -7911,6 +7970,7 @@ var UI = (function () {
       return out;
     }
     return '<div class="' + cls + '" data-mid="' + m.id + '">' +
+      noHTML +
       '<span class="tn a' + w1 + '"' + (t1id ? ' data-act="team-card" data-tid="' + t1id + '"' : '') + '>' + esc(n1) + skoHTML(t1id) + '</span>' +
       '<span class="score">' + (m.stage === 'tiebreak' ? '<span class="dim" title="同分加赛">〔同分加赛〕</span>' : '') + score + '</span>' +
       '<span class="tn b' + w2 + '"' + (t2id ? ' data-act="team-card" data-tid="' + t2id + '"' : '') + '>' + esc(n2) + skoHTML(t2id) + '</span>' +
@@ -9589,6 +9649,7 @@ var UI = (function () {
     var rst = st;
     if (rv && rv.K != null) {
       rst = Object.assign({}, st, {
+        _noSrc: st, // 比赛编号按原阶段全赛程算，回看隐藏场次不让编号漂移
         matches: st.matches.filter(function (m) { return rv.map[m.id] <= rv.K; })
       });
     }
@@ -9987,22 +10048,28 @@ var UI = (function () {
       if (singleLike) {
         if (r === total - 1) return '决赛';
         if (r === total - 2) return '半决赛';        // 按位置判断（隐藏轮空后 R1 可能只有2场）
-        if (count === 4) return '1/4 决赛';
+        if (count === 4 || (r > 0 && r === total - 3)) return '1/4决赛';
         return '第 ' + (r + 1) + ' 轮';
       }
       if (r === total - 1) return '胜者组决赛';
       if (r === total - 2) return '胜者组半决赛';
+      if (r > 0 && r === total - 3) return '胜者组1/4决赛';
       return '胜者组 第 ' + (r + 1) + ' 轮';
     }
     if (grp === 'lb' || grp === 'lb1' || grp === 'lb2') {
       var nm = grp === 'lb' ? '败者组' : (grp === 'lb1' ? '一败组' : '二败组');
       if (r === total - 1) return nm + '决赛';
+      if (r > 0 && r === total - 2) return nm + '半决赛';
+      if (r > 0 && r === total - 3) return nm + '1/4决赛';
       return nm + ' 第 ' + (r + 1) + ' 轮';
     }
     /* 四败（quad）专属列头：三败组 + 终局挑战链（F1 挑战者决赛 / F2 败决 / F3 总决赛）。
      * triple/double 从不以 'lb3'/'gf' 走到本表（其 gf 列头在 bracket 内联写死）→ 零变化。 */
     if (st.type === 'quad' && grp === 'lb3') {
-      return r === total - 1 ? '三败组决赛' : '三败组 第 ' + (r + 1) + ' 轮';
+      if (r === total - 1) return '三败组决赛';
+      if (r > 0 && r === total - 2) return '三败组半决赛';
+      if (r > 0 && r === total - 3) return '三败组1/4决赛';
+      return '三败组 第 ' + (r + 1) + ' 轮';
     }
     if (st.type === 'quad' && grp === 'gf') {
       return r === 0 ? '挑战者决赛' : (r === 1 ? '败者组决赛' : '总决赛');
@@ -10081,6 +10148,7 @@ var UI = (function () {
       act = '<button class="mok edit" data-act="score" title="修改比分">✎</button>';
     }
     return '<div class="' + cls + '" data-mid="' + m.id + '">' +
+      matchNoHTML(st, m) +
       (tag ? '<span class="mtag">' + tag + '</span>' : '') + inner + act + '</div>';
   }
 
@@ -12933,6 +13001,17 @@ var UI = (function () {
       }
       if (!st) return;
 
+      if (el.hasAttribute('data-stage-no')) {
+        if (Store.isViewer && Store.isViewer()) { toast('只读共享模式：不能修改赛事数据', false); render(); return; }
+        if (st.sealed) { toast('该阶段已封存（只读），需先解封', false); render(); return; }
+        var snv = el.value;
+        var cfgNo = st.config || (st.config = {});
+        if (snv === '') delete cfgNo.showNo;
+        else cfgNo.showNo = snv === '1' ? 1 : 0;
+        save(); render();
+        return;
+      }
+
       if (el.hasAttribute('data-prize-total')) {
         var pzTot2 = Math.round(Number(el.value) || 0);
         if (pzTot2 <= 0) delete st.prize;
@@ -14376,7 +14455,7 @@ var UI = (function () {
     }
     window.addEventListener('resize', function () {
       clearTimeout(resizeTimer);
-      resizeTimer = setTimeout(function () { if (lastBracketDraw) lastBracketDraw(); }, 150);
+      resizeTimer = setTimeout(function () { syncModalHead(); if (lastBracketDraw) lastBracketDraw(); }, 150);
     });
     $('modalOk').addEventListener('click', function () {
       if (modalCb) {
