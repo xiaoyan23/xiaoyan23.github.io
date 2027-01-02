@@ -43,6 +43,9 @@ var UI = (function () {
     { k: 'crimson', n: '暗红夜' }, { k: 'slate', n: '石墨灰' }
   ];
   var uiPrefs = { theme: 'orange', bg: 'navy', themeCustom: '', bgCustom: '', glass: 68, cols: 3, standCols: 2, wide: 0, winColor: 1, loseColor: 1, loseAlpha: 38, scoreSize: 100, scoreLayout: 'horizontal', fastScore: 0, srcOrd: 'group', brLayout: 'classic' };
+  /* 实验室开放式自定义：显式 opt-in，克隆件按普通正式赛事对待，仅带标记与指定小字 */
+  var LAB_NOTE = '暂为实验室功能，如有bug请向作者汇报';
+  function labNoteHTML(cls) { return '<div class="lab-note' + (cls ? ' ' + cls : '') + '">' + UT.ic('alert') + ' ' + LAB_NOTE + '</div>'; }
   function loadUiPrefs() {
     var o = null;
     try {
@@ -1601,8 +1604,7 @@ var UI = (function () {
     var sb = shareBanner();
     if (sb) app.innerHTML = sb + app.innerHTML;
     applyBrLayoutPref();
-    if (r.view === 'stage' && (r.st.type === 'single' || r.st.type === 'double' || r.st.type === 'triple' || r.st.type === 'quad' || r.st.type === 'ladder' || r.st.type === 'king' || r.st.type === 'crossover' || r.st.type === 'bridge' ||
-      (r.st.type === 'revive' && r.st.config.reviveType !== 'rr'))) {
+    if (r.view === 'stage' && (r.st.type === 'single' || r.st.type === 'double' || r.st.type === 'triple' || r.st.type === 'quad' || r.st.type === 'ladder' || r.st.type === 'king' || r.st.type === 'crossover' || r.st.type === 'bridge')) {
       // crossover：第二阶段对阵图与淘汰赛同管线（crossBody→bracketPanel），漏掉则 brwrap 绝对定位不生效→整块 0 高空白
       drawBrackets(r.t, previewPV || r.st); // 预览开启时按克隆阶段布局
       drawExConnects(previewPV || r.st);    // 精确赛区（.exrounds）结构连线，随渲染同批绘制
@@ -3556,10 +3558,7 @@ var UI = (function () {
         (st.status === 'draft' ? '<button class="btn-mini danger" data-act="rv-del" data-i="' + i + '">✕</button>' : '') +
         '</span></div>';
     }).join('');
-    return row('复活赛制', '<select class="sel" data-cfg="reviveType">' +
-      [['single', '单败淘汰'], ['rr', '循环赛'], ['bridge', '全员名次排定赛']].map(function (x) {
-        return '<option value="' + x[0] + '"' + ((cfg.reviveType || 'single') === x[0] ? ' selected' : '') + '>' + x[1] + '</option>';
-      }).join('') + '</select><span class="hint-inline">仅开赛前可改</span>') +
+    return row('复活赛说明', '<span class="hint-inline">复活赛属于「阶段类型」；上方「赛制」决定本阶段用什么赛制打（单败/双败/三败/四败/循环/瑞士/特殊瑞士/全员排定/分级挑战/擂台均可），下方只配置复活池与外卡回插。</span>') +
       row('外卡名额', '<input class="inp num" type="number" min="1" max="64" data-cfg="wildcard" value="' +
         esc(cfg.wildcard || 2) + '"><span class="hint-inline">复活赛前 N 名胜者回到目标阶段</span>') +
       row('回插目标阶段', '<select class="sel" data-cfg="targetSid"' + (st.status !== 'draft' ? ' disabled' : '') + '>' +
@@ -3672,7 +3671,8 @@ var UI = (function () {
       '<button class="btn ghost danger" data-act="del-t" data-id="' + t.id + '">删除</button>';
     return '<div class="card tcard">' +
       '<div class="tcard-main" data-act="open-t" data-id="' + t.id + '">' +
-      '<h3>' + esc(t.name) + (arch ? ' <span class="dim">' + UT.ic('package') + '</span>' : '') + '</h3>' +
+      '<h3>' + esc(t.name) + (arch ? ' <span class="dim">' + UT.ic('package') + '</span>' : '') +
+      (t.lab === 1 ? ' <span class="badge pi">实验室</span>' : '') + '</h3>' +
       '<div class="meta">' + teams + ' 支队伍 · ' + stages + ' 个阶段' +
       (stages ? '（已完赛 ' + doneStages + '）' : '') +
       (!arch && pendBy && pendBy[t.id] ? ' · <span class="badge run">待录 ' + pendBy[t.id] + ' 场</span>' : '') + '</div>' +
@@ -3942,7 +3942,9 @@ var UI = (function () {
       '<button class="btn ghost" data-act="nav-list">← 列表</button>' +
       '<div><div class="t-head"><h1>' + esc(t.name) + '</h1>' +
       '<button class="btn-mini" data-act="tour-rename" data-id="' + t.id + '" title="重命名赛事">✎</button></div>' +
-      '<div class="sub">' + t.teams.length + ' 支队伍 · ' + t.stages.length + ' 个阶段 · 更新于 ' + UT.fmtTime(t.updatedAt) + '</div></div></div>' +
+      '<div class="sub">' + t.teams.length + ' 支队伍 · ' + t.stages.length + ' 个阶段 · 更新于 ' + UT.fmtTime(t.updatedAt) +
+      (t.lab === 1 ? ' <span class="badge pi">实验室</span>' : '') + '</div>' +
+      (t.lab === 1 ? labNoteHTML('sub-note') : '') + '</div></div>' +
       '<div class="topbar-acts">' +
       (pzSumT > 0 ? '<span class="badge ok" title="各阶段奖金池合计（只读）">' + UT.ic('coins') + ' 总奖金池 ' + fmtMoney(pzSumT) + '</span>' : '') +
       (tourMoreAvail(t) ? '<button class="btn ghost" data-act="tour-more" title="更多：战报 / 冠军之路（只读）">⋯ 更多</button>' : '') +
@@ -4010,9 +4012,11 @@ var UI = (function () {
       '<div><h1>' + esc(st.name) + '</h1>' +
       '<div class="sub">' + posV + ' · ' +
       Stage.TYPES[st.type].icon + ' ' + Stage.TYPES[st.type].name +
-      ' · ' + fmtLabel(st) + ' ' + statusBadge(st.status) + '</div></div></div>' +
+      ' · ' + fmtLabel(st) + ' ' + statusBadge(st.status) +
+      (st.lab === 1 ? ' <span class="badge pi">实验室</span>' : '') + '</div>' +
+      (st.lab === 1 || (t.lab === 1) ? labNoteHTML('sub-note') : '') + '</div></div>' +
       '<div class="topbar-acts">' +
-      ((repDone(st).length || (st.status !== 'draft' && (st.matches || []).some(function (m) { return m.status === 'ready'; })) ||
+      ((st.lab === 1 || repDone(st).length || (st.status !== 'draft' && (st.matches || []).some(function (m) { return m.status === 'ready'; })) ||
         (typeof LiveShare !== 'undefined' && LiveShare.active()))
         ? '<button class="btn ghost" data-act="stage-more" title="更多：战报 / 体检 / 批量录分 / 竞猜">⋯ 更多</button>' : '') +
       '<button class="btn ghost" data-act="live-share-open" title="只读共享本赛事（局域网 / 跨网络）">' + UT.ic('broadcast') + ' 共享</button>' +
@@ -4572,8 +4576,6 @@ var UI = (function () {
         exactCfgHTML(st);
     } else if (st.type === 'king') {
       cfgHTML = kingCfgRows(st);
-    } else if (st.type === 'revive') {
-      cfgHTML = reviveCfgRows(t, st);
     } else if (st.type === 'bridge') {
       var bm = cfg.bridgeMain === 'double' ? 'double' : 'single';
       cfgHTML = row('主干淘汰赛制', '<select class="sel" data-cfg="bridgeMain"' + (st.status !== 'draft' ? ' disabled' : '') + '>' +
@@ -4581,6 +4583,7 @@ var UI = (function () {
         '<option value="double"' + (bm === 'double' ? ' selected' : '') + '>双败淘汰（2 败掉桥）</option></select>' +
         '<span class="hint-inline">主干决出前 2 名，其余各轮淘汰队按淘汰轮次分档进「名次桥」，档内小型淘汰树排定第 3~N 名；仅开赛前可改</span>');
     }
+    if (st.kind === 'revive') cfgHTML += reviveCfgRows(t, st);
 
     // 自动编织跨组附加赛（仅分组阶段、草稿可设；默认关 = 原有结构逐字节不变）
     if ((parseInt(cfg.groups, 10) || 1) > 1) {
@@ -5225,18 +5228,21 @@ var UI = (function () {
       '<div class="list">' + rows + '</div></div>';
   }
 
-  /* 阶段类型：小组阶段 / 最终阶段 / 附加赛阶段 */
+  /* 阶段类型：小组阶段 / 最终阶段 / 附加赛阶段 / 复活赛（外卡池）阶段 */
   function kindSel(st) {
     return '<select class="sel" data-fld="kind">' +
-      '<option value="group"' + (st.kind !== 'final' && st.kind !== 'playin' ? ' selected' : '') + '>小组阶段（可分组）</option>' +
+      '<option value="group"' + (st.kind !== 'final' && st.kind !== 'playin' && st.kind !== 'revive' ? ' selected' : '') + '>小组阶段（可分组）</option>' +
       '<option value="final"' + (st.kind === 'final' ? ' selected' : '') + '>最终阶段（终点 · 总排名）</option>' +
       '<option value="playin"' + (st.kind === 'playin' ? ' selected' : '') + '>附加赛阶段（名次范围 → 额外门票）</option>' +
+      '<option value="revive"' + (st.kind === 'revive' ? ' selected' : '') + '>复活赛 / 外卡池阶段（跨阶段汇总 → 外卡回插）</option>' +
       '</select>' +
       (st.kind === 'final'
         ? '<span class="hint-inline">最终阶段不可分组；结束后出全赛事总排名，且不能再加阶段</span>'
         : st.kind === 'playin'
           ? '<span class="hint-inline">附加赛：取上一阶段第 a~b 名（如小组3~4名）打加赛，胜者与小组前 K 一起进入下阶段</span>'
-          : '<span class="hint-inline">最终阶段选定后，之后不能再新增阶段</span>');
+          : st.kind === 'revive'
+            ? '<span class="hint-inline">复活赛是阶段类型（不是赛制）：上方「赛制」可选单败/双败/三败/四败/循环/瑞士/全员排定等；从已完成阶段汇总淘汰队，前 N 名胜者回插目标草稿阶段</span>'
+            : '<span class="hint-inline">最终阶段选定后，之后不能再新增阶段</span>');
   }
 
   /* 非 2 次幂开局开关（双败/三败，开赛前设置）：轮空 vs 直入败者组 */
@@ -5730,7 +5736,7 @@ var UI = (function () {
 
   /* 分组阶段（任何赛制，小组数 >1；最终阶段不分组） */
   function isGroupedStage(s) {
-    return !!s && s.kind !== 'final' && (s.config.groups || 1) > 1;
+    return !!s && s.kind !== 'final' && s.kind !== 'revive' && (s.config.groups || 1) > 1;
   }
 
   function boSel(v) {
@@ -6068,7 +6074,7 @@ var UI = (function () {
     var main;
     if (showSim && simData && st.status === 'active' && st.type !== 'crossover') main = ''; // 🎲 模拟视图在 simArea 展示（克隆替换此处，关闭即恢复真实视图）
     else if (st.type === 'crossover') main = crossBody(t, st); // 两阶段合一：第一阶段榜单 + 第二阶段对阵图
-    else if (st.type === 'rr' || st.type === 'swiss' || st.type === 'swissko' || (st.type === 'revive' && st.config.reviveType === 'rr'))
+    else if (st.type === 'rr' || st.type === 'swiss' || st.type === 'swissko')
       main = (st.type === 'swiss' ? swissPreviewPanel(t, st) : '') + roundsPanel(t, st) + standingsPanel(t, st, viewRound);
     // 分级挑战赛（ladder）与单/双/三/四败同路：对阵图（WB 挑战链 + 双败 LB 级联/GF）+ 分组组内排名
     else {
@@ -6207,8 +6213,8 @@ var UI = (function () {
       body += exactCfgHTML(st);
     } else if (st.type === 'ladder') {
       // 分级挑战赛：双败模式是草稿期设置（开赛后改会作废比分），局内无结构开关
-    } else if (st.type === 'king' || st.type === 'bridge' || st.type === 'revive') {
-      // 擂台赛 / 全员名次排定赛 / 复活赛：核心结构为草稿期设置，局内无结构开关
+    } else if (st.type === 'king' || st.type === 'bridge' || st.kind === 'revive') {
+      // 擂台赛 / 全员名次排定赛 / 复活赛阶段：核心结构为草稿期设置，局内无结构开关
     } else {
       // 循环赛 / 瑞士轮：已创建的阶段也可改排名依据、积分规则与同分规则链
       body += '<div class="setsep"></div>' + rankCfgHTML(t, st);
@@ -6836,7 +6842,7 @@ var UI = (function () {
   function repUpsetLine(t, u, prefix) {
     return '· ' + (prefix ? prefix + '：' : '') + repName(t, u.w) + '（' + repSeed(t, u.w) + ' 号种子）' +
       u.sf + ':' + u.sl + ' 击败 ' + repName(t, u.l) + '（' + repSeed(t, u.l) + ' 号种子）' +
-      '——' + UT.ic('alert') + '爆冷（种子差 ' + u.gap + ' ≥' + UPSET_GAP + '）';
+      '——爆冷（种子差 ' + u.gap + ' ≥' + UPSET_GAP + '）';
   }
   /* 交叉淘汰 · 第一阶段分组榜（组内行序；单池 = [单行]）：六档着色 / 战报分桶 / 爆冷指数
      的阶段一名称空间与第一阶段榜同源（crossP1 虚拟子阶段：rr/swiss/swisskoRows） */
@@ -7045,7 +7051,8 @@ var UI = (function () {
     } catch (e3) { rank = null; }
     if (rank != null) items.push({
       type: 'node', kind: 'final',
-      text: rank === 1 ? '' + UT.ic('trophy') + ' 夺冠（总排名第 1）' : '最终名次：第 ' + rank + ' 名'
+      icon: rank === 1 ? 'trophy' : '',
+      text: rank === 1 ? '夺冠（总排名第 1）' : '最终名次：第 ' + rank + ' 名'
     });
     return { ok: true, name: findTeam(t, tid).name, items: items, rows: rows, rank: rank };
   }
@@ -7342,6 +7349,15 @@ var UI = (function () {
       items += '<button class="btn" data-act="bug-open" style="display:block;width:100%;margin:6px 0">' +
         UT.ic('flag') + ' 显示分享进程（反馈bug · 诊断包）</button>';
     }
+    if (t && !Store.isViewer()) {
+      items += '<div class="lab-entry-box"><button class="btn" data-act="lab-entry" style="display:block;width:100%;margin:6px 0">' +
+        UT.ic('dice') + ' 赛制实验室（开放式自定义 · 自动克隆副本）</button>' +
+        '<div class="lab-note">' + UT.ic('alert') + ' ' + LAB_NOTE + '</div></div>';
+    }
+    if (t && st && st.lab === 1 && !Store.isViewer()) {
+      items += '<button class="btn" data-act="lab-config" style="display:block;width:100%;margin:6px 0">' +
+        UT.ic('settings') + ' 实验室配置（重新编排入口 / 加轮）</button>';
+    }
     if (!items) { toast('暂无可展示的内容', false); return; }
     openModal('⋯ 更多 · ' + esc(st ? st.name : t.name),
       '<p class="hint">扩展工具与只读展示：不改变当前主界面录分与战绩布局。</p>' + items, null, '关闭');
@@ -7349,7 +7365,7 @@ var UI = (function () {
   /* 赛制体检报告（只读结构核对，阶段页「⋯ 更多」入口；不写库、不改赛程） */
   function openStageAudit(t, st) {
     var lines = [], errs = 0, warns = 0;
-    function add(lv, txt) { lines.push((lv === 'err' ? '✕ 异常：' : lv === 'warn' ? '' + UT.ic('alert') + ' 提示：' : '✓ 通过：') + txt); if (lv === 'err') errs++; else if (lv === 'warn') warns++; }
+    function add(lv, txt) { lines.push((lv === 'err' ? '✕ 异常：' : lv === 'warn' ? '⚠ 提示：' : '✓ 通过：') + txt); if (lv === 'err') errs++; else if (lv === 'warn') warns++; }
     var tids = st.teamIds || [], ms = st.matches || [], byId = {};
     ms.forEach(function (m) { byId[m.id] = m; });
     add(tids.length >= 2 ? 'ok' : 'err', '参赛队伍 ' + tids.length + ' 支（至少 2 支）');
@@ -7461,7 +7477,8 @@ var UI = (function () {
         var cls = it.kind === 'adv' ? 'badge ok' : it.kind === 'final' ? 'badge run'
           : it.kind === 'out' ? 'badge' : 'badge pi';
         var sty = it.kind === 'out' ? ' style="color:#ff8f9e;border-color:#6b2a35;background:#2a1218"' : '';
-        body += '<div style="padding:7px 0"><span class="' + cls + '"' + sty + '>' + esc(it.text) + '</span></div>';
+        body += '<div style="padding:7px 0"><span class="' + cls + '"' + sty + '>' +
+          (it.icon ? UT.ic(it.icon) + ' ' : '') + esc(it.text) + '</span></div>';
       }
     });
     body += '</div>';
@@ -10631,6 +10648,40 @@ var UI = (function () {
         case 'bug-open':
           openBugReportModal();
           break;
+        case 'lab-entry':
+          if (t && !Store.isViewer()) openLabEntryModal(t);
+          break;
+        case 'lab-config':
+          if (t && st && !Store.isViewer()) openLabConfigModal(t, st);
+          break;
+        case 'lab-clone':
+          if (t) { var lm = el.getAttribute('data-mode'); closeModal(); startLabClone(t, lm); }
+          break;
+        case 'lab-preset': {
+          if (!labDraft) break;
+          var pr = el.getAttribute('data-preset'), tids0 = (t && t.teams) ? t.teams.map(function (x) { return x.id; }) : [];
+          if (tids0.length !== 6) { toast('这两个预设仅适用于 6 队', false); break; }
+          labDraft.entries = pr === 'finalwait'
+            ? { W1a: tids0[0], W1b: tids0[1], WF: tids0[4], L1a: tids0[2], L1b: tids0[3], LF: tids0[5] }
+            : { W1a: tids0[0], W1b: tids0[1], W2a: tids0[2], L1a: tids0[3], L1b: tids0[4], L2: tids0[5] };
+          labDraft.sel = '';
+          labRefresh();
+          break;
+        }
+        case 'lab-pair-add': {
+          if (!labDraft) break;
+          var sa0 = $('labSeedSel') && $('labSeedSel').value, sb0 = $('labOppSel') && $('labOppSel').value;
+          if (!sa0 || !sb0 || sa0 === sb0) { toast('请选择两支不同队伍', false); break; }
+          labDraft.pairs.push({ t1: sa0, t2: sb0 });
+          labRefresh();
+          break;
+        }
+        case 'lab-pair-del': {
+          if (!labDraft) break;
+          labDraft.pairs.splice(parseInt(el.getAttribute('data-i'), 10), 1);
+          labRefresh();
+          break;
+        }
         case 'bug-copy':
           copyText(window.__bugReportText || bugReportText(), '诊断进程文本');
           break;
@@ -11142,7 +11193,7 @@ var UI = (function () {
           break;
         }
         case 'rv-add': {
-          if (!t || !st || st.type !== 'revive') break;
+          if (!t || !st || st.kind !== 'revive') break;
           var done0 = (t.stages || []).filter(function (s0) { return s0.status === 'done' && s0.id !== st.id; });
           if (!done0.length) break;
           st.config.reviveSlots = st.config.reviveSlots || [];
@@ -11151,7 +11202,7 @@ var UI = (function () {
           break;
         }
         case 'rv-del': {
-          if (!st || st.type !== 'revive') break;
+          if (!st || st.kind !== 'revive') break;
           var rvi = parseInt(el.getAttribute('data-i'), 10);
           if (Array.isArray(st.config.reviveSlots) && rvi >= 0 && rvi < st.config.reviveSlots.length) {
             st.config.reviveSlots.splice(rvi, 1);
@@ -11160,7 +11211,7 @@ var UI = (function () {
           break;
         }
         case 'rv-pool': {
-          if (!t || !st || st.type !== 'revive' || Store.isViewer()) break;
+          if (!t || !st || st.kind !== 'revive' || Store.isViewer()) break;
           var pool = Stage.revivePool(t, st);
           if (st.status !== 'draft') { toast('已开赛，复活池阵容不可改', false); break; }
           st.teamIds = pool; st.groups = null;
@@ -11886,6 +11937,7 @@ var UI = (function () {
             '<div class="frow"><span class="flabel">阶段类型</span><select class="sel" id="nsKind">' +
             '<option value="group">小组阶段（可分组）</option>' +
             '<option value="playin">附加赛阶段（名次范围 → 额外门票）</option>' +
+            '<option value="revive">复活赛 / 外卡池阶段（跨阶段汇总 → 外卡回插）</option>' +
             '<option value="final">最终阶段（赛事终点 · 出总排名，之后不能再加阶段）</option>' +
             '</select></div>' +
             (prevS ? '<div class="frow"><span class="flabel">参赛来源</span><span><select class="sel" id="nsSrc">' +
@@ -12351,6 +12403,7 @@ var UI = (function () {
             '<div class="frow"><span class="flabel">阶段类型</span><select class="sel" id="ns2Kind">' +
             '<option value="group">小组阶段（可分组）</option>' +
             '<option value="playin">附加赛阶段（名次范围 → 额外门票）</option>' +
+            '<option value="revive">复活赛 / 外卡池阶段（跨阶段汇总 → 外卡回插）</option>' +
             '<option value="final">最终阶段（赛事终点 · 出总排名，之后不能再加阶段）</option>' +
             '</select></div>' +
             '<div class="frow"><span class="flabel">参赛来源</span><span><select class="sel" id="ns2Src">' +
@@ -12662,7 +12715,7 @@ var UI = (function () {
       }
       // 创建阶段弹窗的类型/来源选择 → 联动显隐（不依赖当前阶段）
       if (el.hasAttribute('data-rv-sid') || el.hasAttribute('data-rv-from') || el.hasAttribute('data-rv-to')) {
-        if (st && st.type === 'revive' && st.status === 'draft') {
+        if (st && st.kind === 'revive' && st.status === 'draft') {
           var rvi2 = parseInt(el.getAttribute('data-rv-sid') || el.getAttribute('data-rv-from') || el.getAttribute('data-rv-to'), 10);
           var slot2 = (st.config.reviveSlots || [])[rvi2];
           if (slot2) {
@@ -13035,14 +13088,22 @@ var UI = (function () {
         var fld = el.getAttribute('data-fld');        if (fld === 'name') { st.name = el.value.trim() || st.name; save(); render(); return; }
         if (fld === 'type') {
           st.type = el.value;
-          st.config = Stage.defaultConfig(st.type);
+          // 复活赛（阶段类型 kind='revive'）换赛制时保留复活池/外卡配置
+          var rvKeep = st.kind === 'revive' ? {
+            reviveSlots: (st.config && st.config.reviveSlots) || [],
+            wildcard: (st.config && st.config.wildcard) || 2,
+            targetSid: (st.config && st.config.targetSid) || ''
+          } : {};
+          st.config = Object.assign(Stage.defaultConfig(st.type), rvKeep);
+          if (st.kind === 'revive') st.config.groups = 1;
           st.groups = null; st.matches = [];
           save(); render();
           return;
         }
         if (fld === 'bo') { st.bo = el.value.trim() || 'BO3'; save(); render(); return; }
         if (fld === 'kind') {
-          var wantKind = el.value === 'final' ? 'final' : el.value === 'playin' ? 'playin' : 'group';
+          var wantKind = el.value === 'final' ? 'final' : el.value === 'playin' ? 'playin'
+            : el.value === 'revive' ? 'revive' : 'group';
           if (wantKind === st.kind) return;
           if (st.status !== 'draft') {
             toast('阶段类型请在生成赛程前（草稿阶段）修改，可先「重置赛程」', false);
@@ -13056,7 +13117,13 @@ var UI = (function () {
             return;
           }
           st.kind = wantKind;
-          if (wantKind === 'final') st.config.groups = 1;
+          if (wantKind === 'final' || wantKind === 'revive') st.config.groups = 1;
+          if (wantKind === 'revive') {
+            st.config.reviveSlots = st.config.reviveSlots || [];
+            st.config.wildcard = st.config.wildcard || 2;
+            if (st.config.targetSid == null) st.config.targetSid = '';
+            st.groups = null;
+          }
           // 附加赛：默认用「名次范围」来源（第 K+1 ~ K+2 名）；切走时还原（块统一分配子阶段 src=null 跳过）
           if (st.src) {
             if (wantKind === 'playin' && st.src.mode !== 'rankRange' && st.src.mode !== 'manual') {
@@ -13743,6 +13810,189 @@ var UI = (function () {
     openModal('' + UT.ic('flag') + ' 已导入诊断进程包', bugReportSummaryHTML(pkg), null, '关闭');
     toast('诊断包已导入并定位到现场' + (r && r.skipped ? '（同名赛事已另存副本）' : ''));
     return true;
+  }
+
+  /* ================= 赛制实验室：开放式入口槽位与小组加轮 ================= */
+  var labDraft = null;
+  function cloneLabTournament(t) {
+    var nt = Store.importText(Store.exportOne(t)); // 复用单赛事导出/导入 → 新 id、完整队伍与阶段
+    nt.name = (t.name || '未命名赛事') + ' · 实验室';
+    nt.lab = 1; nt.labFrom = t.id; nt.createdAt = Date.now();
+    Store.touch(nt);
+    return nt;
+  }
+  function openLabEntryModal(t) {
+    if (!t || Store.isViewer()) return;
+    var body = '<p class="hint">选一种开放式自定义，系统会<b>先自动克隆一份当前赛事</b>；克隆件按普通正式赛事对待（可录分、进首页与生涯/赛季积分榜），仅带「实验室」标记，出问题可用本地快照回退。</p>' +
+      labNoteHTML() +
+      '<div class="lab-cards">' +
+      '<button class="btn ghost lab-card" data-act="lab-clone" data-mode="entries">' +
+      '<b>双败 · 拖拽入口槽位</b><span class="dim">6 队 3+3 常规，或指定队伍在胜者组决赛/败者组决赛等待，拖槽自由编排</span></button>' +
+      '<button class="btn ghost lab-card" data-act="lab-clone" data-mode="rrExtra">' +
+      '<b>小组赛 · 指定种子加轮</b><span class="dim">单循环基础上指定种子与对手再打 1 轮，结果与积分榜、胜场、晋级同等计分</span></button></div>';
+    openModal('' + UT.ic('dice') + ' 赛制实验室 · ' + esc(t.name), body, null, '关闭');
+  }
+  function startLabClone(t, mode) {
+    var nt = cloneLabTournament(t);
+    var ns = (nt.stages || []).find(function (s) { return s.status === 'draft'; });
+    if (!ns) {
+      ns = {
+        id: UT.uid('s'), name: mode === 'entries' ? '实验室双败（自定义入口）' : '实验室小组赛（指定加轮）',
+        type: mode === 'entries' ? 'double' : 'rr', bo: 3,
+        config: { groups: 1, labMode: mode },
+        src: { mode: 'all' }, teamIds: nt.teams.map(function (x) { return x.id; }),
+        groups: null, matches: [], status: 'draft', lab: 1, createdAt: Date.now()
+      };
+      nt.stages.push(ns);
+      Store.touch(nt);
+    }
+    location.hash = '#/t/' + nt.id + '/' + ns.id;
+    render();
+    openLabConfigModal(nt, ns, mode);
+    toast('已克隆为实验室赛事「' + nt.name + '」（按正式赛事计分与统计）');
+  }
+  function labTeamName(t, tid) {
+    var x = (t.teams || []).find(function (z) { return z.id === tid; });
+    return x ? x.name : '待定';
+  }
+  function labEntriesBody(t, st) {
+    var d = labDraft, E = d.entries;
+    var nameOf = function (tid) { return labTeamName(t, tid); };
+    var opts = function (cur) {
+      return '<option value="">（由上游/掉落自动填充）</option>' + (t.teams || []).map(function (tm) {
+        return '<option value="' + esc(tm.id) + '"' + (tm.id === cur ? ' selected' : '') + '>' + esc(tm.name) + '</option>';
+      }).join('');
+    };
+    var chips = (t.teams || []).map(function (tm) {
+      return '<span class="lab-chip" draggable="true" data-lab-tid="' + esc(tm.id) + '"' +
+        (d.sel === tm.id ? ' data-sel="1"' : '') + '>' + esc(tm.name) + '</span>';
+    }).join('');
+    var slots = FT.LAB_PORTS.map(function (p) {
+      var bound = E[p.key] || '';
+      return '<div class="lab-slot" data-lab-slot="' + p.key + '">' +
+        '<span class="lab-slot-l">' + esc(p.label) + '</span>' +
+        '<select class="sel lab-selslot" data-lab-slot-sel="' + p.key + '">' + opts(bound) + '</select>' +
+        '<span class="lab-slot-tag dim">' + (bound ? esc(nameOf(bound)) : '自动填充 / 轮空') + '</span></div>';
+    }).join('');
+    var preset = (t.teams || []).length === 6 ?
+      '<div class="row wrap"><button class="btn-mini" data-act="lab-preset" data-preset="3v3">预设：6 队 3+3（WB3 / LB3）</button>' +
+      '<button class="btn-mini" data-act="lab-preset" data-preset="finalwait">预设：WB/LB 决赛等待位</button></div>' : '';
+    var err = FT.labValidateEntries(st.teamIds, E);
+    return labNoteHTML() +
+      '<p class="hint">拖动下方队伍到任意入口槽，或先点队伍再点槽位绑定；下拉也可选择。未绑定的槽位由上游胜/负方或败者掉落队列自动填充。每队只能入组一次。</p>' +
+      preset +
+      '<div class="lab-pool" id="labPool">' + chips + '</div>' +
+      '<div class="lab-slots">' + slots + '</div>' +
+      '<div class="lab-val ' + (err ? 'bad' : 'ok') + '" id="labVal">' + (err ? '✕ ' + esc(err) : '✓ 入口校验通过，可生成赛程') + '</div>';
+  }
+  function labRRBody(t, st) {
+    var d = labDraft;
+    var order = FT.labRRBaseOrder(st);
+    var rankOf = {};
+    order.forEach(function (tid, i) { rankOf[tid] = i + 1; });
+    var nameOf = function (tid) {
+      return (rankOf[tid] ? '第' + rankOf[tid] + '名 · ' : '') + labTeamName(t, tid);
+    };
+    var opts = function (cur) {
+      return (t.teams || []).map(function (tm) {
+        return '<option value="' + esc(tm.id) + '"' + (tm.id === cur ? ' selected' : '') + '>' + esc(nameOf(tm.id)) + '</option>';
+      }).join('');
+    };
+    var err = FT.labValidateRR(st.teamIds, d.pairs, order);
+    var list = d.pairs.length ? d.pairs.map(function (p, i) {
+      return '<div class="lab-pair"><span>' + (i + 1) + '. ' + esc(nameOf(p.t1)) + ' vs ' + esc(nameOf(p.t2)) + '</span>' +
+        '<button class="btn-mini" data-act="lab-pair-del" data-i="' + i + '">移除</button></div>';
+    }).join('') : '<div class="hint">尚未指定加赛</div>';
+    return labNoteHTML() +
+      '<p class="hint">按<b>基础单循环积分榜名次</b>，只允许相邻种子加赛（第1 vs 第2、第2 vs 第3…），用于深度决定相邻种子的先后，不会跨名次越级；加赛<b>照常计入积分榜、胜场、名次与晋级判定</b>。每场加赛单独占一个额外轮次。</p>' +
+      '<p class="hint">基础名次序：' + order.map(function (tid, i) { return '第' + (i + 1) + ' ' + esc(labTeamName(t, tid)); }).join(' → ') + '</p>' +
+      '<div class="row wrap"><select class="sel" id="labSeedSel">' +
+      opts($('labSeedSel') ? $('labSeedSel').value : (order[0] || (t.teams[0] && t.teams[0].id))) + '</select>' +
+      '<span class="dim">vs</span>' +
+      '<select class="sel" id="labOppSel">' +
+      opts($('labOppSel') ? $('labOppSel').value : (order[1] || (t.teams[1] && t.teams[1].id))) + '</select>' +
+      '<button class="btn-mini" data-act="lab-pair-add">添加加赛</button></div>' +
+      '<div class="lab-pairs" id="labPairs">' + list + '</div>' +
+      '<div class="lab-val ' + (err ? 'bad' : 'ok') + '" id="labVal">' + (err ? '✕ ' + esc(err) : '✓ 加轮校验通过（相邻种子 · 照常计分）') + '</div>';
+  }
+  function labRefresh() {
+    if (!labDraft) return;
+    var t = Store.get(labDraft.tId), st = t && (t.stages || []).find(function (s) { return s.id === labDraft.stId; });
+    if (!t || !st) return;
+    $('modalBody').innerHTML = labDraft.mode === 'entries' ? labEntriesBody(t, st) : labRRBody(t, st);
+    labBind();
+  }
+  function labBind() {
+    var body = $('modalBody');
+    if (!labDraft) return;
+    Array.prototype.forEach.call(body.querySelectorAll('.lab-chip'), function (ch) {
+      ch.addEventListener('click', function () {
+        labDraft.sel = labDraft.sel === ch.getAttribute('data-lab-tid') ? '' : ch.getAttribute('data-lab-tid');
+        labRefresh();
+      });
+      ch.addEventListener('dragstart', function (e) {
+        if (e && e.dataTransfer) e.dataTransfer.setData('text/plain', ch.getAttribute('data-lab-tid'));
+        labDraft.sel = ch.getAttribute('data-lab-tid');
+      });
+    });
+    Array.prototype.forEach.call(body.querySelectorAll('.lab-slot'), function (sl) {
+      var key = sl.getAttribute('data-lab-slot');
+      sl.addEventListener('click', function (e) {
+        if (e.target.tagName === 'SELECT') return;
+        if (labDraft.sel) { labDraft.entries[key] = labDraft.sel; labDraft.sel = ''; labRefresh(); }
+      });
+      sl.addEventListener('dragover', function (e) { if (e && e.preventDefault) e.preventDefault(); });
+      sl.addEventListener('drop', function (e) {
+        if (e && e.preventDefault) e.preventDefault();
+        var tid = (e && e.dataTransfer && e.dataTransfer.getData('text/plain')) || labDraft.sel;
+        if (tid) { labDraft.entries[key] = tid; labDraft.sel = ''; labRefresh(); }
+      });
+    });
+    Array.prototype.forEach.call(body.querySelectorAll('.lab-selslot'), function (se) {
+      se.addEventListener('change', function () {
+        var k = se.getAttribute('data-lab-slot-sel');
+        if (se.value) labDraft.entries[k] = se.value; else delete labDraft.entries[k];
+        labRefresh();
+      });
+    });
+  }
+  function openLabConfigModal(t, st, mode) {
+    mode = mode || ((st.config && st.config.labMode) === 'entries' ? 'entries' : 'rrExtra');
+    labDraft = {
+      mode: mode, tId: t.id, stId: st.id, sel: '',
+      entries: mode === 'entries'
+        ? JSON.parse(JSON.stringify((st.config && st.config.labEntries) || FT.labDefaultEntries(st.teamIds)))
+        : {},
+      pairs: mode === 'rrExtra' ? JSON.parse(JSON.stringify((st.config && st.config.labExtraPairs) || [])) : []
+    };
+    openModal('' + UT.ic('dice') + ' 实验室配置 · ' + esc(st.name),
+      mode === 'entries' ? labEntriesBody(t, st) : labRRBody(t, st),
+      function () {
+        if (!labDraft) return;
+        var cfg = st.config || (st.config = {});
+        cfg.labMode = labDraft.mode;
+        var hasRes = st.matches.some(function (m) { return m.status === 'done'; });
+        var apply = function () {
+          st.lab = 1;
+          if (labDraft.mode === 'entries') {
+            var err = FT.labValidateEntries(st.teamIds, labDraft.entries);
+            if (err) { toast(err, false); return false; }
+            st.type = 'double';
+            cfg.labEntries = JSON.parse(JSON.stringify(labDraft.entries));
+          } else {
+            var err2 = FT.labValidateRR(st.teamIds, labDraft.pairs, FT.labRRBaseOrder(st));
+            if (err2) { toast(err2, false); return false; }
+            st.type = 'rr'; cfg.groups = 1;
+            cfg.labExtraPairs = JSON.parse(JSON.stringify(labDraft.pairs));
+          }
+          st.status = 'draft'; st.matches = [];
+          try { Stage.start(t, st); save(); render(); toast('实验室赛程已生成（' + LAB_NOTE + '）'); }
+          catch (e) { toast('生成失败：' + e.message, false); return false; }
+        };
+        if (hasRes) { confirmModal('重新生成实验室赛程', '将清空本阶段现有比分并按新配置重建，继续？', apply); return; }
+        return apply();
+      }, '生成实验室赛程', 'modal-wide');
+    labBind();
   }
 
   /* ================= 初始化 ================= */
