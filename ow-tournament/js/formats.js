@@ -324,6 +324,45 @@ var FT = (function () {
   var TB_DEFAULT_CHAIN = { rr: ['md', 'rd', 'h2h'], swiss: ['md', 'rd', 'opp'] };
   var TB_MAX = 5;
 
+  /* 对手分计算方式（2027-01-03 用户定稿）：仅在规则链启用 opp 时生效；默认去一高一低后求和。
+   * 对手不足 3 个时去极值口径（trimSum/trimAvg）回退全部求和/平均；去单极口径不足 2 个同样回退全部求和。 */
+  var OPP_MODES = {
+    trimSum: '去掉一个最高分和一个最低分后求和',
+    allSum: '全部求和',
+    allAvg: '全部平均',
+    trimAvg: '去掉一个最高分和一个最低分后平均',
+    dropHigh: '去掉一个最高分后求和',
+    dropLow: '去掉一个最低分后求和'
+  };
+  var OPP_MODE_DEF = 'trimSum';
+  function oppModeOf(stage) {
+    var c = (stage && stage.config) || {};
+    return OPP_MODES[c.oppMode] ? c.oppMode : OPP_MODE_DEF;
+  }
+  function oppScore(vals, mode) {
+    var arr = [], i, v;
+    for (i = 0; i < (vals || []).length; i++) {
+      v = Number(vals[i]);
+      if (isFinite(v)) arr.push(v);
+    }
+    var n = arr.length;
+    if (!n) return 0;
+    var sum = 0;
+    for (i = 0; i < n; i++) sum += arr[i];
+    if (!OPP_MODES[mode]) mode = OPP_MODE_DEF;
+    if (mode === 'allSum') return sum;
+    if (mode === 'allAvg') return sum / n;
+    arr.sort(function (a, b) { return a - b; });
+    if (mode === 'trimSum' || mode === 'trimAvg') {
+      if (n < 3) return mode === 'trimAvg' ? sum / n : sum;
+      var t = sum - arr[0] - arr[n - 1];
+      return mode === 'trimSum' ? t : t / (n - 2);
+    }
+    if (mode === 'dropHigh') return n >= 2 ? sum - arr[n - 1] : sum;
+    if (mode === 'dropLow') return n >= 2 ? sum - arr[0] : sum;
+    return sum;
+  }
+
   var TB_GET = {
     pts: function (r) { return r.pts || 0; },
     wins: function (r) { return r.w || 0; },
@@ -3396,9 +3435,11 @@ var FT = (function () {
         }
       });
       var list = g.filter(function (t) { return rows[t]; }).map(function (t) { return rows[t]; });
-      // 对手分 = 交手过的对手积分之和
+      // 对手分：已交手对手（同一对手去重计一次）积分的所选口径（默认去一高一低后求和）
+      var oMode = oppModeOf(stage);
       list.forEach(function (r) {
-        r.oppPts = Object.keys(r.opp).reduce(function (s, k) { return s + (rows[k] ? rows[k].pts : 0); }, 0);
+        var ov = Object.keys(r.opp).map(function (k) { return rows[k] ? rows[k].pts : 0; });
+        r.oppPts = oppScore(ov, oMode);
       });
       return rankRows(list, {
         rankBy: rankByOf(stage),
@@ -3450,7 +3491,8 @@ var FT = (function () {
       var r1 = rows[m.t1], r2 = rows[m.t2];
       if (!r1 || !r2) return;
       r1.played++; r2.played++;
-      r1.opps.push(r2.tid); r2.opps.push(r1.tid);
+      if (r1.opps.indexOf(r2.tid) < 0) r1.opps.push(r2.tid);
+      if (r2.opps.indexOf(r1.tid) < 0) r2.opps.push(r1.tid);
       r1.mw += m.sa; r1.ml += m.sb; r2.mw += m.sb; r2.ml += m.sa;
       var rs = roundScores(m);
       r1.rfor += rs[0]; r1.ragainst += rs[1];
@@ -3470,8 +3512,10 @@ var FT = (function () {
     });
     var list = [];
     Object.keys(rows).forEach(function (k) { list.push(rows[k]); });
+    var oModeS = oppModeOf(stage);
     list.forEach(function (r) {
-      r.buchholz = r.opps.reduce(function (s, o) { return s + (rows[o] ? rows[o].pts : 0); }, 0);
+      var ov = r.opps.map(function (o) { return rows[o] ? rows[o].pts : 0; });
+      r.buchholz = oppScore(ov, oModeS);
       r.oppPts = r.buchholz;
     });
     // 按种子序交给排名引擎（引擎内部先按积分排，再过同分规则链）
@@ -5233,6 +5277,7 @@ var FT = (function () {
     var winAdd = winPts + mp.win, drawAdd = drawPts + mp.draw;
     var gainUnit = Math.max(0, winAdd, drawAdd);
     var chain = chainOf(stage);
+    var oppModeX = oppModeOf(stage);
     var manual = through != null ? null : (stage.manualOrder || null);
 
     // 配对比赛表（双循环同对两场 → 数组）：fi=-1 已打（结果固定），fi≥0 未来（按枚举下标取结果）
@@ -5304,9 +5349,9 @@ var FT = (function () {
       if (!oppCache) {
         oppCache = {};
         R.forEach(function (y) {
-          var s = 0, ks = Object.keys(y.faced);
-          for (var q = 0; q < ks.length; q++) { var e = curFin[ks[q]]; if (e) s += e.pts; }
-          oppCache[y.tid] = s;
+          var vals = [], ks = Object.keys(y.faced);
+          for (var q = 0; q < ks.length; q++) { var e = curFin[ks[q]]; if (e) vals.push(e.pts); }
+          oppCache[y.tid] = oppScore(vals, oppModeX);
         });
       }
       return oppCache[x.tid];
@@ -6643,6 +6688,7 @@ var FT = (function () {
     lb1Layout: lb1Layout, roundScores: roundScores, lbEntrySnake: lbEntrySnake,
     buildTripleTail: buildTripleTail, roundGroups: roundGroups, rebuildTripleTail: rebuildTripleTail,
     TB_RULES: TB_RULES, TB_DEFAULT_CHAIN: TB_DEFAULT_CHAIN, TB_MAX: TB_MAX,
+    OPP_MODES: OPP_MODES, OPP_MODE_DEF: OPP_MODE_DEF, oppModeOf: oppModeOf, oppScore: oppScore,
     chainOf: chainOf, rankByOf: rankByOf, h2hScorer: h2hScorer, rankRows: rankRows,
     mapOutcome: mapOutcome, mapPtsOf: mapPtsOf,
     worstRankAfterWin: worstRankAfterWin, worstFromNow: worstFromNow,
