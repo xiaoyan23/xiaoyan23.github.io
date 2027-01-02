@@ -120,7 +120,20 @@ var UI = (function () {
   }
   function nav(h) { location.hash = h; }
   function pad2(n) { return n < 10 ? '0' + n : '' + n; }
-  function variantName(v) { return v === 'omaha' ? '奥马哈' : v === 'omaha5' ? '5 张奥马哈' : ''; }
+  function variantName(v) { return v === 'omaha' ? '奥马哈' : v === 'omaha5' ? '5 张奥马哈' : v === 'shortdeck' ? '短牌 6+' : v === 'six' ? '自研六张' : ''; }
+  /* 新赛制/侧边局摘要（菜单与牌桌副标题用） */
+  function ruleSummary(S) {
+    var out = [];
+    if (S.bombPot && S.mode === 'cash') out.push('炸弹底池 每' + S.bombEvery + '手×' + S.bombBB + 'BB');
+    if (S.sideStraddle && S.mode === 'cash') out.push('UTG 跨注 2BB');
+    if (S.side72 && S.mode === 'cash') out.push('7-2 赏金 ' + S.side72BB + 'BB');
+    if (S.sideWinButton && S.mode === 'cash') out.push('赢家拿按钮');
+    if (S.sideStandUp && S.mode === 'cash') out.push('Stand Up 惩罚');
+    if (S.runTwice && S.mode === 'cash') out.push('全下发两次');
+    if (S.capBB > 0 && S.mode === 'cash') out.push('封顶 ' + S.capBB + 'BB');
+    if (S.shortTrack && S.mode === 'cash') out.push('超短码桌 5BB');
+    return out;
+  }
   function modeShort(m) { return m === 'tour' ? '锦标赛' : m === 'sng' ? 'Sit & Go' : '现金桌'; }
 
   var THEMES = [
@@ -226,6 +239,7 @@ var UI = (function () {
       '</div>';
 
     var sngNote = S.mode === 'cash' ? '仅锦标赛 / Sit & Go 生效' : '本赛制生效';
+    var extras = ruleSummary(S);
 
     return topbar('德州扑克', '小严23 · 单机 AI 对战 · ' + App.VERSION,
       '<button class="btn ghost" data-nav="odds">' + ico('cards') + '牌型概率</button>' +
@@ -241,12 +255,16 @@ var UI = (function () {
       '<section class="panel"><h2>开局设置 <span class="dim">（会记住为默认值）</span></h2>' +
       '<div class="form-grid">' +
       field('玩法',
-        '<div class="seg">' + seg('variant', [['holdem', '德州扑克'], ['omaha', '奥马哈'], ['omaha5', '5 张奥马哈']], S.variant) + '</div>',
-        S.variant === 'omaha5'
-          ? '5 张奥马哈：5 张底牌，必须用其中恰好 2 张 + 3 张公共牌'
-          : S.variant === 'omaha'
-            ? '奥马哈：4 张底牌，必须用其中恰好 2 张 + 3 张公共牌'
-            : '经典德州：2 张底牌 + 5 张公共牌，每条街各一轮下注') +
+        '<div class="seg">' + seg('variant', [['holdem', '德州扑克'], ['omaha', '奥马哈'], ['omaha5', '5 张奥马哈'], ['shortdeck', '短牌 6+'], ['six', '自研六张']], S.variant) + '</div>',
+        S.variant === 'shortdeck'
+          ? '短牌 6+：36 张牌（去掉 2–5），同花大于葫芦，A-6-7-8-9 为最小顺子；全员前注 + 按钮盲注'
+          : S.variant === 'six'
+            ? '自研六张：2 张底牌 + 6 张公共牌（翻牌/转牌/河牌/第六街），8 种新牌型：同色、三对、长顺子、长同花、双三条、四条带一对、六张同花顺、六张皇家同花顺'
+          : S.variant === 'omaha5'
+            ? '5 张奥马哈：5 张底牌，必须用其中恰好 2 张 + 3 张公共牌'
+            : S.variant === 'omaha'
+              ? '奥马哈：4 张底牌，必须用其中恰好 2 张 + 3 张公共牌'
+              : '经典德州：2 张底牌 + 5 张公共牌，每条街各一轮下注') +
       field('联机数量（含你）',
         '<input type="range" min="2" max="9" step="1" value="' + S.players + '" data-set="players" data-live="players">' +
         '<b id="v-players">' + S.players + '</b>',
@@ -269,6 +287,7 @@ var UI = (function () {
       field('玩家昵称', '<input type="text" maxlength="8" value="' + esc(S.heroName) + '" data-set="heroName">',
         '你在牌桌上的名字') +
       '</div>' +
+      (extras.length ? '<div class="hint rule-sum">现金桌附加规则：' + esc(extras.join(' · ')) + '（可在设置页调整）</div>' : '') +
       '<div class="mt">' +
       (resumeBtn()) +
       '<button class="btn primary big" data-act="start-game">' + ico('play') + '开始游戏</button></div>' +
@@ -307,7 +326,9 @@ var UI = (function () {
 
   /* ---------------- 牌型概率页 ---------------- */
   function viewOdds() {
-    var tbl = oddsTab === 'omaha5' ? Cards.PROBS_OMAHA5 : oddsTab === 'omaha' ? Cards.PROBS_OMAHA : Cards.PROBS;
+    var tbl = oddsTab === 'omaha5' ? Cards.PROBS_OMAHA5 : oddsTab === 'omaha' ? Cards.PROBS_OMAHA
+      : oddsTab === 'shortdeck' ? Cards.PROBS_SHORTDECK
+      : oddsTab === 'six' ? Cards.PROBS_SIX : Cards.PROBS;
     var rows = tbl.map(function (p, i) {
       return '<tr><td class="odds-rank">' + p.name + '</td>' +
         '<td class="n">' + p.pct.toFixed(4).replace(/0+$/, '').replace(/\.$/, '') + '%</td>' +
@@ -323,16 +344,22 @@ var UI = (function () {
     }).join('');
 
     var tabSeg = '<div class="seg">' +
-      [['holdem', '德州（7 张）'], ['omaha', '奥马哈（4 张）'], ['omaha5', '5 张奥马哈']].map(function (o) {
+      [['holdem', '德州（7 张）'], ['omaha', '奥马哈（4 张）'], ['omaha5', '5 张奥马哈'], ['shortdeck', '短牌 6+'], ['six', '自研六张（8 张）']].map(function (o) {
         return '<button class="btn' + (oddsTab === o[0] ? ' on' : '') + '" data-oddsseg="' + o[0] + '">' + o[1] + '</button>';
       }).join('') + '</div>';
 
-    var tabHint = oddsTab === 'omaha5'
+    var tabHint = oddsTab === 'shortdeck'
+      ? '短牌 6+：36 张牌（去掉 2–5），按短牌规则排序——同花大于葫芦（同花约 2.1%、葫芦约 7.6%）；A-6-7-8-9 是最小顺子。数据由 400 万手模拟得出。'
+      : oddsTab === 'six'
+      ? '自研六张：2 张底牌 + 6 张公共牌（翻牌/转牌/河牌/第六街），按 8 张成手牌统计（2000 万手模拟）。牌力：六张皇家同花顺 > 六张同花顺 > 皇家同花顺 > 同花顺 > 四条带一对 > 双三条 > 四条 > 长同花 > 长顺子 > 葫芦 > 同花 > 三对 > 顺子 > 三条 > 同色 > 两对 > 一对 > 高牌；常规 10 种牌型的相对顺序不变。'
+      : oddsTab === 'omaha5'
       ? '5 张奥马哈：5 张底牌取最佳 2 张 + 5 张公共牌取 3 张，共 100 种组合取最大（500 万手模拟）。成牌普遍比 4 张奥马哈更大，坚果牌也更容易被反超。'
       : oddsTab === 'omaha'
       ? '奥马哈：4 张底牌取最佳 2 张 + 5 张公共牌取 3 张，共 60 种组合取最大（500 万手模拟）。连牌、同花价值大增，成牌普遍更大。'
       : '按 7 张成手牌统计，含所有成牌可能；同花顺已单列（不含皇家同花顺）。数据由 2000 万手模拟得出，合计正好 100%。';
-    var subTitle = oddsTab === 'omaha5' ? '5 张奥马哈 2+3 实测 · 500 万手蒙特卡洛'
+    var subTitle = oddsTab === 'shortdeck' ? '短牌 6+ 实测 · 400 万手蒙特卡洛'
+      : oddsTab === 'six' ? '自研六张 8 张成手实测 · 2000 万手蒙特卡洛'
+      : oddsTab === 'omaha5' ? '5 张奥马哈 2+3 实测 · 500 万手蒙特卡洛'
       : oddsTab === 'omaha' ? '奥马哈 2+3 实测 · 500 万手蒙特卡洛' : '7 张成手牌实测 · 2000 万手蒙特卡洛';
 
     return topbar('牌型概率', subTitle,
@@ -348,6 +375,17 @@ var UI = (function () {
       (oddsTab === 'holdem'
         ? '<section class="panel"><h2>起手牌速查</h2><div class="starters">' + starters + '</div>' +
           '<p class="hint mt">同花（s）比杂色（o）强一点；对子永远是好牌。位置越靠后，能玩的牌越宽。</p></section>'
+        : oddsTab === 'shortdeck'
+          ? '<section class="panel"><h2>短牌 6+ 要点</h2>' +
+            '<p class="muted">① 36 张牌（去掉 2–5）后成牌概率大变：三条、两对、顺子、葫芦都常见，同花最稀罕；' +
+            '② 牌力顺序：同花 > 葫芦，A-6-7-8-9 是最小顺子；' +
+            '③ 桌上是「全员前注 + 按钮盲注」：按钮位翻前最后行动，短码推全下更常见，A/K 大牌与同花连张明显更强。</p></section>'
+        : oddsTab === 'six'
+          ? '<section class="panel"><h2>自研六张要点</h2>' +
+            '<p class="muted">① 2 张底牌 + 6 张公共牌（翻牌 3 → 转牌 1 → 河牌 1 → 第六街 1），共 8 张成手牌取最佳；' +
+            '② 8 种新牌型：同色（红 ♥♦ 或 黑 ♠♣ 同色 5/6 张，6 张压 5 张、同张数比点数）、三对（3 个对子）、长顺子（6 连号，A-2-3-4-5-6 最小）、长同花（6 张同花）、双三条（两个点数各 3 张）、四条带一对（四条 + 一对）、六张同花顺（6 连号同花，A 可最小）、六张皇家同花顺（9-T-J-Q-K-A 同花）；' +
+            '③ 新牌型按 2000 万手实测概率排位：六张皇家同花顺 > 六张同花顺 > 皇家同花顺 > 同花顺 > 四条带一对 > 双三条 > 四条 > 长同花 > 长顺子 > 葫芦 > 同花 > 三对 > 顺子 > 三条 > 同色 > 两对 > 一对 > 高牌；常规 10 种相对顺序不变；' +
+            '④ 多一条街意味着多一轮下注，听牌价值更高、成牌更大，注意控制底池与后手。</p></section>'
         : oddsTab === 'omaha5'
           ? '<section class="panel"><h2>5 张奥马哈要点</h2>' +
             '<p class="muted">① 必须用恰好 2 张底牌 + 3 张公共牌（5 张底牌里任选 2 张 × 10 种公共牌三张组合，共 100 种取最大）；' +
@@ -366,7 +404,18 @@ var UI = (function () {
   /* ---------------- 关于页 ---------------- */
   var CHANGELOG = [
     {
-      v: 'V0.2.16.2', date: '2027-01-02', cur: true, items: [
+      v: 'V0.3.1.3', date: '2027-01-02', cur: true, items: [
+        '新增「自研六张」玩法：2 张底牌 + 6 张公共牌（翻牌 / 转牌 / 河牌 / 第六街），8 张成手取最佳；新增同色（红或黑同色 5/6 张，6 张压 5 张）、三对、长顺子（6 连号，A-2-3-4-5-6 为最小）、长同花、双三条、四条带一对、六张同花顺（6 连号同花）、六张皇家同花顺（9-T-J-Q-K-A 同花）共 8 种新牌型，牌力表扩至 18 档并按 2000 万手实测概率排位，常规 10 种相对顺序不变',
+        '自研六张全界面适配：牌桌 6 个公共牌位与「第六街」标签、结算与实时牌型判定、牌型概率页 18 行实测数据与要点说明、设置页概率只读 18 行，数据统计 / 牌局历史 / 成就同步支持',
+        '新增「短牌 6+」玩法：36 张牌（去掉 2–5），同花大于葫芦，A-6-7-8-9 为最小顺子，全员前注 + 按钮盲注；牌型概率页新增 400 万手实测数据与要点说明',
+        '新增「炸弹底池（Bomb Pot）」：现金桌每 N 手触发，全员先交 N 倍大盲前注并跳过翻前直接发翻牌，可与其他玩法叠加（短牌 6+ 除外）',
+        '新增现金桌侧边局规则包：UTG 跨注 2BB（翻前最后行动）、7-2 不同花赏金、赢家拿按钮、Stand Up 惩罚局',
+        '新增波动桌型：全下发两次（Run It Twice，全下或封顶时剩余公共牌发两遍，总底池分两半各按一个牌面结算）、封顶（Cap，单手每人最多投入 N 倍大盲）、超短码桌（5 倍大盲上桌）',
+        '自研六张可与侧边局、全下发两次、封顶、超短码叠加（发两次时两个牌面各 6 张公共牌）；修复庄位未按顺序轮转的问题'
+      ]
+    },
+    {
+      v: 'V0.2.16.2', date: '2027-01-02', items: [
         '界面规范优化：统一现代无衬线字体栈与等宽数字，间距与圆角按 8px 栅格收敛，补充键盘焦点可见样式',
         '界面装饰 Emoji 全部替换为 1.5px 单色线性图标（顶栏、按钮、等待条、提示、手牌日志、结算标题、成就墙 13 项），提示文案去掉感叹号；牌面花色与牌桌标识保留',
         '视觉降噪：去除按钮、开关、主题项、底池、弹窗与成就卡的装饰性发光和彩色描边，菜单牌面标题改为单色金色，数据卡片数值统一为中性色',
@@ -478,8 +527,8 @@ var UI = (function () {
       '<section class="panel"><h2>开局默认参数 <span class="dim">（开始菜单同款，改这里也一样）</span></h2>' +
       '<div class="form-grid">' +
       field('玩法',
-        '<div class="seg">' + seg('variant', [['holdem', '德州扑克'], ['omaha', '奥马哈'], ['omaha5', '5 张奥马哈']], S.variant) + '</div>',
-        '影响之后开的所有局；5 张奥马哈 = 5 张底牌取恰好 2 张 + 3 张公共牌') +
+        '<div class="seg">' + seg('variant', [['holdem', '德州扑克'], ['omaha', '奥马哈'], ['omaha5', '5 张奥马哈'], ['shortdeck', '短牌 6+'], ['six', '自研六张']], S.variant) + '</div>',
+        '影响之后开的所有局；短牌 6+ = 36 张牌（去掉 2–5），同花 > 葫芦，全员前注 + 按钮盲注；自研六张 = 6 张公共牌多一条「第六街」+ 8 种新牌型') +
       field('联机数量（含你）',
         '<input type="range" min="2" max="9" step="1" value="' + S.players + '" data-set="players" data-live="players">' +
         '<b id="v-players">' + S.players + '</b>',
@@ -532,13 +581,36 @@ var UI = (function () {
       switchRow('showLog', '手牌日志', '牌桌右侧的行动记录', false, S.showLog) +
       '</section>' +
 
+      '<section class="panel"><h2>新赛制 · 新赛规 · 新赛场 <span class="dim">（仅现金桌生效）</span></h2>' +
+      switchRow('bombPot', '炸弹底池（Bomb Pot）',
+        '现金桌每 N 手触发：全员先交前注、无翻前下注，直接发翻牌开打；至少 2 人在场才触发', false, S.bombPot) +
+      optRow('炸弹底池参数', '触发频率 / 每人前注额（以当前大盲为单位）',
+        '<div class="seg">' + seg('bombEvery', [['3', '每 3 手'], ['5', '每 5 手'], ['10', '每 10 手']], String(S.bombEvery)) + '</div>' +
+        '<div class="seg opt-gap">' + seg('bombBB', [['2', '2BB'], ['3', '3BB'], ['5', '5BB']], String(S.bombBB)) + '</div>') +
+
+      '<div class="sr-sub">侧边局规则包</div>' +
+      switchRow('sideStraddle', 'UTG 跨注（Straddle）', '枪口位强制下 2BB 跨注、翻前最后行动；至少 3 人时生效', false, S.sideStraddle) +
+      switchRow('side72', '7-2 不同花赏金', '用 7-2o 赢下底池（含偷盲与摊牌），其余在场玩家每人付 N 倍大盲', false, S.side72) +
+      optRow('7-2 赏金金额', '每位对手付给赢家的数额',
+        '<div class="seg">' + seg('side72BB', [['1', '1BB'], ['2', '2BB'], ['3', '3BB'], ['5', '5BB']], String(S.side72BB)) + '</div>') +
+      switchRow('sideWinButton', '赢家拿按钮（Win the Button）', '赢下底池的人下一手坐按钮位，不再按顺序轮转', false, S.sideWinButton) +
+      switchRow('sideStandUp', 'Stand Up 惩罚局', '每人一枚标志，赢池交回；只剩最后一位持标者时他按每人 1BB 交罚金并重置', false, S.sideStandUp) +
+
+      '<div class="sr-sub">波动与桌型</div>' +
+      switchRow('runTwice', '全下发两次（Run It Twice）', '河牌前有人全下（或封顶）时，剩余公共牌发两遍，总底池分两半各按一个牌面结算', false, S.runTwice) +
+      optRow('封顶额（Cap）', '单手每位玩家最多投入 N 倍大盲，投满即视为全下', 
+        '<div class="seg">' + seg('capBB', [['0', '关闭'], ['30', '30BB'], ['50', '50BB'], ['100', '100BB']], String(S.capBB)) + '</div>') +
+      switchRow('shortTrack', '超短码桌（Short Track）', '现金桌所有人固定带 5 倍大盲上桌（覆盖「默认资金」），赢来的筹码可以继续带到下一手', false, S.shortTrack) +
+      '<p class="hint mt">以上附加规则仅现金桌生效，可与任意玩法叠加；短牌 6+ 不与炸弹底池同时触发。</p>' +
+      '</section>' +
+
       '<section class="panel"><h2>牌型概率调节 <span class="dim">（改的是你实际发到的牌）</span></h2>' +
       '<div class="switch-row"><div><div class="sr-t">启用自定义概率</div>' +
       '<div class="sr-d">关闭（默认）= 按真实概率发牌；开启后按下面的占比向目标靠拢</div></div>' +
       '<div class="switch' + (S.customOn ? ' on' : '') + '" data-toggle="customOn"></div></div>' +
-      '<div class="hint mt">当前玩法：' + (S.variant === 'omaha5' ? '5 张奥马哈' : S.variant === 'omaha' ? '奥马哈' : '德州') +
+      '<div class="hint mt">当前玩法：' + (variantName(S.variant) || '德州') +
       '。数值是「你（主角）最终成牌」的目标占比，总和会自动归一化（例如只把「葫芦」改成 30，其余会等比缩小）；' +
-      '对之后的发牌生效。基准值 = 实测真实概率。</div>' +
+      '对之后的发牌生效。基准值 = 实测真实概率。' + (S.variant === 'shortdeck' ? '短牌 6+ 暂只按真实概率发牌。' : S.variant === 'six' ? '自研六张暂只按真实概率发牌。' : '') + '</div>' +
       '<div class="prob-grid">' + probRows(S) + '</div>' +
       '<div class="row wrap mt">' +
       '<button class="btn" data-act="prob-reset">恢复真实概率</button>' +
@@ -576,7 +648,24 @@ var UI = (function () {
       '<div class="sr-d">' + desc + '</div></div>' + ctrl + '</div>';
   }
 
+  function optRow(title, desc, ctrlHTML) {
+    return '<div class="switch-row"><div><div class="sr-t">' + title + '</div>' +
+      '<div class="sr-d">' + desc + '</div></div><div class="opt-ctrl">' + ctrlHTML + '</div></div>';
+  }
+
   function probRows(S) {
+    if (S.variant === 'shortdeck') {
+      return Cards.PROBS_SHORTDECK.map(function (p) {
+        return '<div class="prob-row"><span class="pr-n">' + p.name + '</span>' +
+          '<span class="hint">' + p.pct.toFixed(2) + '%（真实，不可调）</span></div>';
+      }).join('');
+    }
+    if (S.variant === 'six') {
+      return Cards.PROBS_SIX.map(function (p) {
+        return '<div class="prob-row"><span class="pr-n">' + p.name + '</span>' +
+          '<span class="hint">' + p.pct.toFixed(4).replace(/0+$/, '').replace(/\.$/, '') + '%（真实，不可调）</span></div>';
+      }).join('');
+    }
     var parr = S.variant === 'omaha5' ? S.probOmaha5 : S.variant === 'omaha' ? S.probOmaha : S.probHoldem;
     return Cards.NAMES.map(function (nm, i) {
       return '<div class="prob-row"><span class="pr-n">' + nm + '</span>' +
@@ -641,6 +730,8 @@ var UI = (function () {
       brRow('现金桌', st.byMode.cash) + brRow('锦标赛', st.byMode.tour) + brRow('Sit & Go', st.byMode.sng) +
       '<tr class="sep"><td colspan="4" class="dim">按玩法</td></tr>' +
       brRow('德州扑克', st.byVariant.holdem) + brRow('奥马哈（4 张）', st.byVariant.omaha) + brRow('5 张奥马哈', st.byVariant.omaha5) +
+      brRow('短牌 6+', st.byVariant.shortdeck || { hands: 0, wins: 0 }) +
+      brRow('自研六张', st.byVariant.six || { hands: 0, wins: 0 }) +
       '</tbody></table>';
 
     var achs = App.ACH_DEFS.map(function (d) {
@@ -751,11 +842,25 @@ var UI = (function () {
     var G = Engine.state();
     var S = App.S;
     var modeName = MODES[G.mode] ? MODES[G.mode].name : '现金桌';
-    var blinds = (G.mode === 'cash' ? (G.sb + '/' + G.bb) : (G.sb + '/' + G.bb)) +
-      (G.ante ? ' 前注' + G.ante : '');
+    var sd = G.variant === 'shortdeck';
+    var blinds = sd ? ('前注 ' + G.bb + ' · 按钮 ' + G.bb)
+      : ((G.sb + '/' + G.bb) + (G.ante ? ' 前注' + G.ante : ''));
     var vnGame = variantName(G.variant);
-    var sub = modeName + ' · 第 ' + G.handNo + ' 手 · 盲注 ' + blinds +
+    var rules = G.rules || {};
+    var extras = [];
+    if (G.mode === 'cash') {
+      if (G.isBomb) extras.push('炸弹底池');
+      if (rules.straddle && G.stratIdx >= 0) extras.push('跨注 2BB');
+      if (rules.bounty72) extras.push('7-2 赏金');
+      if (rules.winButton) extras.push('赢家拿按钮');
+      if (rules.standUp) extras.push('Stand Up');
+      if (rules.runTwice) extras.push('全下发两次');
+      if (G.cap > 0) extras.push('封顶 ' + G.cap);
+      if (rules.shortTrack) extras.push('超短码');
+    }
+    var sub = modeName + ' · 第 ' + G.handNo + ' 手 · ' + (G.isBomb ? '' : '盲注 ') + blinds +
       (vnGame ? ' · ' + vnGame : '') +
+      (extras.length ? ' · ' + extras.join(' / ') : '') +
       (G.mode !== 'cash' ? ' · 级别 ' + (G.level + 1) : '') +
       ' · 难度 ' + ({ easy: '轻松', normal: '普通', hard: '老手' }[S.difficulty] || '普通');
 
@@ -766,18 +871,19 @@ var UI = (function () {
       '<button class="btn ghost danger" data-act="leave">离开牌桌</button>';
 
     /* 中央 */
+    var boardNShow = G.variant === 'six' ? 6 : 5;
     var board = '';
-    for (var i = 0; i < 5; i++) {
+    for (var i = 0; i < boardNShow; i++) {
       board += G.board[i] !== undefined
         ? cardHTML(G.board[i], i >= lastBoardN ? 'deal-in' : '')
         : '<span class="pcard empty"></span>';
     }
     var pot = Engine.totalPot();
-    var streetTag = G.street ? (Engine.STREET_NAMES[G.street] + '圈') : '';
+    var streetTag = G.street ? (G.street === 'sixth' ? '第六街' : (Engine.STREET_NAMES[G.street] + '圈')) : '';
     if (G.phase === 'handover') streetTag = '本手结束';
 
     var center = '<div class="center-cards">' +
-      '<div class="board">' + board + '</div>' +
+      '<div class="board' + (boardNShow === 6 ? ' six' : '') + '">' + board + '</div>' +
       '<div class="pot-line"><span class="pot-chip">底池 <span id="potVal">' + fmt(pot) + '</span></span>' +
       '<span class="street-tag">' + streetTag + '</span></div>' +
       '<div class="equity-line" id="eqLine"></div>' +
@@ -881,7 +987,7 @@ var UI = (function () {
     var hero = G.players[0];
     var opp = Engine.inHandPlayers().filter(function (p) { return !p.isHero; }).length;
     if (opp < 1) return;
-    var r = Cards.equity(hero.hole, G.board, opp, 50);
+    var r = Cards.equity(hero.hole, G.board, opp, 50, hero.hole.length, { short: G.variant === 'shortdeck', six: G.variant === 'six' });
     eq.win += r.win * 50; eq.tie += r.tie * 50; eq.lose += r.lose * 50;
     eq.iters += 50;
     var el = $('eqLine');
@@ -944,7 +1050,8 @@ var UI = (function () {
     var hero = G && G.players[0];
     if (!hero || hero.out || hero.folded || !hero.hole || hero.hole.length < 2) return '';
     var nb = G.board.length;
-    if (G.variant !== 'holdem') {
+    var sd = G.variant === 'shortdeck';
+    if (G.variant === 'omaha' || G.variant === 'omaha5') {
       return nb >= 3 ? Cards.describe(Cards.classifyOmaha(hero.hole, G.board)) : '';
     }
     if (nb < 3) {
@@ -952,14 +1059,15 @@ var UI = (function () {
       return r1 === r2 ? '一对 ' + Cards.rankLabel(r1) :
         Cards.rankLabel(Math.max(r1, r2)) + ' 高牌';
     }
-    return Cards.describe(Cards.classify(hero.hole.concat(G.board)));
+    if (G.variant === 'six') return Cards.describe(Cards.classifySix(hero.hole.concat(G.board)));
+    return Cards.describe(Cards.classify(hero.hole.concat(G.board), sd));
   }
   function updateHeroHand(G) {
     var el = $('handLine');
     if (!el) return;
     var txt = heroHandText(G);
     el.innerHTML = txt ? '当前牌型 <b>' + esc(txt) + '</b>' : '';
-    el.classList.toggle('strong', !!txt && /顺子|同花|葫芦|四条|三条|两对/.test(txt));
+    el.classList.toggle('strong', !!txt && /顺子|同花|葫芦|四条|三条|两对|同色|三对/.test(txt));
   }
 
   function playActionSound(a) {
@@ -1035,7 +1143,7 @@ var UI = (function () {
     }, speedMs() * 0.85);
   }
 
-  /* ---------------- 结算弹窗 ---------------- */
+  /* 结算弹窗 */
   function showHandResult() {
     var G = Engine.state();
     var R = G && G.result;
@@ -1044,8 +1152,23 @@ var UI = (function () {
     beep(R.pots.some(function (w) { return w.winners.some(function (x) { return x.id === 0; }); }) ? 700 : 300,
       0.14, 'triangle', 0.04);
 
+    var omahaV = G.variant === 'omaha' || G.variant === 'omaha5';
+    var sdV = G.variant === 'shortdeck';
+    var sixV = G.variant === 'six';
+    function evCards(hole, bd) {
+      if (!bd || bd.length < 3) return null;
+      if (omahaV) return Cards.classifyOmaha(hole, bd);
+      if (sixV) return Cards.classifySix(hole.concat(bd));
+      return Cards.classify(hole.concat(bd), sdV);
+    }
+
     var body = '';
-    if (R.board.length) {
+    if (R.runTwice && R.boards && R.boards.length === 2) {
+      body += '<div class="res-boards">' +
+        '<div class="res-board-row"><span class="hint">牌面 1</span>' + R.boards[0].map(function (c) { return cardHTML(c, 'small'); }).join('') + '</div>' +
+        '<div class="res-board-row"><span class="hint">牌面 2</span>' + R.boards[1].map(function (c) { return cardHTML(c, 'small'); }).join('') + '</div>' +
+        '</div><div class="hint res-note">全下发两次：总底池对半分，两个牌面各自结算（零头归牌面 1）</div>';
+    } else if (R.board && R.board.length) {
       body += '<div class="row" style="gap:5px;margin-bottom:10px;flex-wrap:wrap">' +
         '<span class="hint">公共牌：</span>' +
         R.board.map(function (c) { return cardHTML(c, 'small'); }).join('') + '</div>';
@@ -1063,21 +1186,31 @@ var UI = (function () {
     });
     body += '<div class="res-title">在场玩家摊牌</div>';
     shown.forEach(function (p) {
-      var ev = null;
-      if (G.variant !== 'holdem') {
-        if (R.board.length >= 3) ev = Cards.classifyOmaha(p.hole, R.board);
-      } else if (R.board.length >= 3) {
-        ev = Cards.classify(p.hole.concat(R.board));
+      var ev = evCards(p.hole, R.board);
+      var desc = ev ? Cards.describe(ev) : '';
+      if (R.runTwice && R.boards && R.boards.length === 2) {
+        var e1 = evCards(p.hole, R.boards[0]), e2 = evCards(p.hole, R.boards[1]);
+        desc = '牌面1 ' + (e1 ? Cards.describe(e1) : '—') + ' · 牌面2 ' + (e2 ? Cards.describe(e2) : '—');
       }
       var amt = winAmt[p.id] || 0;
       body += '<div class="res-line' + (amt ? ' winner' : '') + '">' +
         '<span class="who">' + esc(p.name) + (p.isHero ? '（你）' : '') + '</span>' +
         '<span class="cards">' + p.hole.map(function (c) { return cardHTML(c, 'small'); }).join('') + '</span>' +
-        '<span class="hand-desc">' + (ev ? esc(Cards.describe(ev)) : '<span class="dim">—</span>') + '</span>' +
+        '<span class="hand-desc">' + (desc ? esc(desc) : '<span class="dim">—</span>') + '</span>' +
         '<span class="win-amt">' + (amt ? '+' + fmt(amt) : '—') + '</span></div>';
     });
 
-    showModal('第 ' + R.handNo + ' 手 · 底池 ' + fmt(R.pot), body, [
+    /* 附加规则结算提示 */
+    var notes = [];
+    if (R.isBomb) notes.push('炸弹底池：全员先交前注、跳过翻前直接发翻牌');
+    if (R.side72) notes.push('7-2 赏金：' + R.side72.name + ' 用 7-2 不同花赢池，每位对手付 ' + R.side72.each + '，共收 ' + fmt(R.side72.amt));
+    if (R.standUp) notes.push('Stand Up 罚金：' + R.standUp.name + ' 最后持标，按每人 1BB 共付 ' + fmt(R.standUp.amt));
+    if (R.winBtn) notes.push('赢家拿按钮：' + R.winBtn.name + ' 下一手坐按钮位');
+    if (notes.length) {
+      body += '<div class="res-notes">' + notes.map(function (n) { return '<div class="res-note">' + esc(n) + '</div>'; }).join('') + '</div>';
+    }
+
+    showModal('第 ' + R.handNo + ' 手' + (R.isBomb ? ' · 炸弹底池' : '') + ' · 底池 ' + fmt(R.pot), body, [
       { label: '复盘', cls: 'ghost', fn: function () { showHandReplay(G); } },
       { label: '继续', cls: 'primary', fn: function () { clearAuto(); Engine.nextHand(); } }
     ]);
@@ -1186,7 +1319,12 @@ var UI = (function () {
       structure: S.customStruct ? JSON.parse(JSON.stringify(S.structure)) : null,
       difficulty: S.difficulty, heroName: S.heroName || '你', aiBlunder: S.aiBlunder,
       variant: S.variant,
-      customProb: { on: !!S.customOn, holdem: S.probHoldem, omaha: S.probOmaha, omaha5: S.probOmaha5 }
+      customProb: { on: !!S.customOn, holdem: S.probHoldem, omaha: S.probOmaha, omaha5: S.probOmaha5 },
+      /* V0.2.16.2 新赛制 / 侧边局 / 波动桌型 */
+      bombPot: S.bombPot, bombEvery: S.bombEvery, bombBB: S.bombBB,
+      sideStraddle: S.sideStraddle, side72: S.side72, side72BB: S.side72BB,
+      sideWinButton: S.sideWinButton, sideStandUp: S.sideStandUp,
+      runTwice: S.runTwice, capBB: S.capBB, shortTrack: S.shortTrack
     };
   }
 
@@ -1258,7 +1396,8 @@ var UI = (function () {
     var segEl = e.target.closest('[data-seg]');
     if (segEl) {
       var key = segEl.getAttribute('data-seg'), val = segEl.getAttribute('data-val');
-      App.S[key] = key === 'levelHands' || key === 'players' ? Number(val) : val;
+      var numKeys = { levelHands: 1, players: 1, bombEvery: 1, bombBB: 1, side72BB: 1, capBB: 1 };
+      App.S[key] = numKeys[key] ? Number(val) : val;
       App.saveSet();
       beep(600, 0.05, 'square', 0.03);
       render();
