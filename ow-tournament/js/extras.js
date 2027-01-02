@@ -470,14 +470,19 @@ var Extras = (function () {
     var out = keys.map(function (k) { return Object.assign({ key: k }, simulateFmt(FMTS[k], n, trials)); });
     return { n: n, trials: trials, rows: out };
   }
-  /* 新点子1：标准双败 vs 实验室自定义入口，同随机模型对比公平性 */
-  function labCompare(entries, dropOrder, n, trials) {
-    n = Math.max(4, Math.min(10, parseInt(n, 10) || 6));
+  /* 新点子1：标准双败 vs 实验室自定义入口，同随机模型对比公平性
+     tids: 当前阶段按种子序的队伍 id 数组；entries 用其中的 id，内部映射为 sim1..simN */
+  function labCompare(entries, dropOrder, tids, trials) {
+    tids = Array.isArray(tids) ? tids : [];
+    var n = Math.max(4, Math.min(10, tids.length || 6));
     trials = Math.max(10, Math.min(300, parseInt(trials, 10) || 100));
-    var ids = [];
-    for (var i = 0; i < n; i++) ids.push('sim' + (i + 1));
+    var simEntries = {};
+    Object.keys(entries || {}).forEach(function (k) {
+      var idx = tids.indexOf(entries[k]);
+      if (idx >= 0 && idx < n) simEntries[k] = 'sim' + (idx + 1);
+    });
     var cfg = Object.assign({}, Stage.defaultConfig('double'), {
-      labMode: 'entries', labEntries: entries || {}, labDropOrder: dropOrder || 'seq'
+      labMode: 'entries', labEntries: simEntries, labDropOrder: dropOrder || 'seq'
     });
     var std = simulateFmt({ name: '标准双败', type: 'double', bo: 3, config: Stage.defaultConfig('double') }, n, trials);
     var cus = simulateFmt({ name: '自定义入口', type: 'double', bo: 3, lab: 1, config: cfg }, n, trials);
