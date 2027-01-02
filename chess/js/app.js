@@ -6,6 +6,7 @@ var App = (function () {
   var STAT_KEY = 'xy23chess.stats.v1';
   var GAMES_KEY = 'xy23chess.games.v1';
   var PUZZLE_KEY = 'xy23chess.puzzles.v1';
+  var PUZZLE_STARS_KEY = 'xy23chess.puzzlestars.v1';
   var MULTI_KEY = 'xy23chess.multi.v1';
   var CUSTOM_KEY = 'xy23chess.custom.v1';
   var DAILY_KEY = 'xy23chess.daily.v1';
@@ -35,11 +36,12 @@ var App = (function () {
     showCoords: true,      /* 显示盘面坐标 */
     showLast: true,        /* 最后落子标记 */
     boardWide: 100,        /* 棋盘大小：占可用宽度百分比 40–100，100=铺满 */
+    boardFlip: 'auto',     /* 棋盘视角：auto 执黑自动翻转 / on 始终翻转 / off 不翻转 */
     theme: 'cinnabar'      /* 界面配色：cinnabar | celadon | moss | clay | mauve | slate */
   };
   var STAT_DEF = { games: 0, wins: 0, losses: 0, draws: 0, pvp: 0, multi: 0 };
 
-  var S = {}, stats = {}, games = [], puzzleDone = {}, multiRecords = [];
+  var S = {}, stats = {}, games = [], puzzleDone = {}, puzzleStars = {}, multiRecords = [];
   var customBoards = [], daily = {};
 
   function clone(o) { return JSON.parse(JSON.stringify(o)); }
@@ -68,6 +70,7 @@ var App = (function () {
     S.showLast = !!S.showLast;
     S.boardWide = Math.round(Number(S.boardWide));
     if (isNaN(S.boardWide) || S.boardWide < 40 || S.boardWide > 100) S.boardWide = DEFAULTS.boardWide;
+    if (['auto', 'on', 'off'].indexOf(S.boardFlip) < 0) S.boardFlip = DEFAULTS.boardFlip;
     if (['cinnabar', 'celadon', 'moss', 'clay', 'mauve', 'slate'].indexOf(S.theme) < 0) S.theme = DEFAULTS.theme;
   }
 
@@ -99,6 +102,12 @@ var App = (function () {
     Object.keys(puzzleDone).forEach(function (k) { delete puzzleDone[k]; });
     Object.assign(puzzleDone, pd);
 
+    var ps = {};
+    try { ps = JSON.parse(localStorage.getItem(PUZZLE_STARS_KEY) || '{}'); } catch (e) {}
+    if (!ps || typeof ps !== 'object' || Array.isArray(ps)) ps = {};
+    Object.keys(puzzleStars).forEach(function (k) { delete puzzleStars[k]; });
+    Object.assign(puzzleStars, ps);
+
     var mr = [];
     try { mr = JSON.parse(localStorage.getItem(MULTI_KEY) || '[]'); } catch (e) {}
     if (!Array.isArray(mr)) mr = [];
@@ -127,6 +136,7 @@ var App = (function () {
   function saveStats() { try { localStorage.setItem(STAT_KEY, JSON.stringify(stats)); } catch (e) {} }
   function saveGames() { try { localStorage.setItem(GAMES_KEY, JSON.stringify(games)); } catch (e) {} }
   function savePuzzles() { try { localStorage.setItem(PUZZLE_KEY, JSON.stringify(puzzleDone)); } catch (e) {} }
+  function savePuzzleStars() { try { localStorage.setItem(PUZZLE_STARS_KEY, JSON.stringify(puzzleStars)); } catch (e) {} }
   function saveCustom() { try { localStorage.setItem(CUSTOM_KEY, JSON.stringify(customBoards)); } catch (e) {} }
   function saveDaily() { try { localStorage.setItem(DAILY_KEY, JSON.stringify(daily)); } catch (e) {} }
 
@@ -139,6 +149,12 @@ var App = (function () {
     return rec;
   }
   function clearGames() { games.length = 0; saveGames(); }
+  function removeGame(id) {
+    for (var i = 0; i < games.length; i++) {
+      if (games[i].id === id) { games.splice(i, 1); saveGames(); return true; }
+    }
+    return false;
+  }
   function addMultiRecord(rec) {
     if (!rec || !rec.id) return null;
     for (var i = 0; i < multiRecords.length; i++) if (multiRecords[i].id === rec.id) return multiRecords[i];
@@ -148,14 +164,18 @@ var App = (function () {
     return rec;
   }
   function clearMultiRecords() { multiRecords.length = 0; saveMulti(); }
-  function markPuzzle(id, steps) {
+  function markPuzzle(id, steps, stars) {
     var prev = puzzleDone[id];
     if (!prev || steps < prev) puzzleDone[id] = steps;
+    if (stars && stars > (puzzleStars[id] || 0)) puzzleStars[id] = stars;
     savePuzzles();
+    savePuzzleStars();
   }
   function resetPuzzles() {
     Object.keys(puzzleDone).forEach(function (k) { delete puzzleDone[k]; });
+    Object.keys(puzzleStars).forEach(function (k) { delete puzzleStars[k]; });
     savePuzzles();
+    savePuzzleStars();
   }
   function addCustom(rec) {
     if (!rec || !Array.isArray(rec.board) || rec.board.length !== 90) return null;
@@ -198,11 +218,12 @@ var App = (function () {
   else setTimeout(boot, 0);   /* 兜底：脚本非解析期加载时，等 IIFE 赋值完成 App 再启动 */
 
   return {
-    S: S, stats: stats, games: games, puzzleDone: puzzleDone, multiRecords: multiRecords,
+    S: S, stats: stats, games: games, puzzleDone: puzzleDone, puzzleStars: puzzleStars, multiRecords: multiRecords,
     customBoards: customBoards, daily: daily, DEFAULTS: DEFAULTS,
-    saveSet: saveSet, saveStats: saveStats, saveGames: saveGames, savePuzzles: savePuzzles, saveMulti: saveMulti,
+    saveSet: saveSet, saveStats: saveStats, saveGames: saveGames, savePuzzles: savePuzzles,
+    savePuzzleStars: savePuzzleStars, saveMulti: saveMulti,
     saveCustom: saveCustom, saveDaily: saveDaily,
-    addGame: addGame, clearGames: clearGames, markPuzzle: markPuzzle, resetPuzzles: resetPuzzles,
+    addGame: addGame, clearGames: clearGames, removeGame: removeGame, markPuzzle: markPuzzle, resetPuzzles: resetPuzzles,
     addCustom: addCustom, removeCustom: removeCustom, markDaily: markDaily,
     addMultiRecord: addMultiRecord, clearMultiRecords: clearMultiRecords,
     clearStats: clearStats, resetSettings: resetSettings, load: load
