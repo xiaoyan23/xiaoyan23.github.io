@@ -834,3 +834,31 @@ button, input, select, textarea { font-family: inherit; }
   .modal { padding: 16px; }
   .bar-chart { height: 84px; }
 }
+
+/* ============ V0.2.16.2 新赛制 / 新赛规 / 新赛场 ============ */
+.sr-sub {
+  margin: 16px 0 0; padding-top: 12px; border-top: 1px solid var(--line);
+  font-size: 13px; font-weight: 600; color: var(--dim); letter-spacing: .5px;
+}
+.opt-ctrl { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; }
+.opt-ctrl .seg { flex-wrap: wrap; justify-content: flex-end; }
+.opt-gap { margin-left: 0; }
+.rule-sum { margin-top: 12px; color: var(--gold); opacity: .85; }
+.res-boards { display: flex; flex-direction: column; gap: 8px; margin-bottom: 8px; }
+.res-board-row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.res-board-row .hint { min-width: 44px; }
+.res-note { font-size: 12px; color: var(--text); opacity: .86; background: rgba(255, 255, 255, .04); border-radius: 8px; padding: 8px 12px; line-height: 1.55; }
+.res-notes { margin-top: 12px; display: flex; flex-direction: column; gap: 4px; }
+@media (max-width: 900px) {
+  .switch-row { flex-wrap: wrap; }
+  .opt-ctrl { justify-content: flex-start; }
+}
+
+/* 自研六张：6 张公共牌排布（桌面 6×50+5×7=335px 居中；窄屏自动收窄） */
+.board.six { gap: 6px; }
+.board.six .pcard { width: 48px; height: 67px; font-size: 16px; }
+@media (max-width: 900px) {
+  .board.six { gap: 5px; }
+  .board.six .pcard { width: 40px; height: 56px; font-size: 13px; }
+}
+.board.six .pcard .suit { font-size: 14px; }
