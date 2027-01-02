@@ -934,6 +934,8 @@ export function createGame(env) {
         save.items.double -= 1; r.buffs.double = ITEM_TUNE.double.dur; r.itemsUsed++;
         if (S.mode === 'xp') { if (env.persistXp) env.persistXp(); } else if (env.persistCoin) env.persistCoin();
         env.fx.floatText(env.player.pos.x, 1.9, env.player.pos.z, '📜 自动双倍收益！', 'buff');
+        if (env.audio.item) env.audio.item('double');
+        else if (env.audio.buff) env.audio.buff();
         checkCombos();
       }
     }
@@ -1030,7 +1032,8 @@ export function createGame(env) {
     S.blocks.delete('secret');
     r.secret = null;
     if (S.mode === 'xp') { if (env.persistXp) env.persistXp(); } else if (env.persistCoin) env.persistCoin();
-    env.audio.buff && env.audio.buff();
+    if (env.audio.secretWin) env.audio.secretWin();
+    else env.audio.buff && env.audio.buff();
     return { ok: true, msg: `秘境奖励：${c.name}`, choice: c.id };
   }
   function updateSecretProgress() {
