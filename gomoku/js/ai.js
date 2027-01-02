@@ -238,6 +238,7 @@ var AI = (function () {
   return {
     chooseMove: chooseMove,
     pointScore: pointScore,
-    genCandidates: genCandidates
+    genCandidates: genCandidates,
+    evaluate: evaluate
   };
 })();
