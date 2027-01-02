@@ -10,6 +10,38 @@ var UI = (function () {
     w: { K: '♔', Q: '♕', R: '♖', B: '♗', N: '♘', P: '♙' },
     b: { K: '♚', Q: '♛', R: '♜', B: '♝', N: '♞', P: '♟' }
   };
+  /* 1.5px 线宽单色线性图标（内联 SVG，颜色随文字 currentColor） */
+  var ICON_PATHS = {
+    settings: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1.08-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>',
+    info: '<circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/>',
+    trophy: '<path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6M18 9h1.5a2.5 2.5 0 0 0 0-5H18M4 22h16M10 14.66V17c0 .55-.47.98-.97 1.21C7.85 18.75 7 20.24 7 22M14 14.66V17c0 .55.47.98.97 1.21C16.15 18.75 17 20.24 17 22M18 2H6v7a6 6 0 0 0 12 0V2z"/>',
+    users: '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/>',
+    puzzle: '<path d="M4 8h4V5a2 2 0 1 1 4 0v3h4v4h3a2 2 0 1 1 0 4h-3v4h-4v-3a2 2 0 1 0-4 0v3H4v-4h3a2 2 0 1 0 0-4H4V8z"/>',
+    history: '<path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l4 2"/>',
+    download: '<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3"/>',
+    award: '<circle cx="12" cy="8" r="6"/><path d="M15.48 12.89 17 22l-5-3-5 3 1.52-9.11"/>',
+    chart: '<path d="M3 3v18h18"/><path d="M7 15l4-5 4 3 5-7"/>',
+    play: '<path d="M7 4.5v15l12-7.5z"/>',
+    dice: '<rect x="3" y="3" width="18" height="18" rx="3"/><path d="M8 8h.01M16 8h.01M12 12h.01M8 16h.01M16 16h.01"/>',
+    lock: '<rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/>',
+    check: '<path d="M20 6 9 17l-5-5"/>',
+    bulb: '<path d="M9 18h6M10 22h4M15.09 14c.18-.98.65-1.74 1.41-2.5A4.65 4.65 0 0 0 18 8 6 6 0 0 0 6 8c0 1 .23 2.23 1.5 3.5A4.61 4.61 0 0 1 8.91 14"/>',
+    undo: '<path d="M3 7v6h6"/><path d="M21 17a9 9 0 0 0-9-9 9 9 0 0 0-6 2.3L3 13"/>',
+    restart: '<path d="M21 7v6h-6"/><path d="M3 17a9 9 0 0 1 9-9 9 9 0 0 1 6 2.3L21 13"/>',
+    draw: '<circle cx="12" cy="12" r="9"/><path d="M8 12h8"/>',
+    flag: '<path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z"/><path d="M4 22v-7"/>',
+    copy: '<rect x="8" y="2" width="8" height="4" rx="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/>',
+    list: '<path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/>',
+    first: '<path d="M19 20 9 12l10-8zM5 19V5"/>',
+    prev: '<path d="M15 18l-6-6 6-6"/>',
+    next: '<path d="M9 18l6-6-6-6"/>',
+    last: '<path d="M5 4l10 8-10 8zM19 5v14"/>'
+  };
+  function ic(name) {
+    var p = ICON_PATHS[name];
+    if (!p) return '';
+    return '<svg class="ic" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">' + p + '</svg>';
+  }
   var START_COUNT = { P: 8, N: 2, B: 2, R: 2, Q: 1 };
   var CHANGELOG = [
     {
@@ -193,8 +225,8 @@ var UI = (function () {
       '<nav class="topbar-acts">' +
       (active === 'game' ? '<button class="btn ghost" data-nav="menu">← 菜单</button>' : '') +
       (active === 'menu' ? '<a class="btn ghost topbar-games" href="../games/">小游戏列表</a>' : '') +
-      '<button class="btn' + (active === 'settings' ? ' primary' : '') + '" data-nav="settings">⚙ 设置</button>' +
-      '<button class="btn' + (active === 'about' ? ' primary' : '') + '" data-nav="about">ℹ 关于</button>' +
+      '<button class="btn' + (active === 'settings' ? ' primary' : '') + '" data-nav="settings">' + ic('settings') + '设置</button>' +
+      '<button class="btn' + (active === 'about' ? ' primary' : '') + '" data-nav="about">' + ic('info') + '关于</button>' +
       '</nav></header>';
   }
   function footer() {
@@ -236,7 +268,7 @@ var UI = (function () {
     var isPvp = S.mode === 'pvp';
     var isMulti = S.mode === 'multi';
     var resumeBtn = (G && !G.gameOver)
-      ? '<button class="btn good big" data-nav="game" style="margin-right:.57rem">▶ 继续对局' +
+      ? '<button class="btn good big" data-nav="game" style="margin-right:.57rem">' + ic('play') + '继续对局' +
         (G.mode === 'multi' && multi && multi.matches[multi.cur] ? '（' + esc(multi.matches[multi.cur].short) + '）' : '') +
         '</button>'
       : '';
@@ -304,12 +336,12 @@ var UI = (function () {
       '<div class="mname">♔♚ 同屏双人对战</div>' +
       '<div class="mdesc">白方与黑方轮流在同一块棋盘上落子，适合面对面切磋。</div></div>' +
       '<div class="mode-card' + (isMulti ? ' on' : '') + '" data-mode="multi">' +
-      '<div class="mname">🏆 多人对战</div>' +
+      '<div class="mname">' + ic('users') + '多人对战</div>' +
       '<div class="mdesc">3 人轮流（或双循环 5 场）、4 人单败淘汰（或双败淘汰 + 可选重置赛）、6 人轮空淘汰（2 位轮空，其余 4 位随机对阵）；季军赛 / 5–6 名战 / 决赛赛制均可选，赛后生成排行榜。</div></div>' +
       '</div>' +
       '<div class="row mt" style="justify-content:center">' +
       resumeBtn +
-      '<button class="btn primary big" data-act="start">' + (isMulti ? '▶ 设置名字，开始对战' : '开始对弈 →') + '</button></div>' +
+      '<button class="btn primary big" data-act="start">' + (isMulti ? ic('play') + '设置名字，开始对战' : '开始对弈 →') + '</button></div>' +
       '</section>' +
 
       '<section class="panel"><h2>开局设置 <span class="dim">（设置页也可修改）</span></h2>' +
@@ -321,11 +353,11 @@ var UI = (function () {
       '人机与双人对局均可随时悔棋，战绩与选项仅保存在本机浏览器。' +
       '多人对战支持 3 人轮流 / 双循环、4 人单败 / 双败淘汰（可选重置赛）与 6 人轮空淘汰，完赛后生成排行榜并累计名人堂。' +
       '另有 6 关残局挑战（白先破局）与最近 20 局对局回放（可复制 PGN）。</p>' +
-      '<div class="row wrap"><button class="btn" data-nav="puzzle">🧩 残局挑战（' + App.puzzleSolved.length + '/' + PUZZLES.length + '）</button>' +
-      '<button class="btn" data-nav="archive">📜 对局回放（' + App.archive.length + '）</button>' +
-      '<button class="btn" data-nav="settings">⚙ 全部设置</button>' +
-      '<button class="btn" data-nav="multi-rank">🏆 多人排行（' + App.multiRecords.length + '）</button>' +
-      '<button class="btn ghost" data-nav="about">ℹ 规则与关于</button></div></section>' +
+      '<div class="row wrap"><button class="btn" data-nav="puzzle">' + ic('puzzle') + '残局挑战（' + App.puzzleSolved.length + '/' + PUZZLES.length + '）</button>' +
+      '<button class="btn" data-nav="archive">' + ic('history') + '对局回放（' + App.archive.length + '）</button>' +
+      '<button class="btn" data-nav="settings">' + ic('settings') + '全部设置</button>' +
+      '<button class="btn" data-nav="multi-rank">' + ic('award') + '多人排行（' + App.multiRecords.length + '）</button>' +
+      '<button class="btn ghost" data-nav="about">' + ic('info') + '规则与关于</button></div></section>' +
       footer() + '</div>';
   }
 
@@ -396,9 +428,9 @@ var UI = (function () {
       '<div class="stat"><div class="v">' + st.pvp + '</div><div class="k">双人对局</div></div>' +
       '<div class="stat"><div class="v">' + (st.multi || 0) + '</div><div class="k">多人场次</div></div>' +
       '</div>' +
-      '<div class="row wrap mt"><button class="btn" data-nav="multi-rank">🏆 多人排行（' + App.multiRecords.length + '）</button>' +
-      '<button class="btn" data-nav="archive">📜 对局回放（' + App.archive.length + '）</button>' +
-      '<button class="btn" data-act="export-stats">📤 导出战绩 JSON</button>' +
+      '<div class="row wrap mt"><button class="btn" data-nav="multi-rank">' + ic('award') + '多人排行（' + App.multiRecords.length + '）</button>' +
+      '<button class="btn" data-nav="archive">' + ic('history') + '对局回放（' + App.archive.length + '）</button>' +
+      '<button class="btn" data-act="export-stats">' + ic('download') + '导出战绩 JSON</button>' +
       '<button class="btn danger" data-act="clear-stats">清空战绩</button>' +
       '<button class="btn" data-act="reset-settings">恢复默认设置</button></div></section>' +
       footer() + '</div>';
