@@ -1552,3 +1552,44 @@ button.sr-next:hover { background: color-mix(in srgb, var(--accent) 16%, transpa
   .mrow.grp-no .mno { font-size: 8px; min-width: 12px; }
   .mtch .mno { font-size: 8.5px; left: 4px; padding: 0 3px; }
 }
+
+/* ---------- 高亮队伍（V1.1.42）----------
+   生涯卡「高亮此队伍」→ 所有赛事预览标出该队轨迹；主题色随 --accent 联动，不加底色不遮其他队伍 */
+.mrow.hl { box-shadow: inset 3px 0 0 var(--accent); border-radius: 6px; }
+.mrow .tn.hl { color: var(--accent); font-weight: 800; text-shadow: 0 0 8px var(--accent-glow); }
+.mtch.hl {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent-shadow), 0 2px 6px rgba(0, 0, 0, .28), 0 0 12px var(--accent-shadow);
+}
+.mtch.hl .mh.hl .tn { color: var(--accent); font-weight: 800; text-shadow: 0 0 8px var(--accent-glow); }
+/* 小组赛 / 瑞士轮排行榜：队名更明显（主题色加粗 + 前置小圆点），行不加底色以免盖住晋级着色 */
+.stand tr.hl td.l .team-link { color: var(--accent); font-weight: 800; }
+.stand tr.hl td.l .team-link::before { content: '● '; color: var(--accent); font-size: 9px; }
+/* 侧栏「高亮队伍」区 */
+.sr-hl-list { margin: 6px 0; }
+.sr-hl-row {
+  display: flex; align-items: center; gap: 7px;
+  padding: 5px 8px; border-radius: 8px; margin-bottom: 5px;
+  background: var(--surface2); border: 1px solid var(--line2);
+}
+.sr-hl-dot {
+  width: 7px; height: 7px; border-radius: 50%; flex: none;
+  background: var(--accent); box-shadow: 0 0 6px var(--accent-glow);
+}
+.sr-hl-row.off .sr-hl-dot { background: var(--dim); box-shadow: none; }
+.sr-hl-n {
+  flex: 1; min-width: 0; text-align: left; cursor: pointer;
+  font-size: 12px; font-weight: 700; color: var(--accent);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.sr-hl-row.off .sr-hl-n { color: var(--dim); }
+.sr-hl-x {
+  flex: none; width: 20px; height: 20px; border-radius: 6px; cursor: pointer;
+  border: 1px solid var(--line2); background: var(--surface3); color: var(--dim); font-size: 11px;
+}
+.sr-hl-x:hover { border-color: var(--accent2); color: var(--txt); }
+.sr-hl-tog {
+  width: 100%; padding: 7px 8px; border-radius: 8px; cursor: pointer;
+  border: 1px solid var(--line2); background: var(--surface2); color: var(--dim); font-size: 12px;
+}
+.sr-hl-tog.on { border-color: var(--accent); color: var(--accent); font-weight: 700; }
