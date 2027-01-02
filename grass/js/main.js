@@ -161,6 +161,7 @@ const game = createGame({
       else game.state.run.codexReward = (game.state.run.codexReward || 0) + r.reward;
     }
     if (mode === 'xp') persistXp(); else persistCoin();
+    audio.codex();
     ui.toast(`图鉴收录：${r.icon} ${r.name}，奖励 ${r.currency === 'xp' ? '✦' : '🪙'} ${fmtNum(r.reward)}`);
     ui.refreshStart();
     return r;
@@ -185,7 +186,9 @@ const game = createGame({
     view = 'result';
     ui.setScreen('result');
     ui.showResult(result);
-    if (newlyDone > 0) ui.toast(`${newlyDone} 个村庄订单已完成，回主界面领取奖励`);
+    if (newlyDone > 0) { ui.toast(`${newlyDone} 个村庄订单已完成，回主界面领取奖励`); audio.orderComplete(); }
+    if (result.newAch && result.newAch.length) setTimeout(() => audio.achievement(), 380);
+    else if (result.rec && Object.values(result.rec).some(Boolean)) setTimeout(() => audio.record(), 380);
     ui.refreshStart();
   }
 });
@@ -298,6 +301,7 @@ function leaveRunIfFinished() {
 
 const G = {
   game, audioClick: () => { audio.unlock(); audio.click(); },
+  audioSfx: (name, ...args) => { audio.unlock(); const fn = audio[name]; if (typeof fn === 'function') fn.apply(audio, args); },
   coinSave, xpSave: () => xpSave, settings: () => settings,
   activeSlot: () => activeSlotId,
   qualityInfo: () => ({ setting: settings.quality, effective: effectiveQuality, params: qParams, softwareGL, touch: isTouchDevice() }),
@@ -348,7 +352,7 @@ const G = {
   spiritList() { return SPIRITS.map(s => spiritActionInfo(meta, s.id)); },
   upgradeSpirit(id, pay) {
     const r = upgradeSpirit(meta, id, pay === 'dust' ? 'dust' : 'coin', coinSave(), xpSave);
-    if (r.ok) { persistCoin(); persistXp(); persistMeta(); audio.buy(); }
+    if (r.ok) { persistCoin(); persistXp(); persistMeta(); audio.feed(); }
     else audio.deny();
     ui.toast(r.msg);
     if (ui.refreshSpirits) ui.refreshSpirits();
@@ -359,7 +363,7 @@ const G = {
   facilityList() { return FACILITIES.map(f => facilityActionInfo(meta, f.id)); },
   buyFacility(id) {
     const r = buyFacility(meta, id, coinSave());
-    if (r.ok) { persistCoin(); persistMeta(); audio.buy(); }
+    if (r.ok) { persistCoin(); persistMeta(); audio.construct(); }
     else audio.deny();
     ui.toast(r.msg);
     if (ui.refreshFacilities) ui.refreshFacilities();
@@ -378,7 +382,7 @@ const G = {
   },
   claimOrder(idx) {
     const r = claimOrder(meta, Number(idx), coinSave(), xpSave);
-    if (r.ok) { persistCoin(); persistXp(); persistMeta(); audio.buy(); }
+    if (r.ok) { persistCoin(); persistXp(); persistMeta(); audio.orderClaim(); }
     else audio.deny();
     ui.toast(r.msg);
     if (ui.refreshOrders) ui.refreshOrders();
@@ -387,7 +391,7 @@ const G = {
   },
   refreshOrders() {
     const r = refreshOrders(meta);
-    if (r.ok) { persistMeta(); audio.click(); } else audio.deny();
+    if (r.ok) { persistMeta(); audio.tab(); } else audio.deny();
     ui.toast(r.msg);
     if (ui.refreshOrders) ui.refreshOrders();
     return r;
@@ -406,13 +410,13 @@ const G = {
   },
   saveWorkshopMap(raw) {
     const r = saveWorkshopMap(meta, raw);
-    if (r.ok) { persistMeta(); audio.click(); } else audio.deny();
+    if (r.ok) { persistMeta(); audio.workshopSave(); } else audio.deny();
     ui.toast(r.msg);
     return r;
   },
   deleteWorkshopMap(id) {
     const ok = deleteWorkshopMap(meta, id);
-    if (ok) { persistMeta(); ui.toast('已删除工坊地图'); }
+    if (ok) { persistMeta(); audio.workshopDelete(); ui.toast('已删除工坊地图'); }
     return { ok, msg: ok ? '已删除' : '地图不存在' };
   },
   encodeWorkshop(id) { const mp = workshopMap(meta, id); return mp ? encodeWorkshop(mp) : null; },
@@ -422,7 +426,7 @@ const G = {
     if (!d.ok) { audio.deny(); ui.toast(d.msg); return d; }
     const name = '导入图' + (meta.workshop.maps.length + 1);
     const r = saveWorkshopMap(meta, { id: 'w' + Date.now().toString(36) + Math.floor(Math.random() * 999), name, w: d.w, grid: d.grid });
-    if (r.ok) { persistMeta(); audio.buy(); ui.toast(`已导入为「${r.map.name}」（${d.w} 格田）`); }
+    if (r.ok) { persistMeta(); audio.unlock(); ui.toast(`已导入为「${r.map.name}」（${d.w} 格田）`); }
     else { audio.deny(); ui.toast(r.msg); }
     return r;
   },
@@ -488,6 +492,7 @@ const G = {
     else if (key === 'uiScale') { settings.uiScale = [80, 100, 125].includes(Number(val)) ? Number(val) : 100; applyAccessibility(); }
     else if (key === 'vibration') { settings.vibration = Math.max(0, Math.min(150, Number(val) || 0)); }
     saveSettings(settings);
+    if (key === 'sfx' || key === 'shake' || key === 'lefty' || key === 'highContrast') audio.toggle(!!settings[key]);
     if (key !== 'volume' && key !== 'vibration') ui.refreshStart();
   },
   setXpOpt(key, val) {
@@ -504,13 +509,13 @@ const G = {
 
   buyTool(id) {
     const r = buyOrUpgradeTool(coinSave(), id);
-    if (r.ok) { audio.buy(); persistCoin(); } else audio.deny();
+    if (r.ok) { if (/解锁/.test(r.msg)) audio.unlock(); else audio.upgrade(); persistCoin(); } else audio.deny();
     ui.toast(r.msg);
     ui.refreshShop(); ui.refreshCoinHub(); ui.refreshStart();
   },
   equipTool(id) {
     const r = equipTool(coinSave(), id);
-    if (r.ok) { audio.buy(); persistCoin(); } else audio.deny();
+    if (r.ok) { audio.equip(); persistCoin(); } else audio.deny();
     ui.toast(r.msg);
     ui.refreshShop(); ui.refreshCoinHub();
   },
@@ -518,14 +523,15 @@ const G = {
     const kind = shopCtx;
     const save = kind === 'xp' ? xpSave : coinSave();
     const r = buyAttr(save, id, kind);
-    if (r.ok) { audio.buy(); if (kind === 'xp') persistXp(); else persistCoin(); } else audio.deny();
+    if (r.ok) { audio.upgrade(); if (kind === 'xp') persistXp(); else persistCoin(); } else audio.deny();
     ui.toast(r.msg);
     ui.refreshShop(); if (kind === 'xp') ui.refreshXpHub(); else ui.refreshCoinHub();
   },
   buyMap(id) {
     const r = buyOrSelectMap(coinSave(), id);
     if (r.ok) {
-      audio.buy(); persistCoin();
+      if (r.cost > 0) audio.unlock(); else audio.equip();
+      persistCoin();
       if (r.highlight) { previewKey = ''; rebuildPreview('coin', true); }
     } else audio.deny();
     ui.toast(r.msg);
@@ -533,7 +539,7 @@ const G = {
   },
   xpTool(id) {
     const r = buyOrPickXpTool(xpSave, id);
-    if (r.ok) { audio.buy(); persistXp(); } else audio.deny();
+    if (r.ok) { if (/解锁/.test(r.msg)) audio.unlock(); else audio.equip(); persistXp(); } else audio.deny();
     ui.toast(r.msg);
     ui.refreshShop(); ui.refreshXpHub();
   },
@@ -551,7 +557,7 @@ const G = {
     const kind = shopCtx;
     const save = kind === 'xp' ? xpSave : coinSave();
     const r = assignItemAction(save, id, slotIdx);
-    if (r.ok) { audio.buy(); if (kind === 'xp') persistXp(); else persistCoin(); } else audio.deny();
+    if (r.ok) { audio.equip(); if (kind === 'xp') persistXp(); else persistCoin(); } else audio.deny();
     ui.toast(r.msg);
     ui.refreshShop();
   },
@@ -559,7 +565,7 @@ const G = {
     const kind = shopCtx;
     const save = kind === 'xp' ? xpSave : coinSave();
     const r = buyBarSlotAction(save, kind);
-    if (r.ok) { audio.buy(); if (kind === 'xp') persistXp(); else persistCoin(); } else audio.deny();
+    if (r.ok) { audio.unlock(); if (kind === 'xp') persistXp(); else persistCoin(); } else audio.deny();
     ui.toast(r.msg);
     ui.refreshShop();
     return r;
@@ -602,7 +608,7 @@ const G = {
     const kind = themeCtx;
     const save = kind === 'xp' ? xpSave : coinSave();
     const r = buyThemeAction(save, id, kind);
-    if (r.ok) { audio.buy(); if (kind === 'xp') persistXp(); else persistCoin(); previewKey = ''; rebuildPreview(kind, true); }
+    if (r.ok) { audio.unlock(); if (kind === 'xp') persistXp(); else persistCoin(); previewKey = ''; rebuildPreview(kind, true); }
     else audio.deny();
     ui.toast(r.msg);
     ui.openThemes();
@@ -611,7 +617,7 @@ const G = {
     const kind = themeCtx;
     const save = kind === 'xp' ? xpSave : coinSave();
     const r = selectThemeAction(save, id);
-    if (r.ok) { audio.buy(); if (kind === 'xp') persistXp(); else persistCoin(); previewKey = ''; rebuildPreview(kind, true); }
+    if (r.ok) { audio.theme(); if (kind === 'xp') persistXp(); else persistCoin(); previewKey = ''; rebuildPreview(kind, true); }
     else audio.deny();
     ui.toast(r.msg);
     ui.openThemes();
@@ -628,7 +634,7 @@ const G = {
       onOk: () => {
         const r = rebirthAction(cs);
         if (!r.ok) { audio.deny(); ui.toast(r.msg); return; }
-        audio.clear && audio.clear(); audio.buy();
+        audio.rebirth();
         persistCoin();
         previewKey = '';
         rebuildPreview('coin', true);
@@ -881,6 +887,7 @@ function tick(dt) {
       G.useItemSlot(a.slot, { x: moveTmp.x, z: moveTmp.z });
     }
     game.step(dt, moveTmp);
+    if (moveTmp.mag > 0.15 && !game.paused && audio.rustle) audio.rustle();
     player.group.position.set(player.pos.x, 0, player.pos.z);
     /* 朝向移动方向 / 静止时保持 */
     if (moveTmp.mag > 0.01 && moveTmp.x * moveTmp.x + moveTmp.z * moveTmp.z > 1e-4 && !game.paused) {
@@ -1008,6 +1015,7 @@ window.GRASS = {
     confirmCancel: () => G.confirmCancel ? G.confirmCancel() : null,
     openSettings: () => ui.openSettings(),
     openAbout: () => ui.openAbout(),
+    openGuide: () => ui.openGuide(),
     closeSheet() { if (ui.getSheetType() === 'pause') G.resume(); else ui.closeSheet(); },
     clearAllSaves: () => G.clearAllSaves(),
     buffs: () => game.activeBuffs(),
