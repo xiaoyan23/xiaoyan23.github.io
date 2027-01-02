@@ -91,7 +91,8 @@ var UI = (function () {
     play: '<path d="M7 5l12 7-12 7V5z"/>',
     pause: '<path d="M8 5v14M16 5v14"/>',
     'arrow-left': '<path d="M19 12H5M11 6l-6 6 6 6"/>',
-    'arrow-right': '<path d="M5 12h14M13 6l6 6-6 6"/>'
+    'arrow-right': '<path d="M5 12h14M13 6l6 6-6 6"/>',
+    pin: '<path d="M6 4h12v17l-6-4-6 4V4z"/>'
   };
   function ic(name) {
     var p = ICON_PATHS[name];
@@ -850,12 +851,12 @@ var UI = (function () {
       stat(rate, '人机胜率') +
       '</div>';
 
-    return topbar('斗地主', '小严23 · 人机对战 / 同屏作战 / 联机对战 / 残局挑战 / 征战 · 跑得快 · 标准 & 听用模式',
+    return topbar('斗地主', '小严23',
       '<button class="btn ghost" data-nav="settings">' + ic('gear') + '我的设置</button>' +
       '<button class="btn ghost" data-nav="about">' + ic('info') + '关于</button>', false) +
       '<div class="wrap narrow">' +
       '<div class="menu-hero"><div class="logo-big">' + logoMark() + '</div>' +
-      '<h1>斗地主</h1><div class="sub">纯本地运行 · 不联网 · 数据只存在你的浏览器里</div></div>' +
+      '<h1>斗地主</h1><div class="sub">单机数据只保存在本机 · 联机使用房间码与加密传输</div></div>' +
 
       '<section class="panel"><h2>选择模式</h2><div class="mode-grid two">' + modeCards + '</div></section>' +
 
@@ -1686,6 +1687,7 @@ var UI = (function () {
         '新增三人擂台赛（人机 / 同屏）：4 人轮换 3 人上场 1 人候场，胜方留场守擂、败方下场候场者补位，记录连胜、最高连胜、守擂次数与胜局；人机候场可点「跳过本局」',
         '跑得快新增「比赛模式」（默认关闭）：可选 5 / 10 / 15 / 20 局或自定义 1～99 局，每局按名次累计积分（第 1 名 +3、第 2 名 +2、第 3 名 +1），终局显示总积分榜并可再来一场重置积分',
         '联机对战新增快捷短语与表情：对局界面与房间内均可一键发送，房主校验后广播全员，带白名单与发送节流；可在「我的设置」关闭（关闭后隐藏按钮，其他玩家仍可发送）',
+        '界面细节优化：统一现代无衬线字体与等宽数字，间距按 8px 栅格整理、收敛卡片与按钮圆角，清理界面装饰性 Emoji 与感叹号并改用 1.5px 单色线性图标，弱化多余描边与发光，补充键盘焦点样式',
         '版本号与目录徽标更新为 Beta V1.2.3.6'
       ]
     },
@@ -2352,7 +2354,7 @@ var UI = (function () {
         '<div class="rp-ctrl">' +
           '<button class="btn ghost" data-rp="prev"' + (idx <= 0 ? ' disabled' : '') + '>' + ic('arrow-left') + '上一手</button>' +
           '<button class="btn primary" data-rp="toggle">' + (replayState.autoplay ? ic('pause') + '暂停' : ic('play') + '自动播放') + '</button>' +
-          '<button class="btn ghost" data-rp="next"' + (idx >= max ? ' disabled' : '') + '>下一手' + ic('arrow-right') + '</button>' +
+          '<button class="btn ghost" data-rp="next"' + (idx >= max ? ' disabled' : '') + '>下一手</button>' +
         '</div>' +
         (multChanges ? '<div class="rp-mults"><b>关键倍数变化：</b>' + multChanges + '</div>' : '') +
         bottomHtml +
