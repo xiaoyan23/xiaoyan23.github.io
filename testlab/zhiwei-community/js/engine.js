@@ -1,0 +1,431 @@
+/* 知未社区 · 本地引擎（纯函数，无 DOM 依赖；可在浏览器 / Node 里直接跑）
+   负责：日历与周期、官方动作队列、结算落盘（销量滚动 / 首销 / 清库下架）、读数（口碑 / 热度 / 排名）、Markdown 导出。 */
+(function (root) {
+  var ARCH = root.ZW_ARCH || (typeof require === 'function' ? require('./data-archives.js') && root.ZW_ARCH : null);
+  if (!ARCH && typeof require === 'function') { require('./data-archives.js'); ARCH = root.ZW_ARCH; }
+
+  var WEEKS_PER_MONTH = 10;
+
+  function clamp(v, a, b) { return Math.max(a, Math.min(b, v)); }
+  function round(v) { return Math.round(v); }
+  function pad2(n) { return (n < 10 ? '0' : '') + n; }
+
+  // ---------- 日历 ----------
+  function calIdx(c) { return (c.y * 12 + c.m) * WEEKS_PER_MONTH + c.w; }
+  function calLabel(c) { return c.y + '年' + c.m + '月第' + c.w + '周'; }
+  function nextCal(c) {
+    var n = { y: c.y, m: c.m, w: c.w + 1 };
+    if (n.w > WEEKS_PER_MONTH) { n.w = 1; n.m++; }
+    if (n.m > 12) { n.m = 1; n.y++; }
+    return n;
+  }
+  function labelToCal(label) {
+    var m = /^(\d{1,2})年(\d{1,2})月第(\d{1,2})周$/.exec(String(label || '').trim());
+    if (!m) return null;
+    return { y: +m[1], m: +m[2], w: +m[3] };
+  }
+  function idxToCal(idx) {
+    var w = idx % WEEKS_PER_MONTH; if (w === 0) w = WEEKS_PER_MONTH;
+    var rest = Math.floor((idx - w) / WEEKS_PER_MONTH);
+    var m = rest % 12; if (m === 0) m = 12;
+    var y = Math.floor((rest - m) / 12);
+    return { y: y, m: m, w: w };
+  }
+  // 现实参考见底：2027 年 1 月第 1 周起
+  var HORIZON_IDX = calIdx({ y: 27, m: 1, w: 1 });
+  function isHorizon(c) { return calIdx(c) >= HORIZON_IDX; }
+
+  // ---------- 工具 ----------
+  function uid(state, prefix) { state.seq = (state.seq || 0) + 1; return (prefix || 'id') + '_' + state.seq; }
+  function mean(arr) { if (!arr.length) return 0; var s = 0; for (var i = 0; i < arr.length; i++) s += arr[i]; return s / arr.length; }
+  function chipShort(chip) { return String(chip || '').split('（')[0].split('+')[0].trim() || '芯片'; }
+  function priceText(p) { return '¥' + Number(p).toLocaleString('en-US'); }
+  function fmtWan(v) { return (Math.round(v * 10) / 10) + '万台'; }
+
+  // ---------- 创世 / 新存档 ----------
+  function defaultWorld() {
+    return {
+      company: '知未',                       // 母公司（展示用）
+      brands: [ { id: 'main', name: '知未', role: '母品牌' }, { id: 'sub', name: '知值', role: '子品牌' }, { id: 'intl', name: '知优', role: '国际市场' }, { id: 'perf', name: '知竞', role: '性能定位' } ],
+      levels: ARCH.LEVELS.slice(),
+      anchorName: '骁龙870',
+      anchorPct: 100,
+      start: { y: 24, m: 4, w: 1 },
+      rulesOn: true
+    };
+  }
+
+  function newState(world) {
+    var w = world || defaultWorld();
+    return {
+      v: 1,
+      inited: true,
+      world: w,
+      cal: { y: w.start.y, m: w.start.m, w: w.start.w },
+      round: 0,
+      seq: 0,
+      models: [],
+      preheats: [],
+      pending: [],
+      reports: [],
+      updatedAt: Date.now()
+    };
+  }
+
+  // ---------- 友商 / 性价比 ----------
+  function compsFor(model, limit) {
+    var P = Number(model.price) || 0;
+    var list = ARCH.COMPETITORS.slice();
+    var band = list.filter(function (c) { return c.price >= P * 0.55 && c.price <= P * 1.5; });
+    if (band.length < 6) {
+      band = list.slice().sort(function (a, b) { return Math.abs(a.price - P) - Math.abs(b.price - P); }).slice(0, 8);
+    }
+    band.sort(function (a, b) { return Math.abs(a.price - P) - Math.abs(b.price - P); });
+    return band.slice(0, limit || 6);
+  }
+
+  function avgCompPct(model) { var c = compsFor(model, 8); return c.length ? mean(c.map(function (x) { return x.pct; })) : 120; }
+  function valueScore(model) {
+    var pct = Number(model.chipPct) || 60;
+    return clamp(pct / avgCompPct(model), 0.45, 2.2);
+  }
+
+  // ---------- 销量 ----------
+  function weeklyBase(m) {
+    var pf = clamp(Math.sqrt(3600 / Math.max(Number(m.price) || 200, 200)), 0.45, 3.4);
+    var cf = clamp((Number(m.chipPct) || 70) / 140, 0.45, 2.6);
+    return clamp(round(7.5 * pf * cf), 1, 45);
+  }
+  function firstSaleUnits(m) { return clamp(round(weeklyBase(m) * 1.45), 4, 28); }
+
+  // ---------- 读数 ----------
+  function stats(state) {
+    var onSale = state.models.filter(function (m) { return m.status === 'on_sale'; });
+    var disc = state.models.filter(function (m) { return m.status === 'discontinued'; });
+    var removed = state.models.filter(function (m) { return m.status === 'removed'; });
+    var totalWan = 0, vs = [], top = [];
+    onSale.forEach(function (m) {
+      totalWan += Number(m.cumulative) || 0;
+      vs.push(valueScore(m));
+      top.push({ id: m.id, name: m.name, brand: m.brand, weekSales: m.weekSales || 0, cumulative: Number(m.cumulative) || 0, price: m.price });
+    });
+    top.sort(function (a, b) { return (b.weekSales - a.weekSales) || (b.cumulative - a.cumulative); });
+    var avgV = vs.length ? mean(vs) : 1;
+    var rep = clamp(round(48 + avgV * 24), 30, 96);
+    var recent = onSale.filter(function (m) { return m.releaseIdx >= calIdx(state.cal) - 3; }).length;
+    var heat = clamp(round(18 + onSale.length * 2.2 + state.preheats.length * 4 + state.pending.length * 3 + recent * 5), 5, 100);
+    var prices = onSale.map(function (m) { return Number(m.price) || 0; }).filter(function (p) { return p > 0; });
+    var byBrand = {};
+    onSale.forEach(function (m) { byBrand[m.brand] = (byBrand[m.brand] || 0) + 1; });
+    return {
+      onSale: onSale.length, discontinued: disc.length, removed: removed.length, preheat: state.preheats.length,
+      totalWan: Math.round(totalWan * 10) / 10, rep: rep, heat: heat,
+      top: top.slice(0, 5), byBrand: byBrand,
+      minPrice: prices.length ? Math.min.apply(null, prices) : 0,
+      maxPrice: prices.length ? Math.max.apply(null, prices) : 0
+    };
+  }
+
+  // ---------- 官方动作队列 ----------
+  function addAction(state, action) {
+    var err = validateAction(state, action);
+    if (err) return { ok: false, error: err };
+    state.pending.push(action);
+    state.updatedAt = Date.now();
+    return { ok: true, action: action };
+  }
+  function removeAction(state, idx) {
+    if (idx >= 0 && idx < state.pending.length) state.pending.splice(idx, 1);
+  }
+  function validateAction(state, a) {
+    if (!a || !a.type) return '动作缺少类型';
+    var d = a.data || {};
+    if (a.type === 'launch') {
+      if (!d.name || !String(d.name).trim()) return '请填写机型名称';
+      if (!d.brand) return '请选择品牌';
+      if (!d.price || Number(d.price) <= 0) return '请填写有效的起售价';
+      if (state.models.some(function (m) { return m.name === d.name && m.status !== 'removed'; })) return '这款机型已经在产品线里了';
+      if (state.pending.some(function (p) { return p.type === 'launch' && p.data.name === d.name; })) return '这款机型已经在本周待结算里了';
+      return '';
+    }
+    if (a.type === 'preheat') {
+      if (!d.name || !String(d.name).trim()) return '请填写预热机型名称';
+      if (state.preheats.some(function (p) { return p.name === d.name; })) return '这款已经在预热区里了';
+      if (state.pending.some(function (p) { return p.type === 'preheat' && p.data.name === d.name; })) return '本周已经预热过这款了';
+      return '';
+    }
+    if (a.type === 'pricecut') {
+      if (!d.modelId) return '请选择要调价的机型';
+      if (!state.models.some(function (m) { return m.id === d.modelId; })) return '找不到这款机型';
+      if (!(Number(d.value) > 0)) return '请填写有效的调价数值';
+      return '';
+    }
+    if (a.type === 'discontinue') {
+      if (!d.modelId) return '请选择要停产的机型';
+      if (!state.models.some(function (m) { return m.id === d.modelId && m.status === 'on_sale'; })) return '只能对在售机型做停产清库';
+      return '';
+    }
+    return '未知的动作类型';
+  }
+
+  function actionTitle(a, state) {
+    var d = a.data || {};
+    if (a.type === 'launch') return '发布新机 · ' + d.name;
+    if (a.type === 'preheat') return '预热 · ' + d.name;
+    if (a.type === 'pricecut') {
+      var m = state && state.models.filter(function (x) { return x.id === d.modelId; })[0];
+      var nm = m ? m.name : (d.modelName || '未知机型');
+      return (d.mode === 'percent' ? ('调价 · ' + nm + ' · ' + d.value + '%') : ('调价 · ' + nm + ' · 降 ' + d.value + ' 元'));
+    }
+    if (a.type === 'discontinue') {
+      var m2 = state && state.models.filter(function (x) { return x.id === d.modelId; })[0];
+      return '停产清库 · ' + (m2 ? m2.name : (d.modelName || '未知机型'));
+    }
+    return '官方动作';
+  }
+
+  // 规范化发布字段（表单 → 模型）
+  function normalizeLaunch(d, state) {
+    var m = {
+      id: uid(state, 'm'),
+      name: String(d.name).trim(),
+      brand: d.brand,
+      series: String(d.series || '').trim() || (d.brand + ' 系列'),
+      level: d.level || '标准',
+      kind: d.kind || 'phone',
+      chip: String(d.chip || '').trim() || '骁龙870',
+      chipPct: d.chipPct === '' || d.chipPct == null ? 100 : Number(d.chipPct),
+      price: Math.round(Number(d.price) || 0),
+      storageStart: Number(d.storageStart) || 256,
+      battery: Number(d.battery) || 5000,
+      chargeW: Number(d.chargeW) || 67,
+      wirelessW: Number(d.wirelessW) || 0,
+      screenSize: Number(d.screenSize) || 6.7,
+      screenMat: d.screenMat || 'OLED',
+      resolution: String(d.resolution || '1.5K').trim(),
+      refresh: Number(d.refresh) || 120,
+      peakNit: Number(d.peakNit) || 3000,
+      mainMP: Number(d.mainMP) || 50,
+      tele: d.tele || '无',
+      ip: String(d.ip || 'IP68').trim(),
+      weight: Number(d.weight) || 200,
+      colors: '' ,
+      note: String(d.note || '').trim()
+    };
+    return m;
+  }
+
+  // ---------- 结算一周 ----------
+  function settle(state) {
+    if (!root.ZW_TEXT) require('./text.js');
+    var T = root.ZW_TEXT;
+    var cur = calIdx(state.cal);
+    var curLabel = calLabel(state.cal);
+    var report = {
+      round: state.round + 1, label: curLabel, nextLabel: calLabel(nextCal(state.cal)),
+      isHorizon: isHorizon(state.cal),
+      actions: [], reviews: [], reactions: [], preheatArea: [], market: [], rivals: [], supply: [],
+      secretary: [], submissions: [], clearance: [], removed: [], directions: [],
+      stats: null
+    };
+    var events = { launched: [], preheats: [], pricecuts: [], discontinued: [], notes: [] };
+
+    // 1) 应用待结算动作
+    state.pending.forEach(function (a) {
+      var d = a.data || {};
+      if (a.type === 'launch') {
+        var m = normalizeLaunch(d, state);
+        // 若同名预热存在 → 转正
+        var pi = state.preheats.findIndex(function (p) { return p.name === m.name; });
+        var preheat = null;
+        if (pi >= 0) { preheat = state.preheats[pi]; state.preheats.splice(pi, 1); }
+        m.status = 'on_sale';
+        m.releaseIdx = cur; m.releaseLabel = curLabel;
+        m.firstSaleUntilIdx = cur + 2;
+        m.weekSales = 0; m.lastWeekSales = firstSaleUnits(m);
+        m.cumulative = m.lastWeekSales;
+        m.discIdx = null; m.clearIdx = null;
+        m.firstSale = m.lastWeekSales;
+        state.models.push(m);
+        events.launched.push({ model: m, fromPreheat: preheat });
+      } else if (a.type === 'preheat') {
+        var p = {
+          id: uid(state, 'p'), name: String(d.name).trim(), brand: d.brand || '', series: d.series || '', level: d.level || '',
+          hype: d.hype || '预热', teaser: String(d.teaser || '').trim() || '新品即将到来',
+          announced: splitList(d.announced), unknown: splitList(d.unknown),
+          createdIdx: cur, createdLabel: curLabel
+        };
+        state.preheats.push(p);
+        events.preheats.push(p);
+      } else if (a.type === 'pricecut') {
+        var pm = state.models.filter(function (x) { return x.id === d.modelId; })[0];
+        if (pm) {
+          var before = pm.price, after = before;
+          if (d.mode === 'percent') after = Math.max(1, Math.round(before * (1 - Number(d.value) / 100)));
+          else after = Math.max(1, before - Math.round(Number(d.value)));
+          pm.price = after;
+          events.pricecuts.push({ model: pm, before: before, after: after, mode: d.mode, value: Number(d.value) });
+        }
+      } else if (a.type === 'discontinue') {
+        var dm = state.models.filter(function (x) { return x.id === d.modelId; })[0];
+        if (dm && dm.status === 'on_sale') {
+          dm.status = 'discontinued'; dm.discIdx = cur; dm.clearIdx = cur + 5; dm.discLabel = curLabel;
+          dm.clearLabel = calLabel(idxToCal(dm.clearIdx));
+          events.discontinued.push(dm);
+        }
+      }
+    });
+
+    // 2) 清库到期 → 下架
+    state.models.forEach(function (m) {
+      if (m.status === 'discontinued' && m.clearIdx != null && cur >= m.clearIdx) {
+        m.status = 'removed'; m.removedIdx = cur; m.removedLabel = curLabel;
+        report.removed.push(m.name);
+      }
+    });
+
+    // 3) 销量滚动（本周新发布的已在上面记过首销，跳过）
+    var launchedIds = {};
+    events.launched.forEach(function (l) { launchedIds[l.model.id] = 1; });
+    state.models.forEach(function (m) {
+      if (m.status !== 'on_sale') { m.weekSales = 0; return; }
+      if (launchedIds[m.id]) { m.weekSales = m.lastWeekSales; return; }
+      var w = weeklyBase(m);
+      m.weekSales = w;
+      m.lastWeekSales = w;
+      m.cumulative = Math.round((Number(m.cumulative) || 0) + w);
+    });
+
+    // 4) 预热区、市场反馈、清库倒计时
+    report.preheatArea = state.preheats.map(function (p) {
+      return { name: p.name, level: p.level, brand: p.brand, hype: p.hype, teaser: p.teaser, announced: p.announced, unknown: p.unknown };
+    });
+    report.market = state.models.filter(function (m) { return m.releaseIdx != null && m.releaseIdx <= cur && m.releaseIdx >= cur - 5 && m.status !== 'removed'; })
+      .map(function (m) { return { name: m.name, label: m.releaseLabel, price: m.price }; });
+    report.clearance = state.models.filter(function (m) { return m.status === 'discontinued'; })
+      .map(function (m) { return { name: m.name, dueLabel: m.clearLabel, left: m.clearIdx - cur }; })
+      .sort(function (a, b) { return a.left - b.left; });
+
+    // 5) 统计读数 & 文本引擎
+    report.stats = stats(state);
+    report.pendingCount = state.pending.length;
+    report.pendingTitles = state.pending.map(function (a) { return actionTitle(a, state); });
+    T.buildReport(state, events, report, { cur: cur, curLabel: curLabel, nextLabel: report.nextLabel });
+
+    // 6) 落盘 & 推进周期
+    state.reports.push(report);
+    state.round += 1;
+    state.pending = [];
+    state.cal = nextCal(state.cal);
+    state.updatedAt = Date.now();
+    report.directions = possibleDirections(state);
+    return report;
+  }
+
+  function splitList(v) {
+    if (Array.isArray(v)) return v.map(function (s) { return String(s).trim(); }).filter(Boolean);
+    return String(v || '').split(/[，,、;；\n]/).map(function (s) { return s.trim(); }).filter(Boolean);
+  }
+
+  // ---------- 下轮方向 ----------
+  function possibleDirections(state) {
+    var out = [];
+    state.preheats.slice(0, 3).forEach(function (p) { out.push('「' + p.name + '」预热中：给配置即可转正发布'); });
+    state.models.forEach(function (m) {
+      if (m.status === 'discontinued' && m.clearIdx != null) {
+        var left = m.clearIdx - calIdx(state.cal);
+        if (left >= 0 && left <= 3) out.push('「' + m.name + '」清库倒计时：还剩 ' + left + ' 周（' + m.clearLabel + ' 下架）');
+      }
+    });
+    if (state.models.filter(function (m) { return m.status === 'on_sale'; }).length === 0) out.push('产品线还是空的：先发布第一款机型，或先放一条预热');
+    else out.push('可以继续补齐价位段、预热新产品线，或给老机型调价 / 停产清库');
+    return out.slice(0, 5);
+  }
+
+  // ---------- 导出 Markdown ----------
+  function reviewBlockMd(r) {
+    var L = [];
+    L.push('### ' + r.name + '（' + r.priceText + '）');
+    r.items.forEach(function (it) { L.push('- ' + (it.kind === '对比友商' ? '【对比友商】' : '') + '@' + it.handle + '：' + it.text); });
+    return L.join('\n');
+  }
+
+  function reportToMarkdown(state, rep) {
+    var L = [];
+    var world = state.world || defaultWorld();
+    L.push('# 知未社区 · 第 ' + rep.round + ' 期运营战报（' + rep.label + '）');
+    L.push('');
+    L.push('> 品牌：' + world.brands.map(function (b) { return b.name; }).join(' / ') + ' ｜ 本地引擎生成（离线保底版）');
+    L.push('');
+    if (rep.actions.length) {
+      L.push('## 官方口径');
+      rep.actions.forEach(function (a) { L.push('- **' + a.title + '**：' + a.official); });
+      L.push('');
+    }
+    if (rep.reviews.length) {
+      L.push('## 新品评价区');
+      rep.reviews.forEach(function (r) { L.push(reviewBlockMd(r)); L.push(''); });
+    }
+    if (rep.reactions.length) {
+      L.push('## 粉丝反响');
+      rep.reactions.forEach(function (g) {
+        L.push('**' + g.title + '**');
+        g.items.forEach(function (it) { L.push('- @' + it.handle + '：' + it.text); });
+        L.push('');
+      });
+    }
+    L.push('## 预热区');
+    if (rep.preheatArea.length) rep.preheatArea.forEach(function (p) {
+      L.push('### ' + p.name + (p.level ? '（' + p.level + '级）' : '') + ' · ' + p.hype);
+      L.push('- ' + p.teaser);
+      if (p.announced && p.announced.length) L.push('- 已公布：' + p.announced.join('、'));
+      if (p.unknown && p.unknown.length) L.push('- 未公布：' + p.unknown.join('、'));
+    });
+    else L.push('- 本周没有预热中的机型');
+    L.push('');
+    L.push('## 市场反馈（近 6 周期）');
+    if (rep.market.length) rep.market.forEach(function (m) { L.push('- ' + m.name + '（' + m.label + ' 上市）'); });
+    else L.push('- 近 6 周期暂无上市机型');
+    L.push('');
+    L.push('## 友商动态 + 供应链');
+    rep.rivals.forEach(function (x) { L.push('- ' + x); });
+    rep.supply.forEach(function (x) { L.push('- ' + x); });
+    L.push('');
+    L.push('## 秘书评估');
+    rep.secretary.forEach(function (x) { L.push('- ' + x); });
+    L.push('');
+    L.push('## 下轮粉丝投稿');
+    rep.submissions.forEach(function (s) {
+      L.push('- @' + s.handle + '：' + s.text);
+      s.checklist.forEach(function (c) { L.push('  - ✅ 核对：' + c); });
+    });
+    L.push('');
+    L.push('## 清库倒计时');
+    if (rep.clearance.length) rep.clearance.forEach(function (c) { L.push('- ' + c.name + '：' + c.dueLabel + '（还剩 ' + c.left + ' 周）'); });
+    else L.push('- 当前没有清库中的机型');
+    L.push('');
+    var st = rep.stats;
+    L.push('## 读数');
+    L.push('- 在售 ' + st.onSale + ' 款 ｜ 预热 ' + st.preheat + ' 款 ｜ 累计销量 ' + st.totalWan + ' 万台 ｜ 口碑 ' + st.rep + ' ｜ 热度 ' + st.heat);
+    if (st.top.length) L.push('- 本周销量榜：' + st.top.map(function (t, i) { return (i + 1) + '. ' + t.name + '（+' + t.weekSales + ' 万台）'; }).join(' ｜ '));
+    L.push('');
+    L.push('> 当前：' + rep.label + ' ｜ 下轮：' + rep.nextLabel);
+    rep.directions.forEach(function (d) { L.push('- ' + d); });
+    L.push('');
+    return L.join('\n');
+  }
+
+  root.ZW_ENGINE = {
+    WEEKS_PER_MONTH: WEEKS_PER_MONTH,
+    clamp: clamp, round: round, pad2: pad2, mean: mean,
+    calIdx: calIdx, calLabel: calLabel, nextCal: nextCal, labelToCal: labelToCal, idxToCal: idxToCal,
+    isHorizon: isHorizon, HORIZON_IDX: HORIZON_IDX,
+    uid: uid, chipShort: chipShort, priceText: priceText, fmtWan: fmtWan,
+    defaultWorld: defaultWorld, newState: newState,
+    compsFor: compsFor, avgCompPct: avgCompPct, valueScore: valueScore,
+    weeklyBase: weeklyBase, firstSaleUnits: firstSaleUnits, stats: stats,
+    addAction: addAction, removeAction: removeAction, validateAction: validateAction,
+    actionTitle: actionTitle, normalizeLaunch: normalizeLaunch, settle: settle,
+    splitList: splitList, possibleDirections: possibleDirections, reportToMarkdown: reportToMarkdown
+  };
+})(typeof window !== 'undefined' ? window : globalThis);
