@@ -10710,6 +10710,60 @@ var UI = (function () {
           labRefresh();
           break;
         }
+        case 'lab-audit': {
+          if (!labDraft || !t || !st) break;
+          labDraft.auditHTML = labAuditHTML(st);
+          labRefresh();
+          break;
+        }
+        case 'lab-compare': {
+          if (!labDraft || !t || !st) break;
+          labDraft.compareHTML = labCompareHTML(t, st);
+          labRefresh();
+          break;
+        }
+        case 'lab-adj-auto': {
+          if (!labDraft || !st) break;
+          var depth = parseInt(($('labDepth') || {}).value, 10) || 1;
+          var ord0 = FT.labRRBaseOrder(st);
+          var np0 = [];
+          for (var ai = 0; ai < depth && ai + 1 < ord0.length; ai++) {
+            // depth=1 → 第2 vs 第3（不越过1号）；depth≥2 → 从 1v2 起逐级相邻
+            var ia = depth === 1 ? Math.min(1, ord0.length - 2) : ai;
+            np0.push({ t1: ord0[ia], t2: ord0[ia + 1] });
+          }
+          labDraft.pairs = np0;
+          labDraft.auditHTML = '';
+          labRefresh();
+          toast('已按基础名次生成 ' + np0.length + ' 对相邻加赛');
+          break;
+        }
+        case 'lab-tpl-save': {
+          if (!labDraft || !t || !st) break;
+          labSaveTemplate(t, st);
+          labRefresh();
+          break;
+        }
+        case 'lab-tpl-open': {
+          if (!labDraft || !t || !st) break;
+          var tpls = labTemplates();
+          var bodyT = '<p class="hint" style="margin-top:0">模板按<b>种子序号</b>保存，可套用到同队数同赛制的其他赛事；点击即载入当前配置（未生成的改动会被覆盖）。</p>' +
+            tpls.map(function (tp, i) {
+              return '<div class="lab-pair"><span>' + esc(tp.name) + ' · ' + esc(Stage.typeName(tp.type)) +
+                ' · ' + (tp.mode === 'entries' ? '入口槽位' : '相邻加轮') +
+                ' · ' + new Date(tp.ts).toLocaleDateString() + '</span>' +
+                '<button class="btn-mini" data-act="lab-tpl-apply" data-i="' + i + '">套用</button></div>';
+            }).join('');
+          openModal('套用实验室槽位模板', bodyT, null, '关闭');
+          break;
+        }
+        case 'lab-tpl-apply': {
+          if (!labDraft || !t || !st) break;
+          var ti = parseInt(el.getAttribute('data-i'), 10);
+          closeModal();
+          labApplyTemplate(labTemplates()[ti], t, st);
+          break;
+        }
         case 'bug-copy':
           copyText(window.__bugReportText || bugReportText(), '诊断进程文本');
           break;
@@ -13880,6 +13934,58 @@ var UI = (function () {
 
   /* ================= 赛制实验室：开放式入口槽位与小组加轮 ================= */
   var labDraft = null, labCancelCb = null;
+  var LAB_TPL_KEY = 'ow-tournament-lab-tpls';
+  function labTemplates() {
+    try {
+      var a = JSON.parse(localStorage.getItem(LAB_TPL_KEY) || '[]');
+      return Array.isArray(a) ? a : [];
+    } catch (e) { return []; }
+  }
+  function labSaveTemplate(t, st) {
+    if (!labDraft) return;
+    var tids = st.teamIds || [];
+    var rec = {
+      id: UT.uid('lt'), name: (st.name || '实验室') + ' · ' + tids.length + ' 队',
+      mode: labDraft.mode, type: st.type, n: tids.length, ts: Date.now(),
+      seeds: {}, dropOrder: labDraft.dropOrder || 'seq', pairs: []
+    };
+    Object.keys(labDraft.entries || {}).forEach(function (k) {
+      var r = tids.indexOf(labDraft.entries[k]) + 1;
+      if (r > 0) rec.seeds[k] = r;
+    });
+    (labDraft.pairs || []).forEach(function (p) {
+      var a = tids.indexOf(p.t1) + 1, b = tids.indexOf(p.t2) + 1;
+      if (a > 0 && b > 0) rec.pairs.push([a, b]);
+    });
+    var arr = labTemplates();
+    if (arr.some(function (x) { return x.name === rec.name && x.mode === rec.mode && x.type === rec.type; })) {
+      toast('同名同赛制的槽位模板已存在', false); return;
+    }
+    arr.push(rec);
+    try { localStorage.setItem(LAB_TPL_KEY, JSON.stringify(arr.slice(-30))); } catch (e) {}
+    toast('已保存槽位模板「' + rec.name + '」（按种子序号复用）');
+  }
+  function labApplyTemplate(tpl, t, st) {
+    if (!labDraft || !tpl) return;
+    var tids = st.teamIds || [];
+    if (tpl.n !== tids.length) { toast('模板为 ' + tpl.n + ' 队，当前阶段为 ' + tids.length + ' 队，队数不一致', false); return; }
+    if (tpl.mode !== labDraft.mode || tpl.type !== st.type) {
+      toast('模板类型与当前阶段（' + Stage.typeName(st.type) + ' / ' + (labDraft.mode === 'entries' ? '入口' : '加轮') + '）不匹配', false);
+      return;
+    }
+    labDraft.entries = {};
+    Object.keys(tpl.seeds || {}).forEach(function (k) {
+      var r = parseInt(tpl.seeds[k], 10);
+      if (r >= 1 && r <= tids.length) labDraft.entries[k] = tids[r - 1];
+    });
+    labDraft.pairs = (tpl.pairs || []).map(function (p) {
+      return { t1: tids[p[0] - 1], t2: tids[p[1] - 1] };
+    }).filter(function (p) { return p.t1 && p.t2; });
+    labDraft.dropOrder = tpl.dropOrder || 'seq';
+    labDraft.auditHTML = ''; labDraft.compareHTML = '';
+    labRefresh();
+    toast('已套用槽位模板「' + tpl.name + '」');
+  }
   function cloneLabTournament(t) {
     var nt = Store.importText(Store.exportOne(t)); // 复用单赛事导出/导入 → 新 id、完整队伍与阶段
     nt.name = (t.name || '未命名赛事') + ' · 实验室';
@@ -13924,6 +14030,47 @@ var UI = (function () {
     var x = (t.teams || []).find(function (z) { return z.id === tid; });
     return x ? x.name : '待定';
   }
+  /* 新点子2：等待位 / 掉落泳道图（只读，拖槽时即时更新） */
+  function labLaneHTML(t, st, E, dropOrder) {
+    if (st.type !== 'double') return '';
+    var nm = function (tid) { return tid ? esc(labTeamName(t, tid)) : '<span class="dim">自动/轮空</span>'; };
+    var ordText = dropOrder === 'rev' ? '逆序（首轮第2场败者先补）'
+      : dropOrder === 'seed' ? '按种子（种子靠前者先补）' : '顺位（按首轮场次顺序）';
+    return '<div class="lab-lanes">' +
+      '<div class="lab-lane"><b>胜者组首轮</b><span>' + nm(E.W1a) + ' vs ' + nm(E.W1b) + '</span><span>' + nm(E.W2a) + ' vs ' + nm(E.W2b) + '</span></div>' +
+      '<div class="lab-lane"><b>胜者组决赛等待</b><span>' + nm(E.WF) + '</span><span class="dim">首轮胜者 + 等待位 → WF → 总决赛</span></div>' +
+      '<div class="lab-lane"><b>败者掉落</b><span class="dim">首轮两场败者 → ' + ordText + '</span></div>' +
+      '<div class="lab-lane"><b>败者组链</b><span>' + nm(E.L1a) + ' vs ' + nm(E.L1b) + '</span><span>→ ' + nm(E.L2) + '</span><span>→ ' + nm(E.L3) + '</span><span>→ ' + nm(E.LF) + ' → 总决赛</span></div>' +
+      '</div>';
+  }
+  /* 新点子6：规则体检结果（只读建议） */
+  function labAuditHTML(st) {
+    var tmp = Object.assign({}, st, {
+      config: Object.assign({}, st.config, {
+        labMode: labDraft.mode,
+        labEntries: labDraft.entries,
+        labExtraPairs: labDraft.pairs,
+        labDropOrder: labDraft.dropOrder
+      })
+    });
+    var rows = FT.labAudit(tmp);
+    return '<div class="lab-val ' + (rows.some(function (r) { return r.level === 'err'; }) ? 'bad' : 'ok') + '">' +
+      '<b>规则体检</b>' + rows.map(function (r) {
+        return '<div class="hint" style="color:inherit">' + (r.level === 'err' ? '✕ ' : r.level === 'warn' ? '! ' : '✓ ') + esc(r.text) + '</div>';
+      }).join('') + '</div>';
+  }
+  /* 新点子1：标准双败 vs 自定义入口对比模拟 */
+  function labCompareHTML(t, st) {
+    if (st.type !== 'double' || labDraft.mode !== 'entries') return '<div class="hint">对比模拟当前支持双败入口配置</div>';
+    var res = Extras.labCompare(labDraft.entries, labDraft.dropOrder, st.teamIds.length, 100);
+    return '<div class="subpanel"><h4>标准双败 vs 自定义入口 <span class="dim">' + res.n + ' 队 · 各模拟 ' + res.trials + ' 次</span></h4>' +
+      '<table class="stand lab-table"><thead><tr><th>方案</th><th>平均场次</th><th>每队场次</th><th>热门胜率</th><th>爆冷率</th><th>头号夺冠</th><th>场次极差</th></tr></thead><tbody>' +
+      res.rows.map(function (r) {
+        return '<tr><td class="l">' + esc(r.name) + '</td><td>' + r.matches + '</td><td>' + r.perTeam + '</td><td>' + r.favRate +
+          '%</td><td>' + r.upsetRate + '%</td><td>' + r.top1Rate + '%</td><td>' + r.loadSpread + '</td></tr>';
+      }).join('') + '</tbody></table>' +
+      '<p class="hint">同随机模型（种子越靠前越强）横向对比，只反映自定义入口相对标准双败的场次与公平性变化，不代表真实实力。</p></div>';
+  }
   function labEntriesBody(t, st) {
     var d = labDraft, E = d.entries;
     var nameOf = function (tid) { return labTeamName(t, tid); };
@@ -13952,12 +14099,26 @@ var UI = (function () {
       '<div class="row wrap"><button class="btn-mini" data-act="lab-preset" data-preset="3v3">预设：6 队 3+3（WB3 / LB3）</button>' +
       '<button class="btn-mini" data-act="lab-preset" data-preset="finalwait">预设：WB/LB 决赛等待位</button></div>' : '';
     var err = FT.labValidateEntries(st.teamIds, E, st.type);
+    var dropRow = st.type === 'double'
+      ? '<div class="frow"><span class="flabel">败者掉落顺序</span><select class="sel" id="labDropOrder">' +
+        [['seq', '顺位（按首轮场次顺序）'], ['rev', '逆序（后场败者先补）'], ['seed', '按种子（靠前先补）']].map(function (o) {
+          return '<option value="' + o[0] + '"' + ((d.dropOrder || 'seq') === o[0] ? ' selected' : '') + '>' + o[1] + '</option>';
+        }).join('') + '</select><span class="hint-inline">胜者组首轮败者补入败者组空席的顺序</span></div>'
+      : '';
+    var tools = '<div class="row wrap" style="margin-top:8px">' +
+      '<button class="btn-mini" data-act="lab-audit">规则体检</button>' +
+      (st.type === 'double' ? '<button class="btn-mini" data-act="lab-compare">标准 vs 自定义对比模拟</button>' : '') +
+      '<button class="btn-mini" data-act="lab-tpl-save">保存为槽位模板</button>' +
+      (labTemplates().length ? '<button class="btn-mini" data-act="lab-tpl-open">套用已存模板</button>' : '') +
+      '</div>';
     return labNoteHTML() +
       '<p class="hint">' + typeHint + '拖动下方队伍到任意入口槽，或先点队伍再点槽位绑定；下拉也可选择。未绑定的槽位由上游胜/负方或败者掉落队列自动填充。每队只能入组一次。</p>' +
-      preset +
+      preset + dropRow +
       '<div class="lab-pool" id="labPool">' + chips + '</div>' +
       '<div class="lab-slots">' + slots + '</div>' +
-      '<div class="lab-val ' + (err ? 'bad' : 'ok') + '" id="labVal">' + (err ? '✕ ' + esc(err) : '✓ 入口校验通过，可生成赛程') + '</div>';
+      '<div class="lab-val ' + (err ? 'bad' : 'ok') + '" id="labVal">' + (err ? '✕ ' + esc(err) : '✓ 入口校验通过，可生成赛程') + '</div>' +
+      labLaneHTML(t, st, E, d.dropOrder) + tools +
+      '<div id="labAuxOut">' + (d.auditHTML || '') + (d.compareHTML || '') + '</div>';
   }
   function labRRBody(t, st) {
     var d = labDraft;
@@ -13986,8 +14147,16 @@ var UI = (function () {
       '<select class="sel" id="labOppSel">' +
       opts($('labOppSel') ? $('labOppSel').value : (order[1] || (t.teams[1] && t.teams[1].id))) + '</select>' +
       '<button class="btn-mini" data-act="lab-pair-add">添加加赛</button></div>' +
+      '<div class="row wrap" style="margin-top:8px"><span class="dim">深度预设</span>' +
+      '<select class="sel" id="labDepth">' +
+      '<option value="1">2v3（深度定 2/3 号，不影响 1 号）</option>' +
+      '<option value="2">1v2 + 2v3（前二深度）</option>' +
+      '<option value="3">1v2 + 2v3 + 3v4（前三深度）</option>' +
+      '</select><button class="btn-mini" data-act="lab-adj-auto">按基础名次生成相邻加轮</button>' +
+      '<button class="btn-mini" data-act="lab-audit">规则体检</button></div>' +
       '<div class="lab-pairs" id="labPairs">' + list + '</div>' +
-      '<div class="lab-val ' + (err ? 'bad' : 'ok') + '" id="labVal">' + (err ? '✕ ' + esc(err) : '✓ 加轮校验通过（相邻种子 · 照常计分）') + '</div>';
+      '<div class="lab-val ' + (err ? 'bad' : 'ok') + '" id="labVal">' + (err ? '✕ ' + esc(err) : '✓ 加轮校验通过（相邻种子 · 照常计分）') + '</div>' +
+      '<div id="labAuxOut">' + (d.auditHTML || '') + '</div>';
   }
   function labRefresh() {
     if (!labDraft) return;
@@ -14037,7 +14206,9 @@ var UI = (function () {
       entries: mode === 'entries'
         ? JSON.parse(JSON.stringify((st.config && st.config.labEntries) || FT.labDefaultEntries(st.teamIds, st.type)))
         : {},
-      pairs: mode === 'rrExtra' ? JSON.parse(JSON.stringify((st.config && st.config.labExtraPairs) || [])) : []
+      pairs: mode === 'rrExtra' ? JSON.parse(JSON.stringify((st.config && st.config.labExtraPairs) || [])) : [],
+      dropOrder: (st.config && st.config.labDropOrder) || 'seq',
+      auditHTML: '', compareHTML: ''
     };
     openModal('' + UT.ic('dice') + ' 实验室配置 · ' + esc(st.name),
       mode === 'entries' ? labEntriesBody(t, st) : labRRBody(t, st),
@@ -14049,10 +14220,16 @@ var UI = (function () {
         var hasRes = st.matches.some(function (m) { return m.status === 'done'; });
         var apply = function () {
           st.lab = 1;
+          // 优先级4：启用实验室入口时自动打破原有自定义排位（两套机制互斥）
+          if (st.seatOrder) {
+            delete st.seatOrder;
+            toast('已自动清除原「自定义对阵排位」（与实验室入口互斥）');
+          }
           if (labDraft.mode === 'entries') {
             var err = FT.labValidateEntries(st.teamIds, labDraft.entries, st.type);
             if (err) { toast(err, false); return false; }
             cfg.labEntries = JSON.parse(JSON.stringify(labDraft.entries));
+            cfg.labDropOrder = labDraft.dropOrder || 'seq';
           } else {
             var err2 = FT.labValidateRR(st.teamIds, labDraft.pairs, FT.labRRBaseOrder(st));
             if (err2) { toast(err2, false); return false; }
