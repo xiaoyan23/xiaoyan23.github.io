@@ -1264,7 +1264,8 @@ var UI = (function () {
     'copy-teamnames': 1, 'stage-rankdiff': 1,
     'cast-open': 1, 'cast-prev': 1, 'cast-next': 1, 'cast-pick': 1,
     'board-tab': 1, 'df-apply': 1, 'df-csv': 1, 'df-h2h': 1, 'pack-export': 1,
-    'league-open': 1, 'lg-open': 1, 'lg-back': 1
+    'league-open': 1, 'lg-open': 1, 'lg-back': 1,
+    'side-toggle': 1, 'side-close': 1, 'side-board': 1
   };
   /* 已封存阶段允许的动作：只读浏览/导出 + 解封本身（其余修改类动作一律拦截） */
   var SEALED_ALLOW = Object.assign({}, VIEWER_ACTS, { 'stage-seal': 1 });
@@ -1285,6 +1286,270 @@ var UI = (function () {
     return '';
   }
 
+  /* ================= 侧栏（左缘竖条 → 向内滑出） =================
+   * 低频内容聚合：当前阶段/赛事的进度、下一场、比分速览、阶段跳转与扩展工具；
+   * 首页/看板显示全局入口。仅展示与跳转，不新增写操作；「⋯ 更多」菜单原样保留。 */
+  var sideOpen = false;
+  var sideTouch = null;
+
+  function sideEnsure() {
+    var el = $('sideRail');
+    if (!el) {
+      el = document.createElement('aside');
+      el.id = 'sideRail';
+      el.className = 'side-rail';
+      document.body.appendChild(el);
+    }
+    return el;
+  }
+  function applySideState() {
+    var el = $('sideRail');
+    if (!el) return;
+    el.classList.toggle('open', !!sideOpen);
+    var edge = el.querySelector('.sr-edge');
+    if (edge) edge.setAttribute('aria-expanded', sideOpen ? 'true' : 'false');
+  }
+  function sideTeamName(t, id) {
+    if (!id) return '待定';
+    var ts = (t && t.teams) || [];
+    for (var i = 0; i < ts.length; i++) if (ts[i].id === id) return ts[i].name;
+    return '待定';
+  }
+  function sideStatusTxt(st) {
+    return st.status === 'done' ? '已结束' : (st.status === 'active' ? '进行中' : '草稿');
+  }
+  function sideToolBtn(o) {
+    return '<button class="sr-tool" data-act="' + o.act + '"' + (o.attrs || '') +
+      ' title="' + esc(o.label) + '">' + UT.ic(o.icon) + '<span>' + esc(o.label) + '</span></button>';
+  }
+  function sideToolsGrid(tools) {
+    return '<div class="sr-grid">' + tools.map(sideToolBtn).join('') + '</div>';
+  }
+  function sideScoreRow(t, st, m) {
+    var sa = m.sa == null ? 0 : m.sa, sb = m.sb == null ? 0 : m.sb;
+    return '<button class="sr-row" data-act="jump-match2" data-sid="' + st.id + '" data-mid="' + m.id +
+      '" title="查看本场比分">' +
+      '<span class="sr-t">' + esc(sideTeamName(t, m.t1)) + '</span>' +
+      '<span class="sr-sc"><b class="' + (sa > sb ? 'w' : '') + '">' + sa + '</b><i>:</i><b class="' +
+      (sb > sa ? 'w' : '') + '">' + sb + '</b></span>' +
+      '<span class="sr-t r">' + esc(sideTeamName(t, m.t2)) + '</span></button>';
+  }
+
+  function sideStageBody(t, st) {
+    var isV = !!(Store.isViewer && Store.isViewer());
+    var all = st.matches || [];
+    var pg = FT.progress(st);
+    var ready = [], done = [], pendN = 0;
+    all.forEach(function (m) {
+      if (m.status === 'ready') ready.push(m);
+      else if (m.status === 'done') done.push(m);
+      else if (m.status === 'pending') pendN++;
+    });
+    var pct = pg.total ? Math.round(pg.done * 100 / pg.total) : 0;
+    var html = '';
+
+    html += '<section class="sr-sec"><div class="sr-st">本阶段进度</div>' +
+      '<div class="sr-prog-top"><b>' + esc(st.name) + '</b><span>' + pg.done + ' / ' + pg.total + ' 场 · ' + pct + '%</span></div>' +
+      '<div class="sr-bar"><i style="width:' + pct + '%"></i></div>' +
+      '<div class="sr-chips"><span class="sr-chip ok">已完赛<b>' + pg.done + '</b></span>' +
+      '<span class="sr-chip' + (ready.length ? ' hot' : '') + '">待录<b>' + ready.length + '</b></span>' +
+      '<span class="sr-chip">待定<b>' + pendN + '</b></span></div></section>';
+
+    html += '<section class="sr-sec"><div class="sr-st"><span>下一场</span></div>';
+    if (ready.length) {
+      var nm = ready[0];
+      var inner = '<div class="sr-nl">第 ' + esc(String(nm.round)) + ' 轮' +
+        (st.bo != null ? ' · ' + esc(fmtLabel(st)) : '') + '</div>' +
+        '<div class="sr-nm">' + esc(sideTeamName(t, nm.t1)) + '<em>vs</em>' + esc(sideTeamName(t, nm.t2)) + '</div>';
+      html += isV
+        ? '<div class="sr-next">' + inner + '</div>'
+        : '<button class="sr-next" data-act="side-score" data-sid="' + st.id + '" data-mid="' + nm.id + '" title="打开录分">' + inner + '</button>';
+    } else if (st.status === 'done') {
+      html += '<div class="sr-hint">本阶段已全部结束' + (done.length ? '，共完赛 ' + done.length + ' 场' : '') + '</div>';
+    } else if (st.status === 'draft') {
+      html += '<div class="sr-hint">阶段尚未开赛</div>';
+    } else {
+      html += '<div class="sr-hint">暂无待录场次' + (pendN ? '（还有 ' + pendN + ' 场待定）' : '') + '</div>';
+    }
+    html += '</section>';
+
+    if (done.length) {
+      html += '<section class="sr-sec"><div class="sr-st"><span>比分速览</span><span>最近结束</span></div><div class="sr-list">' +
+        done.slice(-3).reverse().map(function (m) { return sideScoreRow(t, st, m); }).join('') +
+        '</div></section>';
+    }
+
+    if (t && t.stages && t.stages.length > 1) {
+      html += '<section class="sr-sec"><div class="sr-st"><span>阶段</span><span>' + t.stages.length + ' 个</span></div><div class="sr-stages">' +
+        t.stages.map(function (s2) {
+          var pg2 = FT.progress(s2);
+          return '<button class="sr-stg' + (s2.id === st.id ? ' on' : '') + '" data-act="stage-open" data-sid="' + s2.id + '" title="切换到该阶段">' +
+            '<span class="sr-dot"></span><span class="sr-stg-n">' + esc(s2.name) + '</span>' +
+            '<span class="sr-stg-m">' + pg2.done + '/' + pg2.total + ' · ' + sideStatusTxt(s2) + '</span></button>';
+        }).join('') + '</div></section>';
+    }
+
+    var tools = [];
+    if (repDone(st).length) tools.push({ act: 'rep-open', attrs: ' data-scope="stage"', icon: 'chart', label: '本阶段战报' });
+    tools.push({ act: 'progress-open', icon: 'target', label: '赛程进度环' });
+    if (st.status !== 'draft') tools.push({ act: 'audit-open', icon: 'stethoscope', label: '赛制体检' });
+    if (!isV && st.status !== 'draft' && ready.length) tools.push({ act: 'batch-open', icon: 'download', label: '批量录分' });
+    if (typeof LiveShare !== 'undefined' && LiveShare.active && LiveShare.active()) tools.push({ act: 'guess-open', icon: 'sparkles', label: '观众竞猜' });
+    tools.push({ act: 'cast-open', icon: 'tv', label: '解说大屏' });
+    tools.push({ act: 'brlayout-open', icon: 'folder', label: '对阵图布局' });
+    if (!isV && st.status === 'done') tools.push({ act: 'stage-seal', icon: st.sealed ? 'unlock' : 'lock', label: st.sealed ? '解封阶段' : '封存阶段' });
+    tools.push({ act: 'pack-export', icon: 'package', label: '导出赛制包' });
+    if (!isV) tools.push({ act: 'pack-apply-open', icon: 'download', label: '套用赛制包' });
+    tools.push({ act: 'keys-open', icon: 'keyboard', label: '快捷键' });
+    if (!isV) tools.push({ act: 'snaps-open', icon: 'clock', label: '本地快照' });
+    html += '<section class="sr-sec"><div class="sr-st"><span>工具</span><span>原「⋯ 更多」</span></div>' +
+      sideToolsGrid(tools) + '</section>';
+    return html;
+  }
+
+  function sideTourBody(t) {
+    var isV = !!(Store.isViewer && Store.isViewer());
+    var stages = t.stages || [];
+    var doneN = 0, totalN = 0, pendN = 0, ready = [], done = [];
+    stages.forEach(function (s2) {
+      var pg = FT.progress(s2);
+      doneN += pg.done; totalN += pg.total;
+      (s2.matches || []).forEach(function (m) {
+        if (m.status === 'ready') ready.push({ st: s2, m: m });
+        else if (m.status === 'done') done.push({ st: s2, m: m });
+        else if (m.status === 'pending') pendN++;
+      });
+    });
+    var pct = totalN ? Math.round(doneN * 100 / totalN) : 0;
+    var html = '';
+
+    html += '<section class="sr-sec"><div class="sr-st">赛事进度</div>' +
+      '<div class="sr-prog-top"><b>' + stages.length + ' 个阶段</b><span>' + doneN + ' / ' + totalN + ' 场 · ' + pct + '%</span></div>' +
+      '<div class="sr-bar"><i style="width:' + pct + '%"></i></div>' +
+      '<div class="sr-chips"><span class="sr-chip ok">已完赛<b>' + doneN + '</b></span>' +
+      '<span class="sr-chip' + (ready.length ? ' hot' : '') + '">待录<b>' + ready.length + '</b></span>' +
+      '<span class="sr-chip">待定<b>' + pendN + '</b></span></div></section>';
+
+    if (ready.length) {
+      var nx = ready[0];
+      var inner = '<div class="sr-nl">' + esc(nx.st.name) + ' · 第 ' + esc(String(nx.m.round)) + ' 轮</div>' +
+        '<div class="sr-nm">' + esc(sideTeamName(t, nx.m.t1)) + '<em>vs</em>' + esc(sideTeamName(t, nx.m.t2)) + '</div>';
+      html += '<section class="sr-sec"><div class="sr-st"><span>下一场</span></div>' +
+        (isV
+          ? '<div class="sr-next">' + inner + '</div>'
+          : '<button class="sr-next" data-act="side-score" data-sid="' + nx.st.id + '" data-mid="' + nx.m.id + '" title="打开录分">' + inner + '</button>') +
+        '</section>';
+    }
+
+    if (done.length) {
+      html += '<section class="sr-sec"><div class="sr-st"><span>比分速览</span><span>最近结束</span></div><div class="sr-list">' +
+        done.slice(-3).reverse().map(function (x) {
+          return sideScoreRow(t, x.st, x.m);
+        }).join('') + '</div></section>';
+    }
+
+    if (stages.length) {
+      html += '<section class="sr-sec"><div class="sr-st"><span>阶段</span><span>' + stages.length + ' 个</span></div><div class="sr-stages">' +
+        stages.map(function (s2) {
+          var pg2 = FT.progress(s2);
+          return '<button class="sr-stg" data-act="stage-open" data-sid="' + s2.id + '" title="打开该阶段">' +
+            '<span class="sr-dot"></span><span class="sr-stg-n">' + esc(s2.name) + '</span>' +
+            '<span class="sr-stg-m">' + pg2.done + '/' + pg2.total + ' · ' + sideStatusTxt(s2) + '</span></button>';
+        }).join('') + '</div></section>';
+    }
+
+    var tools = [];
+    if (stages.some(function (s2) { return repDone(s2).length > 0; })) tools.push({ act: 'rep-open', attrs: ' data-scope="tour"', icon: 'chart', label: '全赛事战报' });
+    if (stages.some(function (s2) { return s2.status === 'done'; })) tools.push({ act: 'road-open', icon: 'trophy', label: '冠军之路' });
+    if ((t.teams || []).length) tools.push({ act: 'poster-open', icon: 'image', label: '总结海报' });
+    if (stages.length) tools.push({ act: 'cast-open', icon: 'tv', label: '解说大屏' });
+    tools.push({ act: 'pack-export', icon: 'package', label: '导出赛制包' });
+    if (!isV) tools.push({ act: 'pack-apply-open', icon: 'download', label: '套用赛制包' });
+    if (!isV) tools.push({ act: 'lg-bind', icon: 'shield', label: '联赛归属' });
+    tools.push({ act: 'keys-open', icon: 'keyboard', label: '快捷键' });
+    if (!isV) tools.push({ act: 'snaps-open', icon: 'clock', label: '本地快照' });
+    html += '<section class="sr-sec"><div class="sr-st"><span>工具</span><span>原「⋯ 更多」</span></div>' +
+      sideToolsGrid(tools) + '</section>';
+    return html;
+  }
+
+  function sideGlobalBody() {
+    var isV = !!(Store.isViewer && Store.isViewer());
+    var all = Store.list().filter(function (t2) { return !t2.archived; });
+    var doneT = 0, runT = 0, items = [];
+    all.forEach(function (t2) {
+      var stages = t2.stages || [];
+      var d = 0, tt = 0;
+      stages.forEach(function (s2) { var pg = FT.progress(s2); d += pg.done; tt += pg.total; });
+      var fin = stages.length > 0 && stages.every(function (s2) { return s2.status === 'done'; });
+      if (fin) doneT++;
+      else { runT++; if (stages.length) items.push({ t: t2, d: d, tt: tt }); }
+    });
+    var html = '<section class="sr-sec"><div class="sr-st">数据概览</div>' +
+      '<div class="sr-chips"><span class="sr-chip">全部赛事<b>' + all.length + '</b></span>' +
+      '<span class="sr-chip' + (runT ? ' hot' : '') + '">进行中<b>' + runT + '</b></span>' +
+      '<span class="sr-chip ok">已完赛<b>' + doneT + '</b></span></div></section>';
+
+    if (items.length) {
+      html += '<section class="sr-sec"><div class="sr-st"><span>进行中的赛事</span><span>最多 3 项</span></div><div class="sr-list">' +
+        items.slice(0, 3).map(function (it) {
+          var p = it.tt ? Math.round(it.d * 100 / it.tt) : 0;
+          return '<button class="sr-trow" data-act="open-t" data-id="' + it.t.id + '" title="打开赛事">' +
+            '<span class="sr-trow-n">' + esc(it.t.name) + '</span>' +
+            '<span class="sr-trow-m">' + it.d + '/' + it.tt + ' 场</span>' +
+            '<span class="sr-minibar"><i style="width:' + p + '%"></i></span></button>';
+        }).join('') + '</div></section>';
+    }
+
+    html += '<section class="sr-sec"><div class="sr-st">快捷入口</div>' + sideToolsGrid([
+      { act: 'side-board', attrs: ' data-v="season"', icon: 'trophy', label: '赛季积分榜' },
+      { act: 'side-board', attrs: ' data-v="data"', icon: 'chart', label: '数据中心' },
+      { act: 'side-board', attrs: ' data-v="league"', icon: 'shield', label: '联赛' },
+      { act: 'nav-about', icon: 'clipboard', label: '关于与日志' }
+    ]) + '</section>';
+
+    var tools = [];
+    if (!isV) tools.push({ act: 'app-settings', icon: 'settings', label: '全局设置' });
+    tools.push({ act: 'keys-open', icon: 'keyboard', label: '快捷键' });
+    if (!isV) tools.push({ act: 'snaps-open', icon: 'clock', label: '本地快照' });
+    html += '<section class="sr-sec"><div class="sr-st">工具</div>' + sideToolsGrid(tools) + '</section>';
+    return html;
+  }
+
+  function renderSide(r) {
+    var el = sideEnsure();
+    var show = !!(r && (r.view === 'list' || r.view === 'tour' || r.view === 'stage' || r.view === 'board'));
+    if (!show) {
+      el.hidden = true;
+      el.innerHTML = '';
+      sideOpen = false;
+      return;
+    }
+    el.hidden = false;
+    var title = '赛事侧栏', sub = '全局入口与工具', body = '';
+    if (r.view === 'stage') {
+      title = r.t.name; sub = r.st.name + ' · 进度与工具';
+      body = sideStageBody(r.t, r.st);
+    } else if (r.view === 'tour') {
+      title = r.t.name; sub = '赛事总览 · 进度与工具';
+      body = sideTourBody(r.t);
+    } else {
+      body = sideGlobalBody();
+    }
+    el.innerHTML =
+      '<div class="sr-mask" data-act="side-close"></div>' +
+      '<button class="sr-edge" data-act="side-toggle" aria-label="打开侧栏" aria-expanded="' + (sideOpen ? 'true' : 'false') +
+      '" title="侧栏：进度、比分与工具">' + UT.ic('clipboard') + '<span class="sr-edge-txt">工具</span></button>' +
+      '<div class="sr-panel" role="dialog" aria-label="侧栏">' +
+        '<div class="sr-head"><div class="sr-ht"><h3>' + esc(title) + '</h3><div class="sr-sub">' + esc(sub) + '</div></div>' +
+        '<button class="sr-x" data-act="side-close" aria-label="收起侧栏" title="收起（Esc）">' + UT.ic('plus') + '</button></div>' +
+        '<div class="sr-body">' + body +
+        '<div class="sr-note">侧栏只放低频只读内容与扩展工具；录分、晋级与主操作仍留在主界面。</div>' +
+        '</div>' +
+      '</div>';
+    el.classList.toggle('open', !!sideOpen);
+  }
+
   function render() {
     if (!app) return;
     var r = parseRoute();
@@ -1299,6 +1564,7 @@ var UI = (function () {
       showSim = false; simData = null; showProb = false; probData = null; // 换路由复位模拟/概率榜
       showArchived = false;
       showBlocks = {};
+      sideOpen = false; // 换路由自动收起侧栏
     }
     lastBracketDraw = null;
     previewPV = null; previewOrg = null; // 每次渲染先清，draftBody 需要时再设
@@ -1329,6 +1595,7 @@ var UI = (function () {
     if (scrollMem && scrollMem.els.length) {
       requestAnimationFrame(function () { restoreScrolls(scrollMem); }); // 布局稳定后再补一次（幂等）
     }
+    renderSide(r);
   }
 
   /* ================= 赛事列表 ================= */
@@ -9616,6 +9883,29 @@ var UI = (function () {
       switch (act) {
         case 'nav-list': nav('#/'); break;
         case 'nav-about': nav('#/about'); break;
+        case 'side-toggle': // 侧栏：左缘竖条向内滑出 / 再点收起
+          sideOpen = !sideOpen; applySideState();
+          break;
+        case 'side-close': // 侧栏：点遮罩或关闭按钮收起
+          sideOpen = false; applySideState();
+          break;
+        case 'side-board': { // 侧栏快捷入口 → 二级页对应 Tab
+          var sbv = el.getAttribute('data-v');
+          boardTab = (sbv === 'data' || sbv === 'league') ? sbv : 'season';
+          sideOpen = false;
+          nav('#/board');
+          break;
+        }
+        case 'side-score': { // 侧栏「下一场」→ 打开录分（跨阶段先跳转再打开）
+          var sssid = el.getAttribute('data-sid'), ssmid = el.getAttribute('data-mid');
+          if (!t || !sssid || !ssmid) break;
+          if (st && st.id === sssid) openScore(ssmid);
+          else {
+            nav('#/t/' + t.id + '/' + sssid);
+            setTimeout(function () { if (CS && CS.id === sssid) openScore(ssmid); }, 0);
+          }
+          break;
+        }
         case 'app-settings':
           openModal('设置', settingsBody(), null, '完成');
           break;
@@ -12122,6 +12412,7 @@ var UI = (function () {
   function onKey(e) {
     if (e.key === 'Escape') {
       if (!$('modalMask').hidden) { closeModal(); return; }
+      if (sideOpen) { sideOpen = false; applySideState(); return; }
       if (showStageCfg) { showStageCfg = false; render(); return; }
       return;
     }
@@ -12363,6 +12654,22 @@ var UI = (function () {
       moveScoreFocus(dir);
     });
     $('modalMask').addEventListener('click', function (e) { if (e.target === $('modalMask')) closeModal(); });
+    // 侧栏触屏手势：左缘右滑打开、展开时左滑收起（阈值 48px，竖向滑动不触发）
+    document.addEventListener('touchstart', function (e) {
+      if (!e.touches || e.touches.length !== 1) { sideTouch = null; return; }
+      sideTouch = { x: e.touches[0].clientX, y: e.touches[0].clientY };
+    }, { passive: true });
+    document.addEventListener('touchend', function (e) {
+      if (!sideTouch || !e.changedTouches || !e.changedTouches.length) { sideTouch = null; return; }
+      var tch = e.changedTouches[0];
+      var dx = tch.clientX - sideTouch.x, dy = tch.clientY - sideTouch.y, x0 = sideTouch.x;
+      sideTouch = null;
+      if (Math.abs(dx) < 48 || Math.abs(dy) > 60) return;
+      var rail = $('sideRail');
+      if (!rail || rail.hidden) return;
+      if (!sideOpen && dx > 0 && x0 <= 28) { sideOpen = true; applySideState(); }
+      else if (sideOpen && dx < 0) { sideOpen = false; applySideState(); }
+    }, { passive: true });
     render();
   }
 
