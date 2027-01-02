@@ -6276,8 +6276,11 @@ var FT = (function () {
   }
   function labValidateEntries(tids, E, type) {
     E = E || {};
-    var validKeys = {};
-    labPortsOf(type).forEach(function (p) { validKeys[p.key] = 1; });
+    var ports = labPortsOf(type), validKeys = {};
+    ports.forEach(function (p) { validKeys[p.key] = 1; });
+    if ((tids || []).length > ports.length) {
+      return '队伍数 ' + (tids || []).length + ' 超过本赛制实验室入口槽上限（' + ports.length + ' 槽）';
+    }
     var seen = {}, cnt = 0;
     var keys = Object.keys(E);
     for (var i = 0; i < keys.length; i++) {
@@ -6292,9 +6295,91 @@ var FT = (function () {
     if (type !== 'single' && E.WF && E.W1a && E.W1b && E.W2a && E.W2b) {
       return '胜者组决赛等待位与两场首轮同时满员会让胜者无席位，需留一个首轮轮空位';
     }
+    // 校验增强：同轮两场首轮不得出现完全相同的两队对位
+    var prs = [['W1a', 'W1b'], ['W2a', 'W2b'], ['W3a', 'W3b'], ['W4a', 'W4b']];
+    var seenPairs = {};
+    for (var pi = 0; pi < prs.length; pi++) {
+      var x = E[prs[pi][0]], y = E[prs[pi][1]];
+      if (!x || !y) continue;
+      var key = x < y ? x + '|' + y : y + '|' + x;
+      if (seenPairs[key]) return '首轮出现重复对阵（同两队在不同席位对打两次），请调整入口';
+      seenPairs[key] = 1;
+    }
     return '';
   }
-  function genLabEntries(tids, E, type) {
+  /* 新点子6 + 优化3：自定义赛制规则体检（轮空均衡 / 过早重逢 / 等待位强度 / 场次偏少） */
+  function labAudit(st) {
+    var out = [];
+    var cfg = (st && st.config) || {}, E = cfg.labEntries || {}, tids = (st && st.teamIds) || [];
+    var type = (st && st.type) || 'double', mode = cfg.labMode || 'entries';
+    var add = function (lv, txt) { out.push({ level: lv, text: txt }); };
+    if (mode === 'rrExtra') {
+      var pairs = Array.isArray(cfg.labExtraPairs) ? cfg.labExtraPairs : [];
+      var ord = labRRBaseOrder(st);
+      if (!pairs.length) add('warn', '尚未设置任何加赛对，当前与标准单循环完全一致');
+      pairs.forEach(function (p, i) {
+        if (ord.length && Math.abs(ord.indexOf(p.t1) - ord.indexOf(p.t2)) !== 1) {
+          add('err', '加赛 ' + (i + 1) + ' 不是基础名次相邻种子，可能越级改变前面名次');
+        }
+      });
+      var loads = {};
+      pairs.forEach(function (p) { loads[p.t1] = (loads[p.t1] || 0) + 1; loads[p.t2] = (loads[p.t2] || 0) + 1; });
+      var ks = Object.keys(loads);
+      if (ks.length) {
+        var lo = 1e9, hi = 0;
+        ks.forEach(function (k) { lo = Math.min(lo, loads[k]); hi = Math.max(hi, loads[k]); });
+        if (hi - lo >= 2) add('warn', '有队伍被安排 ' + hi + ' 场加赛、部分仅 ' + lo + ' 场，场次差距较大');
+      }
+      add('ok', '加轮按正式比赛计入积分榜、胜场与晋级，并只允许基础名次相邻对阵');
+      return out;
+    }
+    if (type === 'triple' || type === 'quad') {
+      var lbT = ['L1a', 'L1b'].map(function (k) { return E[k]; }).filter(Boolean);
+      add('ok', (type === 'triple' ? '三败' : '四败') + '实验室入口复用稳定引擎：深层败者组自动接续');
+      if (lbT.length && lbT.length !== tids.length - FT.pow2(tids.length) / 2) {
+        add('warn', '直入败者组 ' + lbT.length + ' 队与当前队数所需的 ' + (tids.length - FT.pow2(tids.length) / 2) +
+          ' 队不一致，将退回「胜者组轮空」模式');
+      }
+      return out;
+    }
+    var err = labValidateEntries(tids, E, type);
+    if (err) { add('err', err); return out; }
+    var ms;
+    try { ms = genLabEntries(tids, E, type, cfg.labDropOrder); }
+    catch (e2) { add('err', '无法形成完整对阵路径：' + e2.message); return out; }
+    // 场次分布（静态出场次数）
+    var cnt = {}, pairCnt = {}, mx = 0, mn = 1e9;
+    tids.forEach(function (tid) { cnt[tid] = 0; });
+    ms.forEach(function (m) {
+      if (m.t1) cnt[m.t1] = (cnt[m.t1] || 0) + 1;
+      if (m.t2) cnt[m.t2] = (cnt[m.t2] || 0) + 1;
+      if (m.t1 && m.t2) {
+        var k2 = m.t1 < m.t2 ? m.t1 + '|' + m.t2 : m.t2 + '|' + m.t1;
+        pairCnt[k2] = (pairCnt[k2] || 0) + 1;
+      }
+    });
+    tids.forEach(function (tid) { mx = Math.max(mx, cnt[tid] || 0); mn = Math.min(mn, cnt[tid] || 0); });
+    var gap = mx - mn;
+    if (gap >= 2) add('warn', '各队保底出场次数相差 ' + gap + ' 场（最多 ' + mx + ' / 最少 ' + mn + '），轮空或等待位分布略不均');
+    else add('ok', '各队出场次数均衡（最多 ' + mx + ' / 最少 ' + mn + ' 场）');
+    var dups = Object.keys(pairCnt).filter(function (k) { return pairCnt[k] > 1; });
+    if (dups.length) add('warn', '有 ' + dups.length + ' 组对阵会重复相遇，建议检查入口与掉落顺序');
+    else add('ok', '骨架内无重复对阵');
+    // 等待位强度：WF/LF 放了靠前种子（种子序 = teamIds 顺序）
+    ['WF', 'LF'].forEach(function (k) {
+      if (!E[k]) return;
+      var rk = tids.indexOf(E[k]) + 1;
+      if (rk > 0 && rk <= Math.max(2, Math.floor(tids.length / 3))) {
+        add('warn', '靠前种子（第 ' + rk + ' 号）直接放在「' + (k === 'WF' ? '胜者组决赛' : '败者组决赛') +
+          '等待位」，可能让该队赛程过轻、优势偏大');
+      }
+    });
+    var wbBye = ['W1a', 'W1b', 'W2a', 'W2b'].filter(function (k) { return !E[k]; }).length;
+    var lbWait = ['L1a', 'L1b', 'L2', 'L3', 'LF'].filter(function (k) { return E[k]; }).length;
+    add('ok', '胜者组首轮轮空 ' + wbBye + ' 席，败者组自定义等待/直入 ' + lbWait + ' 席；共生成 ' + ms.length + ' 场骨架比赛');
+    return out;
+  }
+  function genLabEntries(tids, E, type, dropOrder) {
     type = type || 'double';
     var err = labValidateEntries(tids, E, type);
     if (err) throw new Error(err);
@@ -6347,8 +6432,17 @@ var FT = (function () {
     if (wfA && wfB) { var wf = add('wb', wfA, wfB, 1); wfw = side(null, wf.id, 'w'); wfl = side(null, wf.id, 'l'); }
     else wfw = wfA || wfB;
 
-    /* 败者掉落队列：胜者组首轮败者按序补入败者组空席 */
-    var drops = [w1l, w2l].filter(Boolean), di = 0;
+    /* 败者掉落队列：胜者组首轮败者补入败者组空席；顺序可选 顺位/逆序/按种子 */
+    var drops = [w1l, w2l].filter(Boolean);
+    if (dropOrder === 'rev') drops.reverse();
+    else if (dropOrder === 'seed') {
+      drops.sort(function (a, b) {
+        var ia = a.tid ? (tids || []).indexOf(a.tid) : 999;
+        var ib = b.tid ? (tids || []).indexOf(b.tid) : 999;
+        return ia - ib;
+      });
+    }
+    var di = 0;
     function nextDrop() { return di < drops.length ? drops[di++] : null; }
 
     var l1a = port('L1a') || nextDrop(), l1b = port('L1b') || nextDrop(), l1w;
@@ -6401,7 +6495,7 @@ var FT = (function () {
   function genLab(st) {
     var cfg = st.config || {}, tids = st.teamIds || [];
     var mode = cfg.labMode === 'entries' ? 'entries' : 'rrExtra';
-    if (mode === 'entries') return genLabEntries(tids, cfg.labEntries || {}, st.type);
+    if (mode === 'entries') return genLabEntries(tids, cfg.labEntries || {}, st.type, cfg.labDropOrder);
     if (st.type === 'rr') {
       var baseOrder = labRRBaseOrder(st);
       var baseMs = genRR(st);
@@ -6417,12 +6511,12 @@ var FT = (function () {
       resolve(out, null);
       return out;
     }
-    return genLabEntries(tids, cfg.labEntries || {}, st.type);
+    return genLabEntries(tids, cfg.labEntries || {}, st.type, cfg.labDropOrder);
   }
 
   return {
     LAB_PORTS: LAB_PORTS, labPortsOf: labPortsOf, labDefaultEntries: labDefaultEntries,
-    labValidateEntries: labValidateEntries, labRRBaseOrder: labRRBaseOrder,
+    labValidateEntries: labValidateEntries, labRRBaseOrder: labRRBaseOrder, labAudit: labAudit,
     labValidateRR: labValidateRR, genLab: genLab,
     side: side, mkMatch: mkMatch, seedOrder: seedOrder, pow2: pow2,
     seedPoolSlots: seedPoolSlots, seedPoolSpec: seedPoolSpec,
