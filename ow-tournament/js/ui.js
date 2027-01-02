@@ -1265,7 +1265,7 @@ var UI = (function () {
     'cast-open': 1, 'cast-prev': 1, 'cast-next': 1, 'cast-pick': 1,
     'board-tab': 1, 'df-apply': 1, 'df-csv': 1, 'df-h2h': 1, 'pack-export': 1,
     'league-open': 1, 'lg-open': 1, 'lg-back': 1,
-    'side-toggle': 1, 'side-close': 1, 'side-board': 1
+    'side-toggle': 1, 'side-close': 1, 'side-board': 1, 'career-open-tour': 1
   };
   /* 已封存阶段允许的动作：只读浏览/导出 + 解封本身（其余修改类动作一律拦截） */
   var SEALED_ALLOW = Object.assign({}, VIEWER_ACTS, { 'stage-seal': 1 });
@@ -2395,12 +2395,15 @@ var UI = (function () {
         var frMap = tourFinalRanks(t);
         var rank = frMap && frMap[tm.id] != null ? frMap[tm.id] : best;
         var lastSt = t.stages[t.stages.length - 1];
+        var jumpSt = null; // 赛事名点击跳转目标：优先最终阶段（kind=final），暂无则最后阶段
+        t.stages.forEach(function (s0) { if (s0.kind === 'final') jumpSt = s0; });
+        if (!jumpSt) jumpSt = lastSt;
         var ongoing = !lastSt || lastSt.status !== 'done';
         res.matches += mc; res.w += w; res.l += l; res.d += d; res.byes += byes;
         if (rank != null && (res.best == null || rank < res.best)) res.best = rank;
         if (champ) res.champs++;
         res.prize += tourPrize;
-        res.rows.push({ tour: t.name, matches: mc, w: w, l: l, d: d, best: rank, ongoing: ongoing, champ: champ, prize: tourPrize });
+        res.rows.push({ tid: t.id, sid: jumpSt ? jumpSt.id : null, tour: t.name, matches: mc, w: w, l: l, d: d, best: rank, ongoing: ongoing, champ: champ, prize: tourPrize });
       }
     });
     return res;
@@ -2459,7 +2462,13 @@ var UI = (function () {
     }
     var showPrize = c.prize > 0;
     var rows = c.rows.map(function (r) {
-      return '<tr><td class="l">' + esc(r.tour) + '</td>' +
+      // 赛事名称可点击：快捷跳到该赛事最终阶段（暂无最终阶段 → 最后阶段）
+      var tourCell = r.tid
+        ? '<span class="team-link" data-act="career-open-tour" data-id="' + r.tid + '"' +
+          (r.sid ? ' data-sid="' + r.sid + '"' : '') +
+          ' title="打开该赛事最终阶段（暂无则最后阶段）">' + esc(r.tour) + '</span>'
+        : esc(r.tour);
+      return '<tr><td class="l">' + tourCell + '</td>' +
         '<td>' + r.matches + '</td>' +
         '<td>' + (r.d ? r.w + '-' + r.l + '-' + r.d : r.w + '-' + r.l) + '</td>' +
         '<td>' + (r.best != null ? '#' + r.best + (r.ongoing ? '（进行中）' : '') : '—') + '</td>' +
@@ -10268,6 +10277,18 @@ var UI = (function () {
           var jm = st && jmId ? FT.findMatch(st, jmId) : null;
           if (!jm || (jm.status !== 'ready' && jm.status !== 'done')) break;
           openScore(jm.id, jm.maps && jm.maps.length ? 'maps' : 'raw');
+          break;
+        }
+        case 'career-open-tour': { // 生涯卡·赛事名 → 快捷跳到该赛事最终阶段（无最终阶段则最后阶段）
+          var ctt = Store.get(el.getAttribute('data-id'));
+          if (!ctt) { toast('该赛事已不存在', false); break; }
+          var ctag = null;
+          (ctt.stages || []).forEach(function (sx) { if (sx.id === el.getAttribute('data-sid')) ctag = sx; });
+          if (!ctag) (ctt.stages || []).forEach(function (sx) { if (sx.kind === 'final') ctag = sx; });
+          if (!ctag && ctt.stages && ctt.stages.length) ctag = ctt.stages[ctt.stages.length - 1];
+          closeModal();
+          sideOpen = false;
+          nav('#/t/' + ctt.id + (ctag ? '/' + ctag.id : ''));
           break;
         }
         case 'jump-match2': { // 生涯卡·本赛事对阵 → 跳该场明细（V1.0.4.79）
