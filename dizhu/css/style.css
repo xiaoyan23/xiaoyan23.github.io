@@ -1331,3 +1331,71 @@ input[type="text"]:focus, select:focus {
   transform: translateY(-65%) rotate(-45deg); transition: transform .15s;
 }
 .play-hist[open] > summary::before { transform: translateY(-30%) rotate(45deg); }
+
+/* ===== 新增：残局工坊 / 复盘评分 / 战绩分享卡 / 生涯统计 / 联机观战 / 跑得快联机 ===== */
+.st-row { display: flex; align-items: center; gap: 8px; padding: 8px 12px; border: 1px solid var(--line); border-radius: 10px; margin-bottom: 8px; background: rgba(255,255,255,.03); }
+.st-row .st-n { font-weight: 600; min-width: 36px; }
+.st-row .st-code { margin-left: auto; color: var(--dim); font-size: 12px; }
+.st-builder { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; }
+.st-ctl { display: flex; align-items: center; justify-content: space-between; gap: 6px; padding: 6px 8px; border: 1px solid var(--line); border-radius: 10px; }
+.st-ctl .st-btn { width: 28px; height: 28px; padding: 0; border-radius: 8px; }
+.st-rem { min-width: 22px; text-align: center; font-weight: 600; }
+.st-saved { display: flex; flex-direction: column; gap: 8px; }
+.st-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.st-btns { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; }
+.st-preview { font-size: 12px; color: var(--dim); margin-top: 4px; }
+.ctr-prob { color: var(--dim); font-size: 11px; margin-left: 2px; }
+.ctr-key-btn { margin-top: 8px; }
+.career-mode-list { display: grid; gap: 8px; }
+.career-mode-row { display: flex; align-items: center; gap: 8px; padding: 8px 12px; border: 1px solid var(--line); border-radius: 10px; }
+.career-mode-row .cm-name { min-width: 96px; }
+.mh-list { display: grid; gap: 8px; }
+.mh-row { display: flex; align-items: center; gap: 8px; padding: 8px 12px; border: 1px solid var(--line); border-radius: 10px; }
+.trend-bars { display: flex; align-items: flex-end; gap: 3px; height: 56px; padding: 4px 0; }
+.trend-bar { flex: 1; min-width: 4px; border-radius: 3px 3px 0 0; background: var(--line); }
+.trend-bar.win { background: var(--gold); }
+.trend-bar.loss { background: #6b2f2b; }
+.trend-bar.draw { background: #5a6270; }
+.ach-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; }
+.ach-card { border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; background: rgba(255,255,255,.03); }
+.ach-card.on { border-color: var(--gold); background: var(--accent-soft); }
+.ach-card .ach-t { font-weight: 600; margin-bottom: 2px; }
+.ach-card .ach-d { font-size: 12px; color: var(--dim); }
+.rp-review { border: 1px solid var(--line); border-radius: 12px; padding: 12px; margin-bottom: 12px; }
+.rp-score { font-size: 22px; font-weight: 700; color: var(--gold); }
+.rp-summary { display: flex; flex-wrap: wrap; gap: 8px; margin: 6px 0; }
+.rp-step-grade { display: inline-block; padding: 1px 8px; border-radius: 6px; font-size: 12px; margin-right: 6px; }
+.rp-step-grade.g-good { background: rgba(47,107,74,.35); color: #cfe8d8; }
+.rp-step-grade.g-ok { background: rgba(160,120,40,.3); color: #f0e0b8; }
+.rp-step-grade.g-bad { background: rgba(107,47,43,.45); color: #f2d9d6; }
+.rp-advice { margin-top: 4px; font-size: 13px; color: var(--dim); }
+.rp-export { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
+.share-card-preview { text-align: center; margin: 8px 0; }
+.share-card-img { max-width: 100%; border-radius: 12px; border: 1px solid var(--line); }
+.share-card-text { white-space: pre-wrap; text-align: left; font-size: 13px; color: var(--dim); background: rgba(0,0,0,.2); border-radius: 10px; padding: 10px; }
+.spec-list { display: grid; gap: 8px; }
+.spec-row { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px; }
+.spec-zone .spec-hands { display: grid; gap: 8px; margin-top: 8px; }
+.spec-hand-row { border: 1px solid var(--line); border-radius: 10px; padding: 8px; background: rgba(255,255,255,.03); }
+.spec-hand-row .sh-name { font-weight: 600; margin-bottom: 4px; }
+.spec-bottom { margin-top: 8px; }
+.net-bar.spec { border-color: var(--gold); }
+.pdkx-wrap { padding-bottom: 24px; }
+.pdkx-code { font-size: 28px; font-weight: 700; letter-spacing: 4px; color: var(--gold); text-align: center; margin: 8px 0; }
+.pdkx-invite { width: 100%; font-size: 12px; }
+.pdkx-seats { display: grid; gap: 8px; margin: 8px 0; }
+.pdkx-seat { border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; }
+.pdkx-seat.me { border-color: var(--gold); background: var(--accent-soft); }
+.pdkx-seat-h { display: flex; justify-content: space-between; gap: 8px; align-items: center; }
+.pdkx-last { margin-top: 6px; font-size: 12px; color: var(--dim); }
+.pdkx-status { padding: 8px 10px; border-radius: 10px; border: 1px solid var(--line); margin: 8px 0; font-size: 13px; }
+.pdkx-ctr { display: flex; flex-wrap: wrap; gap: 4px; margin: 8px 0; }
+.pdkx-ctr-i { font-size: 11px; padding: 2px 6px; border-radius: 6px; border: 1px solid var(--line); }
+.pdkx-hand { display: flex; flex-wrap: wrap; gap: 4px; padding: 8px 0; justify-content: center; }
+.pdkx-cardbtn { background: none; border: 0; padding: 0; cursor: pointer; }
+.pdkx-acts { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; margin: 8px 0; }
+.pdkx-deck-seg { display: flex; gap: 6px; flex-wrap: wrap; }
+@media (max-width: 560px) {
+  .pdkx-code { font-size: 22px; letter-spacing: 2px; }
+  .ach-grid { grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); }
+}
