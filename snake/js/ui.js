@@ -11,13 +11,15 @@ var UI = (function () {
 
   var SPEED_MS = { slow: 200, normal: 140, fast: 90 };
   var DIFF_NAMES = { easy: '轻松', normal: '普通', hard: '老手' };
+  var AI_STYLE_NAMES = { rush: '激进抢食', safe: '稳健保命', follow: '跟随捡漏' };
   var SPEED_NAMES = { slow: '慢', normal: '中', fast: '快' };
   var OVER_NAMES = {
     wall: '撞到边界', obstacle: '撞到障碍', self: '撞到自己', opponent: '撞到对方蛇身',
-    head: '双蛇迎头相撞', full: '棋盘已填满', timeout: '时间到',
+    head: '双蛇迎头相撞', full: '棋盘已填满', timeout: '时间到', clear: '全部通关',
     quit: '主动结束', resign: '主动认输'
   };
-  var VERSION = 'V0.2.6.3';
+  var SWIPE_PX = { low: 30, normal: 20, high: 12 };
+  var VERSION = 'V0.3.0';
 
   /* ---------------- 工具 ---------------- */
   function esc(s) {
@@ -45,6 +47,7 @@ var UI = (function () {
     skipFwd: '<path d="M19 5v14"/><path d="M5 5l10 7L5 19z"/>',
     chevLeft: '<path d="m14 6-6 6 6 6"/>',
     chevRight: '<path d="m10 6 6 6-6 6"/>',
+    chart: '<path d="M4 20V4M4 20h16"/><path d="M8 16l4-5 3 3 5-7"/>',
     star: '<path d="m12 3.2 2.7 5.5 6 .9-4.35 4.25 1.03 6L12 17l-5.38 2.85 1.03-6L3.3 9.6l6-.9z"/>'
   };
   function ic(name, cls) {
@@ -79,14 +82,21 @@ var UI = (function () {
     } catch (e) {}
   }
   function winJingle() {
+    if (!App.S.soundEnd) return;
     beep(523, 0.1, 'triangle', 0.05);
     setTimeout(function () { beep(659, 0.1, 'triangle', 0.05); }, 90);
     setTimeout(function () { beep(784, 0.18, 'triangle', 0.05); }, 180);
   }
   function loseTone() {
+    if (!App.S.soundEnd) return;
     beep(392, 0.14, 'triangle', 0.045);
     setTimeout(function () { beep(311, 0.16, 'triangle', 0.045); }, 130);
     setTimeout(function () { beep(233, 0.24, 'triangle', 0.045); }, 270);
+  }
+  /* 手机轻震动反馈（可选开关；不支持的环境静默跳过） */
+  function buzz(ms) {
+    if (!App.S.vibrate) return;
+    try { if (navigator.vibrate) navigator.vibrate(ms); } catch (e) {}
   }
 
   /* ---------------- 弹窗 ---------------- */
@@ -117,6 +127,7 @@ var UI = (function () {
     if (h === 'about') return 'about';
     if (h === 'challenge') return 'challenge';
     if (h === 'achievements') return 'achievements';
+    if (h === 'stats') return 'stats';
     if (h === 'replay') return 'replay';
     if (h === 'game') return 'game';
     return 'menu';
@@ -140,6 +151,7 @@ var UI = (function () {
     else if (v === 'settings') app.innerHTML = viewSettings();
     else if (v === 'about') app.innerHTML = viewAbout();
     else if (v === 'achievements') app.innerHTML = viewAchievements();
+    else if (v === 'stats') app.innerHTML = viewStats();
     else if (v === 'replay') app.innerHTML = viewReplay();
     else app.innerHTML = viewGame();
     afterRender(v);
@@ -206,7 +218,9 @@ var UI = (function () {
       '</div>' +
       '<div class="hint mt">双人对局 <b>' + fmt(st.pvp || 0) + '</b> 次 · 闯关最高关 <b>' +
       fmt(st.challengeBestLevel || 0) + '</b> · 最高连击 <b>×' + fmt(st.maxCombo || 1) +
-      '</b> · 累计道具 <b>' + fmt(st.itemsTotal || 0) + '</b> 个</div>';
+      '</b> · 最长蛇身 <b>' + fmt(st.maxLen || 0) + '</b> 格 · 累计吃苹果 <b>' + fmt(st.apples || 0) +
+      '</b> 个 · 累计道具 <b>' + fmt(st.itemsTotal || 0) + '</b> 个 · 每日挑战 <b>' +
+      fmt(st.dailyPlays || 0) + '</b> 次</div>';
   }
   function leaderboardHTML(all) {
     var groups = App.boardGroups();
@@ -250,11 +264,14 @@ var UI = (function () {
       field('AI 难度',
         seg('difficulty', [['easy', '轻松'], ['normal', '普通'], ['hard', '老手']], S.difficulty, S.mode !== 'ai'),
         S.mode === 'ai' ? '双蛇抢食时生效：轻松会走神，老手会预判与自保' : '仅 AI 对战模式生效') +
+      field('AI 风格',
+        seg('aiStyle', [['rush', '激进抢食'], ['safe', '稳健保命'], ['follow', '跟随捡漏']], S.aiStyle, S.mode !== 'ai'),
+        S.mode === 'ai' ? '激进：更敢抢靠近对手的苹果；稳健：远离蛇头与边界；跟随：贴着对手尾后捡漏' : '仅 AI 对战模式生效') +
       terrainField(S) +
       '</div>';
   }
   function extraSwitches(S) {
-    return switchRow('items', '道具苹果', '额外苹果有小概率变成金苹果（+30 分）、冰苹果（冻住对手 6 步）、缩身苹果（减尾）、护盾苹果（挡一次撞击）、沙漏苹果（对手减速）、磁铁苹果（吸近苹果）', S.items) +
+    return switchRow('items', '道具苹果', '额外苹果有小概率变成金苹果（+30 分）、冰苹果（冻住对手 6 步）、霜冻苹果（冻住对手 3 步并击碎 1 层护盾）、双倍苹果（10 秒内得分 ×2）、缩身苹果（减尾）、护盾苹果（挡一次撞击）、沙漏苹果（对手减速）、磁铁苹果（吸近苹果）', S.items) +
       switchRow('wrapWall', '边界穿行', '开启后从一侧出界会从对侧穿回，取消撞墙判负', S.wrapWall) +
       switchRow('combo', '连击倍率', '6 秒内连续吃苹果累加 ×1→×2→×3 得分倍率，超时或结束归零', S.combo);
   }
@@ -283,7 +300,8 @@ var UI = (function () {
       ['solo', '单人经典', '独自吃苹果、刷新最高分：撞墙或撞到自己即结束。', ''],
       ['ai', 'AI 对战', '双蛇同场抢苹果：AI 寻路抢食与躲避，撞到对方蛇身出局。', '双蛇'],
       ['pvp', '双人热座', '同屏两人抢食：玩家1 方向键、玩家2 WASD，互撞判负。', '同屏'],
-      ['challenge', '闯关挑战', '限定时间与目标分，场地随得分收缩，过关自动提速。', '二级设置']
+      ['challenge', '闯关挑战', '限定时间与目标分，场地随得分收缩，过关自动提速，共 20 关评星。', '二级设置'],
+      ['sprint', '60 秒冲刺', '限时 60 秒尽量吃苹果，倒计时结束结算，单独记录最高分。', '限时']
     ];
     var modeCards = modeDefs.map(function (m) {
       var on = S.mode === m[0];
@@ -297,8 +315,15 @@ var UI = (function () {
     var ap = App.achProgress();
     var dcfg = App.dailyConfig();
     var dbest = App.dailyBest();
+    var dhist = Array.isArray(App.stats.dailyHistory) ? App.stats.dailyHistory : [];
+    var dhistHTML = dhist.length
+      ? dhist.map(function (h) {
+          return '<span class="dh-item"><b>' + esc(String(h.date || '').slice(5)) + '</b> ' +
+            fmt(h.score || 0) + ' 分' + (h.plays > 1 ? ' <span class="dim">×' + h.plays + '</span>' : '') + '</span>';
+        }).join('')
+      : '<span class="dim">还没有记录，完成一次今日挑战就会出现在这里</span>';
 
-    return topbar('贪吃蛇', '小严23 · 单人 / AI / 双人 / 闯关 / 每日 · ' + VERSION,
+    return topbar('贪吃蛇', '小严23 · 单人 / AI / 双人 / 闯关 / 冲刺 / 每日 · ' + VERSION,
       '<button class="btn ghost" data-nav="achievements">' + ic('award') + '成就</button>' +
       '<button class="btn ghost" data-nav="settings">' + ic('settings') + '设置</button>' +
       '<button class="btn ghost" data-nav="about">' + ic('info') + '关于</button>', false) +
@@ -311,7 +336,8 @@ var UI = (function () {
       '<div class="daily-info"><div class="dname">' + ic('calendar') + '每日挑战 <span class="mtag">每日一图</span></div>' +
       '<div class="ddesc">今日：' + esc(App.dailyDesc(dcfg)) +
       (dbest ? ' · 今日最佳 <b>' + fmt(dbest) + '</b> 分' : '') +
-      '<br>每天 0 点换一张新图（固定种子，苹果与道具序列一致），可重复挑战，不计入最高分榜</div></div>' +
+      '<br>每天 0 点换一张新图（固定种子，苹果与道具序列一致），可重复挑战，不计入最高分榜</div>' +
+      '<div class="daily-hist">最近 7 天：' + dhistHTML + '</div></div>' +
       '<button class="btn good" data-act="start-daily">' + ic('play') + '开始今日挑战</button>' +
       '</div></section>' +
 
@@ -330,7 +356,8 @@ var UI = (function () {
         : '<button class="btn primary big" data-act="start-game">' + ic('play') + '开始游戏</button>') +
       '</div></section>' +
 
-      '<section class="panel"><h2>我的战绩 <span class="dim">（本地存档）</span></h2>' + statHTML() + '</section>' +
+      '<section class="panel"><h2>我的战绩 <span class="dim">（本地存档）</span></h2>' + statHTML() +
+      '<div class="row wrap mt"><button class="btn" data-nav="stats">' + ic('chart') + '详细战绩与曲线 →</button></div></section>' +
 
       '<section class="panel"><h2>本地最高分榜 <span class="dim">（按模式与开局参数分组 · 每组前 5）</span></h2>' +
       leaderboardHTML(false) + '</section>' +
@@ -409,10 +436,99 @@ var UI = (function () {
       ' · <a class="foot-link" href="../games/">← 返回小游戏列表</a></footer></div>';
   }
 
+  /* ---------------- 详细战绩页 ---------------- */
+  function statsChartSVG() {
+    var recent = Array.isArray(App.stats.recent) ? App.stats.recent.slice(0, 10) : [];
+    if (!recent.length) {
+      return '<div class="lb-empty">暂无对局记录，完成一局后这里会出现最近 10 局的得分曲线。</div>';
+    }
+    var list = recent.slice().reverse();   /* 旧 → 新 */
+    var W = 640, H = 190, padL = 38, padR = 16, padT = 16, padB = 30;
+    var maxV = 10;
+    list.forEach(function (r) { maxV = Math.max(maxV, r.score || 0); });
+    maxV = Math.ceil(maxV / 10) * 10;
+    var iw = W - padL - padR, ih = H - padT - padB;
+    function px(i) { return list.length === 1 ? padL + iw / 2 : padL + iw * i / (list.length - 1); }
+    function py(v) { return padT + ih - (Math.max(0, v) / maxV) * ih; }
+    var grid = '';
+    for (var g = 0; g <= 2; g++) {
+      var gv = Math.round(maxV * g / 2), gy = py(gv);
+      grid += '<line x1="' + padL + '" y1="' + gy.toFixed(1) + '" x2="' + (W - padR) + '" y2="' + gy.toFixed(1) + '" class="sc-grid"/>' +
+        '<text x="' + (padL - 6) + '" y="' + (gy + 4).toFixed(1) + '" text-anchor="end" class="sc-axis">' + gv + '</text>';
+    }
+    var pts = list.map(function (r, i) { return px(i).toFixed(1) + ',' + py(r.score || 0).toFixed(1); }).join(' ');
+    var dots = list.map(function (r, i) {
+      var label = App.modeName(r.mode) + ' ' + (r.score || 0) + ' 分';
+      return '<circle cx="' + px(i).toFixed(1) + '" cy="' + py(r.score || 0).toFixed(1) + '" r="4" class="sc-dot"><title>' +
+        esc(label + ' ' + (r.date || '')) + '</title></circle>';
+    }).join('');
+    var labels = list.map(function (r, i) {
+      if (list.length > 5 && i % 2 === 1 && i !== list.length - 1) return '';
+      return '<text x="' + px(i).toFixed(1) + '" y="' + (H - 10) + '" text-anchor="middle" class="sc-axis">' +
+        esc((r.date || '').slice(5)) + '</text>';
+    }).join('');
+    return '<svg class="stats-chart" id="statsChart" viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="最近 10 局得分曲线">' +
+      grid + '<polyline points="' + pts + '" class="sc-line"/>' + dots + labels + '</svg>';
+  }
+  function viewStats() {
+    var st = App.stats, ap = App.achProgress();
+    var plays = st.modePlays || {}, bests = st.modeBest || {};
+    var aiTotal = (st.wins || 0) + (st.losses || 0) + (st.draws || 0);
+    var aiRate = aiTotal ? Math.round((st.wins || 0) / aiTotal * 100) : 0;
+    var rows = [
+      ['solo', '单人经典', plays.solo || 0, bests.solo || 0, '—'],
+      ['ai', 'AI 对战', plays.ai || 0, bests.ai || 0, aiTotal ? '胜率 ' + aiRate + '%（' + (st.wins || 0) + ' 胜 ' + (st.losses || 0) + ' 负 ' + (st.draws || 0) + ' 平）' : '—'],
+      ['pvp', '双人热座', plays.pvp || 0, bests.pvp || 0, (st.pvpWins || 0) + ' 次有胜者'],
+      ['challenge', '闯关挑战', plays.challenge || 0, st.challengeBestScore || 0, '最高第 ' + (st.challengeBestLevel || 0) + ' 关 · 单局 ' + (st.challengeStars || 0) + ' 星'],
+      ['daily', '每日挑战', st.dailyPlays || 0, st.dailyBest || 0, '今日最佳 ' + fmt(App.dailyBest()) + ' 分'],
+      ['sprint', '60 秒冲刺', plays.sprint || 0, st.sprintBest || 0, '最佳 ' + fmt(st.sprintBest || 0) + ' 分']
+    ];
+    var table = '<table class="stats-table"><thead><tr><th>模式</th><th>局数</th><th>最高分</th><th>备注</th></tr></thead><tbody>' +
+      rows.map(function (r) {
+        return '<tr><td>' + r[1] + '</td><td>' + fmt(r[2]) + '</td><td>' + fmt(r[3]) + '</td><td class="dim">' + esc(r[4]) + '</td></tr>';
+      }).join('') + '</tbody></table>';
+    var recentRows = (Array.isArray(st.recent) ? st.recent : []).slice(0, 10).map(function (r, i) {
+      return '<div class="lb-row"><span class="rk">' + (i + 1) + '.</span>' +
+        '<span>' + esc(App.modeName(r.mode)) + '</span>' +
+        '<span class="sc">' + fmt(r.score || 0) + ' 分</span>' +
+        '<span class="dt">' + esc(r.date || '') + (r.won ? ' · 胜' : '') + '</span></div>';
+    }).join('');
+    return topbar('详细战绩', '贪吃蛇 · 本地数据统计', '', true) +
+      '<div class="wrap narrow">' +
+      '<section class="panel"><h2>最近 10 局得分曲线</h2>' + statsChartSVG() + '</section>' +
+      '<section class="panel"><h2>各模式统计</h2>' + table + '</section>' +
+      '<section class="panel"><h2>成就进度 <span class="dim">' + ap.got + ' / ' + ap.total + '</span></h2>' +
+      '<div class="progress"><span style="width:' + Math.round(ap.got / ap.total * 100) + '%"></span></div>' +
+      '<div class="hint mt">已解锁 ' + ap.got + ' 项，还剩 ' + (ap.total - ap.got) + ' 项。</div>' +
+      '<div class="row mt"><button class="btn" data-nav="achievements">查看成就墙 →</button></div></section>' +
+      '<section class="panel"><h2>最近 10 局记录</h2>' +
+      (recentRows || '<div class="lb-empty">暂无对局记录。</div>') + '</section>' +
+      '<section class="panel"><h2>数据管理</h2>' +
+      '<div class="row wrap"><button class="btn" data-act="export-stats">导出战绩（复制）</button>' +
+      '<button class="btn danger" data-act="clear-stats">清空战绩</button>' +
+      '<button class="btn ghost" data-nav="">← 回到开始菜单</button></div>' +
+      '<div class="hint mt">清空战绩会重置对局统计、各模式最高分与每日挑战历史（不影响最高分榜与成就徽章）。</div></section>' +
+      '<footer class="foot"><a class="foot-link" href="#/">← 回到开始菜单</a>' +
+      ' · <a class="foot-link" href="../games/">← 返回小游戏列表</a></footer></div>';
+  }
+
   /* ---------------- 关于页 ---------------- */
   var CHANGELOG = [
     {
-      v: VERSION, date: '2027-01-02', cur: true, items: [
+      v: VERSION, date: '2027-01-03', cur: true, items: [
+        '新增「60 秒冲刺」模式：60 秒倒计时内冲分，到点结算，成绩单独记入战绩与最高分榜；新增 3 项成就（冲刺百分、十关突破、全部通关）',
+        'AI 对战新增风格选择：激进抢食 / 稳健保命 / 跟随捡漏，与轻松 / 普通 / 老手难度独立组合，状态栏与对局信息同步显示当前风格',
+        '闯关挑战扩展为 20 关制：第 11–20 关追加 10 套专属障碍布局，每关按剩余时间与溢出分评 1–3 星；通过第 20 关判定全部通关，过关弹窗与结算显示星级',
+        '新增两种道具苹果：双倍苹果（10 秒内得分 ×2，与连击相乘）、霜冻苹果（冻住对手 3 步并击碎 1 层护盾）',
+        '每日挑战新增最近 7 天记录（日期 / 最高分 / 次数），展示在首页每日挑战入口下方，不做排行榜与打卡',
+        '新增独立「详细战绩」页：最近 10 局得分曲线、各模式局数 / 最高分 / 备注统计、成就进度条与最近 10 局记录，支持导出与清空战绩',
+        '回放页增强：倍速新增 4×，新增「终局前 10 拍」快捷按钮，支持键盘空格播放 / 暂停、方向键单步、Home / End 首尾',
+        '手机端手感：设置新增虚拟方向键大小与位置（左 / 中 / 右）、滑动灵敏度（低 / 中 / 高）、触屏轻震动开关；竖屏对局提示横屏，方向键与棋盘防误触',
+        '声音与按键：音效拆分为总开关、吃苹果、连击、终局四个独立开关；单人模式支持按键映射与「保留 WASD 备用」开关（双人热座固定为玩家1 方向键、玩家2 WASD）'
+      ]
+    },
+    {
+      v: 'V0.2.6.3', date: '2027-01-02', items: [
         '界面细节按去 AI 味规范收敛：顶栏、操作栏与回放按钮改用 1.5px 单色线性图标，成就墙星标同样改为线性图标；清除界面文案里的装饰性 Emoji 与感叹号',
         '字体栈换成现代无衬线并开启抗锯齿，分数、时长、帧数等数字统一等宽数字；间距与圆角对齐 8px 栅格与统一圆角阶梯',
         '弱化次级按钮与彩色描边：绿色 / 红色按钮改为低饱和中性底，模式标签与成就卡去掉彩色外框，首页 Logo 去掉发光投影'
@@ -498,7 +614,7 @@ var UI = (function () {
       '<div class="wrap narrow">' +
       '<section class="panel"><h2>关于</h2>' +
       '<p class="muted">一个纯本地运行的贪吃蛇网页：经典吃苹果长大，加上方格数量、苹果掉落概率、道具苹果、' +
-      '双蛇 AI / 双人热座、闯关挑战、障碍地形、连击倍率、成就与本局回放等进阶玩法。' +
+      '双蛇 AI / 双人热座、60 秒冲刺、20 关评星闯关、障碍地形、连击倍率、成就、详细战绩与回放等进阶玩法。' +
       '纯本地运行、不联网、数据只存浏览器——不上传任何数据。</p>' +
       '<div class="row wrap mt" style="gap:16px">' +
       '<span class="hint">版本 <b class="gold-t">' + VERSION + '</b></span>' +
@@ -549,7 +665,33 @@ var UI = (function () {
       '<input type="range" min="40" max="100" step="5" value="' + S.boardWide + '" data-set="boardWide" style="width:150px;accent-color:var(--gold)">' +
       '<b id="v-boardWide" style="min-width:46px;text-align:right;font-family:var(--mono)">' + S.boardWide + '%</b></div></div>' +
       switchRow('showGrid', '显示网格线', '棋盘上的方格辅助线', S.showGrid) +
-      switchRow('sound', '音效', '吃到苹果提示音、碰撞与胜负小旋律', S.sound) +
+      switchRow('sound', '音效总开关', '关闭后以下所有提示音都不播放', S.sound) +
+      switchRow('soundEat', '吃苹果音效', '吃到苹果与转向时的短提示音', S.soundEat) +
+      switchRow('soundCombo', '连击音效', '连击 ×2 及以上时改用更高音调', S.soundCombo) +
+      switchRow('soundEnd', '终局音效', '碰撞、胜负结算时的小旋律', S.soundEnd) +
+      '</section>' +
+
+      '<section class="panel"><h2>手机端与触控</h2>' +
+      field('虚拟方向键大小', seg('dpadSize', [['small', '小'], ['normal', '中'], ['large', '大']], S.dpadSize), '只影响手机端显示的方向键尺寸') +
+      '<div class="mt">' + field('虚拟方向键位置', seg('dpadPos', [['left', '靠左'], ['center', '居中'], ['right', '靠右']], S.dpadPos), '按拇指习惯选择左 / 中 / 右') + '</div>' +
+      '<div class="mt">' + field('滑动灵敏度', seg('swipeSens', [['low', '低（要滑更长）'], ['normal', '中'], ['high', '高（轻滑就转）']], S.swipeSens), '在棋盘上滑动转向所需的最小距离') + '</div>' +
+      switchRow('vibrate', '触屏轻震动', '吃到苹果、撞墙或终局时轻微震动（需设备支持）', S.vibrate) +
+      '<div class="hint mt">竖屏时对局页会提示横屏游玩；方向键与棋盘均使用 touch-action 防止误触页面缩放。</div>' +
+      '</section>' +
+
+      '<section class="panel"><h2>按键映射 <span class="dim">（单人 / AI / 闯关 / 每日 / 冲刺）</span></h2>' +
+      '<div class="form-grid keymap-grid">' +
+      ['up', 'down', 'left', 'right'].map(function (dir) {
+        var names = { up: '上', down: '下', left: '左', right: '右' };
+        var toks = [['arrowup', '↑ 方向键'], ['arrowdown', '↓ 方向键'], ['arrowleft', '← 方向键'], ['arrowright', '→ 方向键'],
+          ['w', 'W'], ['a', 'A'], ['s', 'S'], ['d', 'D']];
+        return '<div class="field"><label>' + names[dir] + '方向键</label>' +
+          '<select data-keymap="' + dir + '">' + toks.map(function (t) {
+            return '<option value="' + t[0] + '"' + (S.keymap[dir] === t[0] ? ' selected' : '') + '>' + t[1] + '</option>';
+          }).join('') + '</select></div>';
+      }).join('') + '</div>' +
+      switchRow('wasdExtra', '保留 WASD 备用', '开启后即使自定义映射用方向键，W / A / S / D 仍可作为备用方向键', S.wasdExtra) +
+      '<div class="hint mt">双人热座固定为玩家1 方向键、玩家2 WASD，不受这里的自定义影响；空格 / P / Esc 始终为暂停键。</div>' +
       '</section>' +
 
       '<section class="panel"><h2>成就徽章 <span class="dim">已解锁 ' + ap.got + ' / ' + ap.total + '</span></h2>' +
@@ -567,6 +709,7 @@ var UI = (function () {
       '<button class="btn danger" data-act="clear-stats">清空战绩</button>' +
       '<button class="btn" data-act="reset-settings">恢复默认设置</button>' +
       '<button class="btn ghost" data-act="export-stats">导出战绩（复制）</button>' +
+      '<button class="btn" data-nav="stats">详细战绩 →</button>' +
       '</div></section>' +
 
       '<footer class="foot"><a class="foot-link" href="#/">← 回到开始菜单</a>' +
@@ -579,7 +722,10 @@ var UI = (function () {
     var b = Engine.bounds(G);
     var side = b.hi - b.lo + 1;
     var chips = [App.modeName(G.cfg.mode)];
-    if (G.cfg.mode === 'ai') chips.push('AI · ' + (DIFF_NAMES[G.cfg.difficulty] || '普通'));
+    if (G.cfg.mode === 'ai') {
+      chips.push('AI · ' + (DIFF_NAMES[G.cfg.difficulty] || '普通'));
+      chips.push('风格 · ' + (AI_STYLE_NAMES[G.cfg.aiStyle] || AI_STYLE_NAMES.safe));
+    }
     chips.push('方格 ' + side + '×' + side);
     chips.push('苹果概率 ' + G.cfg.appleChance + '%');
     if (G.cfg.terrain !== 'none') chips.push('地形 · ' + (App.TERRAIN_NAMES[G.cfg.terrain] || '自定义'));
@@ -592,9 +738,14 @@ var UI = (function () {
       ' · 长度 ' + (pl ? pl.body.length : 0));
     if (opp) chips.push(opp.name + ' ' + opp.score + ' 分');
     if (G.cfg.mode === 'challenge') {
-      chips.push('第 ' + G.level + ' 关 ' + G.levelScore + '/' + G.levelTarget);
+      chips.push('第 ' + G.level + '/' + Engine.MAX_LEVEL + ' 关 ' + G.levelScore + '/' + G.levelTarget);
       var sec = Engine.remainingSec();
       if (sec !== null) chips.push('剩余 ' + sec + ' 秒');
+      var ts = Engine.totalStars(G);
+      if (ts > 0 || (G.stars && G.stars.length)) chips.push('已获 ' + ts + ' 星');
+    } else if (G.cfg.mode === 'sprint') {
+      var ssec = Engine.remainingSec();
+      chips.push('冲刺 60 秒' + (ssec !== null ? ' · 剩余 ' + ssec + ' 秒' : ''));
     }
 
     var turnTxt;
@@ -623,7 +774,8 @@ var UI = (function () {
     var sec = Engine.remainingSec();
     return '<div class="info-rows">' +
       '<div class="irow"><span>模式</span><b>' + App.modeName(G.cfg.mode) + '</b></div>' +
-      (G.cfg.mode === 'ai' ? '<div class="irow"><span>AI 难度</span><b>' + (DIFF_NAMES[G.cfg.difficulty] || '普通') + '</b></div>' : '') +
+      (G.cfg.mode === 'ai' ? '<div class="irow"><span>AI 难度</span><b>' + (DIFF_NAMES[G.cfg.difficulty] || '普通') + '</b></div>' +
+        '<div class="irow"><span>AI 风格</span><b>' + (AI_STYLE_NAMES[G.cfg.aiStyle] || AI_STYLE_NAMES.safe) + '</b></div>' : '') +
       '<div class="irow"><span>可玩区域</span><b>' + side + '×' + side + '</b></div>' +
       '<div class="irow"><span>地形 / 障碍</span><b>' + (App.TERRAIN_NAMES[G.cfg.terrain] || '自定义') + ' / ' + G.obstacles.length + '</b></div>' +
       '<div class="irow"><span>苹果概率</span><b>' + G.cfg.appleChance + '%</b></div>' +
@@ -642,14 +794,18 @@ var UI = (function () {
         if (pl.shield > 0) tags.push('护盾 ×' + pl.shield);
         if (pl.magnet > 0) tags.push('磁力 ' + pl.magnet + ' 步');
         if (pl.slow > 0) tags.push('减速 ' + pl.slow + ' 拍');
+        if (pl.doubleUntil && Date.now() < pl.doubleUntil) tags.push('双倍 ' + Math.ceil((pl.doubleUntil - Date.now()) / 1000) + 's');
         if (G.slowUntil && Date.now() < G.slowUntil) tags.push('慢节奏 ' + Math.ceil((G.slowUntil - Date.now()) / 1000) + 's');
         return tags.length ? '<div class="irow"><span>道具状态</span><b>' + tags.join(' · ') + '</b></div>' : '';
       })() +
       (opp ? '<div class="irow"><span>' + opp.name + ' 得分 / 长度</span><b>' + opp.score + ' / ' + opp.body.length + '</b></div>' : '') +
       (G.cfg.mode === 'challenge'
-        ? '<div class="irow"><span>关卡 / 目标</span><b>' + G.level + ' · ' + G.levelScore + '/' + G.levelTarget + '</b></div>' +
-          (sec !== null ? '<div class="irow"><span>剩余时间</span><b>' + sec + ' 秒</b></div>' : '')
-        : '') +
+        ? '<div class="irow"><span>关卡 / 目标</span><b>' + G.level + ' / ' + Engine.MAX_LEVEL + ' · ' + G.levelScore + '/' + G.levelTarget + '</b></div>' +
+          (sec !== null ? '<div class="irow"><span>剩余时间</span><b>' + sec + ' 秒</b></div>' : '') +
+          '<div class="irow"><span>已获星星</span><b>' + Engine.totalStars(G) + ' / ' + (Engine.MAX_LEVEL * 3) + '</b></div>'
+        : G.cfg.mode === 'sprint'
+          ? '<div class="irow"><span>剩余时间</span><b>' + (sec !== null ? sec + ' 秒' : '—') + '</b></div>'
+          : '') +
       '<div class="irow"><span>场上苹果</span><b>' + G.apples.length + ' / ' + Engine.MAX_APPLES + '</b></div>' +
       '</div>';
   }
@@ -670,10 +826,11 @@ var UI = (function () {
       '<button class="btn ghost" data-nav="settings" title="设置" aria-label="设置">' + ic('settings') + '</button>' +
       '<button class="btn ghost" data-nav="about" title="关于" aria-label="关于">' + ic('info') + '</button>';
     var hint = G.cfg.mode === 'pvp'
-      ? '玩家1：方向键 · 玩家2：WASD · 空格暂停（双人热座建议用键盘）'
-      : '方向键 / WASD 转向（可提前按，最多缓存 2 步），空格暂停；手机滑动或按下方方向键。' +
+      ? '玩家1：方向键 · 玩家2：WASD · 空格 / P 暂停（双人热座建议用键盘）'
+      : '方向键 / WASD 转向（可提前按，最多缓存 2 步），空格 / P / Esc 暂停；手机滑动或按下方方向键。' +
         (G.cfg.combo ? ' 6 秒内连吃可叠 ×3 倍率。' : '');
 
+    var dcls = 'dpad sz-' + (App.S.dpadSize || 'normal') + ' pos-' + (App.S.dpadPos || 'center');
     var bar = '<div class="actionbar">' +
       '<div class="act-btns">' +
       '<button class="btn primary" id="btnPause" data-act="pause"' + (G.phase === 'over' || G.phase === 'levelup' ? ' disabled' : '') + '>' +
@@ -681,8 +838,8 @@ var UI = (function () {
       '<button class="btn" data-act="restart">' + ic('rotate') + '重新开始</button>' +
       '<button class="btn danger" data-act="quit"' + (G.phase === 'over' || G.phase === 'levelup' ? ' disabled' : '') + '>结束本局</button>' +
       '</div>' +
-      '<div class="act-hint">' + hint + '</div>' +
-      '<div class="dpad">' +
+      '<div class="act-hint">' + hint + '<div class="rotate-hint">竖屏棋盘偏小，横屏游玩视野更宽。</div></div>' +
+      '<div class="' + dcls + '">' +
       '<button class="btn up" data-dir="up">↑</button>' +
       '<button class="btn left" data-dir="left">←</button>' +
       '<button class="btn down" data-dir="down">↓</button>' +
@@ -732,7 +889,8 @@ var UI = (function () {
       '<button class="btn primary" id="btnReplayPlay" data-replay-act="play">' + (replayTimer ? ic('pause') + '暂停' : ic('play') + '播放') + '</button>' +
       '<button class="btn btn-mini" data-replay-act="next">下一帧' + ic('chevRight') + '</button>' +
       '<button class="btn btn-mini" data-replay-act="last">结尾' + ic('skipFwd') + '</button>' +
-      seg('replaySpeed', [[0.5, '0.5×'], [1, '1×'], [2, '2×']], replaySpeed) +
+      '<button class="btn btn-mini" data-replay-act="tail10">终局前 10 拍</button>' +
+      seg('replaySpeed', [[0.5, '0.5×'], [1, '1×'], [2, '2×'], [4, '4×']], replaySpeed) +
       '</div>' +
       '<div class="rb-row">' +
       '<input type="range" min="0" max="' + (frames.length - 1) + '" step="1" value="' + replayIdx + '" data-replay-seek>' +
@@ -744,7 +902,7 @@ var UI = (function () {
       '<div class="row wrap"><button class="btn btn-mini" data-act="replay-share">' + ic('image') + '战报图</button>' +
       '<button class="btn btn-mini" data-act="replay-export">导出录像 JSON</button>' +
       '<button class="btn btn-mini" data-act="replay-import">导入录像 JSON</button></div>' +
-      '<div class="hint mt">录像仅保留在当前页面会话中，刷新后需重新导出导入。终局帧会在棋盘上高亮致命格并标明原因。</div></div>' +
+      '<div class="hint mt">录像仅保留在当前页面会话中，刷新后需重新导出导入。终局帧会在棋盘上高亮致命格并标明原因。支持拖动进度条定位，键盘：空格 播放 / 暂停，← → 单步，Home / End 首尾。</div></div>' +
       '</div></div>' +
       '<div class="wrap narrow" style="padding-top:0"><div class="row wrap">' +
       '<button class="btn" data-nav="">← 回到开始菜单</button></div></div>';
@@ -786,6 +944,18 @@ var UI = (function () {
     if (btn) btn.innerHTML = replayTimer ? ic('pause') + '暂停' : ic('play') + '播放';
     if (slider) slider.value = String(replayIdx);
     drawReplay();
+  }
+  /* 回放统一操作（按钮与键盘共用） */
+  function replayAct(act) {
+    var maxIdx = REPLAY && REPLAY.frames ? REPLAY.frames.length - 1 : 0;
+    switch (act) {
+      case 'play': if (replayTimer) { stopReplay(); refreshReplayHUD(); } else startReplay(); break;
+      case 'first': stopReplay(); replayIdx = 0; refreshReplayHUD(); break;
+      case 'last': stopReplay(); replayIdx = maxIdx; refreshReplayHUD(); break;
+      case 'tail10': stopReplay(); replayIdx = Math.max(0, maxIdx - 10); refreshReplayHUD(); break;
+      case 'prev': stopReplay(); replayIdx = Math.max(0, replayIdx - 1); refreshReplayHUD(); break;
+      case 'next': stopReplay(); replayIdx = Math.min(maxIdx, replayIdx + 1); refreshReplayHUD(); break;
+    }
   }
   function stopReplay() {
     if (replayTimer) { clearInterval(replayTimer); replayTimer = null; }
@@ -843,7 +1013,7 @@ var UI = (function () {
       cv.addEventListener('touchmove', function (e) {
         if (!e.touches || !e.touches.length) return;
         var t = e.touches[0], dx = t.clientX - sx, dy = t.clientY - sy;
-        if (Math.max(Math.abs(dx), Math.abs(dy)) < 20) return;
+        if (Math.max(Math.abs(dx), Math.abs(dy)) < 12) return;
         e.preventDefault();
         if (Math.abs(dx) > Math.abs(dy)) setSnakeDir('player', dx > 0 ? 1 : -1, 0);
         else setSnakeDir('player', 0, dy > 0 ? 1 : -1);
@@ -853,7 +1023,8 @@ var UI = (function () {
         var t = e.changedTouches && e.changedTouches[0];
         if (!t) return;
         var dx = t.clientX - sx, dy = t.clientY - sy;
-        if (Math.max(Math.abs(dx), Math.abs(dy)) < 18) return;
+        var th = SWIPE_PX[App.S.swipeSens] || SWIPE_PX.normal;
+        if (Math.max(Math.abs(dx), Math.abs(dy)) < th) return;
         e.preventDefault();
         if (Math.abs(dx) > Math.abs(dy)) setSnakeDir('player', dx > 0 ? 1 : -1, 0);
         else setSnakeDir('player', 0, dy > 0 ? 1 : -1);
@@ -1064,6 +1235,8 @@ var UI = (function () {
     else if (kind === 'shield') { c0 = '#e2f8ff'; c1 = '#5cc4ec'; c2 = '#2b7fa8'; glow = 'rgba(92,196,236,.65)'; }
     else if (kind === 'slow') { c0 = '#dcffec'; c1 = '#4fc08d'; c2 = '#24785a'; glow = 'rgba(79,192,141,.65)'; }
     else if (kind === 'magnet') { c0 = '#ffe1d8'; c1 = '#e8846c'; c2 = '#a04430'; glow = 'rgba(232,132,108,.65)'; }
+    else if (kind === 'double') { c0 = '#fff3c4'; c1 = '#f2c14e'; c2 = '#b07a1e'; glow = 'rgba(242,193,78,.7)'; }
+    else if (kind === 'freeze') { c0 = '#e6fbff'; c1 = '#8fd8f2'; c2 = '#3d7ea3'; glow = 'rgba(143,216,242,.65)'; }
     ctx.save();
     ctx.shadowColor = glow;
     ctx.shadowBlur = cell * 0.3;
@@ -1086,7 +1259,8 @@ var UI = (function () {
       ctx.font = '700 ' + Math.max(9, Math.round(cell * 0.42)) + 'px system-ui, sans-serif';
       ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
       ctx.fillText(kind === 'gold' ? '★' : kind === 'ice' ? '❄' : kind === 'shrink' ? '−' :
-        kind === 'shield' ? '🛡' : kind === 'slow' ? '⏳' : '🧲', cx, cy + cell * 0.02);
+        kind === 'shield' ? '🛡' : kind === 'slow' ? '⏳' : kind === 'magnet' ? '🧲' :
+        kind === 'double' ? '×2' : '✳', cx, cy + cell * 0.02);
       ctx.restore();
     }
   }
@@ -1216,7 +1390,8 @@ var UI = (function () {
       var cx = (b.x + 0.5) * cell, cy = (b.y + 0.5) * cell;
       var col = b.kind === 'gold' ? '255,228,156' : b.kind === 'ice' ? '132,206,240'
         : b.kind === 'shrink' ? '176,150,212' : b.kind === 'shield' ? '126,222,255'
-        : b.kind === 'slow' ? '110,214,164' : b.kind === 'magnet' ? '244,150,124' : '255,150,130';
+        : b.kind === 'slow' ? '110,214,164' : b.kind === 'magnet' ? '244,150,124'
+        : b.kind === 'double' ? '242,193,78' : b.kind === 'freeze' ? '160,225,250' : '255,150,130';
       ctx.save();
       ctx.globalAlpha = 1 - t;
       ctx.strokeStyle = 'rgba(' + col + ',.9)';
@@ -1287,7 +1462,7 @@ var UI = (function () {
     if (!G || G.phase !== 'playing' || currentView() !== 'game') { stopLoop(); return false; }
     var aiS = Engine.snakeById('ai');
     if (aiS && aiS.alive) {
-      var d = AI.chooseDir(G, aiS, G.cfg.difficulty);
+      var d = AI.chooseDir(G, aiS, G.cfg.difficulty, G.cfg.aiStyle);
       if (d) Engine.setDir('ai', d.x, d.y);
     }
     var before = curSnap || Engine.snapshot();
@@ -1302,9 +1477,15 @@ var UI = (function () {
         if (!left[a.x + ',' + a.y]) eatBursts.push({ x: a.x, y: a.y, kind: a.kind || 'normal', t: nowMs() });
       });
     }
-    if (ev && ev.item) beep(880, 0.09, 'triangle', 0.05);
-    else if (ev && ev.eaten) beep((G.cfg.combo && Engine.snakeById('player') && Engine.snakeById('player').multiplier >= 2) ? 820 : 700, 0.06, 'triangle', 0.045);
-    if (ev && ev.deaths && ev.deaths.length) beep(220, 0.2, 'sawtooth', 0.045);
+    var comboNow = !!(G.cfg.combo && Engine.snakeById('player') && Engine.snakeById('player').multiplier >= 2);
+    if (ev && ev.eaten) {
+      if (ev.item) { if (App.S.soundEat) beep(880, 0.09, 'triangle', 0.05); }
+      else if (comboNow) { if (App.S.soundCombo) beep(820, 0.06, 'triangle', 0.045); else if (App.S.soundEat) beep(700, 0.06, 'triangle', 0.045); }
+      else if (App.S.soundEat) beep(700, 0.06, 'triangle', 0.045);
+      if (comboNow && App.S.soundCombo) setTimeout(function () { beep(980, 0.05, 'triangle', 0.03); }, 55);
+      buzz(10);
+    }
+    if (ev && ev.deaths && ev.deaths.length) { if (App.S.soundEnd) beep(220, 0.2, 'sawtooth', 0.045); buzz(35); }
     var unlocked = App.checkAchievements(G);
     if (unlocked.length) toast('解锁成就：' + unlocked.map(function (a) { return a.name; }).join('、'));
     refreshHUD(G);
@@ -1331,14 +1512,19 @@ var UI = (function () {
   function levelUpModal() {
     var G = Engine.state();
     if (!G || G.phase !== 'levelup' || modalOpen()) return;
+    var lastStar = G.stars && G.stars.length ? G.stars[G.stars.length - 1].stars : Engine.evalLevelStars(G);
+    var starsHTML = '<div class="stars-row" id="levelStars" data-stars="' + lastStar + '">' +
+      [1, 2, 3].map(function (n) { return ic('star', n <= lastStar ? 'lit' : 'dim'); }).join('') +
+      '<span class="hint">本关评价 ' + lastStar + ' / 3 星</span></div>';
     var body = '<div class="stat-grid" style="grid-template-columns:repeat(3,1fr)">' +
       stat('第 ' + G.level + ' 关', '已通过') +
       stat(fmt(App.currentScore(G)), '累计得分', 'gold-t') +
       stat(fmt(G.levelTarget + G.cfg.challenge.target), '下关目标') +
-      '</div>' +
+      '</div>' + starsHTML +
       '<p class="hint mt">下一关将重置场地与蛇身' +
       (G.cfg.challenge.timeLimit ? '，限时 ' + G.cfg.challenge.timeLimit + ' 秒' : '') +
-      '；速度提升一档。</p>';
+      '；速度提升一档' + (G.level + 1 >= 11 ? '，并启用第 ' + (G.level + 1) + ' 关专属障碍布局' : '') +
+      '。' + (G.level + 1 >= Engine.MAX_LEVEL ? '通过第 ' + Engine.MAX_LEVEL + ' 关即全部通关。' : '') + '</p>';
     showModal('过关', body, [
       { label: '进入下一关', cls: 'primary', fn: function () { Engine.nextLevel(); render(); } },
       { label: '结束挑战', cls: 'ghost', fn: function () { Engine.end('resign'); render(); } }
@@ -1357,6 +1543,7 @@ var UI = (function () {
       replayIdx = Math.max(0, (REPLAY.frames.length || 1) - 1);
       var won = (G.cfg.mode === 'ai' && G.winner === 'player') ||
         (G.cfg.mode === 'pvp' && !!G.winner) || (G.cfg.mode === 'challenge' && G.overBy !== 'resign') ||
+        (G.cfg.mode === 'sprint' && G.overBy !== 'resign') ||
         ((G.cfg.mode === 'solo' || G.cfg.mode === 'daily') && G.overBy !== 'resign');
       if (won) winJingle(); else loseTone();
     }
@@ -1369,14 +1556,18 @@ var UI = (function () {
     } else if (G.cfg.mode === 'pvp') {
       title = G.winner === 'player1' ? '玩家1 获胜' : G.winner === 'player2' ? '玩家2 获胜' : '平局';
     } else if (G.cfg.mode === 'challenge') {
-      title = '挑战结束 · 到达第 ' + G.level + ' 关';
+      title = G.overBy === 'clear' ? '全部通关 · ' + Engine.MAX_LEVEL + ' 关达成'
+        : '挑战结束 · 到达第 ' + G.level + ' 关';
     } else if (G.cfg.mode === 'daily') {
       title = '今日挑战 · ' + fmt(App.currentScore(G)) + ' 分';
+    } else if (G.cfg.mode === 'sprint') {
+      title = '冲刺结束 · ' + fmt(App.currentScore(G)) + ' 分';
     } else title = '本局结束';
 
     var mid = G.cfg.mode === 'challenge'
       ? stat('第 ' + G.level + ' 关', '到达关卡')
       : G.cfg.mode === 'daily' ? stat(fmt(App.dailyBest()), '今日最佳', 'gold-t')
+        : G.cfg.mode === 'sprint' ? stat(fmt(App.stats.sprintBest || 0), '冲刺最佳', 'gold-t')
         : opp ? stat(opp.score, opp.name + ' 得分') : stat('单人', '模式');
     body = '<div class="stat-grid" style="grid-template-columns:repeat(3,1fr)">' +
       stat(fmt(App.currentScore(G)), G.cfg.mode === 'challenge' ? '累计得分' : '你的得分', 'gold-t') +
@@ -1384,7 +1575,11 @@ var UI = (function () {
       '<p class="hint mt">结束原因：' + esc(OVER_NAMES[G.overBy] || G.overBy) +
       (G.cfg.mode === 'daily'
         ? '，成绩已记入「今日最佳」；今日挑战可重复开打（同一张图、同一苹果序列）。</p>'
-        : '，成绩已记入本地战绩与最高分榜。</p>') +
+        : G.cfg.mode === 'sprint'
+          ? '，成绩已记入 60 秒冲刺战绩与对应最高分榜。</p>'
+          : G.cfg.mode === 'challenge'
+            ? '，本局通过 ' + (G.stars ? G.stars.length : 0) + ' 关、获得 ' + Engine.totalStars(G) + ' 星（满分 ' + (Engine.MAX_LEVEL * 3) + ' 星）。</p>'
+            : '，成绩已记入本地战绩与最高分榜。</p>') +
       (unlocked.length ? '<p class="hint">新解锁成就：' +
         unlocked.map(function (a) { return esc(a.name); }).join('、') + '</p>' : '');
 
@@ -1632,7 +1827,7 @@ var UI = (function () {
     var S = App.S, c = App.resolveColors();
     return {
       mode: S.mode, grid: S.grid, appleChance: S.appleChance,
-      difficulty: S.difficulty, speed: S.speed, wrapWall: S.wrapWall,
+      difficulty: S.difficulty, aiStyle: S.aiStyle, speed: S.speed, wrapWall: S.wrapWall,
       items: S.items, combo: S.combo, terrain: S.terrain,
       customObstacles: S.customObstacles,
       playerColor: c.playerColor, opponentColor: c.opponentColor,
@@ -1711,6 +1906,10 @@ var UI = (function () {
       var key = segEl.getAttribute('data-seg'), val = segEl.getAttribute('data-val');
       if (key === 'replaySpeed') {
         replaySpeed = Number(val);
+        var segWrap = segEl.closest('.seg');
+        if (segWrap) Array.prototype.forEach.call(segWrap.querySelectorAll('[data-seg="replaySpeed"]'), function (b) {
+          b.classList.toggle('on', b === segEl);
+        });
         if (replayTimer) startReplay(); else refreshReplayHUD();
         return;
       }
@@ -1740,14 +1939,7 @@ var UI = (function () {
 
     var rpEl = e.target.closest('[data-replay-act]');
     if (rpEl) {
-      var maxIdx = REPLAY && REPLAY.frames ? REPLAY.frames.length - 1 : 0;
-      switch (rpEl.getAttribute('data-replay-act')) {
-        case 'play': if (replayTimer) { stopReplay(); refreshReplayHUD(); } else startReplay(); break;
-        case 'first': stopReplay(); replayIdx = 0; refreshReplayHUD(); break;
-        case 'last': stopReplay(); replayIdx = maxIdx; refreshReplayHUD(); break;
-        case 'prev': stopReplay(); replayIdx = Math.max(0, replayIdx - 1); refreshReplayHUD(); break;
-        case 'next': stopReplay(); replayIdx = Math.min(maxIdx, replayIdx + 1); refreshReplayHUD(); break;
-      }
+      replayAct(rpEl.getAttribute('data-replay-act'));
       return;
     }
 
@@ -1908,10 +2100,29 @@ var UI = (function () {
     }
   }
 
+  function handleChange(e) {
+    var el = e.target;
+    if (!el || !el.getAttribute) return;
+    var mk = el.getAttribute('data-keymap');
+    if (mk) {
+      var tok = String(el.value || '').toLowerCase();
+      if (App.KEY_TOKENS.indexOf(tok) < 0) return;
+      App.S.keymap = App.S.keymap || {};
+      App.S.keymap[mk] = tok;
+      App.saveSet();
+      beep(600, 0.05, 'square', 0.03);
+      toast('已把「' + ({ up: '上', down: '下', left: '左', right: '右' }[mk] || mk) + '」映射为 ' + keyTokenName(tok));
+    }
+  }
+  function keyTokenName(tok) {
+    return { arrowup: '↑ 方向键', arrowdown: '↓ 方向键', arrowleft: '← 方向键', arrowright: '→ 方向键' }[tok] || String(tok).toUpperCase();
+  }
+
   function handleKey(e) {
     var tag = (e.target && e.target.tagName) || '';
     if (tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA') return;
     if (modalOpen()) {
+      if (e.key === 'Escape') { e.preventDefault(); closeModal(); return; }
       if (e.key === 'Enter') {
         var primary = $('modalBtns').querySelector('button.primary') ||
                       $('modalBtns').querySelector('button.danger');
@@ -1919,21 +2130,47 @@ var UI = (function () {
       }
       return;
     }
+    if (currentView() === 'replay') {
+      if (e.key === ' ' || e.code === 'Space') { e.preventDefault(); replayAct('play'); }
+      else if (e.key === 'ArrowLeft') { e.preventDefault(); replayAct('prev'); }
+      else if (e.key === 'ArrowRight') { e.preventDefault(); replayAct('next'); }
+      else if (e.key === 'Home') { e.preventDefault(); replayAct('first'); }
+      else if (e.key === 'End') { e.preventDefault(); replayAct('last'); }
+      return;
+    }
     if (currentView() !== 'game') return;
     var G = Engine.state();
     if (!G || G.phase === 'over' || G.phase === 'levelup') return;
     var k = e.key.toLowerCase();
-    var d = null, id = 'player';
-    if (k === 'arrowup') d = Engine.DIRS.up;
-    else if (k === 'arrowdown') d = Engine.DIRS.down;
-    else if (k === 'arrowleft') d = Engine.DIRS.left;
-    else if (k === 'arrowright') d = Engine.DIRS.right;
-    else if (k === 'w') { d = Engine.DIRS.up; id = G.cfg.mode === 'pvp' ? 'player2' : 'player'; }
-    else if (k === 's') { d = Engine.DIRS.down; id = G.cfg.mode === 'pvp' ? 'player2' : 'player'; }
-    else if (k === 'a') { d = Engine.DIRS.left; id = G.cfg.mode === 'pvp' ? 'player2' : 'player'; }
-    else if (k === 'd') { d = Engine.DIRS.right; id = G.cfg.mode === 'pvp' ? 'player2' : 'player'; }
-    if (d) { e.preventDefault(); setSnakeDir(id, d.x, d.y); return; }
-    if (k === ' ' || e.code === 'Space') { e.preventDefault(); togglePause(); }
+    if (k === ' ' || e.code === 'Space' || k === 'p' || e.key === 'Escape') { e.preventDefault(); togglePause(); return; }
+    var dirName = null, id = 'player';
+    if (G.cfg.mode === 'pvp') {
+      /* 双人热座固定：玩家1 方向键、玩家2 WASD */
+      if (k === 'arrowup') dirName = 'up';
+      else if (k === 'arrowdown') dirName = 'down';
+      else if (k === 'arrowleft') dirName = 'left';
+      else if (k === 'arrowright') dirName = 'right';
+      else if (k === 'w' || k === 's' || k === 'a' || k === 'd') {
+        id = 'player2';
+        dirName = k === 'w' ? 'up' : k === 's' ? 'down' : k === 'a' ? 'left' : 'right';
+      }
+    } else {
+      var map = Object.create(null);
+      var km = App.S.keymap || {};
+      ['up', 'down', 'left', 'right'].forEach(function (dir) { if (km[dir]) map[km[dir]] = dir; });
+      if (App.S.wasdExtra) {
+        if (!map.w) map.w = 'up';
+        if (!map.s) map.s = 'down';
+        if (!map.a) map.a = 'left';
+        if (!map.d) map.d = 'right';
+      }
+      dirName = map[k] || null;
+    }
+    if (dirName) {
+      e.preventDefault();
+      var d = Engine.DIRS[dirName];
+      if (d) setSnakeDir(id, d.x, d.y);
+    }
   }
 
   function onResize() {
@@ -1952,6 +2189,7 @@ var UI = (function () {
   function bind() {
     document.addEventListener('click', handleClick);
     document.addEventListener('input', handleInput);
+    document.addEventListener('change', handleChange);
     document.addEventListener('keydown', handleKey);
     window.addEventListener('resize', onResize);
     /* 切到后台自动暂停，回来不会已经撞死 */
