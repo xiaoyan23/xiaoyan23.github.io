@@ -37,10 +37,10 @@ var UI = (function () {
     next: '<path d="M9 18l6-6-6-6"/>',
     last: '<path d="M5 4l10 8-10 8zM19 5v14"/>'
   };
-  function ic(name) {
+  function ic(name, after) {
     var p = ICON_PATHS[name];
     if (!p) return '';
-    return '<svg class="ic" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">' + p + '</svg>';
+    return '<svg class="ic' + (after ? ' ic-r' : '') + '" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">' + p + '</svg>';
   }
   var START_COUNT = { P: 8, N: 2, B: 2, R: 2, Q: 1 };
   var CHANGELOG = [
@@ -1340,8 +1340,8 @@ var UI = (function () {
       var hall = multiHallList();
       var tab = multiRankTab === 'events' ? 'events' : 'hall';
       var tabs = '<div class="seg rank-tabs">' +
-        '<button class="btn' + (tab === 'hall' ? ' on' : '') + '" data-mtab="hall">🏅 名人堂总榜（' + hall.length + '）</button>' +
-        '<button class="btn' + (tab === 'events' ? ' on' : '') + '" data-mtab="events">📜 历届记录（' + list.length + '）</button>' +
+        '<button class="btn' + (tab === 'hall' ? ' on' : '') + '" data-mtab="hall">' + ic('award') + '名人堂总榜（' + hall.length + '）</button>' +
+        '<button class="btn' + (tab === 'events' ? ' on' : '') + '" data-mtab="events">' + ic('history') + '历届记录（' + list.length + '）</button>' +
         '</div>';
       var content;
       if (tab === 'hall') {
@@ -1541,8 +1541,8 @@ var UI = (function () {
           '<div class="mr-match mt-s"><b>' + esc(r.white) + '</b>（白） vs <b>' + esc(r.black) + '</b>（黑） → <b>' + wLbl + '</b></div>' +
           '<div class="mr-match">' + esc(r.sub) + '</div>' +
           '<div class="row wrap mt-s">' +
-          '<button class="btn primary" data-arch-replay="' + r.id + '">▶ 回放</button>' +
-          '<button class="btn" data-arch-pgn="' + r.id + '">📋 复制 PGN</button>' +
+          '<button class="btn primary" data-arch-replay="' + r.id + '">' + ic('play') + '回放</button>' +
+          '<button class="btn" data-arch-pgn="' + r.id + '">' + ic('copy') + '复制 PGN</button>' +
           '<button class="btn danger" data-arch-del="' + r.id + '">删除</button>' +
           '</div></div>';
       }).join('') +
@@ -1619,10 +1619,10 @@ var UI = (function () {
     soundEnd({ result: 'w' });
     render();
     var idx = G.puzzleIdx, total = PUZZLES.length, next = idx + 1;
-    var body = '<p class="muted">第 ' + (idx + 1) + ' 关 · ' + esc(PUZZLES[idx].name) + '：' + esc(PUZZLES[idx].tag) + '，按最优着法完成破局！</p>' +
+    var body = '<p class="muted">第 ' + (idx + 1) + ' 关 · ' + esc(PUZZLES[idx].name) + '：' + esc(PUZZLES[idx].tag) + '，按最优着法完成破局。</p>' +
       (next < total
         ? '<p class="muted">已解锁第 ' + (next + 1) + ' 关：<b>' + esc(PUZZLES[next].name) + '</b>（' + esc(PUZZLES[next].tag) + '）</p>'
-        : '<p class="muted">' + total + ' 关全部通过，恭喜完成全部残局挑战！</p>');
+        : '<p class="muted">' + total + ' 关全部通过，已通过全部残局挑战。</p>');
     showModal({
       title: '破局成功', body: body, maskClose: false,
       okText: next < total ? '下一关' : '返回关卡列表',
@@ -1693,19 +1693,19 @@ var UI = (function () {
       var pp = G.puzzleP;
       var who = S.turn === 'b' ? '对手应着中…' : '轮到白方走棋';
       return '♟ 残局挑战 第 ' + (G.puzzleIdx + 1) + ' 关 · <b>' + esc(pp.name) + '</b>（' + pp.tag + ' · 白先） · ' + who +
-        (st.check ? ' · <span class="red-t">被将军！</span>' : '');
+        (st.check ? ' · <span class="red-t">被将军</span>' : '');
     }
     if (G.mode === 'multi' && multi) {
       var mm = multi.matches[multi.cur];
       var turnName = S.turn === 'w' ? multi.names[mm.white] : multi.names[mm.black];
-      var chk = st.check ? ' · <span class="red-t">被将军！</span>' : '';
+      var chk = st.check ? ' · <span class="red-t">被将军</span>' : '';
       return '轮到 <b>' + esc(turnName) + '</b>（' + sideName(S.turn) + '）走棋' + chk +
         ' <span class="dim">多人对战 · ' + esc(mm.label) + ' · 第 ' + S.full + ' 回合</span>';
     }
     var modeTag = G.mode === 'ai' ? '人机 · ' + App.DIFF_NAMES[G.difficulty] + ' · 执' + (G.playerColor === 'w' ? '白' : '黑')
       : '同屏双人';
     if (G.mode === 'ai' && S.turn === G.aiColor) return 'AI 思考中… <span class="dim">' + modeTag + '</span>';
-    var check = st.check ? ' · <span class="red-t">被将军！</span>' : '';
+    var check = st.check ? ' · <span class="red-t">被将军</span>' : '';
     return sideName(S.turn) + '走棋' + check + ' <span class="dim">' + modeTag + ' · 第 ' + S.full + ' 回合</span>';
   }
   function doMove(m) {
