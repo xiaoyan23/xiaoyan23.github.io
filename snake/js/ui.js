@@ -17,7 +17,7 @@ var UI = (function () {
     head: '双蛇迎头相撞', full: '棋盘已填满', timeout: '时间到',
     quit: '主动结束', resign: '主动认输'
   };
-  var VERSION = 'V0.2.6.2';
+  var VERSION = 'V0.2.6.3';
 
   /* ---------------- 工具 ---------------- */
   function esc(s) {
@@ -29,6 +29,26 @@ var UI = (function () {
   function $(id) { return document.getElementById(id); }
   function cssVar(name) {
     try { return getComputedStyle(document.body).getPropertyValue(name).trim(); } catch (e) { return ''; }
+  }
+
+  /* 1.5px 单色线性图标（内联 SVG，de-ai-ui：界面不依赖装饰性 Emoji） */
+  var ICON_PATHS = {
+    award: '<circle cx="12" cy="8" r="5"/><path d="M8.6 12.6 7 21l5-2.6L17 21l-1.6-8.4"/>',
+    settings: '<path d="M4 6h9M17 6h3M4 12h3M11 12h9M4 18h11M19 18h1"/><circle cx="15" cy="6" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="17" cy="18" r="2"/>',
+    info: '<circle cx="12" cy="12" r="9"/><path d="M12 16v-4M12 8h.01"/>',
+    calendar: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M16 3v4M8 3v4M3 11h18"/>',
+    play: '<path d="M7 4.5v15l12-7.5z"/>',
+    pause: '<path d="M8 5v14M16 5v14"/>',
+    rotate: '<path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/>',
+    image: '<rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="8.5" cy="9.5" r="1.5"/><path d="m21 16-4.5-4.5L9 19"/>',
+    skipBack: '<path d="M5 5v14"/><path d="M19 5 9 12l10 7z"/>',
+    skipFwd: '<path d="M19 5v14"/><path d="M5 5l10 7L5 19z"/>',
+    chevLeft: '<path d="m14 6-6 6 6 6"/>',
+    chevRight: '<path d="m10 6 6 6-6 6"/>',
+    star: '<path d="m12 3.2 2.7 5.5 6 .9-4.35 4.25 1.03 6L12 17l-5.38 2.85 1.03-6L3.3 9.6l6-.9z"/>'
+  };
+  function ic(name, cls) {
+    return '<svg class="ic' + (cls ? ' ' + cls : '') + '" viewBox="0 0 24 24" aria-hidden="true">' + (ICON_PATHS[name] || '') + '</svg>';
   }
 
   var toastTimer = null;
@@ -279,20 +299,20 @@ var UI = (function () {
     var dbest = App.dailyBest();
 
     return topbar('贪吃蛇', '小严23 · 单人 / AI / 双人 / 闯关 / 每日 · ' + VERSION,
-      '<button class="btn ghost" data-nav="achievements">🏅 成就</button>' +
-      '<button class="btn ghost" data-nav="settings">⚙ 设置</button>' +
-      '<button class="btn ghost" data-nav="about">ⓘ 关于</button>', false) +
+      '<button class="btn ghost" data-nav="achievements">' + ic('award') + '成就</button>' +
+      '<button class="btn ghost" data-nav="settings">' + ic('settings') + '设置</button>' +
+      '<button class="btn ghost" data-nav="about">' + ic('info') + '关于</button>', false) +
       '<div class="wrap narrow">' +
       '<div class="menu-hero"><div class="logo-big"><span class="snake-icon big"></span></div>' +
       '<h1>贪吃蛇</h1><div class="sub">纯本地运行 · 不联网 · 数据只存在你的浏览器里</div></div>' +
 
       '<section class="panel"><h2>选择模式</h2><div class="mode-grid">' + modeCards + '</div>' +
       '<div class="daily-row">' +
-      '<div class="daily-info"><div class="dname">📅 每日挑战 <span class="mtag">每日一图</span></div>' +
+      '<div class="daily-info"><div class="dname">' + ic('calendar') + '每日挑战 <span class="mtag">每日一图</span></div>' +
       '<div class="ddesc">今日：' + esc(App.dailyDesc(dcfg)) +
       (dbest ? ' · 今日最佳 <b>' + fmt(dbest) + '</b> 分' : '') +
       '<br>每天 0 点换一张新图（固定种子，苹果与道具序列一致），可重复挑战，不计入最高分榜</div></div>' +
-      '<button class="btn good" data-act="start-daily">▶ 开始今日挑战</button>' +
+      '<button class="btn good" data-act="start-daily">' + ic('play') + '开始今日挑战</button>' +
       '</div></section>' +
 
       '<section class="panel"><h2>开局设置 <span class="dim">（会记住为默认值）</span></h2>' +
@@ -304,10 +324,10 @@ var UI = (function () {
       ' <a class="foot-link" href="#/settings">去设置换色 →</a></div>' +
       '<div class="mt">' + resumeBtn() +
       (REPLAY && REPLAY.frames && REPLAY.frames.length > 1
-        ? '<button class="btn" data-nav="replay" style="margin-right:10px">▶ 回放上一局</button>' : '') +
+        ? '<button class="btn" data-nav="replay" style="margin-right:10px">' + ic('play') + '回放上一局</button>' : '') +
       (S.mode === 'challenge'
-        ? '<button class="btn primary big" data-act="go-challenge">▶ 进入闯关设置</button>'
-        : '<button class="btn primary big" data-act="start-game">▶ 开始游戏</button>') +
+        ? '<button class="btn primary big" data-act="go-challenge">' + ic('play') + '进入闯关设置</button>'
+        : '<button class="btn primary big" data-act="start-game">' + ic('play') + '开始游戏</button>') +
       '</div></section>' +
 
       '<section class="panel"><h2>我的战绩 <span class="dim">（本地存档）</span></h2>' + statHTML() + '</section>' +
@@ -326,7 +346,7 @@ var UI = (function () {
     var G = Engine.state();
     if (!G || (G.phase !== 'playing' && G.phase !== 'paused')) return '';
     return '<button class="btn good big" data-act="resume-game" style="margin-right:10px">' +
-      '▶ 继续对局（' + App.modeName(G.cfg.mode) + ' · ' + fmt(App.currentScore(G)) + ' 分）</button>';
+      ic('play') + '继续对局（' + App.modeName(G.cfg.mode) + ' · ' + fmt(App.currentScore(G)) + ' 分）</button>';
   }
 
   /* ---------------- 闯关二级设置页 ---------------- */
@@ -365,7 +385,7 @@ var UI = (function () {
       '<div class="mt">' + extraSwitches(S) + '</div></section>' +
 
       '<div class="row wrap">' +
-      '<button class="btn primary big" data-act="start-challenge">▶ 开始闯关</button>' +
+      '<button class="btn primary big" data-act="start-challenge">' + ic('play') + '开始闯关</button>' +
       '<button class="btn big" data-nav="">← 返回开始菜单</button>' +
       '</div>' +
       '<footer class="foot">闯关成绩按「模式 + 方格 + 苹果概率」计入本地最高分榜，并记录最高关卡。</footer>' +
@@ -377,7 +397,7 @@ var UI = (function () {
     var ap = App.achProgress();
     var cards = App.achievements().map(function (a) {
       return '<div class="ach-item' + (a.unlocked ? ' got' : '') + '">' +
-        '<div class="medal">' + (a.unlocked ? '★' : '☆') + '</div>' +
+        '<div class="medal">' + ic('star') + '</div>' +
         '<div><div class="an">' + esc(a.name) + (a.date ? ' <span class="hint">' + esc(a.date) + '</span>' : '') + '</div>' +
         '<div class="ad">' + esc(a.desc) + '</div></div></div>';
     }).join('');
@@ -392,7 +412,14 @@ var UI = (function () {
   /* ---------------- 关于页 ---------------- */
   var CHANGELOG = [
     {
-      v: VERSION, date: '2027-01-01', cur: true, items: [
+      v: VERSION, date: '2027-01-02', cur: true, items: [
+        '界面细节按去 AI 味规范收敛：顶栏、操作栏与回放按钮改用 1.5px 单色线性图标，成就墙星标同样改为线性图标；清除界面文案里的装饰性 Emoji 与感叹号',
+        '字体栈换成现代无衬线并开启抗锯齿，分数、时长、帧数等数字统一等宽数字；间距与圆角对齐 8px 栅格与统一圆角阶梯',
+        '弱化次级按钮与彩色描边：绿色 / 红色按钮改为低饱和中性底，模式标签与成就卡去掉彩色外框，首页 Logo 去掉发光投影'
+      ]
+    },
+    {
+      v: 'V0.2.6.2', date: '2027-01-01', items: [
         '顶栏改为纵向渐变柔光玻璃：越靠顶部越不透明、背景模糊越强，越往下越透越清晰；去掉底边横线、彩色底线与底部投影，玻璃层向下多延伸一段并渐隐，与页面画面无缝过渡',
         '顶栏按钮改为圆角玻璃胶囊；手机端标题单行省略、与右侧按钮保持同一行'
       ]
@@ -401,7 +428,7 @@ var UI = (function () {
       v: 'V0.2.6', date: '2026-12-30', items: [
         '顶栏左上角图标与标题改为可点击：任意页面点它回到贪吃蛇自己的模式菜单页（不会跳到合集目录）；对局中点击后可在菜单用「继续对局」接着玩',
         '新增「每日挑战」：按日期生成固定种子，每天一套不同的网格 / 速度 / 地形 / 道具 / 穿墙组合与同一苹果序列，当天可无限次重打，只记录今日最佳分',
-        '回放页升级：终局帧在棋盘上高亮致命格并标出「✕」与方向箭头，状态栏与回放信息写明结束原因；回放页新增「🖼 战报图」按钮，可将当前录像终局生成 PNG 战报'
+        '回放页升级：终局帧在棋盘上高亮致命格并标出原因标签，状态栏与回放信息写明结束原因；回放页新增「战报图」按钮，可将当前录像终局生成 PNG 战报'
       ]
     },
     {
@@ -567,20 +594,20 @@ var UI = (function () {
     if (G.cfg.mode === 'challenge') {
       chips.push('第 ' + G.level + ' 关 ' + G.levelScore + '/' + G.levelTarget);
       var sec = Engine.remainingSec();
-      if (sec !== null) chips.push('⏱ ' + sec + ' 秒');
+      if (sec !== null) chips.push('剩余 ' + sec + ' 秒');
     }
 
     var turnTxt;
-    if (G.phase === 'paused') turnTxt = '⏸ 已暂停';
-    else if (G.phase === 'levelup') turnTxt = '🎉 过关！';
+    if (G.phase === 'paused') turnTxt = '已暂停';
+    else if (G.phase === 'levelup') turnTxt = '过关';
     else if (G.phase === 'over') {
       turnTxt = G.cfg.mode === 'ai'
-        ? (G.winner === 'player' ? '🎉 你赢了' : G.winner === 'ai' ? '😵 AI 获胜' : '🤝 平局')
+        ? (G.winner === 'player' ? '你赢了' : G.winner === 'ai' ? 'AI 获胜' : '平局')
         : G.cfg.mode === 'pvp'
-          ? (G.winner === 'player1' ? '🏆 玩家1 获胜' : G.winner === 'player2' ? '🏆 玩家2 获胜' : '🤝 平局')
+          ? (G.winner === 'player1' ? '玩家1 获胜' : G.winner === 'player2' ? '玩家2 获胜' : '平局')
           : (OVER_NAMES[G.overBy] || '本局结束');
     } else if (G.cfg.combo && pl && pl.multiplier > 1) {
-      turnTxt = '🔥 连击 ×' + pl.multiplier + '（' + Engine.comboLeftSec(pl) + 's）';
+      turnTxt = '连击 ×' + pl.multiplier + '（' + Engine.comboLeftSec(pl) + 's）';
     } else turnTxt = '进行中 · ' + (G.cfg.mode === 'pvp' ? '方向键 / WASD' : '方向键 / WASD 控制');
 
     return '<div class="statusbar" id="gameStatus">' +
@@ -639,9 +666,9 @@ var UI = (function () {
   function viewGame() {
     var G = Engine.state();
     var acts =
-      '<button class="btn ghost" data-nav="achievements">🏅</button>' +
-      '<button class="btn ghost" data-nav="settings">⚙</button>' +
-      '<button class="btn ghost" data-nav="about">ⓘ</button>';
+      '<button class="btn ghost" data-nav="achievements" title="成就" aria-label="成就">' + ic('award') + '</button>' +
+      '<button class="btn ghost" data-nav="settings" title="设置" aria-label="设置">' + ic('settings') + '</button>' +
+      '<button class="btn ghost" data-nav="about" title="关于" aria-label="关于">' + ic('info') + '</button>';
     var hint = G.cfg.mode === 'pvp'
       ? '玩家1：方向键 · 玩家2：WASD · 空格暂停（双人热座建议用键盘）'
       : '方向键 / WASD 转向（可提前按，最多缓存 2 步），空格暂停；手机滑动或按下方方向键。' +
@@ -650,8 +677,8 @@ var UI = (function () {
     var bar = '<div class="actionbar">' +
       '<div class="act-btns">' +
       '<button class="btn primary" id="btnPause" data-act="pause"' + (G.phase === 'over' || G.phase === 'levelup' ? ' disabled' : '') + '>' +
-      (G.phase === 'paused' ? '▶ 继续' : '⏸ 暂停') + '</button>' +
-      '<button class="btn" data-act="restart">↻ 重新开始</button>' +
+      (G.phase === 'paused' ? ic('play') + '继续' : ic('pause') + '暂停') + '</button>' +
+      '<button class="btn" data-act="restart">' + ic('rotate') + '重新开始</button>' +
       '<button class="btn danger" data-act="quit"' + (G.phase === 'over' || G.phase === 'levelup' ? ' disabled' : '') + '>结束本局</button>' +
       '</div>' +
       '<div class="act-hint">' + hint + '</div>' +
@@ -678,7 +705,7 @@ var UI = (function () {
     if (st) st.outerHTML = statusHTML(G);
     if (inf) inf.innerHTML = infoHTML(G);
     if (ev) ev.innerHTML = eventsHTML(G);
-    if (btn) btn.textContent = G.phase === 'paused' ? '▶ 继续' : '⏸ 暂停';
+    if (btn) btn.innerHTML = G.phase === 'paused' ? ic('play') + '继续' : ic('pause') + '暂停';
   }
 
   /* ---------------- 本局回放页 ---------------- */
@@ -700,11 +727,11 @@ var UI = (function () {
       '<div class="board-wrap" id="boardWrap"><canvas id="board"></canvas></div>' +
       '<div class="replay-bar">' +
       '<div class="rb-row">' +
-      '<button class="btn btn-mini" data-replay-act="first">⏮ 开头</button>' +
-      '<button class="btn btn-mini" data-replay-act="prev">◀ 上一帧</button>' +
-      '<button class="btn primary" id="btnReplayPlay" data-replay-act="play">' + (replayTimer ? '⏸ 暂停' : '▶ 播放') + '</button>' +
-      '<button class="btn btn-mini" data-replay-act="next">下一帧 ▶</button>' +
-      '<button class="btn btn-mini" data-replay-act="last">结尾 ⏭</button>' +
+      '<button class="btn btn-mini" data-replay-act="first">' + ic('skipBack') + '开头</button>' +
+      '<button class="btn btn-mini" data-replay-act="prev">' + ic('chevLeft') + '上一帧</button>' +
+      '<button class="btn primary" id="btnReplayPlay" data-replay-act="play">' + (replayTimer ? ic('pause') + '暂停' : ic('play') + '播放') + '</button>' +
+      '<button class="btn btn-mini" data-replay-act="next">下一帧' + ic('chevRight') + '</button>' +
+      '<button class="btn btn-mini" data-replay-act="last">结尾' + ic('skipFwd') + '</button>' +
       seg('replaySpeed', [[0.5, '0.5×'], [1, '1×'], [2, '2×']], replaySpeed) +
       '</div>' +
       '<div class="rb-row">' +
@@ -714,7 +741,7 @@ var UI = (function () {
       '<div class="side-col">' +
       '<div class="panel mini-panel"><h2>回放信息</h2><div id="replayHud">' + replayInfoHTML(f, cfg) + '</div></div>' +
       '<div class="panel mini-panel"><h2>录像管理</h2>' +
-      '<div class="row wrap"><button class="btn btn-mini" data-act="replay-share">🖼 战报图</button>' +
+      '<div class="row wrap"><button class="btn btn-mini" data-act="replay-share">' + ic('image') + '战报图</button>' +
       '<button class="btn btn-mini" data-act="replay-export">导出录像 JSON</button>' +
       '<button class="btn btn-mini" data-act="replay-import">导入录像 JSON</button></div>' +
       '<div class="hint mt">录像仅保留在当前页面会话中，刷新后需重新导出导入。终局帧会在棋盘上高亮致命格并标明原因。</div></div>' +
@@ -728,7 +755,7 @@ var UI = (function () {
     var chips = ['回放模式', '第 ' + f.tick + ' 拍', '可玩 ' + side + '×' + side, '得分 ' + f.score];
     if (f.level) chips.push('第 ' + f.level + ' 关');
     var turn = '<span class="chip turn">' + esc(f.phase === 'over' ? '本局结束' : f.phase === 'levelup' ? '过关' : '进行中') + '</span>';
-    if (f.phase === 'over') turn += '<span class="chip turn" style="border-color:rgba(255,120,110,.55);color:#ffb4a8">✕ ' +
+    if (f.phase === 'over') turn += '<span class="chip turn over">' +
       esc(OVER_NAMES[f.overBy] || '本局结束') + '</span>';
     return chips.map(function (c) { return '<span class="chip">' + esc(c) + '</span>'; }).join('') + turn;
   }
@@ -756,7 +783,7 @@ var UI = (function () {
     if (st) st.innerHTML = replayStatusHTML(f);
     if (inf) inf.innerHTML = replayInfoHTML(f, REPLAY.cfg || {});
     if (rinfo) rinfo.textContent = '第 ' + (replayIdx + 1) + ' / ' + frames.length + ' 帧';
-    if (btn) btn.textContent = replayTimer ? '⏸ 暂停' : '▶ 播放';
+    if (btn) btn.innerHTML = replayTimer ? ic('pause') + '暂停' : ic('play') + '播放';
     if (slider) slider.value = String(replayIdx);
     drawReplay();
   }
@@ -1141,7 +1168,7 @@ var UI = (function () {
       ctx.fillStyle = '#e6edf3';
       ctx.font = '700 ' + Math.max(16, Math.round(size * 0.055)) + 'px system-ui, "Microsoft YaHei", sans-serif';
       ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-      ctx.fillText(snap.phase === 'paused' ? '已暂停' : snap.phase === 'levelup' ? '过关！' : '本局结束', size / 2, size / 2);
+      ctx.fillText(snap.phase === 'paused' ? '已暂停' : snap.phase === 'levelup' ? '过关' : '本局结束', size / 2, size / 2);
     }
   }
 
@@ -1279,7 +1306,7 @@ var UI = (function () {
     else if (ev && ev.eaten) beep((G.cfg.combo && Engine.snakeById('player') && Engine.snakeById('player').multiplier >= 2) ? 820 : 700, 0.06, 'triangle', 0.045);
     if (ev && ev.deaths && ev.deaths.length) beep(220, 0.2, 'sawtooth', 0.045);
     var unlocked = App.checkAchievements(G);
-    if (unlocked.length) toast('🏅 解锁成就：' + unlocked.map(function (a) { return a.name; }).join('、'));
+    if (unlocked.length) toast('解锁成就：' + unlocked.map(function (a) { return a.name; }).join('、'));
     refreshHUD(G);
     if (G.phase === 'levelup') { stopLoop(); winJingle(); if (!modalOpen()) levelUpModal(); return false; }
     if (G.phase === 'over') { stopLoop(); if (!modalOpen()) endOfGame(); return false; }
@@ -1311,8 +1338,8 @@ var UI = (function () {
       '</div>' +
       '<p class="hint mt">下一关将重置场地与蛇身' +
       (G.cfg.challenge.timeLimit ? '，限时 ' + G.cfg.challenge.timeLimit + ' 秒' : '') +
-      '；速度提升一档，加油！</p>';
-    showModal('🎉 过关！', body, [
+      '；速度提升一档。</p>';
+    showModal('过关', body, [
       { label: '进入下一关', cls: 'primary', fn: function () { Engine.nextLevel(); render(); } },
       { label: '结束挑战', cls: 'ghost', fn: function () { Engine.end('resign'); render(); } }
     ]);
@@ -1338,13 +1365,13 @@ var UI = (function () {
     var opp = Engine.snakeById('ai') || Engine.snakeById('player2');
     var title, body;
     if (G.cfg.mode === 'ai') {
-      title = G.winner === 'player' ? '🎉 你赢了！' : G.winner === 'ai' ? '😵 AI 获胜' : '🤝 平局';
+      title = G.winner === 'player' ? '你赢了' : G.winner === 'ai' ? 'AI 获胜' : '平局';
     } else if (G.cfg.mode === 'pvp') {
-      title = G.winner === 'player1' ? '🏆 玩家1 获胜！' : G.winner === 'player2' ? '🏆 玩家2 获胜！' : '🤝 平局';
+      title = G.winner === 'player1' ? '玩家1 获胜' : G.winner === 'player2' ? '玩家2 获胜' : '平局';
     } else if (G.cfg.mode === 'challenge') {
-      title = '🏁 挑战结束 · 到达第 ' + G.level + ' 关';
+      title = '挑战结束 · 到达第 ' + G.level + ' 关';
     } else if (G.cfg.mode === 'daily') {
-      title = '📅 今日挑战 · ' + fmt(App.currentScore(G)) + ' 分';
+      title = '今日挑战 · ' + fmt(App.currentScore(G)) + ' 分';
     } else title = '本局结束';
 
     var mid = G.cfg.mode === 'challenge'
@@ -1358,12 +1385,12 @@ var UI = (function () {
       (G.cfg.mode === 'daily'
         ? '，成绩已记入「今日最佳」；今日挑战可重复开打（同一张图、同一苹果序列）。</p>'
         : '，成绩已记入本地战绩与最高分榜。</p>') +
-      (unlocked.length ? '<p class="hint">🏅 新解锁成就：' +
+      (unlocked.length ? '<p class="hint">新解锁成就：' +
         unlocked.map(function (a) { return esc(a.name); }).join('、') + '</p>' : '');
 
     showModal(title, body, [
       { label: '再来一局', cls: 'primary', fn: restartGame },
-      { label: '🖼 战报图', cls: 'good', fn: shareCardModal },
+      { label: '战报图', cls: 'good', fn: shareCardModal },
       { label: '观看回放', cls: 'good', fn: function () { nav('replay'); } },
       { label: '回首页', cls: 'ghost', fn: function () { nav(''); } }
     ]);
@@ -1568,7 +1595,7 @@ var UI = (function () {
     if (!shareDataUrl) { toast('战报图生成失败，请重试'); return; }
     var d = new Date();
     shareFileName = '贪吃蛇-战报-' + todayStr() + '-' + ('0' + d.getHours()).slice(-2) + ('0' + d.getMinutes()).slice(-2) + '.png';
-    showModal('🖼 本局战报', '<p class="hint">长按图片可保存，也可以点下方按钮保存或直接复制到剪贴板。</p>' +
+    showModal('本局战报', '<p class="hint">长按图片可保存，也可以点下方按钮保存或直接复制到剪贴板。</p>' +
       '<div class="share-wrap"><img class="share-img" id="shareImg" alt="贪吃蛇战报" src="' + shareDataUrl + '"></div>', [
       { label: '保存 PNG', cls: 'primary', fn: saveShareImage },
       { label: '复制图片', cls: 'good', fn: copyShareImage },
