@@ -6251,19 +6251,33 @@ var FT = (function () {
     { key: 'L1b', label: '败者组首轮 · 席位 2', side: 'lb' },
     { key: 'L2', label: '败者组第 2 轮 · 等待位', side: 'lb' },
     { key: 'L3', label: '败者组第 3 轮 · 等待位', side: 'lb' },
-    { key: 'LF', label: '败者组决赛 · 等待位', side: 'lb' }
+    { key: 'LF', label: '败者组决赛 · 等待位', side: 'lb' },
+    { key: 'W3a', label: '胜者组首轮 · 席位 5', side: 'wb' },
+    { key: 'W3b', label: '胜者组首轮 · 席位 6', side: 'wb' },
+    { key: 'W4a', label: '胜者组首轮 · 席位 7', side: 'wb' },
+    { key: 'W4b', label: '胜者组首轮 · 席位 8', side: 'wb' }
   ];
-  function labDefaultEntries(tids) {
+  var LAB_DOUBLE_KEYS = ['W1a', 'W1b', 'W2a', 'W2b', 'WF', 'L1a', 'L1b', 'L2', 'L3', 'LF'];
+  var LAB_SINGLE_KEYS = ['W1a', 'W1b', 'W2a', 'W2b', 'W3a', 'W3b', 'W4a', 'W4b', 'WF'];
+  var LAB_TQ_KEYS = ['W1a', 'W1b', 'W2a', 'W2b', 'WF', 'L1a', 'L1b'];
+  /* 各淘汰赛制开放的入口槽：单败无败者组；三/四败仅开放首层入口（更深层由稳定引擎接续） */
+  function labPortsOf(type) {
+    var keys = type === 'single' ? LAB_SINGLE_KEYS
+      : (type === 'triple' || type === 'quad') ? LAB_TQ_KEYS : LAB_DOUBLE_KEYS;
+    return LAB_PORTS.filter(function (p) { return keys.indexOf(p.key) >= 0; });
+  }
+  function labDefaultEntries(tids, type) {
     var E = {}, n = (tids || []).length;
-    ['W1a', 'W1b', 'W2a', 'W2b', 'L1a', 'L1b', 'L2', 'L3'].forEach(function (k, i) {
-      if (i < n) E[k] = tids[i];
-    });
+    var defKeys = type === 'single' ? ['W1a', 'W1b', 'W2a', 'W2b', 'W3a', 'W3b', 'W4a', 'W4b', 'WF']
+      : type === 'triple' || type === 'quad' ? ['W1a', 'W1b', 'W2a', 'W2b', 'L1a', 'L1b']
+        : ['W1a', 'W1b', 'W2a', 'W2b', 'L1a', 'L1b', 'L2', 'L3'];
+    defKeys.forEach(function (k, i) { if (i < n) E[k] = tids[i]; });
     return E;
   }
-  function labValidateEntries(tids, E) {
+  function labValidateEntries(tids, E, type) {
     E = E || {};
     var validKeys = {};
-    LAB_PORTS.forEach(function (p) { validKeys[p.key] = 1; });
+    labPortsOf(type).forEach(function (p) { validKeys[p.key] = 1; });
     var seen = {}, cnt = 0;
     var keys = Object.keys(E);
     for (var i = 0; i < keys.length; i++) {
@@ -6275,11 +6289,14 @@ var FT = (function () {
       seen[tid] = 1; cnt++;
     }
     if (cnt !== (tids || []).length) return '每支队伍都必须恰好绑定一个入口（已绑定 ' + cnt + '/' + (tids || []).length + '）';
-    if (E.WF && E.W1a && E.W1b && E.W2a && E.W2b) return '胜者组决赛等待位与两场首轮同时满员会让胜者无席位，需留一个首轮轮空位';
+    if (type !== 'single' && E.WF && E.W1a && E.W1b && E.W2a && E.W2b) {
+      return '胜者组决赛等待位与两场首轮同时满员会让胜者无席位，需留一个首轮轮空位';
+    }
     return '';
   }
-  function genLabEntries(tids, E) {
-    var err = labValidateEntries(tids, E);
+  function genLabEntries(tids, E, type) {
+    type = type || 'double';
+    var err = labValidateEntries(tids, E, type);
     if (err) throw new Error(err);
     var ms = [];
     function add(stage, s1, s2, round) {
@@ -6287,6 +6304,30 @@ var FT = (function () {
       ms.push(m); return m;
     }
     function port(key) { return E[key] ? side(E[key]) : null; }
+
+    if (type === 'single') {
+      /* 单败：首轮各入口对打（单席自动轮空），WF 等待位优先直达末轮，逐级汇聚到决赛 */
+      var first = [];
+      if (E.WF) first.push(port('WF'));
+      [['W1a', 'W1b'], ['W2a', 'W2b'], ['W3a', 'W3b'], ['W4a', 'W4b']].forEach(function (pr) {
+        var a = E[pr[0]] ? port(pr[0]) : null, b = E[pr[1]] ? port(pr[1]) : null;
+        if (a && b) { var mm0 = add('wb', a, b, 0); first.push(side(null, mm0.id, 'w')); }
+        else if (a || b) first.push(a || b);
+      });
+      var rd = 0;
+      while (first.length > 2) {
+        var nx = [];
+        for (var ii = 0; ii < first.length; ii += 2) {
+          if (first[ii + 1]) { var mm = add('wb', first[ii], first[ii + 1], rd); nx.push(side(null, mm.id, 'w')); }
+          else nx.push(first[ii]);
+        }
+        first = nx; rd++;
+      }
+      if (first.length !== 2) throw new Error('当前入口配置无法形成完整的决赛路径');
+      add('gf', first[0], first[1], rd);
+      resolve(ms, null);
+      return ms;
+    }
 
     /* 胜者组：两场首轮（可只开一场，另一场轮空直通 WF） */
     var w1w = null, w1l = null, w2w = null, w2l = null;
@@ -6360,7 +6401,7 @@ var FT = (function () {
   function genLab(st) {
     var cfg = st.config || {}, tids = st.teamIds || [];
     var mode = cfg.labMode === 'entries' ? 'entries' : 'rrExtra';
-    if (mode === 'entries') return genLabEntries(tids, cfg.labEntries || {});
+    if (mode === 'entries') return genLabEntries(tids, cfg.labEntries || {}, st.type);
     if (st.type === 'rr') {
       var baseOrder = labRRBaseOrder(st);
       var baseMs = genRR(st);
@@ -6376,11 +6417,11 @@ var FT = (function () {
       resolve(out, null);
       return out;
     }
-    return genLabEntries(tids, cfg.labEntries || {});
+    return genLabEntries(tids, cfg.labEntries || {}, st.type);
   }
 
   return {
-    LAB_PORTS: LAB_PORTS, labDefaultEntries: labDefaultEntries,
+    LAB_PORTS: LAB_PORTS, labPortsOf: labPortsOf, labDefaultEntries: labDefaultEntries,
     labValidateEntries: labValidateEntries, labRRBaseOrder: labRRBaseOrder,
     labValidateRR: labValidateRR, genLab: genLab,
     side: side, mkMatch: mkMatch, seedOrder: seedOrder, pow2: pow2,
