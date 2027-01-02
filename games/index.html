@@ -41,7 +41,8 @@
     .card { background-color:rgba(21,26,33,.96); }
     .back { background-color:rgba(21,26,33,.95); }
   }
-  .card h2 { margin:0 0 8px; font-size:20px; font-weight:700; padding-right:84px; }
+  .head { display:flex; align-items:center; flex-wrap:wrap; gap:8px; margin:0 0 8px; }
+  .card h2 { margin:0; font-size:20px; font-weight:700; }
   .card p { margin:0; color:#8b96a5; font-size:14px; line-height:1.6; }
   .card .go { display:inline-block; margin-top:14px; font-size:13px; font-weight:600;
               padding:6px 14px; border-radius:8px; border:1px solid #333b47;
@@ -65,9 +66,8 @@
   .card.grass h2 { color:#a8e063; }
   .card.grass .go { color:#d3f5b0; border-color:#3d6b2f; background:rgba(18,42,16,.55); }
   a.card.grass:hover { border-color:#5b9a3d; }
-  .badge { position:absolute; top:16px; right:18px; font-size:12px; font-weight:600;
-           color:#fbbf24; border:1px solid #6b5420; background:rgba(36,29,14,.78);
-           padding:3px 10px; border-radius:999px; white-space:nowrap; }
+  .badge { font-size:12px; font-weight:600; color:#d9b467; padding:2px 0 2px 8px;
+           border-left:1px solid rgba(255,255,255,.16); white-space:nowrap; line-height:1.2; }
   footer { color:#5b6673; font-size:12px; margin-top:8px; }
 </style>
 </head>
@@ -75,39 +75,33 @@
   <h1>XY23 · 小游戏合集</h1>
   <a class="back" href="../">← 返回项目合集</a>
   <a class="card chess" href="../chess/">
-    <span class="badge">V0.3.2.10</span>
-    <h2>中国象棋</h2>
+    <div class="head"><h2>中国象棋</h2><span class="badge">V0.3.2.10</span></div>
     <p>完整规则引擎，支持三档 AI、双人面对面与 3–6 人多人对战。</p>
     <span class="go">开始对弈 →</span>
   </a>
   <a class="card gomoku" href="../gomoku/">
-    <span class="badge">V0.3.1.9</span>
-    <h2>五子棋</h2>
+    <div class="head"><h2>五子棋</h2><span class="badge">V0.3.1.9</span></div>
     <p>三档 AI 人机对战 / 双人面对面，落子即判胜负。</p>
     <span class="go">开始对弈 →</span>
   </a>
   <a class="card snake" href="../snake/">
-    <span class="badge">V0.2.6.3</span>
-    <h2>贪吃蛇</h2>
+    <div class="head"><h2>贪吃蛇</h2><span class="badge">V0.2.6.3</span></div>
     <p>多配色与 5 种玩法（含每日挑战），道具、地形、连击、成就与回放齐全。</p>
     <span class="go">开始游戏 →</span>
   </a>
   <a class="card intl" href="../international-chess/">
-    <span class="badge">V0.3.1.9</span>
-    <h2>国际象棋</h2>
+    <div class="head"><h2>国际象棋</h2><span class="badge">V0.3.1.9</span></div>
     <p>完整规则与 SAN 记谱，三档 AI / 同屏双人 / 多人对战，含名人堂与计时。</p>
     <span class="go">开始对弈 →</span>
   </a>
   <a class="card dizhu" href="../dizhu/">
-    <span class="badge">Beta V1.2.3.6</span>
-    <h2>斗地主</h2>
-    <p>人机 / 同屏 / 联机对战、标准与听用模式、每日残局、三人擂台赛与跑得快多局比赛；规则预设、记牌器高亮与出牌记录、牌面字号三档与长按看牌、联机快捷短语与表情。</p>
+    <div class="head"><h2>斗地主</h2><span class="badge">Beta V1.2.3.6</span></div>
+    <p>人机 / 联机对战、标准与听用模式、每日残局与擂台赛，带记牌器与复盘。</p>
     <span class="go">开始对局 →</span>
   </a>
   <a class="card grass" href="../grass/">
-    <span class="badge">V0.1.3.9</span>
-    <h2>割草</h2>
-    <p>3D 割草模拟：自动挥镰割草赚草币，解锁工具强化割力；金币与经验两种玩法，8 种草 + 6 种道具草 + 7 种一次性道具与可扩容至 5 格道具栏，连斩「割意」、带词缀的草王、工具 Lv52 技能树（三路 51 节点 + 每路 4 个特性共 60 组 120 个特性 + 终极节点 + E 键主动技能）、经验双分支进化与流派专精卡、道具草组合、季节与天气轮换、转生田契、图鉴收集、外观田皮、结算回放曲线、统计与 10 条成就、画质自动/高/低与操作无障碍，以及草灵伙伴（4 系 × 3 阶 × 最高 Lv20）、田埂设施（10 种 × 最高 Lv12）、村庄订单与声望、草田工坊（12×12 网格最多 5 张图 + 分享码）、草丛秘境奇遇；已割 95% 自动清场 +35% 奖励、雷达提示剩余草丛。</p>
+    <div class="head"><h2>割草</h2><span class="badge">V0.1.3.9</span></div>
+    <p>3D 割草模拟：自动挥镰赚草币，解锁工具强化割力；含技能树、草灵与图鉴。</p>
     <span class="go">开始割草 →</span>
   </a>
   <footer>存档数据保存在你自己的浏览器里</footer>
