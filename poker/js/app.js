@@ -6,10 +6,11 @@ var App = (function () {
   var STAT_KEY = 'xy23poker.stats.v1';
   var HIST_KEY = 'xy23poker.history.v1';
   var ACH_KEY = 'xy23poker.ach.v1';
+  var DAILY_KEY = 'xy23poker.daily.v1';
 
-  var VERSION = 'V0.3.1.3';
+  var VERSION = 'V0.3.4.4';
   var THEME_IDS = ['classic', 'ocean', 'plum', 'sand', 'celadon', 'moss', 'clay', 'slate'];
-  var VARIANTS = ['holdem', 'omaha', 'omaha5', 'shortdeck', 'six'];
+  var VARIANTS = ['holdem', 'omaha', 'omaha5', 'shortdeck', 'six', 'pineapple'];
   var HISTORY_MAX = 30;
 
   var DEFAULTS = {
@@ -25,18 +26,19 @@ var App = (function () {
     /* V0.2.16.2 新赛制 / 新赛规 / 新赛场（默认关闭，保持原玩法） */
     bombPot: false, bombEvery: 5, bombBB: 2,
     sideStraddle: false, side72: false, side72BB: 2, sideWinButton: false, sideStandUp: false,
-    runTwice: false, capBB: 0, shortTrack: false
+    runTwice: false, capBB: 0, shortTrack: false,
+    jackpot: false
   };
 
   /* 战绩 + 进阶数据 */
   function blankMode() { return { cash: { hands: 0, wins: 0 }, tour: { hands: 0, wins: 0 }, sng: { hands: 0, wins: 0 } }; }
-  function blankVariant() { return { holdem: { hands: 0, wins: 0 }, omaha: { hands: 0, wins: 0 }, omaha5: { hands: 0, wins: 0 }, shortdeck: { hands: 0, wins: 0 }, six: { hands: 0, wins: 0 } }; }
+  function blankVariant() { return { holdem: { hands: 0, wins: 0 }, omaha: { hands: 0, wins: 0 }, omaha5: { hands: 0, wins: 0 }, shortdeck: { hands: 0, wins: 0 }, six: { hands: 0, wins: 0 }, pineapple: { hands: 0, wins: 0 } }; }
   function statDef() {
     return {
       hands: 0, wins: 0, tourneys: 0, titles: 0, profit: 0, bestPot: 0,
       vpip: 0, pfr: 0, afAgg: 0, afCall: 0, sawFlop: 0, wtsd: 0,
       bbWon: 0, streak: 0, bestStreak: 0, cashes: 0, bigPots: 0,
-      multiPots: 0, allinWins: 0, royal: 0,
+      multiPots: 0, allinWins: 0, royal: 0, jackpot: 0,
       byMode: blankMode(), byVariant: blankVariant(), recent: []
     };
   }
@@ -58,7 +60,7 @@ var App = (function () {
     { id: 'fourstyle', icon: 'compass', name: '全能选手', desc: '德州、奥马哈、5 张奥马哈各打至少 1 手' }
   ];
 
-  var S = {}, stats = {}, history = [], ach = { got: {} };
+  var S = {}, stats = {}, history = [], ach = { got: {} }, daily = null;
 
   function clone(o) { return JSON.parse(JSON.stringify(o)); }
   function clamp(v, lo, hi, dflt) {
@@ -104,6 +106,7 @@ var App = (function () {
     S.bombPot = !!S.bombPot; S.sideStraddle = !!S.sideStraddle; S.side72 = !!S.side72;
     S.sideWinButton = !!S.sideWinButton; S.sideStandUp = !!S.sideStandUp;
     S.runTwice = !!S.runTwice; S.shortTrack = !!S.shortTrack;
+    S.jackpot = !!S.jackpot;
     if (THEME_IDS.indexOf(S.theme) < 0) S.theme = DEFAULTS.theme;
     S.autoNext = !!S.autoNext; S.customOn = !!S.customOn;
     S.probHoldem = sanitizeProb(S.probHoldem, Cards.PROBS);
@@ -125,7 +128,7 @@ var App = (function () {
       var src = st.byMode && st.byMode[m];
       if (src) { out.byMode[m].hands = Number(src.hands) || 0; out.byMode[m].wins = Number(src.wins) || 0; }
     });
-    ['holdem', 'omaha', 'omaha5', 'shortdeck', 'six'].forEach(function (v) {
+    ['holdem', 'omaha', 'omaha5', 'shortdeck', 'six', 'pineapple'].forEach(function (v) {
       var src = st.byVariant && st.byVariant[v];
       if (src) { out.byVariant[v].hands = Number(src.hands) || 0; out.byVariant[v].wins = Number(src.wins) || 0; }
     });
@@ -145,6 +148,91 @@ var App = (function () {
       ACH_DEFS.forEach(function (d) { if (a.got[d.id]) out.got[d.id] = String(a.got[d.id]); });
     }
     return out;
+  }
+
+  /* ---------------- 每日挑战 ---------------- */
+  function blankDaily() {
+    return { date: '', best: null, plays: 0, passed: false, streak: 0, bestStreak: 0, lastPass: '' };
+  }
+  function normalizeDaily(d) {
+    var out = blankDaily();
+    if (!d || typeof d !== 'object') return out;
+    out.date = typeof d.date === 'string' ? d.date : '';
+    out.best = (typeof d.best === 'number' && isFinite(d.best)) ? d.best : null;
+    out.plays = Math.max(0, Math.round(Number(d.plays) || 0));
+    out.passed = !!d.passed;
+    out.streak = Math.max(0, Math.round(Number(d.streak) || 0));
+    out.bestStreak = Math.max(0, Math.round(Number(d.bestStreak) || 0));
+    out.lastPass = typeof d.lastPass === 'string' ? d.lastPass : '';
+    return out;
+  }
+  function dateKeyOf(d) {
+    d = d || new Date();
+    function p(n) { return n < 10 ? '0' + n : '' + n; }
+    return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate());
+  }
+  function prevDateKey(key) {
+    var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(key || '');
+    if (!m) return '';
+    var d = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+    d.setDate(d.getDate() - 1);
+    return dateKeyOf(d);
+  }
+  function hashStr(s) {
+    var h = 2166136261 >>> 0;
+    for (var i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619) >>> 0; }
+    return h >>> 0;
+  }
+  function seededRng(a) {
+    return function () {
+      a |= 0; a = (a + 0x6D2B79F5) | 0;
+      var t = Math.imul(a ^ (a >>> 15), 1 | a);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+  /* 同一日期固定发牌：3 人手牌各 2 张 + 5 张公共牌，日期不同则不同 */
+  function dailyDeal(key) {
+    var rng = seededRng(hashStr('xy23poker-daily-' + key));
+    var deck = Cards.freshDeck(false);
+    for (var i = deck.length - 1; i > 0; i--) {
+      var j = Math.floor(rng() * (i + 1));
+      var t = deck[i]; deck[i] = deck[j]; deck[j] = t;
+    }
+    return {
+      holes: [deck.slice(0, 2), deck.slice(2, 4), deck.slice(4, 6)],
+      board: deck.slice(6, 11)
+    };
+  }
+  function dailyStatus() {
+    if (!daily) daily = blankDaily();
+    var today = dateKeyOf(new Date());
+    var same = daily.date === today;
+    var yest = prevDateKey(today);
+    var aliveStreak = (daily.lastPass === today || daily.lastPass === yest) ? (daily.streak || 0) : 0;
+    return {
+      date: today, best: same ? daily.best : null, plays: same ? daily.plays : 0,
+      passed: same ? daily.passed : false, streak: aliveStreak,
+      bestStreak: daily.bestStreak || 0, lastPass: daily.lastPass || ''
+    };
+  }
+  function recordDaily(date, delta) {
+    if (!daily) daily = blankDaily();
+    date = date || dateKeyOf(new Date());
+    delta = Math.round(Number(delta) || 0);
+    if (daily.date !== date) { daily.date = date; daily.best = null; daily.plays = 0; daily.passed = false; }
+    daily.plays = (daily.plays || 0) + 1;
+    if (daily.best === null || daily.best === undefined || delta > daily.best) daily.best = delta;
+    var passedNow = false;
+    if (delta > 0 && !daily.passed) {
+      daily.passed = true;
+      passedNow = true;
+      daily.streak = (daily.lastPass === prevDateKey(date)) ? ((daily.streak || 0) + 1) : 1;
+      if (daily.streak > (daily.bestStreak || 0)) daily.bestStreak = daily.streak;
+      daily.lastPass = date;
+    }
+    saveDaily();
+    return { status: dailyStatus(), passedNow: passedNow, delta: delta };
   }
 
   function load() {
@@ -171,12 +259,17 @@ var App = (function () {
     try { a = JSON.parse(localStorage.getItem(ACH_KEY) || 'null'); } catch (e) {}
     var na = normalizeAch(a);
     ach.got = na.got;
+
+    var dly = null;
+    try { dly = JSON.parse(localStorage.getItem(DAILY_KEY) || 'null'); } catch (e) {}
+    daily = normalizeDaily(dly);
   }
 
   function saveSet() { try { localStorage.setItem(SET_KEY, JSON.stringify(S)); } catch (e) {} }
   function saveStats() { try { localStorage.setItem(STAT_KEY, JSON.stringify(stats)); } catch (e) {} }
   function saveHist() { try { localStorage.setItem(HIST_KEY, JSON.stringify(history)); } catch (e) {} }
   function saveAch() { try { localStorage.setItem(ACH_KEY, JSON.stringify(ach)); } catch (e) {} }
+  function saveDaily() { try { localStorage.setItem(DAILY_KEY, JSON.stringify(daily)); } catch (e) {} }
 
   /* 成就解锁：返回本次新解锁的定义列表 */
   function unlockAll(ids) {
@@ -255,8 +348,9 @@ var App = (function () {
       if (stats.streak > stats.bestStreak) stats.bestStreak = stats.streak;
       var m = G.mode && stats.byMode[G.mode] ? G.mode : null;
       if (m) { stats.byMode[m].hands++; if (heroWon) stats.byMode[m].wins++; }
-      var vk = G.variant === 'omaha' ? 'omaha' : G.variant === 'omaha5' ? 'omaha5' : G.variant === 'shortdeck' ? 'shortdeck' : G.variant === 'six' ? 'six' : 'holdem';
+      var vk = G.variant === 'omaha' ? 'omaha' : G.variant === 'omaha5' ? 'omaha5' : G.variant === 'shortdeck' ? 'shortdeck' : G.variant === 'six' ? 'six' : G.variant === 'pineapple' ? 'pineapple' : 'holdem';
       if (stats.byVariant[vk]) { stats.byVariant[vk].hands++; if (heroWon) stats.byVariant[vk].wins++; }
+      if (R.jackpot) stats.jackpot = Math.max(0, Math.round(Number(R.jackpot.poolAfter) || 0));
       if (R.pot >= 20 * G.bb) stats.bigPots++;
       if (R.heroWonPots >= 2) stats.multiPots++;
       if (heroWon && R.heroAllIn) stats.allinWins++;
@@ -337,6 +431,8 @@ var App = (function () {
     saveStats();
     clearHistory();
     clearAch();
+    daily = blankDaily();
+    saveDaily();
   }
   function resetSettings() {
     Object.keys(S).forEach(function (k) { delete S[k]; });
@@ -426,6 +522,7 @@ var App = (function () {
     resetSettings: resetSettings, load: load,
     winRate: winRate, vpipPct: vpipPct, pfrPct: pfrPct, afVal: afVal, wtsdPct: wtsdPct, bb100: bb100,
     achCount: achCount, stampOf: stampOf, unlockAll: unlockAll,
+    dailyStatus: dailyStatus, dailyDeal: dailyDeal, recordDaily: recordDaily, dateKeyOf: dateKeyOf,
     exportSave: exportSave, importSave: importSave
   };
 })();
