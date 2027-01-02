@@ -75,6 +75,29 @@ var UI = (function () {
     return h;
   }
 
+  /* 线性图标（1.5px 等线宽，用于替代界面装饰性 Emoji） */
+  var ICON_PATHS = {
+    gear: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>',
+    info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/>',
+    globe: '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/>',
+    puzzle: '<path d="M10 4a2 2 0 1 1 4 0h3v3a2 2 0 1 1 0 4v3h-3a2 2 0 1 0-4 0H7v-3a2 2 0 1 0 0-4V4h3z"/>',
+    trophy: '<path d="M8 21h8M12 17v4M7 4h10v5a5 5 0 0 1-10 0V4zM7 6H4a3 3 0 0 0 3 5M17 6h3a3 3 0 0 1-3 5"/>',
+    calendar: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M8 3v4M16 3v4M3 10h18"/>',
+    flag: '<path d="M5 21V4M5 4h12l-2 4 2 4H5"/>',
+    chat: '<path d="M21 12a8 8 0 0 1-8 8H5l-2 2V12a8 8 0 0 1 8-8h2a8 8 0 0 1 8 8z"/>',
+    smile: '<circle cx="12" cy="12" r="9"/><path d="M8 14a4.5 4.5 0 0 0 8 0M9 9h.01M15 9h.01"/>',
+    cards: '<rect x="4" y="5" width="11" height="15" rx="2"/><path d="M8 3h11v14"/>',
+    check: '<path d="M5 12l5 5 10-11"/>',
+    play: '<path d="M7 5l12 7-12 7V5z"/>',
+    pause: '<path d="M8 5v14M16 5v14"/>',
+    'arrow-left': '<path d="M19 12H5M11 6l-6 6 6 6"/>',
+    'arrow-right': '<path d="M5 12h14M13 6l6 6-6 6"/>'
+  };
+  function ic(name) {
+    var p = ICON_PATHS[name];
+    return p ? '<svg class="ic" viewBox="0 0 24 24" aria-hidden="true">' + p + '</svg>' : '';
+  }
+
   /* ---------------- 工具 ---------------- */
   function esc(s) {
     return String(s).replace(/[&<>"']/g, function (c) {
@@ -175,7 +198,7 @@ var UI = (function () {
       var on = cur === t[0];
       return '<button type="button" class="theme-card' + (on ? ' on' : '') + '" data-seg="theme" data-val="' + t[0] + '">' +
         '<span class="sw" style="background:linear-gradient(90deg,' + t[2] + ' 0 33%,' + t[3] + ' 33% 67%,' + t[4] + ' 67% 100%)"></span>' +
-        '<span class="tn">' + t[1] + '</span>' + (on ? '<span class="tk">✓</span>' : '') + '</button>';
+        '<span class="tn">' + t[1] + '</span>' + (on ? '<span class="tk">' + ic('check') + '</span>' : '') + '</button>';
     }).join('') + '</div>';
   }
 
@@ -187,7 +210,7 @@ var UI = (function () {
     return '<header class="topbar">' +
       '<div class="brand">' +
       '<button type="button" class="brand-home" data-act="logo-home" title="返回斗地主首页" aria-label="返回斗地主首页">' + logoMark() + '</button>' +
-      (homeBtn ? '<button class="btn ghost brand-back" data-nav="">← 首页</button>' : '') +
+      (homeBtn ? '<button class="btn ghost brand-back" data-nav="">' + ic('arrow-left') + '首页</button>' : '') +
       '<div class="brand-txt"><h1>' + title + '</h1><div class="sub">' + sub + '</div></div></div>' +
       '<div class="topbar-acts">' + (actsHTML || '') + '</div></header>';
   }
@@ -323,10 +346,10 @@ var UI = (function () {
       h = '<div class="match-board two' + (compact ? ' compact' : '') + '">' +
         '<div class="mb-head">' + (compact ? '当前积分' : '积分榜') + ' · 第 ' + m.round + ' / ' + m.total + ' 局' + (m.over ? ' · 已结束' : '') + '</div>' +
         '<div class="mb-teams">' +
-          '<div class="mb-team red' + (t0 > t1 ? ' lead' : '') + '"><div class="mb-tl">' + Engine.teamLabel(G, 0) + (t0 > t1 ? ' 👑' : '') + '</div>' +
+          '<div class="mb-team red' + (t0 > t1 ? ' lead' : '') + '"><div class="mb-tl">' + Engine.teamLabel(G, 0) + '</div>' +
             '<div class="mb-ts">' + (t0 > 0 ? '+' : '') + t0 + '</div>' +
             '<div class="mb-mem">' + esc(m.players[0].name) + ' · ' + esc(m.players[2].name) + '</div></div>' +
-          '<div class="mb-team blue' + (t1 > t0 ? ' lead' : '') + '"><div class="mb-tl">' + Engine.teamLabel(G, 1) + (t1 > t0 ? ' 👑' : '') + '</div>' +
+          '<div class="mb-team blue' + (t1 > t0 ? ' lead' : '') + '"><div class="mb-tl">' + Engine.teamLabel(G, 1) + '</div>' +
             '<div class="mb-ts">' + (t1 > 0 ? '+' : '') + t1 + '</div>' +
             '<div class="mb-mem">' + esc(m.players[1].name) + ' · ' + esc(m.players[3].name) + '</div></div>' +
         '</div></div>';
@@ -337,8 +360,7 @@ var UI = (function () {
     h = '<div class="match-board' + (compact ? ' compact' : '') + '">' +
       '<div class="mb-head">' + (compact ? '当前积分' : '积分榜') + ' · 第 ' + m.round + ' / ' + m.total + ' 局' + (m.over ? ' · 已结束' : '') + ' · 标准 3 人个人赛</div>' +
       '<div class="mb-list">' + order.map(function (r, k) {
-        var medal = k === 0 ? '🥇' : (k === 1 ? '🥈' : '🥉');
-        return '<div class="mb-row' + (k === 0 ? ' lead' : '') + '"><span class="mb-rank">' + medal + '</span>' +
+        return '<div class="mb-row' + (k === 0 ? ' lead' : '') + '"><span class="mb-rank">' + (k + 1) + '</span>' +
           '<span class="mb-name">' + esc(r.name) + '</span>' +
           '<span class="mb-last">' + (r.last ? ((r.last > 0 ? '+' : '') + r.last) : '—') + '</span>' +
           '<b class="mb-score ' + (r.sc >= 0 ? 'good-t' : 'red-t') + '">' + (r.sc > 0 ? '+' : '') + r.sc + '</b></div>';
@@ -360,7 +382,7 @@ var UI = (function () {
         '<span class="arena-stat" title="累计胜局">胜 <b>' + (p.wins || 0) + '</b></span></div>';
     }).join('');
     return '<div class="match-board arena-board' + (compact ? ' compact' : '') + '">' +
-      '<div class="mb-head">🏆 三人擂台赛 · 第 ' + (a.round || 1) + ' 局 · 3 人上场 + 1 人候场' + (a.roundDone ? ' · 本局已结束' : '') + '</div>' +
+      '<div class="mb-head">' + ic('trophy') + '三人擂台赛 · 第 ' + (a.round || 1) + ' 局 · 3 人上场 + 1 人候场' + (a.roundDone ? ' · 本局已结束' : '') + '</div>' +
       '<div class="mb-list">' + rows + '</div>' +
       '<div class="arena-rule-tip">胜方留场守擂；败方下场、候场者补位（地主胜时剩余牌更少的农民留下继续挑战）。守擂 = 连胜身份再次获胜。</div></div>';
   }
@@ -457,14 +479,14 @@ var UI = (function () {
   }
   function statusText(G) {
     if (G.phase === 'over') {
-      if (G.endgame) return (G.winner === 0 ? '🎉 你赢了！' : '电脑先出完手牌') + ' · 出手 ' + (G.endgame.plays || 0) + ' 手';
+      if (G.endgame) return (G.winner === 0 ? '你赢了' : '电脑先出完手牌') + ' · 出手 ' + (G.endgame.plays || 0) + ' 手';
       if (Engine.isMatch2v2 && Engine.isMatch2v2(G)) {
-        return '🏆 ' + Engine.teamLabel(G, G.winTeam) + '（' + esc(Engine.teamNames(G, G.winTeam)) + '）胜！' +
+        return ic('trophy') + Engine.teamLabel(G, G.winTeam) + '（' + esc(Engine.teamNames(G, G.winTeam)) + '）胜' +
           (G.spring ? ' · 春天 +' + G.bidScore : '') + (G.antiSpring ? ' · 反春 +' + G.bidScore : '') +
           ' · 每份 ' + G.bidScore + ' 分 × ' + G.mult + ' 份 = ' + (G.bidScore * G.mult) + ' 分';
       }
-      if (G.count === 4 && G.fourMode === '2v2') return '🏆 ' + esc(Engine.teamNames(G, G.winTeam)) + ' 队胜！' + (G.spring ? ' · 春天' : '') + ' · 倍数 ×' + G.mult;
-      return (G.winSide === 'landlord' ? '地主胜！' : '农民胜！') + (G.spring ? ' · 春天' : '') + (G.antiSpring ? ' · 反春' : '') + ' · 倍数 ×' + G.mult;
+      if (G.count === 4 && G.fourMode === '2v2') return ic('trophy') + esc(Engine.teamNames(G, G.winTeam)) + ' 队胜' + (G.spring ? ' · 春天' : '') + ' · 倍数 ×' + G.mult;
+      return (G.winSide === 'landlord' ? '地主胜' : '农民胜') + (G.spring ? ' · 春天' : '') + (G.antiSpring ? ' · 反春' : '') + ' · 倍数 ×' + G.mult;
     }
     if (G.phase === 'bid') {
       if (G.bid.phase === 'score') {
@@ -600,10 +622,10 @@ var UI = (function () {
   function myZoneHTML(G) {
     var viewing = viewingSeat(G);
     if (viewing < 0 && Engine.isArena && Engine.isArena(G)) {
-      return '<div class="dz-me hidden"><div class="me-hidden">🪑 你本轮候场，正在观看电脑对战；可点下方按钮「跳过本局」快速结束本轮，下一局再由候场补位轮到你。</div></div>';
+      return '<div class="dz-me hidden"><div class="me-hidden">你本轮候场，正在观看电脑对战；可点下方按钮「跳过本局」快速结束本轮，下一局再由候场补位轮到你。</div></div>';
     }
     if (viewing < 0) {
-      return '<div class="dz-me hidden"><div class="me-hidden">🙈 手牌已隐藏 —— 请按屏幕上的提示交接设备</div></div>';
+      return '<div class="dz-me hidden"><div class="me-hidden">手牌已隐藏，请按屏幕上的提示交接设备</div></div>';
     }
     var nm = G.names[viewing];
     var isHot = G.mode === 'hotseat';
@@ -613,9 +635,9 @@ var UI = (function () {
       : (G.count === 4 && G.fourMode === '2v2' ? '我方'
         : (G.landlord < 0 ? '' : (viewing === G.landlord ? '地主' : '农民')));
     var title = isSpec
-      ? ('👀 观战视角 · 队友 <b>' + esc(nm) + '</b> 的手牌 <span class="dim">（只读，由队友操作）</span>')
+      ? ('观战视角 · 队友 <b>' + esc(nm) + '</b> 的手牌 <span class="dim">（只读，由队友操作）</span>')
       : (isHot
-        ? ('👀 <b>' + esc(nm) + '</b> 的手牌 <span class="dim">（其他人请回避）</span>')
+        ? ('<b>' + esc(nm) + '</b> 的手牌 <span class="dim">（其他人请回避）</span>')
         : ('你的手牌 <span class="dim">（' + esc(nm) + '）</span>'));
     var meAct = '';
     var sh = G.shown[viewing];
@@ -634,7 +656,7 @@ var UI = (function () {
         return '<div class="dz-actions"><div class="act-hint">本局结束 · 请在弹窗中选择「继续」或「离开」</div><div class="act-btns"></div></div>';
       }
       if (Engine.isArena && Engine.isArena(G)) {
-        return '<div class="dz-actions"><div class="act-hint">🏆 擂台赛第 ' + (G.arena.round || 1) + ' 局结束</div><div class="act-btns">' +
+        return '<div class="dz-actions"><div class="act-hint">擂台赛第 ' + (G.arena.round || 1) + ' 局结束</div><div class="act-btns">' +
           '<button class="btn primary" data-act="restart">继续下一局</button>' +
           '<button class="btn ghost" data-act="go-menu">结束并返回首页</button></div></div>';
       }
@@ -648,10 +670,10 @@ var UI = (function () {
         '<button class="btn ghost" data-act="go-menu">返回首页</button></div></div>';
     }
     if (Engine.isArena && Engine.isArena(G) && G.mode === 'ai' && Engine.seatOfIdentity(G, 0) < 0) {
-      return '<div class="dz-actions"><div class="act-hint">🪑 你本轮候场：电脑三人对战中… <span class="dim">（可点「跳过本局」直接看结果）</span></div><div class="act-btns"><button class="btn primary" data-act="arena-skip">跳过本局</button></div></div>';
+      return '<div class="dz-actions"><div class="act-hint">你本轮候场：电脑三人对战中 <span class="dim">（可点「跳过本局」直接看结果）</span></div><div class="act-btns"><button class="btn primary" data-act="arena-skip">跳过本局</button></div></div>';
     }
     if (isSpectatorView(G)) {
-      return '<div class="dz-actions"><div class="act-hint">👀 你本轮观战：正在看队友 <b>' + esc(G.names[v]) + '</b> 的手牌，不能操作；为该队加油吧！</div><div class="act-btns"></div></div>';
+      return '<div class="dz-actions"><div class="act-hint">你本轮观战：正在看队友 <b>' + esc(G.names[v]) + '</b> 的手牌，不能操作，等待队友出牌</div><div class="act-btns"></div></div>';
     }
     var as = actSeat(G), isAI = G.mode === 'ai';
     if (v !== as) {
@@ -735,7 +757,7 @@ var UI = (function () {
     var G = Engine.state();
     if (!G || G.phase === 'over') return '';
     var kind = G.endgame ? ('残局挑战 · ' + esc(G.endgame.name)) : (G.mode === 'hotseat' ? '同屏作战' : '人机对战');
-    return '<button class="btn good big" data-act="resume" style="margin-right:10px">▶ 继续对局（' + kind + ' · ' + G.count + ' 人 · ' + esc(Engine.rulesLabel(G)) + '）</button>';
+    return '<button class="btn good big" data-act="resume" style="margin-right:8px">' + ic('play') + '继续对局（' + kind + ' · ' + G.count + ' 人 · ' + esc(Engine.rulesLabel(G)) + '）</button>';
   }
   function viewMenu() {
     var S = App.S;
@@ -829,8 +851,8 @@ var UI = (function () {
       '</div>';
 
     return topbar('斗地主', '小严23 · 人机对战 / 同屏作战 / 联机对战 / 残局挑战 / 征战 · 跑得快 · 标准 & 听用模式',
-      '<button class="btn ghost" data-nav="settings">⚙ 我的设置</button>' +
-      '<button class="btn ghost" data-nav="about">ⓘ 关于</button>', false) +
+      '<button class="btn ghost" data-nav="settings">' + ic('gear') + '我的设置</button>' +
+      '<button class="btn ghost" data-nav="about">' + ic('info') + '关于</button>', false) +
       '<div class="wrap narrow">' +
       '<div class="menu-hero"><div class="logo-big">' + logoMark() + '</div>' +
       '<h1>斗地主</h1><div class="sub">纯本地运行 · 不联网 · 数据只存在你的浏览器里</div></div>' +
@@ -844,11 +866,11 @@ var UI = (function () {
 
       '<section class="panel online-entry"><h2>联机对战 <span class="dim">（跨设备 · 房间码 + 手牌加密）</span></h2>' +
       '<p class="muted">和好友各用自己的设备，在同一个房间里对战：房主创建 6 位房间码，其他人在同一页面凭房间码加入。公共信令只转发密文，手牌只单独发给本人；支持断线重连、超时托管与一局后全员「继续 / 离开」。</p>' +
-      '<button class="btn good big" data-nav="net">🌐 进入联机对战</button></section>' +
+      '<button class="btn good big" data-nav="net">' + ic('globe') + '进入联机对战</button></section>' +
 
       '<section class="panel endgame-entry"><h2>残局挑战 <span class="dim">（内置残局 · 最少步数 · 通关评级与计时）</span></h2>' +
       '<p class="muted">6 个固定手牌的 2 人残局：你先出牌，用尽量少的出手次数先走完手牌即可通关；结算按出手次数与用时给出 1～3 星评级，并记录每关最佳成绩。</p>' +
-      '<button class="btn good big" data-nav="endgame">🧩 进入残局挑战</button></section>' +
+      '<button class="btn good big" data-nav="endgame">' + ic('puzzle') + '进入残局挑战</button></section>' +
 
       '<section class="panel"><h2>开局设置 <span class="dim">（会记住为默认值，用于人机 / 同屏 / 新建联机房间）</span></h2>' +
       '<div class="form-grid">' +
@@ -870,7 +892,7 @@ var UI = (function () {
         switchRow('showCounter', '显示记牌器', '牌桌下方显示记牌器：按当前看牌视角只统计「除自己手牌以外」的牌（其他家手牌 + 未亮底牌，已打出的不计）', S.showCounter !== false) +
       '</div>' +
       '<div class="mt">' + resumeBtn() +
-      '<button class="btn primary big" data-act="start">' + (isHot ? '▶ 填写名字，开始发牌' : (isArena ? '▶ 开始擂台赛' : (isMatch ? '▶ 开始比赛' : '▶ 开始游戏'))) + '</button></div>' +
+      '<button class="btn primary big" data-act="start">' + ic('play') + (isHot ? '填写名字，开始发牌' : (isArena ? '开始擂台赛' : (isMatch ? '开始比赛' : '开始游戏'))) + '</button></div>' +
       (isHot ? '<div class="hint mt">同屏流程：提交名字 → 发牌（先不亮牌）→ 点到名字的人点「我已就位」后单独看牌 → 出完一手后进入隐藏过渡，屏幕上方提示下一位由谁看牌。</div>' : '') +
       '</section>' +
 
@@ -972,8 +994,8 @@ var UI = (function () {
       '<div class="name-grid' + gridCls + '">' + slots + '</div>' +
       (nameErr ? '<div class="hint red-t mt">' + esc(nameErr) + '</div>' : '') +
       '<div class="row wrap mt">' +
-      '<button class="btn primary big" data-act="start-hotseat">▶ 提交名字，开始发牌</button>' +
-      '<button class="btn ghost" data-nav="">← 返回</button>' +
+      '<button class="btn primary big" data-act="start-hotseat">' + ic('play') + '提交名字，开始发牌</button>' +
+      '<button class="btn ghost" data-nav="">' + ic('arrow-left') + '返回</button>' +
       '</div></section>' +
       '<footer class="foot"><a class="foot-link" href="#/">← 回到开始菜单</a> · <a class="foot-link" href="../games/">← 返回小游戏列表</a></footer>' +
       '</div>';
@@ -1036,7 +1058,7 @@ var UI = (function () {
       var dstars = '';
       for (var dsi = 0; dsi < 3; dsi++) dstars += '<span class="eg-star' + (dsi < daily.stars ? ' on' : '') + '">★</span>';
       dailyCard = '<div class="daily-eg">' +
-        '<div class="de-head"><div class="de-title">📅 每日残局挑战 <span class="dim">· ' + daily.date + '</span></div>' +
+        '<div class="de-head"><div class="de-title">' + ic('calendar') + '每日残局挑战 <span class="dim">· ' + daily.date + '</span></div>' +
         '<div class="de-streak">连续挑战 <b>' + daily.streak + '</b> 天 · 最高 <b>' + daily.bestStreak + '</b> 天</div></div>' +
         '<div class="de-name">' + esc(daily.def.name) + ' <span class="dim">· 目标 ≤ ' + daily.def.par + ' 手</span></div>' +
         '<div class="de-desc">' + esc(daily.def.desc) + '</div>' +
@@ -1070,7 +1092,7 @@ var UI = (function () {
       '<p class="muted">每关手牌固定，电脑会按难度正常应对。目标是用尽量少的出手次数先走完手牌：出手次数 ≤ 目标手数得 3 星，多 1 手得 2 星，否则 1 星；结算同时显示用时。每关最佳成绩保存在本机。</p>' +
       dailyCard +
       '<div class="eg-list">' + cardsHtml + '</div>' +
-      '<div class="row wrap mt"><button class="btn ghost" data-nav="">← 返回首页</button></div></section>' +
+      '<div class="row wrap mt"><button class="btn ghost" data-nav="">' + ic('arrow-left') + '返回首页</button></div></section>' +
       '<footer class="foot"><a class="foot-link" href="../games/">← 返回小游戏列表</a></footer>' +
       '</div>';
   }
@@ -1083,19 +1105,19 @@ var UI = (function () {
       var on = (typeof Online !== 'undefined') ? Online.state() : null;
       var roomTxt = on ? ('房间 ' + on.code + ' · ') : '联机 · ';
       var topOn = topbar('斗地主', roomTxt + G.count + ' 人 · ' + Engine.rulesLabel(G),
-        '<button class="btn ghost" data-act="rules">ⓘ 规则</button>' +
-        '<button class="btn ghost" data-oact="' + (on && on.role === 'host' ? 'room-settings' : 'view-settings') + '">⚙ 房间设置</button>' +
-        '<button class="btn ghost" data-act="quit-game">' + (on && on.role === 'host' ? '← 解散房间' : '← 离开房间') + '</button>', false);
+        '<button class="btn ghost" data-act="rules">' + ic('info') + '规则</button>' +
+        '<button class="btn ghost" data-oact="' + (on && on.role === 'host' ? 'room-settings' : 'view-settings') + '">' + ic('gear') + '房间设置</button>' +
+        '<button class="btn ghost" data-act="quit-game">' + ic('arrow-left') + (on && on.role === 'host' ? '解散房间' : '离开房间') + '</button>', false);
       var bar = (typeof Online !== 'undefined') ? Online.netBarHTML(G) : '';
       return topOn + bar + '<div class="dz-wrap">' + infoHTML(G) + tableHTML(G) + counterHTML(G) + playHistHTML(G) + myZoneHTML(G) + actionsHTML(G) + '</div>';
     }
     var isArGame = !!(Engine.isArena && Engine.isArena(G));
     var subTxt = G.endgame ? ('残局挑战 · ' + G.endgame.name + ' · 目标 ≤ ' + G.endgame.par + ' 手') : (isArGame
-      ? ('🏆 擂台赛 · 第 ' + (G.arena.round || 1) + ' 局 · 3 人上场 + 1 人候场 · ' + Engine.rulesLabel(G))
+      ? (ic('trophy') + '擂台赛 · 第 ' + (G.arena.round || 1) + ' 局 · 3 人上场 + 1 人候场 · ' + Engine.rulesLabel(G))
       : ((Engine.isMatch2v2 && Engine.isMatch2v2(G) ? 4 : G.count) + ' 人 · ' + Engine.rulesLabel(G) + (G.match && G.match.on ? (' · 第 ' + G.match.round + '/' + G.match.total + ' 局') : '')));
     var top = topbar('斗地主', subTxt,
-      '<button class="btn ghost" data-act="rules">ⓘ 规则</button>' +
-      '<button class="btn ghost" data-act="quit-game">← 退出对局</button>', false);
+      '<button class="btn ghost" data-act="rules">' + ic('info') + '规则</button>' +
+      '<button class="btn ghost" data-act="quit-game">' + ic('arrow-left') + '退出对局</button>', false);
     return top +
       '<div class="dz-wrap">' + infoHTML(G) + tableHTML(G) + counterHTML(G) + playHistHTML(G) + myZoneHTML(G) + actionsHTML(G) + '</div>' +
       handoffHTML(G);
@@ -1113,8 +1135,8 @@ var UI = (function () {
           '<div class="mdesc">去掉大小王和部分 2 / A 的三人争先出完玩法：无地主、各自为战，支持 16 / 15 / 17 张三种牌库与大量规则开关（三带一 / 三带二 / 四带 X / 飞机 / 连对 / 三顺 / 3 张同点数炸弹 / 有牌必出 / 放走包赔等）。</div>' +
         '</div>' +
       '</div>' +
-      '<div class="row wrap mt"><button class="btn primary" data-nav="pdk">▶ 进入跑得快</button>' +
-      '<button class="btn ghost" data-nav="">← 返回斗地主首页</button></div>' +
+      '<div class="row wrap mt"><button class="btn primary" data-nav="pdk">' + ic('play') + '进入跑得快</button>' +
+      '<button class="btn ghost" data-nav="">' + ic('arrow-left') + '返回斗地主首页</button></div>' +
       '<div class="fhint">联机对战暂未开放；本版本先完成 AI 作战。</div></section>' +
       '<footer class="foot"><a class="foot-link" href="#/">← 回到斗地主首页</a> · <a class="foot-link" href="../games/">← 返回小游戏列表</a></footer>' +
       '</div>';
@@ -1149,15 +1171,15 @@ var UI = (function () {
     var active = Pdk.state();
     if (!active || active.phase !== 'play') active = Pdk.loadActive();
     var resume = active && active.phase === 'play'
-      ? '<button class="btn good big" data-pdk-act="resume" style="margin-right:10px">▶ 继续跑得快（第 ' + active.handNo + ' 局 · 牌库 ' + active.deck + ' 张）</button>'
+      ? '<button class="btn good big" data-pdk-act="resume" style="margin-right:8px">' + ic('play') + '继续跑得快（第 ' + active.handNo + ' 局 · 牌库 ' + active.deck + ' 张）</button>'
       : '';
     return topbar('跑得快', '三人 AI 对战 · 无地主 · 先出完手牌者胜',
-      '<button class="btn ghost" data-pdk-act="rules">ⓘ 规则</button>' +
-      '<button class="btn ghost" data-nav="more">← 更多模式</button>', true) +
+      '<button class="btn ghost" data-pdk-act="rules">' + ic('info') + '规则</button>' +
+      '<button class="btn ghost" data-nav="more">' + ic('arrow-left') + '更多模式</button>', true) +
       '<div class="wrap narrow">' +
       '<section class="panel"><h2>跑得快 <span class="dim">（征战 · 更多模式 · 三人 AI）</span></h2>' +
       '<p class="muted">三人各自为战，最先出完手牌者获胜。首局由持有黑桃 3 的玩家先出（首手不限），之后默认由上一局赢家先出；牌库、牌型和计分都可以在下方逐项定制。</p>' +
-      '<div class="row wrap mt">' + resume + '<button class="btn primary big" data-pdk-act="start">▶ 开始跑得快</button>' +
+      '<div class="row wrap mt">' + resume + '<button class="btn primary big" data-pdk-act="start">' + ic('play') + '开始跑得快</button>' +
       '<button class="btn ghost" data-pdk-act="pdk-reset">恢复默认选项</button></div></section>' +
 
       '<section class="panel"><h2>牌库与对局设置</h2>' +
@@ -1267,7 +1289,7 @@ var UI = (function () {
       '<span class="chip">炸弹 ' + (G.bombCount || 0) + ' 个</span>' +
       '<span class="chip">' + (o.mustBeat ? '有牌必出' : '可过牌') + '</span>' +
       '<span class="chip">' + (o.fangzou ? '放走包赔' : '无放走包赔') + '</span>' +
-      (G.match && G.match.on ? '<span class="chip gold-t">🏆 比赛 第 ' + G.match.round + ' / ' + G.match.total + ' 局</span>' : '');
+      (G.match && G.match.on ? '<span class="chip gold-t">' + ic('trophy') + '比赛 第 ' + G.match.round + ' / ' + G.match.total + ' 局</span>' : '');
     return '<div class="dz-info"><div class="ting-banner std"><span class="tb-t">跑得快 · 三人各自为战</span>' +
       '<span class="tb-d">' + esc(Pdk.deckInfo(FIXDECK(G)).desc) + ' · 首局黑桃 3 先出（首手不限）' + (o.everySpade3 ? '，之后每局黑桃 3 先出' : '，之后上局赢家先出') + '</span></div>' +
       '<div class="dz-meta">' + chips + '</div></div>';
@@ -1275,7 +1297,7 @@ var UI = (function () {
   function FIXDECK(G) { return G.opts.deck; }
   function pdkStatusText(G) {
     if (G.phase === 'over') {
-      return (G.winner === 0 ? '🎉 你赢了！' : esc(G.names[G.winner]) + ' 先出完手牌获胜') +
+      return (G.winner === 0 ? '你赢了' : esc(G.names[G.winner]) + ' 先出完手牌获胜') +
         ' · 倍数 ×' + G.mult + (G.foul ? ' · 放走包赔' : '');
     }
     var s = '轮到 ' + esc(G.names[G.turn]);
@@ -1355,7 +1377,7 @@ var UI = (function () {
     var hint = prev ? '上家出「' + esc(Pdk.playDesc(prev)) + '」，选牌压过它，或点「不要」' : '本轮首出：选好牌后点「出牌」';
     if (G.opts.reportAlert) {
       var nx = Pdk.nextSeat(G, 0);
-      if (G.hands[nx].length === 1) hint += ' · ⚠ 下家「' + esc(G.names[nx]) + '」报单，出单张请出最大牌' + (G.opts.fangzou ? '（否则放走包赔）' : '');
+      if (G.hands[nx].length === 1) hint += ' · 下家「' + esc(G.names[nx]) + '」报单，出单张请出最大牌' + (G.opts.fangzou ? '（否则放走包赔）' : '');
     }
     if (prev && G.opts.mustBeat && legal.length > 0) hint += ' · 有牌必出，不能过牌';
     return '<div class="dz-actions"><div class="act-hint">' + hint + '<span class="sel-info">' + selInfo + '</span></div>' +
@@ -1373,8 +1395,8 @@ var UI = (function () {
       if (!G) return viewPdkMenu();
     }
     var top = topbar('跑得快', '三人 · ' + Pdk.rulesLabel(G),
-      '<button class="btn ghost" data-pdk-act="rules">ⓘ 规则</button>' +
-      '<button class="btn ghost" data-pdk-act="pdk-exit">← 退出对局</button>', true);
+      '<button class="btn ghost" data-pdk-act="rules">' + ic('info') + '规则</button>' +
+      '<button class="btn ghost" data-pdk-act="pdk-exit">' + ic('arrow-left') + '退出对局</button>', true);
     var rightSeat = Pdk.nextSeat(G, 0), leftSeat = Pdk.nextSeat(G, rightSeat);
     var mid = '<div class="center-col"><div class="bottom-row"><span class="br-label">跑得快</span><span class="dim">先出完手牌者胜 · 无底牌</span></div>' +
       '<div class="dz-status">' + pdkStatusText(G) + '</div></div>';
@@ -1501,8 +1523,7 @@ var UI = (function () {
     return '<div class="match-board' + (compact ? ' compact' : '') + '">' +
       '<div class="mb-head">' + (compact ? '当前积分' : '比赛积分榜') + ' · 第 ' + m.round + ' / ' + m.total + ' 局' + (m.over ? ' · 已结束' : '') + ' · 名次分 3/2/1</div>' +
       '<div class="mb-list">' + order.map(function (r, k) {
-        var medal = k === 0 ? '🥇' : (k === 1 ? '🥈' : '🥉');
-        return '<div class="mb-row' + (k === 0 ? ' lead' : '') + '"><span class="mb-rank">' + medal + '</span>' +
+        return '<div class="mb-row' + (k === 0 ? ' lead' : '') + '"><span class="mb-rank">' + (k + 1) + '</span>' +
           '<span class="mb-name">' + esc(r.name) + '</span>' +
           '<span class="mb-last">' + (r.last ? ('+' + r.last) : '—') + '</span>' +
           '<b class="mb-score good-t">' + r.sc + '</b></div>';
@@ -1512,8 +1533,8 @@ var UI = (function () {
     var deltas = G.deltas || [0, 0, 0];
     var isM = G.match && G.match.on;
     var title = isM
-      ? (G.match.over ? '🏁 跑得快比赛结束 · 最终积分榜' : ('跑得快比赛 · 第 ' + G.match.round + ' / ' + G.match.total + ' 局结束'))
-      : (G.winner === 0 ? '🎉 跑得快 · 你赢了！' : ('跑得快 · ' + esc(G.names[G.winner]) + ' 胜'));
+      ? (G.match.over ? ic('flag') + '跑得快比赛结束 · 最终积分榜' : ('跑得快比赛 · 第 ' + G.match.round + ' / ' + G.match.total + ' 局结束'))
+      : (G.winner === 0 ? ic('trophy') + '跑得快 · 你赢了' : ('跑得快 · ' + esc(G.names[G.winner]) + ' 胜'));
     var rows = '';
     for (var i = 0; i < 3; i++) {
       var rem = G.hands[i].length;
@@ -2329,16 +2350,16 @@ var UI = (function () {
           '<span>底分 ' + snap.base + ' · 倍数 <b>×' + snap.mult + '</b></span>' +
           '<span>当前：' + phaseTxt + '</span></div>' +
         '<div class="rp-ctrl">' +
-          '<button class="btn ghost" data-rp="prev"' + (idx <= 0 ? ' disabled' : '') + '>◀ 上一手</button>' +
-          '<button class="btn primary" data-rp="toggle">' + (replayState.autoplay ? '⏸ 暂停' : '▶ 自动播放') + '</button>' +
-          '<button class="btn ghost" data-rp="next"' + (idx >= max ? ' disabled' : '') + '>下一手 ▶</button>' +
+          '<button class="btn ghost" data-rp="prev"' + (idx <= 0 ? ' disabled' : '') + '>' + ic('arrow-left') + '上一手</button>' +
+          '<button class="btn primary" data-rp="toggle">' + (replayState.autoplay ? ic('pause') + '暂停' : ic('play') + '自动播放') + '</button>' +
+          '<button class="btn ghost" data-rp="next"' + (idx >= max ? ' disabled' : '') + '>下一手' + ic('arrow-right') + '</button>' +
         '</div>' +
         (multChanges ? '<div class="rp-mults"><b>关键倍数变化：</b>' + multChanges + '</div>' : '') +
         bottomHtml +
         '<div class="rp-hands">' + handsHtml + '</div>' +
         '<div class="rp-tip dim">复盘会显示每位玩家的手牌与已出牌情况；用「上一手 / 下一手 / 自动播放」逐步回看每一手。</div>' +
       '</div>';
-    showModal('🃏 对局复盘', body, [{
+    showModal(ic('cards') + '对局复盘', body, [{
       label: '关闭复盘', cls: 'primary', fn: function () {
         stopReplayTimer();
         var st = replayState; replayState = null;
@@ -2393,14 +2414,14 @@ var UI = (function () {
       var stars = eg.stars || 0, si;
       var starHtml = '';
       for (si = 0; si < 3; si++) starHtml += '<span class="eg-star' + (si < stars ? ' on' : '') + '">★</span>';
-      var title = won ? (eg.daily ? '🎉 每日残局挑战 · 通关！' : '🎉 残局通关！') : (eg.daily ? '😵 每日残局挑战 · 未通关' : '😵 残局失败');
+      var title = won ? (eg.daily ? '每日残局挑战 · 通关' : '残局通关') : (eg.daily ? '每日残局挑战 · 未通关' : '残局失败');
       var dailyInfo = eg.daily ? dailyEndInfo() : null;
       var body = '<div class="res-row"><span>' + (eg.daily ? ('今日题目（' + esc(eg.dailyDate || '') + '）：') : '关卡：') + '<b>' + esc(eg.name) + '</b></span>' +
         (won ? '<span class="tag tg-good">通关</span>' : '<span class="tag tg-bad">未通关</span>') + '</div>' +
         '<div class="eg-result-stars">' + starHtml + '</div>' +
         '<div class="res-row"><span>出手 <b>' + (eg.plays || 0) + '</b> 手（目标 ≤ ' + eg.par + ' 手）· 用时 <b>' + (eg.elapsed || 0) + '</b> 秒</span></div>' +
         (eg.daily && dailyInfo ? '<div class="res-row"><span>每日挑战：连续 <b>' + dailyInfo.streak + '</b> 天 · 最高 <b>' + dailyInfo.bestStreak + '</b> 天</span></div>' : '') +
-        (won ? '<div class="muted">评级：' + (stars === 3 ? '三星完美（≤ 目标手数）' : (stars === 2 ? '二星（多 1 手）' : '一星通关')) + '</div>'
+        (won ? '<div class="muted">评级：' + (stars === 3 ? '三星（≤ 目标手数）' : (stars === 2 ? '二星（多 1 手）' : '一星通关')) + '</div>'
           : '<div class="muted">电脑先出完了手牌，再试一次吧。</div>');
       var btns = [];
       var retryFn = function () { startEndgame(eg.id, eg.daily ? eg.dailyDate : ''); };
@@ -2420,7 +2441,7 @@ var UI = (function () {
     }
     if (Engine.isArena && Engine.isArena(G)) {
       var aa = G.arena, llA = G.winSide === 'landlord';
-      var titleA = (llA ? '👑 地主胜！' : '🌾 农民胜！');
+      var titleA = (llA ? '地主胜' : '农民胜');
       var nextSp = (aa.nextSeatPlayer || G.seatPlayer || []).slice();
       var nextBn = aa.nextBench != null ? aa.nextBench : G.benchPlayer;
       var nextBenchName = (aa.players[nextBn] && aa.players[nextBn].name) || '';
@@ -2434,7 +2455,7 @@ var UI = (function () {
         abtn.push({ label: '复盘回放', cls: '', fn: function () { var cur = Engine.state(); openReplay(cur.replay, function () { showResultModal(Engine.state()); }); } });
       }
       abtn.push({ label: '结束擂台赛', cls: 'ghost', fn: function () { sel = []; Engine.clear(); App.clearGame(); nav(''); render(); } });
-      showModal('🏆 三人擂台赛 · 第 ' + (aa.round || 1) + ' 局结束 — ' + titleA,
+      showModal(ic('trophy') + '三人擂台赛 · 第 ' + (aa.round || 1) + ' 局结束 — ' + titleA,
         '<div class="res-row"><span>' + (llA ? '地主' : '农民') + '胜 · ' + esc(Engine.rulesLabel(G)) + '</span>' +
           '<span>底分 ' + G.base + ' × 倍数 <b>' + G.mult + '</b></span></div>' +
         (scoreTxtA ? '<div class="res-row">' + scoreTxtA + '</div>' : '') +
@@ -2447,7 +2468,7 @@ var UI = (function () {
       var mm = G.match, m22 = mm.format === '2v2';
       var titleM, scoreLine, tagsM = '';
       if (m22) {
-        titleM = '🏆 ' + Engine.teamLabel(G, G.winTeam) + '（' + Engine.teamNames(G, G.winTeam) + '）获胜！';
+        titleM = ic('trophy') + Engine.teamLabel(G, G.winTeam) + '（' + Engine.teamNames(G, G.winTeam) + '）获胜';
         var td = G.teamDeltas || [0, 0];
         scoreLine = '<div class="res-row"><span>' + Engine.teamLabel(G, 0) + '（' + esc(Engine.teamNames(G, 0)) + '）<b class="' + (td[0] >= 0 ? 'good-t' : 'red-t') + '">' + (td[0] > 0 ? '+' : '') + td[0] + '</b></span> ' +
           '<span>' + Engine.teamLabel(G, 1) + '（' + esc(Engine.teamNames(G, 1)) + '）<b class="' + (td[1] >= 0 ? 'good-t' : 'red-t') + '">' + (td[1] > 0 ? '+' : '') + td[1] + '</b></span></div>';
@@ -2455,7 +2476,7 @@ var UI = (function () {
         scoreLine += '<div class="res-row"><span>叫分 <b>' + G.bidScore + '</b> 分 × <b>' + G.mult + '</b> 份 = <b>' + (G.bidScore * G.mult) + '</b> 分（农民不双倍；每个炸弹 / 春天 / 反春各加 1 份叫分）</span></div>';
       } else {
         var llm = G.winSide === 'landlord';
-        titleM = llm ? '👑 地主胜！' : '🌾 农民胜！';
+        titleM = llm ? '地主胜' : '农民胜';
         tagsM = (G.spring ? '<span class="tag tg-good">春天 ×2</span>' : '') + (G.antiSpring ? '<span class="tag tg-good">反春 ×2</span>' : '');
         scoreLine = '<div class="res-row">' + (G.deltas || []).map(function (d, i) {
           return esc(G.names[i] || ('玩家' + (i + 1))) + ' <b class="' + (d >= 0 ? 'good-t' : 'red-t') + '">' + (d > 0 ? '+' : '') + d + '</b>';
@@ -2472,7 +2493,7 @@ var UI = (function () {
         mbtns.push({ label: '复盘回放', cls: '', fn: function () { var cur = Engine.state(); openReplay(cur.replay, function () { showResultModal(Engine.state()); }); } });
       }
       mbtns.push({ label: '返回首页', cls: 'ghost', fn: function () { closeModal(); nav(''); } });
-      showModal((mm.over ? '🏁 比赛结束 · 最终积分榜' : '第 ' + mm.round + ' / ' + mm.total + ' 局结束') + ' — ' + titleM,
+      showModal((mm.over ? ic('flag') + '比赛结束 · 最终积分榜' : '第 ' + mm.round + ' / ' + mm.total + ' 局结束') + ' — ' + titleM,
         '<div class="res-row"><span>' + (m22 ? '2V2 红蓝搭档赛' : '标准 3 人个人赛') + ' · 第 <b>' + mm.round + ' / ' + mm.total + '</b> 局</span>' + tagsM + '</div>' +
         (m22
           ? '<div class="res-row"><span>叫分 <b>' + G.bidScore + '</b> × <b>' + G.mult + '</b> 份</span></div>'
@@ -2485,7 +2506,7 @@ var UI = (function () {
     }
     var is22 = G.count === 4 && G.fourMode === '2v2';
     var ll = G.winSide === 'landlord';
-    var title = is22 ? ('🏆 ' + Engine.teamNames(G, G.winTeam) + ' 队胜！') : (ll ? '👑 地主胜！' : '🌾 农民胜！');
+    var title = is22 ? (ic('trophy') + Engine.teamNames(G, G.winTeam) + ' 队胜') : (ll ? '地主胜' : '农民胜');
     var tags = (G.spring ? '<span class="tag tg-good">春天 ×2</span>' : '') + (G.antiSpring ? '<span class="tag tg-good">反春 ×2</span>' : '');
     var scoreTxt;
     if (G.count === 4 && G.deltas && G.deltas.length) {
@@ -2958,6 +2979,6 @@ var UI = (function () {
 
   return {
     bind: bind, render: render, toast: toast, closeModal: closeModal, modalOpen: modalOpen,
-    showModal: showModal, resetSel: function () { sel = []; }, openReplay: openReplay
+    showModal: showModal, resetSel: function () { sel = []; }, openReplay: openReplay, icon: ic
   };
 })();
