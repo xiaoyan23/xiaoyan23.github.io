@@ -17,13 +17,47 @@
 </script>
 </head>
 <body>
+<!-- 界面线性图标（1.5px 线宽，单色 currentColor；游戏内容图标仍用原有图形） -->
+<svg class="svg-sprite" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" focusable="false">
+  <symbol id="i-back" viewBox="0 0 24 24"><path d="M19 12H5"/><path d="M12 19l-7-7 7-7"/></symbol>
+  <symbol id="i-settings" viewBox="0 0 24 24"><path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6"/></symbol>
+  <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 16v-4M12 8h.01"/></symbol>
+  <symbol id="i-coin" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="4.5"/></symbol>
+  <symbol id="i-timer" viewBox="0 0 24 24"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 1.5M9 2h6"/></symbol>
+  <symbol id="i-play" viewBox="0 0 24 24"><path d="M7 4.5v15l12-7.5z"/></symbol>
+  <symbol id="i-tool" viewBox="0 0 24 24"><path d="M14.5 6.5a4 4 0 0 0-5.2 5.2L3 18l3 3 6.3-6.3a4 4 0 0 0 5.2-5.2l-2.4 2.4-2.9-2.9 2.3-2.5z"/></symbol>
+  <symbol id="i-tree" viewBox="0 0 24 24"><path d="M12 21v-8"/><path d="M12 13c0-4-3-5-3-8a3 3 0 0 1 6 0c0 3-3 4-3 8z"/><path d="M12 16c2 0 4-1 5-3"/></symbol>
+  <symbol id="i-chart" viewBox="0 0 24 24"><path d="M4 20V10M10 20V4M16 20v-7M2 20h20"/></symbol>
+  <symbol id="i-book" viewBox="0 0 24 24"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v16H6.5A2.5 2.5 0 0 0 4 21.5z"/><path d="M4 5.5v16"/><path d="M8 7h8M8 11h6"/></symbol>
+  <symbol id="i-palette" viewBox="0 0 24 24"><path d="M12 3a9 9 0 1 0 0 18h1.5a2 2 0 0 0 0-4H13a2 2 0 0 1 0-4h4a4 4 0 0 0 4-4c0-3.3-4-6-9-6z"/><circle cx="7.5" cy="11" r=".8"/><circle cx="10" cy="7.5" r=".8"/><circle cx="14.5" cy="7" r=".8"/></symbol>
+  <symbol id="i-sprout" viewBox="0 0 24 24"><path d="M12 21v-9"/><path d="M12 14c0-4-3-6-7-6 0 4 3 6 7 6z"/><path d="M12 12c0-3 2-5 6-5 0 3-2 5-6 5z"/></symbol>
+  <symbol id="i-paw" viewBox="0 0 24 24"><circle cx="6.5" cy="10" r="1.6"/><circle cx="10" cy="6.5" r="1.6"/><circle cx="14" cy="6.5" r="1.6"/><circle cx="17.5" cy="10" r="1.6"/><path d="M12 12c-2.8 0-5 2-5 4.3 0 1.7 1.3 2.7 2.7 2.7 1 0 1.7-.4 2.3-.4s1.3.4 2.3.4c1.4 0 2.7-1 2.7-2.7 0-2.3-2.2-4.3-5-4.3z"/></symbol>
+  <symbol id="i-home" viewBox="0 0 24 24"><path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V21h14V9.5"/><path d="M9.5 21v-6h5v6"/></symbol>
+  <symbol id="i-orders" viewBox="0 0 24 24"><path d="M6 3h12v18H6z"/><path d="M9 8h6M9 12h6M9 16h4"/></symbol>
+  <symbol id="i-grid" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></symbol>
+  <symbol id="i-pause" viewBox="0 0 24 24"><path d="M8 5v14M16 5v14"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7"/></symbol>
+  <symbol id="i-close" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></symbol>
+  <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 4v7h-7"/></symbol>
+  <symbol id="i-edit" viewBox="0 0 24 24"><path d="M4 20h4l10.5-10.5-4-4L4 16v4z"/><path d="M13.5 6.5l4 4"/></symbol>
+  <symbol id="i-link" viewBox="0 0 24 24"><path d="M10 13a5 5 0 0 0 7 0l2-2a5 5 0 0 0-7-7l-1 1"/><path d="M14 11a5 5 0 0 0-7 0l-2 2a5 5 0 0 0 7 7l1-1"/></symbol>
+  <symbol id="i-save" viewBox="0 0 24 24"><path d="M5 3h11l3 3v15H5z"/><path d="M8 3v6h8V3M8 21v-7h8v7"/></symbol>
+  <symbol id="i-bolt" viewBox="0 0 24 24"><path d="M13 2 5 13h6l-1 9 9-12h-6l1-8z"/></symbol>
+  <symbol id="i-crown" viewBox="0 0 24 24"><path d="M3 7l4.5 4L12 4l4.5 7L21 7l-2 12H5z"/></symbol>
+  <symbol id="i-spark" viewBox="0 0 24 24"><path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"/></symbol>
+  <symbol id="i-lock" viewBox="0 0 24 24"><rect x="5" y="10" width="14" height="10" rx="1.5"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></symbol>
+  <symbol id="i-portal" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 3a9 9 0 0 1 0 18"/><path d="M12 7a5 5 0 0 1 0 10"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="i-arrow-right" viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></symbol>
+</svg>
+
 <canvas id="scene"></canvas>
 <div id="floats"></div>
 
 <div id="topLinks">
-  <a id="linkBack" class="glass-btn" href="../games/">← 合集</a>
-  <button id="btnSettings" class="glass-btn" type="button">⚙ 设置</button>
-  <button id="btnAbout" class="glass-btn" type="button">ℹ 关于</button>
+  <a id="linkBack" class="glass-btn" href="../games/"><svg class="ico" aria-hidden="true"><use href="#i-back"></use></svg>合集</a>
+  <button id="btnSettings" class="glass-btn" type="button"><svg class="ico" aria-hidden="true"><use href="#i-settings"></use></svg>设置</button>
+  <button id="btnAbout" class="glass-btn" type="button"><svg class="ico" aria-hidden="true"><use href="#i-info"></use></svg>关于</button>
 </div>
 
 <!-- 开始界面 -->
@@ -35,14 +69,14 @@
     </div>
     <div class="start-btns">
       <button id="btnCoin" class="mode-btn coin" type="button">
-        <span class="mb-ico">🪙</span>
+        <span class="mb-ico"><svg class="ico" aria-hidden="true"><use href="#i-coin"></use></svg></span>
         <span class="mb-main"><b>金币玩法</b><em>经营一块草田：割草赚草币，解锁工具、强化属性、换更大的田；自动存档 + 3 个独立槽位。</em></span>
-        <span class="mb-go">进入 →</span>
+        <span class="mb-go">进入<svg class="ico" aria-hidden="true"><use href="#i-arrow-right"></use></svg></span>
       </button>
       <button id="btnXp" class="mode-btn xp" type="button">
-        <span class="mb-ico">⏱️</span>
+        <span class="mb-ico"><svg class="ico" aria-hidden="true"><use href="#i-timer"></use></svg></span>
         <span class="mb-main"><b>经验玩法</b><em>限时试炼：升级三选一、工具进化赚星屑，逛自己的独立商店；限时 / 难度 / 场地 / 初始工具自选。</em></span>
-        <span class="mb-go">进入 →</span>
+        <span class="mb-go">进入<svg class="ico" aria-hidden="true"><use href="#i-arrow-right"></use></svg></span>
       </button>
     </div>
     <div id="startRecords" class="start-records"></div>
@@ -55,8 +89,8 @@
 <section id="screenCoin" class="screen" hidden>
   <div class="hub-card glass-panel">
     <div class="shop-head">
-      <div><h2>🪙 金币玩法</h2><div class="sub">先选存档，再进田；升级与工具都在里面，改动只影响当前存档</div></div>
-      <div class="coin-pill">🪙 <b id="coinPillNum">0</b></div>
+      <div><h2><svg class="ico" aria-hidden="true"><use href="#i-coin"></use></svg>金币玩法</h2><div class="sub">先选存档，再进田；升级与工具都在里面，改动只影响当前存档</div></div>
+      <div class="coin-pill"><svg class="ico" aria-hidden="true"><use href="#i-coin"></use></svg><b id="coinPillNum">0</b></div>
     </div>
     <div class="hub-sec">
       <div class="set-label">选择存档 <span class="dim">自动存档 + 3 个独立槽位，各自记录草币 / 工具 / 属性 / 田地</span></div>
@@ -64,18 +98,18 @@
     </div>
     <div id="coinHubSummary" class="hub-summary"></div>
     <div class="hub-btns">
-      <button id="btnCoinStart" class="btn primary" type="button">▶ 进入农田</button>
-      <button id="btnCoinShop" class="btn" type="button">🛠 升级与工具</button>
-      <button id="btnCoinSkill" class="btn" type="button">🌳 工具技能树</button>
-      <button id="btnCoinStats" class="btn" type="button">📊 统计成就</button>
-      <button id="btnCoinCodex" class="btn" type="button">📖 图鉴收集</button>
-      <button id="btnCoinTheme" class="btn" type="button">🎨 外观田皮</button>
-      <button id="btnCoinReborn" class="btn" type="button">🌾 转生田契</button>
-      <button id="btnCoinSpirits" class="btn" type="button">🐾 草灵伙伴</button>
-      <button id="btnCoinFacilities" class="btn" type="button">🏡 田埂设施</button>
-      <button id="btnCoinOrders" class="btn" type="button">📜 村庄订单</button>
-      <button id="btnCoinWorkshop" class="btn" type="button">🧱 草田工坊</button>
-      <button id="btnCoinBack" class="btn ghost" type="button">← 返回主界面</button>
+      <button id="btnCoinStart" class="btn primary" type="button"><svg class="ico" aria-hidden="true"><use href="#i-play"></use></svg>进入农田</button>
+      <button id="btnCoinShop" class="btn" type="button"><svg class="ico" aria-hidden="true"><use href="#i-tool"></use></svg>升级与工具</button>
+      <button id="btnCoinSkill" class="btn" type="button"><svg class="ico" aria-hidden="true"><use href="#i-tree"></use></svg>工具技能树</button>
+      <button id="btnCoinStats" class="btn" type="button"><svg class="ico" aria-hidden="true"><use href="#i-chart"></use></svg>统计成就</button>
+      <button id="btnCoinCodex" class="btn" type="button"><svg class="ico" aria-hidden="true"><use href="#i-book"></use></svg>图鉴收集</button>
+      <button id="btnCoinTheme" class="btn" type="button"><svg class="ico" aria-hidden="true"><use href="#i-palette"></use></svg>外观田皮</button>
+      <button id="btnCoinReborn" class="btn" type="button"><svg class="ico" aria-hidden="true"><use href="#i-sprout"></use></svg>转生田契</button>
+      <button id="btnCoinSpirits" class="btn" type="button"><svg class="ico" aria-hidden="true"><use href="#i-paw"></use></svg>草灵伙伴</button>
+      <button id="btnCoinFacilities" class="btn" type="button"><svg class="ico" aria-hidden="true"><use href="#i-home"></use></svg>田埂设施</button>
+      <button id="btnCoinOrders" class="btn" type="button"><svg class="ico" aria-hidden="true"><use href="#i-orders"></use></svg>村庄订单</button>
+      <button id="btnCoinWorkshop" class="btn" type="button"><svg class="ico" aria-hidden="true"><use href="#i-grid"></use></svg>草田工坊</button>
+      <button id="btnCoinBack" class="btn ghost" type="button"><svg class="ico" aria-hidden="true"><use href="#i-back"></use></svg>返回主界面</button>
     </div>
   </div>
 </section>
@@ -84,20 +118,20 @@
 <section id="screenXp" class="screen" hidden>
   <div class="hub-card glass-panel">
     <div class="shop-head">
-      <div><h2>⏱️ 经验玩法</h2><div class="sub">独立存档、独立商店：这里的星屑、升级、纪录与金币玩法互不相通</div></div>
-      <div class="coin-pill blue">✦ <b id="dustPillNum">0</b> 星屑</div>
+      <div><h2><svg class="ico" aria-hidden="true"><use href="#i-timer"></use></svg>经验玩法</h2><div class="sub">独立存档、独立商店：这里的星屑、升级、纪录与金币玩法互不相通</div></div>
+      <div class="coin-pill blue"><svg class="ico" aria-hidden="true"><use href="#i-spark"></use></svg><b id="dustPillNum">0</b><span>星屑</span></div>
     </div>
     <div id="xpOpts" class="xp-opts"></div>
     <div class="hub-btns">
-      <button id="btnXpStart" class="btn primary" type="button">▶ 开始试炼</button>
-      <button id="btnXpShop" class="btn" type="button">🛠 经验商店</button>
-      <button id="btnXpSkill" class="btn" type="button">🌳 工具技能树</button>
-      <button id="btnXpStats" class="btn" type="button">📊 统计成就</button>
-      <button id="btnXpCodex" class="btn" type="button">📖 图鉴收集</button>
-      <button id="btnXpTheme" class="btn" type="button">🎨 外观田皮</button>
-      <button id="btnXpSpirits" class="btn" type="button">🐾 草灵伙伴</button>
-      <button id="btnXpOrders" class="btn" type="button">📜 村庄订单</button>
-      <button id="btnXpBack" class="btn ghost" type="button">← 返回主界面</button>
+      <button id="btnXpStart" class="btn primary" type="button"><svg class="ico" aria-hidden="true"><use href="#i-play"></use></svg>开始试炼</button>
+      <button id="btnXpShop" class="btn" type="button"><svg class="ico" aria-hidden="true"><use href="#i-tool"></use></svg>经验商店</button>
+      <button id="btnXpSkill" class="btn" type="button"><svg class="ico" aria-hidden="true"><use href="#i-tree"></use></svg>工具技能树</button>
+      <button id="btnXpStats" class="btn" type="button"><svg class="ico" aria-hidden="true"><use href="#i-chart"></use></svg>统计成就</button>
+      <button id="btnXpCodex" class="btn" type="button"><svg class="ico" aria-hidden="true"><use href="#i-book"></use></svg>图鉴收集</button>
+      <button id="btnXpTheme" class="btn" type="button"><svg class="ico" aria-hidden="true"><use href="#i-palette"></use></svg>外观田皮</button>
+      <button id="btnXpSpirits" class="btn" type="button"><svg class="ico" aria-hidden="true"><use href="#i-paw"></use></svg>草灵伙伴</button>
+      <button id="btnXpOrders" class="btn" type="button"><svg class="ico" aria-hidden="true"><use href="#i-orders"></use></svg>村庄订单</button>
+      <button id="btnXpBack" class="btn ghost" type="button"><svg class="ico" aria-hidden="true"><use href="#i-back"></use></svg>返回主界面</button>
     </div>
   </div>
 </section>
@@ -107,13 +141,13 @@
   <div class="shop-card glass-panel">
     <div class="shop-head">
       <div><h2 id="shopTitle">升级与工具</h2><div class="sub" id="shopSub"></div></div>
-      <div class="coin-pill" id="shopWallet">🪙 <b>0</b></div>
+      <div class="coin-pill" id="shopWallet"><svg class="ico" aria-hidden="true"><use href="#i-coin"></use></svg><b>0</b></div>
     </div>
     <div class="shop-tabs" id="shopTabs"></div>
     <div class="shop-list" id="shopList"></div>
     <div class="shop-foot">
       <div class="hint" id="shopNote"></div>
-      <button id="btnShopBack" class="btn ghost" type="button">← 返回</button>
+      <button id="btnShopBack" class="btn ghost" type="button"><svg class="ico" aria-hidden="true"><use href="#i-back"></use></svg>返回</button>
     </div>
   </div>
 </section>
@@ -136,7 +170,7 @@
   <div id="runHint" class="run-hint" hidden></div>
   <div id="itemBar" class="item-bar" aria-label="道具栏"></div>
   <button id="skillBtn" class="skill-btn" type="button" hidden aria-label="释放主动技能（键盘 E）">
-    <span class="sk-ico" id="skillIco">⚡</span>
+    <span class="sk-ico" id="skillIco"><svg class="ico" aria-hidden="true"><use href="#i-bolt"></use></svg></span>
     <span class="sk-txt"><b id="skillName">主动技能</b><i id="skillCd"></i></span>
     <span class="sk-key">E</span>
   </button>
@@ -146,8 +180,8 @@
   </div>
   <div id="stickZone"><div id="stickKnob"></div></div>
   <div id="hudActs">
-    <button id="btnPause" class="glass-btn" type="button">⏸ 暂停</button>
-    <button id="btnEnd" class="glass-btn gold" type="button">✓ 收工</button>
+    <button id="btnPause" class="glass-btn" type="button"><svg class="ico" aria-hidden="true"><use href="#i-pause"></use></svg>暂停</button>
+    <button id="btnEnd" class="glass-btn gold" type="button"><svg class="ico" aria-hidden="true"><use href="#i-check"></use></svg>收工</button>
   </div>
 </div>
 
