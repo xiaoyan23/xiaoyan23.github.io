@@ -4221,6 +4221,14 @@ var UI = (function () {
       var arr = seatDraft.slice();
       if (!seatOrderOK(st, arr)) { toast('排位数据不完整，请恢复标准排位后重试', false); return false; }
       st.seatOrder = arr;
+      // 与实验室入口互斥：保存自定义排位时自动关闭实验室自定义
+      if (st.lab === 1) {
+        st.lab = 0;
+        delete st.config.labMode; delete st.config.labEntries; delete st.config.labExtraPairs; delete st.config.labDropOrder;
+        st.matches = []; st.status = 'draft';
+        try { Stage.start(t, st); } catch (eS) {}
+        toast('已关闭实验室自定义入口，改用自定义对阵排位');
+      }
       seatDraft = null; seatDraftTid = null; seatPick = null;
       save(); render();
       toast('已保存自定义对阵排位（' + arr.length + ' 签位）');
@@ -10710,16 +10718,22 @@ var UI = (function () {
           labRefresh();
           break;
         }
+        case 'lab-preview': {
+          if (!labDraft || !t || !st) break;
+          labDraft.previewHTML = labPreviewHTML(t, st);
+          labRefresh(true);
+          break;
+        }
         case 'lab-audit': {
           if (!labDraft || !t || !st) break;
           labDraft.auditHTML = labAuditHTML(st);
-          labRefresh();
+          labRefresh(true);
           break;
         }
         case 'lab-compare': {
           if (!labDraft || !t || !st) break;
           labDraft.compareHTML = labCompareHTML(t, st);
-          labRefresh();
+          labRefresh(true);
           break;
         }
         case 'lab-adj-auto': {
@@ -13166,14 +13180,38 @@ var UI = (function () {
         return;
       }
 
+      if (el.id === 'labDropOrder' && labDraft) {
+        labDraft.dropOrder = el.value;
+        labDraft.compareHTML = '';
+        labRefresh();
+        return;
+      }
+
       if (el.hasAttribute('data-lab-on')) {
         if (!t || !st || Store.isViewer()) return;
         var labMode2 = st.type === 'rr' ? 'rrExtra' : 'entries';
         if (el.checked) {
+          if ((parseInt(st.config.groups, 10) || 1) > 1) {
+            toast('实验室自定义入口仅支持单组阶段，请先把本阶段小组数改为 1', false);
+            render(); return;
+          }
+          var idxLab = t.stages.indexOf(st);
+          if (t.stages.slice(idxLab + 1).some(function (s2) { return s2.status !== 'draft'; })) {
+            toast('后续阶段已开赛，不能启用实验室自定义入口（会改变其参赛来源）', false);
+            render(); return;
+          }
           var prevLab = st.lab || 0, prevMode = st.config && st.config.labMode;
+          var prevSeat = st.seatOrder ? st.seatOrder.slice() : null;
           st.lab = 1;
           st.config.labMode = labMode2;
-          labCancelCb = function () { st.lab = prevLab; if (prevMode == null) delete st.config.labMode; else st.config.labMode = prevMode; render(); };
+          // 优先级4：启用实验室自动打破既有自定义排位；取消配置则还原
+          if (prevSeat) { delete st.seatOrder; toast('已自动清除原「自定义对阵排位」（与实验室入口互斥）'); }
+          labCancelCb = function () {
+            st.lab = prevLab;
+            if (prevMode == null) delete st.config.labMode; else st.config.labMode = prevMode;
+            if (prevSeat) st.seatOrder = prevSeat;
+            render();
+          };
           save(); render();
           openLabConfigModal(t, st, labMode2);
         } else {
@@ -13865,6 +13903,35 @@ var UI = (function () {
     var pkg = buildBugReport();
     return pkg ? JSON.stringify(pkg, null, 2) : '';
   }
+  /* 新点子5：诊断包摘要显式还原实验室入口配置（便于复现自定义赛制 bug） */
+  function bugLabHTML(pkg) {
+    var ts = pkg && pkg.db && pkg.db.tournaments;
+    if (!ts) return '';
+    var ids = Object.keys(ts), tour = ts[ids[0]];
+    if (!tour || !Array.isArray(tour.stages)) return '';
+    var nmOf = function (tid) {
+      var x = (tour.teams || []).find(function (z) { return z.id === tid; });
+      return x ? x.name : '待定';
+    };
+    var out = [];
+    tour.stages.forEach(function (s) {
+      if (s.lab !== 1 || !s.config) return;
+      var c = s.config;
+      if (c.labMode === 'entries') {
+        var ents = Object.keys(c.labEntries || {}).map(function (k) {
+          return k + '=' + nmOf(c.labEntries[k]);
+        }).join('、');
+        out.push(s.name + '（' + Stage.typeName(s.type) + '）入口：' + ents +
+          (c.labDropOrder ? ' · 掉落顺序 ' + c.labDropOrder : ''));
+      } else if (c.labMode === 'rrExtra') {
+        var ps = (c.labExtraPairs || []).map(function (p) {
+          return nmOf(p.t1) + ' vs ' + nmOf(p.t2);
+        }).join('、');
+        out.push(s.name + '（相邻加轮）：' + ps);
+      }
+    });
+    return out.length ? '<div>实验室配置：' + esc(out.join('；')) + '</div>' : '';
+  }
   function openBugReportModal() {
     var pkg = buildBugReport();
     if (!pkg) { toast('请先打开一个赛事再生成诊断包', false); return; }
@@ -13882,6 +13949,7 @@ var UI = (function () {
       '<div>环境：' + esc(e.screen) + ' / 视口 ' + esc(e.viewport) + ' · ' + esc(e.lang) +
       ' · ' + esc((e.ua || '').slice(0, 90)) + '</div>' +
       '<div>界面设置：主题 ' + esc(uiPrefs.theme) + ' · 背景 ' + esc(uiPrefs.bg) + ' · 玻璃 ' + esc(uiPrefs.glass) + '%</div>' +
+      bugLabHTML(pkg) +
       '<div class="dim">包大小约 ' + kb + ' KB · 作者把文件拖入「导入」即可还原现场</div></div>' +
       '<div class="row wrap" style="margin-top:12px">' +
       '<button class="btn primary" data-act="bug-copy">' + UT.ic('clipboard') + ' 复制诊断文本</button>' +
@@ -13905,7 +13973,7 @@ var UI = (function () {
       ' · ' + esc(e.ua || '').slice(0, 140) + '</div>' +
       '<div>模式：' + esc(e.mode || '') + ' · 共享：' + esc((pkg.share && pkg.share.active) ? pkg.share.mode : '未共享') +
       ' · 界面：主题 ' + esc((pkg.uiPrefs || {}).theme || '') + ' / 背景 ' + esc((pkg.uiPrefs || {}).bg || '') +
-      '</div></div><h4 style="margin-top:12px">最近操作日志（' + ops.length + ' 笔）</h4>' + opsHTML;
+      '</div>' + bugLabHTML(pkg) + '</div><h4 style="margin-top:12px">最近操作日志（' + ops.length + ' 笔）</h4>' + opsHTML;
   }
   function importBugReport(txt) {
     var pkg;
@@ -14062,7 +14130,7 @@ var UI = (function () {
   /* 新点子1：标准双败 vs 自定义入口对比模拟 */
   function labCompareHTML(t, st) {
     if (st.type !== 'double' || labDraft.mode !== 'entries') return '<div class="hint">对比模拟当前支持双败入口配置</div>';
-    var res = Extras.labCompare(labDraft.entries, labDraft.dropOrder, st.teamIds.length, 100);
+    var res = Extras.labCompare(labDraft.entries, labDraft.dropOrder, st.teamIds, 100);
     return '<div class="subpanel"><h4>标准双败 vs 自定义入口 <span class="dim">' + res.n + ' 队 · 各模拟 ' + res.trials + ' 次</span></h4>' +
       '<table class="stand lab-table"><thead><tr><th>方案</th><th>平均场次</th><th>每队场次</th><th>热门胜率</th><th>爆冷率</th><th>头号夺冠</th><th>场次极差</th></tr></thead><tbody>' +
       res.rows.map(function (r) {
@@ -14070,6 +14138,30 @@ var UI = (function () {
           '%</td><td>' + r.upsetRate + '%</td><td>' + r.top1Rate + '%</td><td>' + r.loadSpread + '</td></tr>';
       }).join('') + '</tbody></table>' +
       '<p class="hint">同随机模型（种子越靠前越强）横向对比，只反映自定义入口相对标准双败的场次与公平性变化，不代表真实实力。</p></div>';
+  }
+  /* 优化1：生成前对阵树预览（dry-run，不落库、不改动真实赛程） */
+  function labPreviewHTML(t, st) {
+    var cfg = Object.assign({}, st.config, {
+      labMode: 'entries', labEntries: labDraft.entries, labDropOrder: labDraft.dropOrder
+    });
+    var tmp = Object.assign({}, st, { config: cfg, lab: 1 });
+    var ms;
+    try { ms = FT.genLab(tmp); }
+    catch (e) { return '<div class="lab-val bad">✕ 预览生成失败：' + esc(e.message) + '</div>'; }
+    var idxOf = {};
+    ms.forEach(function (m, i) { idxOf[m.id] = i + 1; });
+    var refTxt = function (ref) {
+      if (!ref) return '待定';
+      if (ref.tid) return labTeamName(t, ref.tid);
+      if (ref.fm) return '第' + (idxOf[ref.fm] || '?') + '场' + (ref.l === 'l' ? '负者' : '胜者');
+      return '待定';
+    };
+    var tag = { wb: '胜者组', lb: '败者组', gf: '总决赛' };
+    return '<div class="subpanel"><h4>生成前对阵树预览 <span class="dim">' + ms.length + ' 场骨架（只读）</span></h4>' +
+      ms.map(function (m) {
+        return '<div class="lab-pair"><span>' + esc(tag[m.stage] || m.stage) + ' · 第 ' + (m.round + 1) +
+          ' 轮：' + esc(refTxt(m.s1)) + ' vs ' + esc(refTxt(m.s2)) + '</span></div>';
+      }).join('') + '</div>';
   }
   function labEntriesBody(t, st) {
     var d = labDraft, E = d.entries;
@@ -14106,6 +14198,7 @@ var UI = (function () {
         }).join('') + '</select><span class="hint-inline">胜者组首轮败者补入败者组空席的顺序</span></div>'
       : '';
     var tools = '<div class="row wrap" style="margin-top:8px">' +
+      '<button class="btn-mini" data-act="lab-preview">预览对阵树</button>' +
       '<button class="btn-mini" data-act="lab-audit">规则体检</button>' +
       (st.type === 'double' ? '<button class="btn-mini" data-act="lab-compare">标准 vs 自定义对比模拟</button>' : '') +
       '<button class="btn-mini" data-act="lab-tpl-save">保存为槽位模板</button>' +
@@ -14118,7 +14211,7 @@ var UI = (function () {
       '<div class="lab-slots">' + slots + '</div>' +
       '<div class="lab-val ' + (err ? 'bad' : 'ok') + '" id="labVal">' + (err ? '✕ ' + esc(err) : '✓ 入口校验通过，可生成赛程') + '</div>' +
       labLaneHTML(t, st, E, d.dropOrder) + tools +
-      '<div id="labAuxOut">' + (d.auditHTML || '') + (d.compareHTML || '') + '</div>';
+      '<div id="labAuxOut">' + (d.previewHTML || '') + (d.auditHTML || '') + (d.compareHTML || '') + '</div>';
   }
   function labRRBody(t, st) {
     var d = labDraft;
@@ -14158,8 +14251,9 @@ var UI = (function () {
       '<div class="lab-val ' + (err ? 'bad' : 'ok') + '" id="labVal">' + (err ? '✕ ' + esc(err) : '✓ 加轮校验通过（相邻种子 · 照常计分）') + '</div>' +
       '<div id="labAuxOut">' + (d.auditHTML || '') + '</div>';
   }
-  function labRefresh() {
+  function labRefresh(keepAux) {
     if (!labDraft) return;
+    if (!keepAux) { labDraft.previewHTML = ''; labDraft.auditHTML = ''; labDraft.compareHTML = ''; }
     var t = Store.get(labDraft.tId), st = t && (t.stages || []).find(function (s) { return s.id === labDraft.stId; });
     if (!t || !st) return;
     $('modalBody').innerHTML = labDraft.mode === 'entries' ? labEntriesBody(t, st) : labRRBody(t, st);
@@ -14208,7 +14302,7 @@ var UI = (function () {
         : {},
       pairs: mode === 'rrExtra' ? JSON.parse(JSON.stringify((st.config && st.config.labExtraPairs) || [])) : [],
       dropOrder: (st.config && st.config.labDropOrder) || 'seq',
-      auditHTML: '', compareHTML: ''
+      previewHTML: '', auditHTML: '', compareHTML: ''
     };
     openModal('' + UT.ic('dice') + ' 实验室配置 · ' + esc(st.name),
       mode === 'entries' ? labEntriesBody(t, st) : labRRBody(t, st),
@@ -14237,8 +14331,22 @@ var UI = (function () {
             cfg.labExtraPairs = JSON.parse(JSON.stringify(labDraft.pairs));
           }
           st.status = 'draft'; st.matches = [];
+          cfg.groups = 1; st.groups = null;
           try { Stage.start(t, st); save(); render(); toast('实验室赛程已生成（' + LAB_NOTE + '）'); }
           catch (e) { toast('生成失败：' + e.message, false); return false; }
+          // 优化6：变更留痕（协作日志 + 诊断摘要可见）
+          if (typeof LiveShare !== 'undefined' && LiveShare.oplogAdd) {
+            var desc = labDraft.mode === 'entries'
+              ? '入口槽位 ' + Object.keys(labDraft.entries || {}).map(function (k) { return k + '=' + labTeamName(t, labDraft.entries[k]); }).join('、') +
+                ' · 掉落 ' + (labDraft.dropOrder || 'seq')
+              : '相邻加轮 ' + (labDraft.pairs || []).map(function (p) {
+                  return labTeamName(t, p.t1) + ' vs ' + labTeamName(t, p.t2);
+                }).join('、');
+            LiveShare.oplogAdd({
+              ts: Date.now(), actor: '房主', label: st.name + ' 实验室配置变更：' + desc,
+              tId: t.id, stId: st.id
+            });
+          }
         };
         if (hasRes) { confirmModal('重新生成实验室赛程', '将清空本阶段现有比分并按新配置重建，继续？', apply); return; }
         return apply();
