@@ -18,8 +18,20 @@ var App = (function () {
     drawLimit: 0,          /* 抽取数量上限：0 = 抽完为止；N = 累计抽满 N 项后本轮结束 */
     drawMode: 'gray',      /* 抽中处理：gray = 涂灰保留；remove = 抽中即移除（从轮盘/列表拿掉，剩余扇区重新均分） */
     sound: true,
-    vibrate: true          /* 抽中振动（手机 / APK 支持时） */
+    vibrate: true,         /* 抽中振动（手机 / APK 支持时） */
+    pointerStyle: 'triangle', /* 指针样式：triangle 三角 | arrow 箭头 | dot 圆点 | needle 细针 */
+    pointerScale: 100,     /* 指针尺寸：80–140（百分比） */
+    pointerColor: 'theme', /* 指针颜色：theme 跟随界面主题色 | palette 跟随轮盘配色 */
+    shake: true            /* 摇一摇抽取（手机 / APK 支持时） */
   };
+
+  /* 内置分组模板（H）：一键新建为分组，不动现有分组 */
+  var TEMPLATES = [
+    { key: 'food', name: '今天吃什么', items: ['火锅', '烧烤', '日料', '麻辣烫', '汉堡', '披萨', '炒饭', '面条', '炸鸡', '烤肉', '米线', '饺子', '小炒', '寿司', '酸菜鱼', '沙拉'] },
+    { key: 'weekend', name: '周末去哪', items: ['爬山', '看电影', '逛公园', '博物馆', '露营', '骑行', '咖啡馆', '逛街', '桌游', '在家休息'] },
+    { key: 'punish', name: '惩罚清单', items: ['做家务', '请客吃饭', '表演才艺', '俯卧撑 20 个', '唱一首歌', '跑腿买咖啡', '洗碗一周', '发红包'] },
+    { key: 'numbers', name: '1–10 数字', items: ['1', '2', '3', '4', '5', '6', '7', '8', '9', '10'] }
+  ];
 
   var S = {}, items = [], rounds = [], seq = 1;
   /* 选项分组（场景库）：每个分组自带一份选项与抽取记录；items / rounds 始终是「当前分组」的实时数据 */
@@ -53,10 +65,16 @@ var App = (function () {
     S.sound = !!S.sound;
     if (S.vibrate === undefined) S.vibrate = DEFAULTS.vibrate;
     S.vibrate = !!S.vibrate;
+    if (['triangle', 'arrow', 'dot', 'needle'].indexOf(S.pointerStyle) < 0) S.pointerStyle = DEFAULTS.pointerStyle;
+    S.pointerScale = Math.round(Number(S.pointerScale));
+    if (isNaN(S.pointerScale) || S.pointerScale < 80 || S.pointerScale > 140) S.pointerScale = DEFAULTS.pointerScale;
+    if (S.pointerColor !== 'theme' && S.pointerColor !== 'palette') S.pointerColor = DEFAULTS.pointerColor;
+    if (S.shake === undefined) S.shake = DEFAULTS.shake;
+    S.shake = !!S.shake;
   }
 
   function defaultItems() {
-    return DEFAULT_ITEMS.map(function (t) { return { id: nowId(), text: t, w: W_MIN, picked: false }; });
+    return DEFAULT_ITEMS.map(function (t) { return { id: nowId(), text: t, w: W_MIN, picked: false, locked: false, hits: 0 }; });
   }
   function defaultPreset(name) {
     return { id: newPresetId(), name: name || DEFAULT_PRESET_NAME, items: defaultItems(), rounds: [] };
@@ -69,7 +87,7 @@ var App = (function () {
       if (!it) return;
       var t = cleanText(it.text);
       if (!t) return;
-      out.push({ id: String(it.id || nowId()), text: t, w: normW(it.w), picked: !!it.picked });
+      out.push({ id: String(it.id || nowId()), text: t, w: normW(it.w), picked: !!it.picked, locked: !!it.locked, hits: Math.max(0, Math.round(Number(it.hits) || 0)) });
     });
     return out;
   }
@@ -169,7 +187,7 @@ var App = (function () {
     syncActive();
     var its;
     if (copyCurrent === false) its = defaultItems();
-    else its = items.map(function (it) { return { id: nowId(), text: it.text, w: normW(it.w), picked: false }; });
+    else its = items.map(function (it) { return { id: nowId(), text: it.text, w: normW(it.w), picked: false, locked: false, hits: 0 }; });
     if (S.drawLimit > its.length) S.drawLimit = its.length;
     var p = { id: newPresetId(), name: name, items: its, rounds: [] };
     presets.push(p);
@@ -205,7 +223,30 @@ var App = (function () {
     var t = cleanText(text);
     if (!t) return 'empty';
     if (items.length >= ITEM_MAX) return 'full';
-    items.push({ id: nowId(), text: t, w: W_MIN, picked: false });
+    items.push({ id: nowId(), text: t, w: W_MIN, picked: false, locked: false, hits: 0 });
+    save();
+    return 'ok';
+  }
+  /* 按模板内容新建分组并切过去；重名自动加序号；返回 'ok' | 'empty' | 'full' */
+  function addPresetWithItems(name, texts) {
+    name = cleanName(name);
+    if (!name) return 'empty';
+    if (presets.length >= PRESET_MAX) return 'full';
+    syncActive();
+    var seen = {};
+    var its = [];
+    (texts || []).forEach(function (raw) {
+      var t = cleanText(raw);
+      if (!t || seen[t] || its.length >= ITEM_MAX) return;
+      seen[t] = 1;
+      its.push({ id: nowId(), text: t, w: W_MIN, picked: false, locked: false, hits: 0 });
+    });
+    if (its.length < ITEM_MIN) return 'empty';
+    var base = name, k = 2;
+    while (presets.some(function (p) { return p.name === name; })) { name = cleanName(base + ' ' + k); k++; }
+    var p = { id: newPresetId(), name: name, items: its, rounds: [] };
+    presets.push(p);
+    applyPreset(p);
     save();
     return 'ok';
   }
@@ -224,7 +265,7 @@ var App = (function () {
       res.valid++;
       if (items.length >= ITEM_MAX) { res.overflow++; return; }
       seen[t] = 1;
-      items.push({ id: nowId(), text: t, w: W_MIN, picked: false });
+      items.push({ id: nowId(), text: t, w: W_MIN, picked: false, locked: false, hits: 0 });
       res.added++;
     });
     if (res.added) save();
@@ -261,7 +302,7 @@ var App = (function () {
     var arr = [];
     (list || []).forEach(function (x) {
       var t = cleanText(x);
-      if (t && arr.length < ITEM_MAX) arr.push({ id: nowId(), text: t, w: W_MIN, picked: false });
+      if (t && arr.length < ITEM_MAX) arr.push({ id: nowId(), text: t, w: W_MIN, picked: false, locked: false, hits: 0 });
     });
     if (arr.length < ITEM_MIN) return null;
     items.length = 0;
@@ -297,13 +338,28 @@ var App = (function () {
     for (var i = 0; i < items.length; i++) if (items[i].picked) c++;
     return c;
   }
+  /* 锁定 / 解锁：锁定后保留在轮盘与列表里但不会被抽中 */
+  function toggleLock(id) {
+    var it = findItem(id);
+    if (!it) return null;
+    it.locked = !it.locked;
+    save();
+    return !!it.locked;
+  }
+  function lockedCount() {
+    var c = 0;
+    for (var i = 0; i < items.length; i++) if (items[i].locked) c++;
+    return c;
+  }
+  function pickableCount() { return items.length - lockedCount(); }
   function effectiveLimit() {
-    var n = items.length;
+    var n = pickableCount();
     if (S.drawLimit > 0) return Math.min(S.drawLimit, n);
     return n;
   }
   function isDone() {
     if (items.length < ITEM_MIN) return false;
+    if (pickableCount() < 1) return false;
     return pickedCount() >= effectiveLimit();
   }
   function recordRound(ids) {
@@ -311,7 +367,11 @@ var App = (function () {
     items.forEach(function (it) { byId[it.id] = it; });
     var keep = [];
     (ids || []).forEach(function (id) {
-      if (byId[id] && !byId[id].picked) { byId[id].picked = true; keep.push(id); }
+      if (byId[id] && !byId[id].picked && !byId[id].locked) {
+        byId[id].picked = true;
+        byId[id].hits = (byId[id].hits || 0) + 1;   /* 频次统计：累计被抽中次数 */
+        keep.push(id);
+      }
     });
     if (!keep.length) return [];
     rounds.push(keep);
@@ -324,7 +384,13 @@ var App = (function () {
     var byId = {};
     items.forEach(function (it) { byId[it.id] = it; });
     var back = [];
-    rd.forEach(function (id) { if (byId[id]) { byId[id].picked = false; back.push(byId[id].text); } });
+    rd.forEach(function (id) {
+      if (byId[id]) {
+        byId[id].picked = false;
+        if (byId[id].hits > 0) byId[id].hits--;   /* 撤销上一轮：频次减回去 */
+        back.push(byId[id].text);
+      }
+    });
     save();
     return rd;
   }
@@ -332,6 +398,29 @@ var App = (function () {
     items.forEach(function (it) { it.picked = false; });
     rounds.length = 0;
     save();
+  }
+  /* 频次统计：当前分组每个选项累计被抽中次数与占比（按次数降序，次数相同保持原顺序） */
+  function freqStats() {
+    var total = 0;
+    items.forEach(function (it) { total += (it.hits || 0); });
+    var rows = items.map(function (it, i) {
+      return { id: it.id, text: it.text, hits: it.hits || 0, pct: total ? (it.hits || 0) / total * 100 : 0, idx: i };
+    });
+    rows.sort(function (a, b) { return b.hits - a.hits || a.idx - b.idx; });
+    return { total: total, rows: rows };
+  }
+  function resetStats() {
+    items.forEach(function (it) { it.hits = 0; });
+    save();
+  }
+  /* 随机排顺序：返回全部未锁定选项的随机排列（Fisher–Yates） */
+  function randomOrder() {
+    var pool = items.filter(function (it) { return !it.locked; });
+    for (var i = pool.length - 1; i > 0; i--) {
+      var j = Math.floor(Math.random() * (i + 1));
+      var t = pool[i]; pool[i] = pool[j]; pool[j] = t;
+    }
+    return pool.map(function (it) { return it.id; });
   }
   function findItem(id) {
     for (var i = 0; i < items.length; i++) if (items[i].id === id) return items[i];
@@ -350,14 +439,16 @@ var App = (function () {
   }
 
   return {
-    S: S, items: items, rounds: rounds, DEFAULTS: DEFAULTS, presets: presets,
+    S: S, items: items, rounds: rounds, DEFAULTS: DEFAULTS, presets: presets, TEMPLATES: TEMPLATES,
     ITEM_MIN: ITEM_MIN, ITEM_MAX: ITEM_MAX, TEXT_MAX: TEXT_MAX,
     W_MIN: W_MIN, W_MAX: W_MAX, PRESET_MAX: PRESET_MAX, NAME_MAX: NAME_MAX, DEFAULT_PRESET_NAME: DEFAULT_PRESET_NAME,
     load: load, save: save, saveSet: saveSet, resetSettings: resetSettings,
-    activePreset: activePreset, switchPreset: switchPreset, addPreset: addPreset,
+    activePreset: activePreset, switchPreset: switchPreset, addPreset: addPreset, addPresetWithItems: addPresetWithItems,
     renamePreset: renamePreset, deletePreset: deletePreset,
     addItem: addItem, addItems: addItems, smartSplit: smartSplit, activeItems: activeItems,
     removeItem: removeItem, cycleWeight: cycleWeight, hasWeights: hasWeights,
+    toggleLock: toggleLock, lockedCount: lockedCount, pickableCount: pickableCount,
+    freqStats: freqStats, resetStats: resetStats, randomOrder: randomOrder,
     bulkSet: bulkSet, shuffle: shuffle,
     clearItems: clearItems, resetItems: resetItems, findItem: findItem,
     pickedCount: pickedCount, effectiveLimit: effectiveLimit, isDone: isDone,
