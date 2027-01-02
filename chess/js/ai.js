@@ -29,7 +29,7 @@ var AI = (function () {
       for (var j = 0; j < notes.length; j++) {
         if (line[j] !== notes[j]) { ok = false; break; }
       }
-      if (ok && (!best || line.length > best.length)) best = line;
+      if (ok && (!best || line.length > best.moves.length)) best = OPENINGS[i];
     }
     return best ? best.name : '';
   }
