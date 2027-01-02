@@ -243,6 +243,7 @@
     hall: '<path d="M8 3h8v6a4 4 0 0 1-8 0V3Z"/><path d="M8 5H4v1.5A3.5 3.5 0 0 0 7.5 10"/><path d="M16 5h4v1.5A3.5 3.5 0 0 1 16.5 10"/><path d="M12 13v4"/><path d="M8 20h8"/><path d="M10 17h4l1 3H9l1-3Z"/>',
     advisor: '<circle cx="12" cy="12" r="9"/><path d="m15.5 8.5-2 5-5 2 2-5 5-2Z"/>',
     settings: '<circle cx="12" cy="12" r="3"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M18.7 5.3l-2.1 2.1M7.4 16.6l-2.1 2.1"/>',
+    expand: '<path d="M12 2.5 4.5 6.2v5.6L12 15.5l7.5-3.7V6.2L12 2.5Z"/><path d="M4.5 12.2 12 16l7.5-3.8"/><path d="M12 15.5v6"/><path d="M8 20.5h8"/>',
     about: '<circle cx="12" cy="12" r="9"/><path d="M12 11v5"/><path d="M12 7.5h.01"/>',
     help: '<circle cx="12" cy="12" r="9"/><path d="M9.5 9a2.5 2.5 0 1 1 3.7 2.2c-.8.4-1.2.9-1.2 1.8"/><path d="M12 16.5h.01"/>'
   };
@@ -346,8 +347,11 @@
     var dpr = window.devicePixelRatio || 1;
     var W = cv.clientWidth, H = cv.clientHeight;
     if (!W || !H) return;
-    cv.width = W * dpr; cv.height = H * dpr;
+    if (cv.width !== Math.round(W * dpr) || cv.height !== Math.round(H * dpr)) {
+      cv.width = W * dpr; cv.height = H * dpr;
+    }
     var c = cv.getContext('2d');
+    if (!c) return;
     c.setTransform(dpr, 0, 0, dpr, 0, 0);
     c.clearRect(0, 0, W, H);
     if (!pts.length) return;
@@ -359,83 +363,147 @@
     if (max === min) { max = max + 1; min = min - 1; }
     if (opts.zero) min = 0;
     var span = max - min || 1;
-
-    // 横向网格（细虚线，弱化辅助线）
-    c.strokeStyle = 'rgba(255,255,255,.045)';
-    c.lineWidth = 1;
-    if (c.setLineDash) c.setLineDash([2, 4]);
-    for (var i = 0; i <= 4; i++) {
-      var gy = padT + (h / 4) * i;
-      c.beginPath(); c.moveTo(padL, gy); c.lineTo(padL + w, gy); c.stroke();
-    }
-    if (c.setLineDash) c.setLineDash([]);
-
     function X(i) { return padL + (w * i) / Math.max(1, pts.length - 1); }
     function Y(v) { return padT + h - ((v - min) / span) * h; }
-    // 平滑曲线：相邻点中点做二次贝塞尔，避免折线锯齿
-    function trace() {
-      var n = pts.length;
-      c.moveTo(X(0), Y(pts[0].y));
-      if (n === 1) return;
-      if (n === 2) { c.lineTo(X(1), Y(pts[1].y)); return; }
-      for (var k = 1; k < n - 1; k++) {
-        var mx = (X(k) + X(k + 1)) / 2, my = (Y(pts[k].y) + Y(pts[k + 1].y)) / 2;
-        c.quadraticCurveTo(X(k), Y(pts[k].y), mx, my);
-      }
-      c.lineTo(X(n - 1), Y(pts[n - 1].y));
-    }
     var hex6 = /^#[0-9a-fA-F]{6}$/.test(color);
 
-    // 面积（收敛的淡渐变）
-    var grad = c.createLinearGradient(0, padT, 0, padT + h);
-    grad.addColorStop(0, hex6 ? color + '38' : color);
-    grad.addColorStop(1, hex6 ? color + '00' : 'rgba(0,0,0,0)');
-    c.beginPath();
-    trace();
-    c.lineTo(X(pts.length - 1), padT + h);
-    c.lineTo(X(0), padT + h);
-    c.closePath();
-    c.fillStyle = grad;
-    c.fill();
+    function render(hoverIdx) {
+      c.clearRect(0, 0, W, H);
+      // 横向网格（细虚线，弱化辅助线）
+      c.strokeStyle = 'rgba(255,255,255,.045)';
+      c.lineWidth = 1;
+      if (c.setLineDash) c.setLineDash([2, 4]);
+      for (var i = 0; i <= 4; i++) {
+        var gy = padT + (h / 4) * i;
+        c.beginPath(); c.moveTo(padL, gy); c.lineTo(padL + w, gy); c.stroke();
+      }
+      if (c.setLineDash) c.setLineDash([]);
 
-    // 线
-    c.beginPath();
-    trace();
-    c.strokeStyle = color;
-    c.lineWidth = 1.6;
-    c.lineJoin = 'round';
-    c.lineCap = 'round';
-    c.stroke();
+      // 平滑曲线：相邻点中点做二次贝塞尔，避免折线锯齿
+      function trace() {
+        var n = pts.length;
+        c.moveTo(X(0), Y(pts[0].y));
+        if (n === 1) return;
+        if (n === 2) { c.lineTo(X(1), Y(pts[1].y)); return; }
+        for (var k = 1; k < n - 1; k++) {
+          var mx = (X(k) + X(k + 1)) / 2, my = (Y(pts[k].y) + Y(pts[k + 1].y)) / 2;
+          c.quadraticCurveTo(X(k), Y(pts[k].y), mx, my);
+        }
+        c.lineTo(X(n - 1), Y(pts[n - 1].y));
+      }
 
-    // 事件打点（发布 / 改款 / 促销 / 对手出手）：竖向虚线 + 顶部圆点
-    if (opts.marks && opts.marks.length) {
-      opts.marks.forEach(function (mk) {
-        var mx = X(Math.max(0, Math.min(pts.length - 1, mk.i)));
-        c.save();
-        c.strokeStyle = mk.c; c.globalAlpha = 0.45; c.lineWidth = 1;
-        if (c.setLineDash) c.setLineDash([3, 3]);
-        c.beginPath(); c.moveTo(mx, padT); c.lineTo(mx, padT + h); c.stroke();
-        c.restore();
-        c.beginPath(); c.arc(mx, padT + 1, 2.4, 0, Math.PI * 2); c.fillStyle = mk.c; c.fill();
-      });
+      // 面积（收敛的淡渐变）
+      var grad = c.createLinearGradient(0, padT, 0, padT + h);
+      grad.addColorStop(0, hex6 ? color + '38' : color);
+      grad.addColorStop(1, hex6 ? color + '00' : 'rgba(0,0,0,0)');
+      c.beginPath();
+      trace();
+      c.lineTo(X(pts.length - 1), padT + h);
+      c.lineTo(X(0), padT + h);
+      c.closePath();
+      c.fillStyle = grad;
+      c.fill();
+
+      // 线
+      c.beginPath();
+      trace();
+      c.strokeStyle = color;
+      c.lineWidth = 1.6;
+      c.lineJoin = 'round';
+      c.lineCap = 'round';
+      c.stroke();
+
+      // 事件打点（发布 / 改款 / 促销 / 对手出手）：竖向虚线 + 顶部圆点
+      if (opts.marks && opts.marks.length) {
+        opts.marks.forEach(function (mk) {
+          var mx = X(Math.max(0, Math.min(pts.length - 1, mk.i)));
+          c.save();
+          c.strokeStyle = mk.c; c.globalAlpha = 0.45; c.lineWidth = 1;
+          if (c.setLineDash) c.setLineDash([3, 3]);
+          c.beginPath(); c.moveTo(mx, padT); c.lineTo(mx, padT + h); c.stroke();
+          c.restore();
+          c.beginPath(); c.arc(mx, padT + 1, 2.4, 0, Math.PI * 2); c.fillStyle = mk.c; c.fill();
+        });
+      }
+
+      // 末点：淡描环 + 实心点
+      var lastX = X(pts.length - 1), lastY = Y(pts[pts.length - 1].y);
+      c.beginPath();
+      c.arc(lastX, lastY, 5.5, 0, Math.PI * 2);
+      c.fillStyle = hex6 ? color + '26' : 'rgba(255,255,255,.10)';
+      c.fill();
+      c.beginPath();
+      c.arc(lastX, lastY, 2.6, 0, Math.PI * 2);
+      c.fillStyle = color;
+      c.fill();
+
+      // 悬停准星与当前点
+      if (hoverIdx >= 0 && pts[hoverIdx]) {
+        var hx = X(hoverIdx), hy = Y(pts[hoverIdx].y);
+        c.strokeStyle = 'rgba(255,255,255,.24)'; c.lineWidth = 1;
+        if (c.setLineDash) c.setLineDash([2, 3]);
+        c.beginPath(); c.moveTo(hx, padT); c.lineTo(hx, padT + h); c.stroke();
+        if (c.setLineDash) c.setLineDash([]);
+        c.beginPath(); c.arc(hx, hy, 5.5, 0, Math.PI * 2);
+        c.fillStyle = hex6 ? color + '30' : 'rgba(255,255,255,.14)';
+        c.fill();
+        c.beginPath(); c.arc(hx, hy, 2.4, 0, Math.PI * 2);
+        c.fillStyle = color;
+        c.fill();
+      }
+
+      // 轴标
+      c.fillStyle = '#748195';
+      c.font = '10px "JetBrains Mono", ui-monospace, monospace';
+      c.fillText(opts.fmt ? opts.fmt(max) : Math.round(max), padL, padT - 1);
+      c.fillText(opts.fmt ? opts.fmt(min) : Math.round(min), padL, padT + h + 12);
     }
+    render(-1);
 
-    // 末点：淡描环 + 实心点
-    var lastX = X(pts.length - 1), lastY = Y(pts[pts.length - 1].y);
-    c.beginPath();
-    c.arc(lastX, lastY, 5.5, 0, Math.PI * 2);
-    c.fillStyle = hex6 ? color + '26' : 'rgba(255,255,255,.10)';
-    c.fill();
-    c.beginPath();
-    c.arc(lastX, lastY, 2.6, 0, Math.PI * 2);
-    c.fillStyle = color;
-    c.fill();
-
-    // 轴标
-    c.fillStyle = '#748195';
-    c.font = '10px "JetBrains Mono", ui-monospace, monospace';
-    c.fillText(opts.fmt ? opts.fmt(max) : Math.round(max), padL, padT - 1);
-    c.fillText(opts.fmt ? opts.fmt(min) : Math.round(min), padL, padT + h + 12);
+    // 悬停 / 触控：细准星 + 极简浮窗
+    var box = cv.parentNode, tip = null;
+    if (box && box.classList && box.classList.contains('chart-box')) {
+      tip = box.querySelector('.chart-tip');
+      if (!tip) {
+        tip = document.createElement('div');
+        tip.className = 'chart-tip';
+        tip.hidden = true;
+        box.appendChild(tip);
+      }
+    }
+    cv._hover = {
+      move: function (ev) {
+        var t = (ev.touches && ev.touches[0]) ? ev.touches[0] : ev;
+        if (!t || t.clientX == null) return;
+        var rect = cv.getBoundingClientRect ? cv.getBoundingClientRect() : null;
+        if (!rect) return;
+        var i = Math.round((t.clientX - rect.left - padL) / (w || 1) * (pts.length - 1));
+        i = Math.max(0, Math.min(pts.length - 1, i));
+        render(i);
+        if (tip) {
+          var pt = pts[i];
+          var dstr = '';
+          if (pt.d != null) dstr = (typeof S !== 'undefined' && typeof S.dateString === 'function') ? S.dateString(pt.d) : ('第 ' + (pt.d + 1) + ' 天');
+          tip.innerHTML = (dstr ? '<span class="ct-d">' + esc(dstr) + '</span>' : '') + '<b>' + esc(opts.fmt ? opts.fmt(pt.y) : String(Math.round(pt.y))) + '</b>';
+          tip.hidden = false;
+          var flip = X(i) > W - 120;
+          tip.classList.toggle('left', flip);
+          tip.style.left = Math.round(X(i) + (flip ? -12 : 12)) + 'px';
+          tip.style.top = Math.round(Math.max(20, Math.min(H - 20, Y(pt.y) - 24))) + 'px';
+        }
+      },
+      leave: function () {
+        render(-1);
+        if (tip) tip.hidden = true;
+      }
+    };
+    if (!cv._hoverBound) {
+      cv._hoverBound = true;
+      cv.addEventListener('mousemove', function (ev) { if (cv._hover) cv._hover.move(ev); });
+      cv.addEventListener('mouseleave', function () { if (cv._hover) cv._hover.leave(); });
+      cv.addEventListener('touchstart', function (ev) { if (cv._hover) cv._hover.move(ev); }, { passive: true });
+      cv.addEventListener('touchmove', function (ev) { if (cv._hover) cv._hover.move(ev); }, { passive: true });
+    }
   }
 
   /* ---------------- 顶栏 ---------------- */
@@ -480,6 +548,7 @@
     { id: 'supply', ico: 'supply', name: '供应链' },
     { id: 'community', ico: 'community', name: '社区' },
     { id: 'team', ico: 'team', name: '团队' },
+    { id: 'expand', ico: 'expand', name: '拓展' },
     { id: 'hall', ico: 'hall', name: '名人堂' },
     { id: 'advisor', ico: 'advisor', name: '顾问' },
     { id: 'settings', ico: 'settings', name: '设置' },
@@ -1651,7 +1720,7 @@
     openModal(html);
     if (log.length > 1) {
       requestAnimationFrame(function () {
-        drawChart($('pDetailChart'), log.map(function (y) { return { y: y }; }), '#4ea1ff',
+        drawChart($('pDetailChart'), log.map(function (y) { return { y: y }; }), themeAccentColor(),
           { zero: true, fmt: function (v) { return un(v); } });
       });
     }
@@ -1959,8 +2028,11 @@
     var W = cv.clientWidth, H = cv.clientHeight;
     if (!W || !H) return;
     var dpr = window.devicePixelRatio || 1;
-    cv.width = W * dpr; cv.height = H * dpr;
+    if (cv.width !== Math.round(W * dpr) || cv.height !== Math.round(H * dpr)) {
+      cv.width = W * dpr; cv.height = H * dpr;
+    }
     var c = cv.getContext('2d');
+    if (!c) return;
     c.setTransform(dpr, 0, 0, dpr, 0, 0);
     c.clearRect(0, 0, W, H);
     var padL = 6, padR = 6, padT = 12, padB = 20;
@@ -1973,51 +2045,116 @@
     });
     if (maxU <= 0) maxU = 1;
     if (maxPf - minPf < 1) maxPf = minPf + 1;
-    function X(i) { return padL + w * i / (pts.length - 1); }
-    // 毛利零线
-    if (minPf < 0) {
-      var zy = padT + h * (1 - maxPf / (maxPf - minPf));
-      c.strokeStyle = 'rgba(255,255,255,.18)'; c.setLineDash([4, 4]); c.lineWidth = 1;
-      c.beginPath(); c.moveTo(padL, zy); c.lineTo(padL + w, zy); c.stroke(); c.setLineDash([]);
-    }
+    var nPts = pts.length;
+    function X(i) { return padL + w * (nPts <= 1 ? 0 : i / (nPts - 1)); }
     var accC = themeAccentColor();
     var goodC = cssVarColor('--good', '#3ddc97');
-    function smoothSeries(ys) {
-      c.beginPath();
-      var n = ys.length;
-      c.moveTo(X(0), ys[0]);
-      if (n === 1) return;
-      if (n === 2) { c.lineTo(X(1), ys[1]); return; }
-      for (var k = 1; k < n - 1; k++) {
-        var mx = (X(k) + X(k + 1)) / 2, my = (ys[k] + ys[k + 1]) / 2;
-        c.quadraticCurveTo(X(k), ys[k], mx, my);
-      }
-      c.lineTo(X(n - 1), ys[n - 1]);
-    }
     var ysU = pts.map(function (p) { return padT + h * (1 - p.u / maxU); });
     var ysP = pts.map(function (p) { return padT + h * (1 - (p.profit - minPf) / (maxPf - minPf)); });
-    c.lineJoin = 'round'; c.lineCap = 'round';
-    // 日销（主题强调色，实线）
-    c.strokeStyle = accC; c.lineWidth = 1.8;
-    smoothSeries(ysU); c.stroke();
-    // 日毛利（状态绿，虚线区分）
-    c.strokeStyle = goodC; c.lineWidth = 1.8;
-    if (c.setLineDash) c.setLineDash([4, 3]);
-    smoothSeries(ysP); c.stroke();
-    if (c.setLineDash) c.setLineDash([]);
-    // 当前价虚线
     var price = Number(ui.draft.price) || 0;
     var bestI = 0, bestD = Infinity;
     pts.forEach(function (p, i) {
       var dd = Math.abs(p.price - price);
       if (dd < bestD) { bestD = dd; bestI = i; }
     });
-    c.strokeStyle = 'rgba(255,255,255,.55)'; c.setLineDash([3, 3]); c.lineWidth = 1;
-    c.beginPath(); c.moveTo(X(bestI), padT); c.lineTo(X(bestI), padT + h); c.stroke(); c.setLineDash([]);
-    // 轴标
-    c.fillStyle = '#748195'; c.font = '10px "JetBrains Mono", ui-monospace, monospace';
-    c.fillText('¥' + comma(pts[0].price), padL, H - 6);
-    c.fillText('¥' + comma(pts[pts.length - 1].price), Math.max(padL, padL + w - 46), H - 6);
+
+    function render(hoverIdx) {
+      c.clearRect(0, 0, W, H);
+      // 毛利零线
+      if (minPf < 0) {
+        var zy = padT + h * (1 - maxPf / (maxPf - minPf));
+        c.strokeStyle = 'rgba(255,255,255,.18)';
+        if (c.setLineDash) c.setLineDash([4, 4]);
+        c.lineWidth = 1;
+        c.beginPath(); c.moveTo(padL, zy); c.lineTo(padL + w, zy); c.stroke();
+        if (c.setLineDash) c.setLineDash([]);
+      }
+      function smoothSeries(ys) {
+        c.beginPath();
+        var n = ys.length;
+        c.moveTo(X(0), ys[0]);
+        if (n === 1) return;
+        if (n === 2) { c.lineTo(X(1), ys[1]); return; }
+        for (var k = 1; k < n - 1; k++) {
+          var mx = (X(k) + X(k + 1)) / 2, my = (ys[k] + ys[k + 1]) / 2;
+          c.quadraticCurveTo(X(k), ys[k], mx, my);
+        }
+        c.lineTo(X(n - 1), ys[n - 1]);
+      }
+      c.lineJoin = 'round'; c.lineCap = 'round';
+      // 日销（主题强调色，实线）
+      c.strokeStyle = accC; c.lineWidth = 1.8;
+      smoothSeries(ysU); c.stroke();
+      // 日毛利（状态绿，虚线区分）
+      c.strokeStyle = goodC; c.lineWidth = 1.8;
+      if (c.setLineDash) c.setLineDash([4, 3]);
+      smoothSeries(ysP); c.stroke();
+      if (c.setLineDash) c.setLineDash([]);
+      // 当前价虚线
+      c.strokeStyle = 'rgba(255,255,255,.55)';
+      if (c.setLineDash) c.setLineDash([3, 3]);
+      c.lineWidth = 1;
+      c.beginPath(); c.moveTo(X(bestI), padT); c.lineTo(X(bestI), padT + h); c.stroke();
+      if (c.setLineDash) c.setLineDash([]);
+      // 悬停准星 + 两条曲线上的点
+      if (hoverIdx >= 0 && pts[hoverIdx]) {
+        var hx = X(hoverIdx);
+        c.strokeStyle = 'rgba(255,255,255,.26)'; c.lineWidth = 1;
+        if (c.setLineDash) c.setLineDash([2, 3]);
+        c.beginPath(); c.moveTo(hx, padT); c.lineTo(hx, padT + h); c.stroke();
+        if (c.setLineDash) c.setLineDash([]);
+        c.beginPath(); c.arc(hx, ysU[hoverIdx], 2.8, 0, Math.PI * 2); c.fillStyle = accC; c.fill();
+        c.beginPath(); c.arc(hx, ysP[hoverIdx], 2.8, 0, Math.PI * 2); c.fillStyle = goodC; c.fill();
+      }
+      // 轴标
+      c.fillStyle = '#748195'; c.font = '10px "JetBrains Mono", ui-monospace, monospace';
+      c.fillText('¥' + comma(pts[0].price), padL, H - 6);
+      c.fillText('¥' + comma(pts[nPts - 1].price), Math.max(padL, padL + w - 46), H - 6);
+    }
+    render(-1);
+
+    // 悬停 / 触控：价格、预计日销与日毛利
+    var box = cv.parentNode, tip = null;
+    if (box && box.classList && box.classList.contains('chart-box')) {
+      tip = box.querySelector('.chart-tip');
+      if (!tip) {
+        tip = document.createElement('div');
+        tip.className = 'chart-tip';
+        tip.hidden = true;
+        box.appendChild(tip);
+      }
+    }
+    cv._hp = {
+      move: function (ev) {
+        var t = (ev.touches && ev.touches[0]) ? ev.touches[0] : ev;
+        if (!t || t.clientX == null) return;
+        var rect = cv.getBoundingClientRect ? cv.getBoundingClientRect() : null;
+        if (!rect) return;
+        var i = Math.round((t.clientX - rect.left - padL) / (w || 1) * (nPts - 1));
+        i = Math.max(0, Math.min(nPts - 1, i));
+        render(i);
+        if (tip) {
+          var pt = pts[i];
+          tip.innerHTML = '<span class="ct-d">定价 ¥' + esc(comma(pt.price)) + '</span><b>日销 ' + esc(comma(Math.round(pt.u))) + ' 台</b><span class="ct-d">日毛利 ¥' + esc(comma(Math.round(pt.profit))) + '</span>';
+          tip.hidden = false;
+          var flip = X(i) > W - 130;
+          tip.classList.toggle('left', flip);
+          tip.style.left = Math.round(X(i) + (flip ? -12 : 12)) + 'px';
+          tip.style.top = Math.round(Math.max(28, Math.min(H - 28, ysU[i]))) + 'px';
+        }
+      },
+      leave: function () {
+        render(-1);
+        if (tip) tip.hidden = true;
+      }
+    };
+    if (!cv._pBound) {
+      cv._pBound = true;
+      cv.addEventListener('mousemove', function (ev) { if (cv._hp) cv._hp.move(ev); });
+      cv.addEventListener('mouseleave', function () { if (cv._hp) cv._hp.leave(); });
+      cv.addEventListener('touchstart', function (ev) { if (cv._hp) cv._hp.move(ev); }, { passive: true });
+      cv.addEventListener('touchmove', function (ev) { if (cv._hp) cv._hp.move(ev); }, { passive: true });
+    }
   }
 
   function updateDesignerNumbers() {
@@ -4363,7 +4500,7 @@
     }[grade];
 
     // V3.27.16：首次进入结算页自动收录名人堂（st.hallSaved 幂等；不在此触发 renderAll）
-    if (!st.hallSaved && simHas('hallArchive') && simHas('hallRecord')) {
+    if (!st.hallSaved && !st.sandboxCustom && simHas('hallArchive') && simHas('hallRecord')) {
       try {
         var arch0 = S.hallArchive(st);
         var hall0 = hallLoad();
@@ -5068,6 +5205,7 @@
       else if (ui.view === 'supply') html = viewSupply();
       else if (ui.view === 'community') html = viewCommunity();
       else if (ui.view === 'team') html = viewTeam();
+      else if (ui.view === 'expand') html = viewExpand();
       else if (ui.view === 'hall') html = viewHall();
       else if (ui.view === 'advisor') html = viewAdvisor();
       else if (ui.view === 'settings') html = viewSettings();
@@ -5232,6 +5370,7 @@
   /* ---------------- 操作 ---------------- */
   function handleAction(a, el) {
     var id = el.dataset.id;
+    if (a.indexOf('xp-') === 0) { xpAction(a, el); return; }
     if (a === 'go') { ui.view = el.dataset.view; renderAll(); return; }
     if (a === 'advance') { advance(); return; }
     if (a === 'undo') {
@@ -6854,6 +6993,14 @@
     });
   })();
 
+  // 拓展：自定义沙盒参数开关
+  (function () {
+    var sb = $('inputSandbox'), panel = $('sandboxPanel');
+    if (!sb || sb._linked) return;
+    sb._linked = true;
+    sb.addEventListener('change', function () { if (panel) panel.hidden = !sb.checked; });
+  })();
+
   function beginNewGame() {
     var name = ($('inputBrand').value || '').trim() || '知未';
     var cap = Number($('inputCapital').value) * 1e8;
@@ -6871,6 +7018,18 @@
     };
     // V3.27.16 名人堂传承：仅在新内核支持 applyLegacy 时带入
     if (legacy && simHas('applyLegacy')) newGameOpts.legacy = legacy;
+    var sbOn = $('inputSandbox') && $('inputSandbox').checked;
+    if (sbOn) {
+      newGameOpts.sandbox = {
+        on: true,
+        rivalAggr: $('sbRival') ? $('sbRival').value : 'std',
+        eventMode: $('sbEvent') ? $('sbEvent').value : 'std',
+        shockMode: $('sbShock') ? $('sbShock').value : 'std',
+        demandMode: $('sbDemand') ? $('sbDemand').value : 'normal',
+        rdSpeed: $('sbRd') ? Number($('sbRd').value) : 1,
+        growth: $('sbGrowth') ? Number($('sbGrowth').value) : 1
+      };
+    }
     st = S.newGame(newGameOpts);
     st.color = ui.sel.color || '#4aa3ff';
     st.slogan = ($('inputSlogan') && $('inputSlogan').value.trim()) || '';
@@ -7043,7 +7202,7 @@
     }
     // 各业务系统 ensure：新内核提供时补齐周期/事件/派生字段；旧内核缺接口时静默跳过
     ['supplyEnsure', 'finEnsure', 'communityEnsure', 'teamEnsure', 'tradeinEnsure',
-     'seriesEnsure', 'promoEnsure', 'rivalsEnsure'].forEach(function (fn) {
+     'seriesEnsure', 'promoEnsure', 'rivalsEnsure', 'expandEnsure'].forEach(function (fn) {
       if (typeof S[fn] === 'function') {
         try { S[fn](st); } catch (e) {}
       }
@@ -7076,6 +7235,314 @@
     renderAll();
     startDraft();
     return true;
+  }
+
+  /* ---------------- 拓展版块（运营商 / 门店 / 自研SoC / 联名 / 控价 / 翻新 / 股东回报 / 大事记 / 沙盒） ---------------- */
+  function viewExpand() {
+    ensureSys('expandEnsure');
+    if (!st.expand) { ensureSys('expandEnsure'); }
+    if (!st.expand) st.expand = { carrier: { contract: null, done: 0, breach: 0 }, stores: { flagship: 0, standard: 0, town: 0 }, soc: { status: 'idle', gen: 0 }, cobrand: { camera: null, audio: null }, priceCtrl: 'balanced', refurb: { on: false, level: 1, totalUnits: 0, totalProfit: 0 }, sh: { guidance: 'steady', lastQuarter: null, dividends: 0, buybacks: 0, evals: [] }, timeline: [] };
+    var cfg = D.EXPAND || {};
+    var ex = st.expand;
+    var prods = (st.products || []).filter(function (p) { return p && p.price > 0 && !p.dead && p.status !== 'dead'; });
+    var prodOpts = prods.map(function (p) {
+      return '<option value="' + esc(p.id) + '">' + esc(p.name) + '（¥' + comma(Math.round(p.price)) + '）</option>';
+    }).join('');
+
+    /* 1. 运营商合约机与集采 */
+    var carrierBody = '';
+    var ct = ex.carrier && ex.carrier.contract;
+    if (ct) {
+      carrierBody = '<div class="stat-list" style="margin:8px 0">' +
+        statLine('进行中合约', ct.planName + ' · ' + ct.pname) +
+        statLine('合约价 / 原价折扣', '¥' + comma(Math.round(ct.price)) + '（' + (ct.discount * 10).toFixed(1) + ' 折）') +
+        statLine('剩余待交付', comma(Math.ceil(ct.remain)) + ' / ' + comma(ct.units) + ' 台') +
+        statLine('剩余天数', Math.max(0, ct.daysLeft) + ' 天（每日配额约 ' + comma(Math.ceil(ct.remain / Math.max(1, ct.daysLeft))) + ' 台）') +
+        '</div>' +
+        '<div class="hint">每日从该机型库存按配额交付；欠交超过 10% 按合约价 ' + Math.round(((cfg.CARRIER && cfg.CARRIER.breachMult) || 0.35) * 100) + '% 计违约金并扣品牌，务必留足库存与产能。</div>';
+    } else {
+      var planHtml = (cfg.CARRIER && cfg.CARRIER.plans || []).map(function (pl) {
+        var locked = st.year < (pl.reqYear || 2010) || (st.brand || 0) < pl.reqBrand || !prods.length;
+        var req = [];
+        if (pl.reqYear) req.push(pl.reqYear + ' 年起');
+        req.push('品牌 ≥ ' + pl.reqBrand);
+        return '<div class="panel" style="margin-top:8px">' +
+          '<div class="panel-title"><span class="t">' + esc(pl.name) + '</span><span class="tag">' + (pl.discount * 10).toFixed(1) + ' 折 · ' + comma(pl.units) + ' 台 / ' + pl.days + ' 天</span></div>' +
+          '<div class="hint">' + esc(pl.desc || '') + '（要求：' + esc(req.join('，')) + '）</div>' +
+          '<div class="sub-actions"><button type="button" class="btn small' + (locked ? '' : ' primary') + '" data-action="xp-carrier" data-id="' + esc(pl.id) + '"' + (locked ? ' disabled' : '') + '>签署合约</button></div></div>';
+      }).join('');
+      carrierBody = '<div class="hint">承接运营商包销合约：以折扣价换取确定出货量，每日按配额交付，可直接消化库存。</div>' +
+        (prods.length
+          ? '<div class="row" style="gap:8px;margin-top:8px"><span class="hint">定制机型</span><select id="xpCarrierProd">' + prodOpts + '</select></div>'
+          : '<div class="hint" style="margin-top:8px">暂无可承接的已发布机型，请先发布一款手机。</div>') +
+        planHtml;
+    }
+    var carrierPanel = '<div class="panel" id="xpCarrier"><div class="panel-title"><span class="t">运营商合约机与集采</span><span class="hint">累计交付 ' + comma(ex.carrier.done || 0) + ' 台 · 累计违约金 ' + m(ex.carrier.breach || 0) + '</span></div>' + carrierBody + '</div>';
+
+    /* 2. 门店与售后网络 */
+    var storeRows = (cfg.STORES && cfg.STORES.tiers || []).map(function (t) {
+      var n = Number(ex.stores[t.id]) || 0;
+      var canOpen = n < t.cap && (st.cash || 0) >= t.cost;
+      return '<div style="padding:8px 0;border-bottom:1px solid var(--line)">' +
+        '<div class="row" style="justify-content:space-between"><b>' + esc(t.name) + '</b><span class="tag' + (n > 0 ? ' good' : '') + '">' + n + ' / ' + t.cap + ' 家</span></div>' +
+        '<div class="hint">开店 ' + m(t.cost) + ' · 日租 ' + m(t.rentDaily) + ' · 全系需求 +' + (t.demandPct * 100).toFixed(2) + '%/店 · 品牌 +' + t.brandDaily + '/天</div>' +
+        '<div class="sub-actions">' +
+          '<button type="button" class="btn small' + (canOpen ? ' primary' : '') + '" data-action="xp-store-open" data-id="' + esc(t.id) + '"' + (canOpen ? '' : ' disabled') + '>开设 1 家</button>' +
+          '<button type="button" class="btn small" data-action="xp-store-close" data-id="' + esc(t.id) + '"' + (n > 0 ? '' : ' disabled') + '>关闭 1 家</button>' +
+        '</div></div>';
+    }).join('');
+    var totalStores = 0;
+    (cfg.STORES && cfg.STORES.tiers || []).forEach(function (t) { totalStores += Number(ex.stores[t.id]) || 0; });
+    var storePanel = '<div class="panel" id="xpStores"><div class="panel-title"><span class="t">门店与售后网络</span><span class="hint">目前 ' + totalStores + ' 家门店 · 全系需求上限 +' + Math.round(((cfg.STORES && cfg.STORES.demandCap) || 0.28) * 100) + '%</span></div>' + storeRows + '</div>';
+
+    /* 3. 自研 SoC 流片 */
+    var socCfg = cfg.SOC || {};
+    var soc = ex.soc;
+    var socCost = S.expandSocCost ? S.expandSocCost(st) : (socCfg.cost || 1.5e8);
+    var socStatus = soc.status === 'running'
+      ? '<span class="tag warn">流片中 · 剩余 ' + Math.max(0, soc.doneDay - st.day) + ' 天</span>'
+      : soc.status === 'done'
+        ? '<span class="tag good">已量产 ' + soc.gen + ' 代</span>'
+        : '<span class="tag">待投片</span>';
+    var socCan = soc.status !== 'running' && st.year >= (socCfg.minYear || 2014) && soc.gen < (socCfg.maxGen || 3) && st.day >= (soc.nextDay || 0);
+    var socHint = '';
+    if (st.year < (socCfg.minYear || 2014)) socHint = '到 ' + (socCfg.minYear || 2014) + ' 年才开放自研 SoC 投片。';
+    else if (soc.status === 'running') socHint = '流片验证通常需要 ' + (socCfg.days || 150) + ' 天，成功后所有新机性能 +' + Math.round((socCfg.perfGain || 0.10) * 100) + '%、BOM -' + Math.round((socCfg.bomCut || 0.05) * 100) + '%。';
+    else if (soc.gen >= (socCfg.maxGen || 3)) socHint = '自研 SoC 已迭代到最高代数。';
+    else if (st.day < (soc.nextDay || 0)) socHint = '上次流片失败，冷却中，还需 ' + (soc.nextDay - st.day) + ' 天可重新投片。';
+    else if ((st.cash || 0) < socCost) socHint = '现金不足，投片需要 ' + m(socCost) + '。';
+    else socHint = '投片费用 ' + m(socCost) + '，' + (socCfg.days || 150) + ' 天后验证；良率约 ' + Math.round(((socCfg.yieldBase || 0.72) + Math.min(0.15, (st.brand || 0) / 250)) * 100) + '%，失败可等 ' + (socCfg.failPenaltyDays || 45) + ' 天后重试。';
+    var socPanel = '<div class="panel" id="xpSoc"><div class="panel-title"><span class="t">自研 SoC 流片</span>' + socStatus + '</div>' +
+      '<div class="hint">' + esc(socHint) + '</div>' +
+      (soc.gen > 0 ? '<div class="hint" style="margin-top:6px">当前累计加成：后续新机性能 +' + Math.round((socCfg.perfGain || 0.10) * 100 * soc.gen) + '%，BOM -' + ((1 - Math.pow(1 - (socCfg.bomCut || 0.05), soc.gen)) * 100).toFixed(1) + '%。</div>' : '') +
+      '<div class="sub-actions"><button type="button" class="btn small' + (socCan ? ' primary' : '') + '" data-action="xp-soc-start"' + (socCan ? '' : ' disabled') + '>投片第 ' + (soc.gen + 1) + ' 代（' + m(socCost) + '）</button></div></div>';
+
+    /* 4. 影像或音频联名 */
+    var cbRows = (cfg.COBRAND && cfg.COBRAND.items || []).map(function (it) {
+      var until = ex.cobrand[it.id];
+      var active = until && st.day < until;
+      var can = !active && (st.cash || 0) >= it.cost;
+      return '<div style="padding:8px 0;border-bottom:1px solid var(--line)">' +
+        '<div class="row" style="justify-content:space-between"><b>' + esc(it.name) + '</b>' + (active ? '<span class="tag good">生效中 · 剩余 ' + (until - st.day) + ' 天</span>' : '<span class="tag">未签约</span>') + '</div>' +
+        '<div class="hint">签约 ' + m(it.cost) + ' / ' + it.days + ' 天：影像 +' + Math.round((it.camBoost || 0) * 100) + '%、设计 +' + (it.designAdd || 0) + '、全系需求 +' + ((it.demandPct || 0) * 100).toFixed(1) + '%、品牌 +' + it.brandDaily + '/天</div>' +
+        '<div class="sub-actions"><button type="button" class="btn small' + (can ? ' primary' : '') + '" data-action="xp-cobrand" data-id="' + esc(it.id) + '"' + (can ? '' : ' disabled') + '>' + (active ? '合约期内' : '签约（' + m(it.cost) + '）') + '</button></div></div>';
+    }).join('');
+    var cobrandPanel = '<div class="panel" id="xpCobrand"><div class="panel-title"><span class="t">影像与音频联名</span><span class="hint">限时提升机型影像、设计与品牌热度</span></div>' + cbRows + '</div>';
+
+    /* 5. 渠道控价 */
+    var pcModes = (cfg.PRICE_CTRL && cfg.PRICE_CTRL.modes || []).map(function (mdef) {
+      var on = ex.priceCtrl === mdef.id;
+      return '<button type="button" class="btn small' + (on ? ' primary' : '') + '" data-action="xp-pricectrl" data-id="' + esc(mdef.id) + '">' + esc(mdef.name) + '</button>';
+    }).join('');
+    var pcDesc = ((cfg.PRICE_CTRL && cfg.PRICE_CTRL.modes || []).filter(function (x) { return x.id === ex.priceCtrl; })[0] || {}).desc || '';
+    var pricePanel = '<div class="panel" id="xpPrice"><div class="panel-title"><span class="t">渠道控价与治理窜货</span><span class="hint">当前：' + esc(pcDesc) + '</span></div>' +
+      '<div class="sub-actions">' + pcModes + '</div></div>';
+
+    /* 6. 二手回收翻新与拆件 */
+    var rf = ex.refurb;
+    var rfCfg = cfg.REFURB || {};
+    var rfRate = (rfCfg.rates && rfCfg.rates[rf.level || 1]) || 0.35;
+    var upCost = rfCfg.upCosts && rfCfg.upCosts[rf.level];
+    var rfUpCan = (rf.level || 1) < (rfCfg.maxLevel || 3) && (st.cash || 0) >= (upCost || 0);
+    var refurbPanel = '<div class="panel" id="xpRefurb"><div class="panel-title"><span class="t">二手回收翻新与拆件</span>' +
+      '<span class="tag' + (rf.on ? ' good' : '') + '">' + (rf.on ? '运行中 · Lv.' + rf.level : '未开启') + '</span></div>' +
+      '<div class="stat-list" style="margin:8px 0">' +
+        statLine('回收加工比例', (rfRate * 100).toFixed(0) + '%（来自以旧换新日回收量）') +
+        statLine('累计翻新拆件', comma(rf.totalUnits || 0) + ' 台') +
+        statLine('累计加工利润', m(rf.totalProfit || 0)) +
+      '</div>' +
+      '<div class="sub-actions">' +
+        '<button type="button" class="btn small' + (rf.on ? '' : ' primary') + '" data-action="xp-refurb-toggle" data-id="' + (rf.on ? 'off' : 'on') + '">' + (rf.on ? '暂停翻新业务' : '开启翻新业务') + '</button>' +
+        (rf.level < (rfCfg.maxLevel || 3)
+          ? '<button type="button" class="btn small' + (rfUpCan ? ' primary' : '') + '" data-action="xp-refurb-up"' + (rfUpCan ? '' : ' disabled') + '>升级产线 Lv.' + (rf.level + 1) + '（' + m(upCost || 0) + '）</button>'
+          : '<span class="tag good">产线已满级</span>') +
+      '</div>' +
+      '<div class="hint" style="margin-top:6px">开启后从每日以旧换新回收的旧机中取一部分翻新拆件出售，回收越多收益越高；会轻微分流新机需求。</div></div>';
+
+    /* 7. 上市后股东回报与业绩指引 */
+    var shPanel = '';
+    if (!st.ipo) {
+      shPanel = '<div class="panel" id="xpShareholder"><div class="panel-title"><span class="t">上市后股东回报与业绩指引</span><span class="tag">未上市</span></div>' +
+        '<div class="hint">完成 IPO 上市后开放：季度业绩指引、现金分红与股份回购。</div></div>';
+    } else {
+      var shCfg = cfg.SHAREHOLDER || {};
+      var gBtns = (shCfg.guidances || []).map(function (g) {
+        var on = ex.sh.guidance === g.id;
+        return '<button type="button" class="btn small' + (on ? ' primary' : '') + '" data-action="xp-sh-guidance" data-id="' + esc(g.id) + '">' + esc(g.name) + '</button>';
+      }).join('');
+      var gDesc = ((shCfg.guidances || []).filter(function (g) { return g.id === ex.sh.guidance; })[0] || {}).desc || '';
+      var evalHtml = (ex.sh.evals || []).slice(0, 4).map(function (ev) {
+        return '<div class="row" style="justify-content:space-between"><span class="hint">' + esc(ev.date) + '</span><span class="tag ' + (ev.beat ? 'good' : 'bad') + '">环比 ' + (ev.g >= 0 ? '+' : '') + (ev.g * 100).toFixed(1) + '% · ' + (ev.beat ? '达标' : '未达标') + '</span></div>';
+      }).join('');
+      shPanel = '<div class="panel" id="xpShareholder"><div class="panel-title"><span class="t">上市后股东回报与业绩指引</span><span class="hint">累计分红 ' + m(ex.sh.dividends || 0) + ' · 累计回购 ' + m(ex.sh.buybacks || 0) + '</span></div>' +
+        '<div class="hint">每季度末按最近 90 天营收环比与指引目标对照：达标股价 +5%、情绪回升；未达标 -6%。当前指引：' + esc(gDesc) + '</div>' +
+        '<div class="sub-actions">' + gBtns + '</div>' +
+        '<div class="sub-actions">' +
+          '<button type="button" class="btn small primary" data-action="xp-sh-dividend">现金分红（最多 ' + m(Math.min((st.cash || 0) * (shCfg.dividendCashPct || 0.10), (st.ipo.marketCap || 0) * (shCfg.dividendCapPct || 0.02))) + '）</button>' +
+          '<button type="button" class="btn small primary" data-action="xp-sh-buyback">股份回购（最多 ' + m(Math.min((st.cash || 0) * (shCfg.buybackCashPct || 0.08), shCfg.buybackMax || 5e8)) + '）</button>' +
+        '</div>' +
+        (evalHtml ? '<div class="stat-list" style="margin-top:8px">' + evalHtml + '</div>' : '') +
+      '</div>';
+    }
+
+    /* 8. 大事记与战报 */
+    var tlRows = (ex.timeline || []).slice(-12).reverse().map(function (ev) {
+      return '<div class="row" style="justify-content:space-between;padding:4px 0;border-bottom:1px solid var(--line)">' +
+        '<span class="hint">' + esc(ev.date || '') + '</span>' +
+        '<span class="tag ' + (ev.k === 'good' ? 'good' : ev.k === 'bad' ? 'bad' : '') + '">' + esc(ev.text) + '</span></div>';
+    }).join('') || '<div class="hint">暂无大事记，使用拓展系统后会自动记录关键节点。</div>';
+    var timelinePanel = '<div class="panel" id="xpTimeline"><div class="panel-title"><span class="t">大事记与战报长图</span>' +
+      '<span class="hint">已记录 ' + ((ex.timeline || []).length) + ' 条</span></div>' +
+      '<div style="margin-top:6px">' + tlRows + '</div>' +
+      '<div class="sub-actions">' +
+        '<button type="button" class="btn small primary" data-action="xp-report">查看经营战报</button>' +
+        '<button type="button" class="btn small" data-action="xp-report-export">导出战报长图</button>' +
+      '</div></div>';
+
+    /* 9. 沙盒状态 */
+    var sandboxPanel = '<div class="panel" id="xpSandbox"><div class="panel-title"><span class="t">自定义沙盒参数</span>' +
+      (st.sandboxCustom ? '<span class="tag warn">本局为沙盒局</span>' : '<span class="tag">标准局</span>') + '</div>' +
+      (st.sandboxCustom
+        ? '<div class="hint">本局开局启用了自定义参数：对手 ' + esc(st.rivalAggr || 'std') + ' / 事件 ' + esc(st.eventMode || 'std') + ' / 波动 ' + esc(st.shockMode || 'std') + ' / 需求 ' + esc(st.demandMode || 'normal') + ' / 研发×' + esc(st.sandboxCfg ? st.sandboxCfg.rdSpeed : 1) + ' / 成长×' + esc(st.sandboxCfg ? st.sandboxCfg.growth : 1) + '。成绩不进入标准名人堂。</div>'
+        : '<div class="hint">在开局首页「自定义沙盒参数」开启后，可调整对手强度、事件频率、市场波动、需求波动、研发速度与成长倍率；沙盒局带标记且不进入标准名人堂。</div>') +
+      '</div>';
+
+    var kpis = '<div class="kpis">' +
+      kpiHtml('集采累计交付', comma(ex.carrier.done || 0) + ' 台', '违约金 ' + m(ex.carrier.breach || 0)) +
+      kpiHtml('门店总数', totalStores + ' 家', '需求与品牌双加成') +
+      kpiHtml('自研 SoC', (ex.soc.gen || 0) + ' 代', ex.soc.status === 'running' ? '流片中' : ex.soc.status === 'done' ? '量产中' : '待投片') +
+      kpiHtml('翻新累计利润', m(rf.totalProfit || 0), rf.on ? '运行中 Lv.' + rf.level : '未开启') +
+      kpiHtml('拓展累计净利', m((st.stats && st.stats.expandProfit) || 0), '运营商 / 翻新等') +
+      '</div>';
+
+    return '<div class="grid" style="gap:14px">' + kpis +
+      '<div class="sup-grid" style="grid-template-columns:repeat(auto-fit,minmax(340px,1fr))">' +
+      carrierPanel + storePanel + socPanel + cobrandPanel + pricePanel + refurbPanel + shPanel + timelinePanel + sandboxPanel +
+      '</div>' +
+      '<div class="panel"><div class="hint">拓展系统与既有经营共用同一套每日结算：营收、租金、违约金与翻新利润都进入财务中心利润表（拓展收入计入手机营收，拓展成本计入其他支出）。</div></div></div>';
+  }
+
+  function xpAction(a, el) {
+    if (!st) return;
+    var id = el.dataset.id;
+    var r = null;
+    if (a === 'xp-carrier') {
+      if (el.disabled) return;
+      var sel = $('xpCarrierProd');
+      r = S.expandCarrierSign(st, id, sel ? sel.value : '');
+    } else if (a === 'xp-store-open') {
+      r = S.expandStoreChange(st, id, 1);
+    } else if (a === 'xp-store-close') {
+      r = S.expandStoreChange(st, id, -1);
+    } else if (a === 'xp-soc-start') {
+      if (el.disabled) return;
+      r = S.expandSocStart(st);
+    } else if (a === 'xp-cobrand') {
+      if (el.disabled) return;
+      r = S.expandCobrandSign(st, id);
+    } else if (a === 'xp-pricectrl') {
+      r = S.expandSetPriceCtrl(st, id);
+    } else if (a === 'xp-refurb-toggle') {
+      r = S.expandRefurbToggle(st, id === 'on');
+    } else if (a === 'xp-refurb-up') {
+      if (el.disabled) return;
+      r = S.expandRefurbUp(st);
+    } else if (a === 'xp-sh-guidance') {
+      r = S.expandSetGuidance(st, id);
+    } else if (a === 'xp-sh-dividend') {
+      r = S.expandDividend(st);
+    } else if (a === 'xp-sh-buyback') {
+      r = S.expandBuyback(st);
+    } else if (a === 'xp-report') {
+      var rd = S.expandReportData(st);
+      var tl = (rd.timeline || []).map(function (ev) {
+        return '<div class="row" style="justify-content:space-between;padding:4px 0;border-bottom:1px solid var(--line)"><span class="hint">' + esc(ev.date) + '</span><span>' + esc(ev.text) + '</span></div>';
+      }).join('') || '<div class="hint">暂无大事记</div>';
+      openModal(
+        '<div class="panel-title"><span class="t">经营战报 · ' + esc(rd.brandName) + '</span><span class="tag">' + esc(rd.grade) + ' 级 · ' + esc(rd.date) + '</span></div>' +
+        '<div class="stat-list" style="margin:10px 0">' +
+          statLine('综合评级', rd.grade + '（' + rd.total + ' 分）' + (rd.custom ? ' · 沙盒局' : '')) +
+          statLine('品牌值', String(rd.brand)) +
+          statLine('现金', m(rd.cash)) +
+          statLine('累计销量', comma(rd.units) + ' 台') +
+          statLine('累计营收', m(rd.revenue)) +
+          statLine('累计净利', m(rd.profit)) +
+          statLine('发布机型', rd.launched + ' 款') +
+          statLine('拓展净利', m(rd.expandProfit)) +
+        '</div>' +
+        '<div class="panel-title" style="margin-top:10px"><span class="t">大事记</span></div>' + tl +
+        '<div class="sub-actions"><button type="button" class="btn small primary" data-action="xp-report-export">导出战报长图</button>' +
+        '<button type="button" class="btn small" data-action="close">关闭</button></div>'
+      );
+      return;
+    } else if (a === 'xp-report-export') {
+      xpExportReport();
+      return;
+    }
+    if (r) {
+      if (r.ok) { save(); renderAll(); toast(r.msg || '已完成'); }
+      else toast(r.msg || '操作失败');
+    }
+  }
+
+  function xpExportReport() {
+    try {
+      var rd = S.expandReportData(st);
+      var W = 820, H = 1180;
+      var cv = document.createElement('canvas');
+      cv.width = W; cv.height = H;
+      var g = cv.getContext && cv.getContext('2d');
+      if (!g) { toast('当前环境不支持画布导出'); return; }
+      g.fillStyle = '#0b1018'; g.fillRect(0, 0, W, H);
+      g.fillStyle = '#4aa3ff'; g.fillRect(0, 0, W, 10);
+      g.fillStyle = '#e8eef8'; g.font = '600 34px sans-serif';
+      g.fillText(rd.brandName + ' · 经营战报', 48, 78);
+      g.fillStyle = '#93a1b4'; g.font = '16px sans-serif';
+      g.fillText(rd.date + ' · 第 ' + rd.day + ' 天' + (rd.custom ? ' · 沙盒局' : ''), 48, 110);
+      g.fillStyle = '#e8eef8'; g.font = '600 24px sans-serif';
+      g.fillText('综合评级 ' + rd.grade + '（' + rd.total + ' 分）', 48, 164);
+      var rows = [
+        ['品牌值', String(rd.brand)],
+        ['现金', m(rd.cash)],
+        ['累计销量', comma(rd.units) + ' 台'],
+        ['累计营收', m(rd.revenue)],
+        ['累计净利', m(rd.profit)],
+        ['发布机型', rd.launched + ' 款'],
+        ['拓展净利', m(rd.expandProfit)]
+      ];
+      g.font = '18px sans-serif';
+      rows.forEach(function (row, i) {
+        var y = 216 + i * 40;
+        g.fillStyle = '#93a1b4'; g.fillText(row[0], 48, y);
+        g.fillStyle = '#e8eef8'; g.fillText(row[1], 300, y);
+        g.fillStyle = 'rgba(255,255,255,.08)'; g.fillRect(48, y + 14, W - 96, 1);
+      });
+      g.fillStyle = '#e8eef8'; g.font = '600 22px sans-serif';
+      g.fillText('大事记', 48, 556);
+      g.font = '16px sans-serif';
+      var tl = (rd.timeline || []).slice(0, 12);
+      if (!tl.length) { g.fillStyle = '#93a1b4'; g.fillText('暂无大事记', 48, 596); }
+      tl.forEach(function (ev, i) {
+        var y = 596 + i * 42;
+        g.fillStyle = '#748195'; g.fillText(ev.date || '', 48, y);
+        g.fillStyle = ev.k === 'good' ? '#3ddc97' : ev.k === 'bad' ? '#ff5d5d' : '#e8eef8';
+        var txt = String(ev.text || '').slice(0, 34);
+        g.fillText(txt, 190, y);
+        g.fillStyle = 'rgba(255,255,255,.08)'; g.fillRect(48, y + 14, W - 96, 1);
+      });
+      g.fillStyle = '#748195'; g.font = '14px sans-serif';
+      g.fillText('手机时代 · 经营战报', 48, H - 32);
+      var url = cv.toDataURL('image/png');
+      var a = document.createElement('a');
+      a.href = url;
+      a.download = '战报_' + rd.brandName + '_' + String(rd.date).replace(/[^0-9]/g, '') + '.png';
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      toast('战报长图已生成');
+    } catch (e) {
+      toast('导出失败：' + e.message);
+    }
   }
 
   /* ---------------- 启动 ---------------- */
