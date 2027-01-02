@@ -406,7 +406,7 @@ var UI = (function () {
       '<div class="seg">' + seg('hintLimit', [[0, '不限'], [3, '3 次'], [5, '5 次'], [10, '10 次']], Number(S.hintLimit)) + '</div>',
       '每局可点「提示」看 AI 推荐着法；默认不限次数，开赛前可改为每局限 3 / 5 / 10 次') + '</div>';
 
-    return topbar('中国象棋', '小严23 · 楚河汉界 · V0.3.2.9',
+    return topbar('中国象棋', '小严23 · 楚河汉界 · V0.3.2.10',
       '<button class="btn ghost" data-nav="settings">' + ic('settings') + '设置</button>' +
       '<button class="btn ghost" data-nav="about">' + ic('info') + '关于</button>', false) +
       '<div class="wrap narrow">' +
@@ -519,7 +519,15 @@ var UI = (function () {
   /* ---------------- 关于页 ---------------- */
   var CHANGELOG = [
     {
-      v: 'V0.3.2.9', date: '2027-01-01', cur: true, items: [
+      v: 'V0.3.2.10', date: '2027-01-02', cur: true, items: [
+        '界面按 de-ai-ui 规范做一轮去 AI 味优化：保留柔光玻璃与 6 套主题色，统一现代无衬线字体栈与全局 tabular-nums 等宽数字',
+        '间距、圆角与描边按 8px 栅格收敛：面板 14px、弹窗 16px、按钮 10px、内卡片 12px、标签 6–8px；降低成功 / 认输按钮与杀棋预警的饱和度并收敛多余发光',
+        '界面装饰 Emoji 与感叹号清理为 1.5px 单色线性 SVG 图标（设置 / 关于 / 今日残局 / 自定义摆棋 / 最近对局 / 残局挑战 / 多人排行 / 回放控制等），排行榜改用冠军 / 亚军 / 季军 / 第四名等文字名次',
+        '补充按钮与卡片焦点可见样式、尊重 prefers-reduced-motion，并修正残局页提示次数说明为按开局设置（默认不限）'
+      ]
+    },
+    {
+      v: 'V0.3.2.9', date: '2027-01-01', cur: false, items: [
         '顶栏去除底部横线与阴影，改由向下延伸 14px 的渐变模糊层（blur 28px + saturate 165%）自然淡出，与背景画面几乎无缝过渡；标题增加深色文字阴影',
         '残局挑战由 6 关扩展至 12 关：新增双马饮泉、钓鱼马、天地炮、夹车炮、三子归边、单车破双士，每关均校验最小将杀步数；卧槽马、二鬼拍门同步修正为目标步数 4 步，入口关卡数与残局页副标题改为动态显示',
         '残局防守 AI 升级为专用 puzzle 难度：搜索深度 5、静态搜索 5 层、思考时限 2200ms，拦截与解杀更顽强',
@@ -634,14 +642,14 @@ var UI = (function () {
       '<p class="muted">一个纯本地运行的中国象棋网页：楚河汉界、红黑对决，规则完整、AI 三档可选。' +
       '所有对局都在你的浏览器里进行——不联网、不上传、不依赖任何外部资源，数据只保存在本机浏览器的 localStorage 中。</p>' +
       '<div class="row wrap mt" style="gap:16px">' +
-      '<span class="hint">版本 <b class="gold-t">V0.3.2.9</b></span>' +
+      '<span class="hint">版本 <b class="gold-t">V0.3.2.10</b></span>' +
       '<span class="hint">作者 ID：<b class="about-id">小严23</b></span>' +
       '<span class="hint">类型：单机 · 纯本地存档</span>' +
       '</div></section>' +
       '<section class="panel"><h2>联系我</h2>' +
       '<a class="about-link" href="https://b23.tv/B35VmGK" target="_blank" rel="noopener">【小严23的个人空间-哔哩哔哩】 https://b23.tv/B35VmGK</a>' +
       '</section>' +
-      '<section class="panel"><h2>更新日志 <span class="dim">当前版本 V0.3.2.9（0.x 为公测阶段）</span></h2>' +
+      '<section class="panel"><h2>更新日志 <span class="dim">当前版本 V0.3.2.10（0.x 为公测阶段）</span></h2>' +
       '<div class="log">' + log + '</div></section>' +
       '<footer class="foot"><a class="foot-link" href="#/">← 回到开始菜单</a></footer>' +
       '</div>';
