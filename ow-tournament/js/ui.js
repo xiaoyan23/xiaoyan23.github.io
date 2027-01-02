@@ -9899,6 +9899,9 @@ var UI = (function () {
         case 'side-score': { // 侧栏「下一场」→ 打开录分（跨阶段先跳转再打开）
           var sssid = el.getAttribute('data-sid'), ssmid = el.getAttribute('data-mid');
           if (!t || !sssid || !ssmid) break;
+          var sst = null;
+          (t.stages || []).forEach(function (sx) { if (sx.id === sssid) sst = sx; });
+          if (sst && sst.sealed) { toast('该阶段已封存（只读），如需修改请先解封', false); break; } // 赛事页跨阶段打开时补一道封存拦截
           if (st && st.id === sssid) openScore(ssmid);
           else {
             nav('#/t/' + t.id + '/' + sssid);
