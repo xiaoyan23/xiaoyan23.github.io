@@ -306,16 +306,18 @@
     if (events.preheats.length) L.push('预热区新增 ' + events.preheats.length + ' 款：' + events.preheats.map(function (p) { return p.name + '（' + p.hype + '）'; }).join('、') + '，记得在合适的时候给配置转正。');
     if (report.clearance.length) L.push('清库中 ' + report.clearance.length + ' 款，最近到期：' + report.clearance[0].name + '（' + report.clearance[0].dueLabel + '，还剩 ' + report.clearance[0].left + ' 周）。');
     if (report.removed.length) L.push('本周清库到期下架：' + report.removed.join('、') + '。');
+    if (report.rivalMoves && report.rivalMoves.length) L.push('友商反制：本周 ' + report.rivalMoves.length + ' 条动作（' + report.rivalMoves.map(function (m) { return m.rivalName; }).slice(0, 3).join('、') + '），影响已计入本周销量；可在运营台选择跟降或不回应。');
+    else if (state.world && state.world.rivalOn === false) L.push('友商反制开关已关闭：本周不模拟友商动作与竞争压力。');
     if (!state.pending.length && !report.pendingCount) L.push('本周没有官方动作，热度增长会放缓；可以考虑预热、发布或调价。');
     L.push('本月还剩 ' + (E().WEEKS_PER_MONTH - state.cal.w) + ' 周（下一期：' + report.nextLabel + '）。');
-    if (report.isHorizon) L.push('已进入 2027 年：现实友商参考到这里用完，之后的友商动态只作泛化描述；你可以继续更新友商数据包往后推进。');
+    if (report.isHorizon) L.push('已超出当前友商参考终点（' + E().horizonLabel() + '）：现实友商参考用完，之后的友商动态只作泛化描述；可在「设置 → 数据包」导入新友商并把终点往后推。');
     return L;
   }
 
   // ---------- 友商动态 + 供应链 ----------
   function buildRivals(state, events, report, R) {
     var rivals = [], supply = [];
-    var comps = ARCH.COMPETITORS;
+    var comps = E().allComps();
     function bandWord(p) { return p < 1500 ? '千元' : p < 3000 ? '两千' : p < 5000 ? '三四千' : p < 8000 ? '五千到八千' : '高端'; }
     var launched = events.launched.map(function (l) { return l.model; });
     var anchor = launched.length ? launched[0].price : (state.models.length ? state.models[0].price : 2499);
