@@ -77,10 +77,18 @@ var AI = (function () {
     return { dist: firstApple, itemDist: firstItem, space: space };
   }
 
-  function chooseDir(G, snake, difficulty) {
+  /* 三种 AI 风格：safe 为基准（与旧版默认行为一致），rush 更敢抢食，follow 贴着对手尾后捡漏 */
+  var STYLES = {
+    rush:   { appleW: 20, itemBonus: 150, itemW: 5, spaceW: 0.55, edgeMul: 0.7, oppMul: 0.5, follow: 0 },
+    safe:   { appleW: 14, itemBonus: 90,  itemW: 3, spaceW: 1.0,  edgeMul: 1.0, oppMul: 1.0, follow: 0 },
+    follow: { appleW: 15, itemBonus: 110, itemW: 4, spaceW: 0.9,  edgeMul: 1.0, oppMul: 0.85, follow: 1 }
+  };
+
+  function chooseDir(G, snake, difficulty, style) {
     if (!G || !snake || !snake.alive) return snake ? snake.dir : ALL[0];
     var N = G.cfg.grid, b = Engine.bounds(G);
     var level = difficulty || 'normal';
+    var st = STYLES[style] || STYLES.safe;
     var dir = snake.dir || ALL[0];
     var opp = G.snakes.filter(function (s) { return s !== snake && s.alive; })[0];
 
@@ -102,7 +110,7 @@ var AI = (function () {
     }
 
     var best = null, bestScore = -Infinity;
-    var spaceW = level === 'hard' ? 2.2 : level === 'normal' ? 1.2 : 0.5;
+    var spaceW = (level === 'hard' ? 2.2 : level === 'normal' ? 1.2 : 0.5) * st.spaceW;
 
     cands.forEach(function (d) {
       var p = stepPos(snake.body[0].x, snake.body[0].y, d, G);
@@ -114,17 +122,24 @@ var AI = (function () {
         var nearestApple = G.apples.length
           ? Math.min.apply(null, G.apples.map(function (a) { return mdist({ x: nx, y: ny }, a, G); }))
           : 0;
-        if (res.dist >= 0) score += 1200 - res.dist * 14;
+        if (res.dist >= 0) score += 1200 - res.dist * st.appleW;
         else score += -400 - nearestApple * 18;
-        if (res.itemDist >= 0) score += 90 - res.itemDist * 3;   /* 倾向抢道具苹果 */
+        if (res.itemDist >= 0) score += st.itemBonus - res.itemDist * st.itemW;   /* 倾向抢道具苹果 */
         score += res.space * spaceW;
         var edge = Math.min(nx - b.lo, ny - b.lo, b.hi - nx, b.hi - ny);
-        if (edge === 0) score -= G.cfg.wrapWall ? 10 : 45;
-        else if (edge === 1) score -= G.cfg.wrapWall ? 3 : 12;
+        if (edge === 0) score -= (G.cfg.wrapWall ? 10 : 45) * st.edgeMul;
+        else if (edge === 1) score -= (G.cfg.wrapWall ? 3 : 12) * st.edgeMul;
         if (opp && opp.body.length) {
           var odist = mdist({ x: nx, y: ny }, opp.body[0], G);
-          if (odist <= 1) score -= level === 'hard' ? 140 : 55;
-          else if (odist === 2) score -= level === 'hard' ? 35 : 12;
+          if (odist <= 1) score -= (level === 'hard' ? 140 : 55) * st.oppMul;
+          else if (odist === 2) score -= (level === 'hard' ? 35 : 12) * st.oppMul;
+          /* 跟随捡漏：贴着对手后方 2–5 格同向尾随，等对手撞墙或让出苹果 */
+          if (st.follow) {
+            if (odist >= 2 && odist <= 5) score += 34 - Math.abs(odist - 3) * 9;
+            if (opp.dir && d.x === opp.dir.x && d.y === opp.dir.y) score += 16;
+            /* 苹果离对手更近时更值得抢前一步 */
+            if (res.dist >= 0) score += 18;
+          }
         }
         if (d.x === dir.x && d.y === dir.y) score += 6;
       }
@@ -133,5 +148,5 @@ var AI = (function () {
     return best || dir;
   }
 
-  return { chooseDir: chooseDir };
+  return { chooseDir: chooseDir, STYLES: STYLES };
 })();
