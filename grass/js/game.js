@@ -696,7 +696,7 @@ export function createGame(env) {
       }
       env.audio.setCombo && env.audio.setCombo(r.combo);
       env.audio.cut && env.audio.cut(res.cut.length);
-      const mult = 1 + r.combo * (COMBO_STEP + (st.comboBonus || 0));
+      const mult = 1 + r.combo * COMBO_STEP * (1 + (st.comboBonus || 0));
       let gained = sum * mult * st.luck;
       if (isCrit) gained *= (st.critMult || 2);
       if (r.secretBless) gained *= 1.3;
