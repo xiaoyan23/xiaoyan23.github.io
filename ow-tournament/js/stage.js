@@ -91,6 +91,7 @@ var Stage = (function () {
       status: 'draft',
       createdAt: Date.now()
     };
+    if (def.lab === 1) st.lab = 1;
     if (typeof at === 'number' && at >= 0 && at < t.stages.length) t.stages.splice(at, 0, st);
     else t.stages.push(st);
     // 立即尝试应用来源：上一阶段已结束则自动填入；否则留空等「应用来源」；
@@ -1133,12 +1134,19 @@ var Stage = (function () {
     st.matches = [];
     if (st.swissPlan) st.swissPlan = null; // 重新开赛 → 下一轮预览计划一并清空（不主动创建字段）
     if (st.lab === 1) {
-      // 实验室开放式自定义：仅当显式标记 st.lab 时走独立生成器，既有赛制分支零改动
-      st.groups = null;
-      st.matches = FT.genLab(st);
-      st.status = 'active';
-      if (FT.stageDone(st)) st.status = 'done';
-      return true;
+      // 实验室开放式自定义：单败/双败入口槽与循环加轮走独立生成器；
+      // 三败/四败复用稳定引擎，仅按实验室入口重排种子序与直入败者组名单
+      var lm = st.config && st.config.labMode;
+      var labGraph = (lm === 'entries' && (st.type === 'double' || st.type === 'single')) ||
+        (lm === 'rrExtra' && st.type === 'rr');
+      if (labGraph) {
+        st.groups = null;
+        st.matches = FT.genLab(st);
+        st.status = 'active';
+        if (FT.stageDone(st)) st.status = 'done';
+        return true;
+      }
+      if (lm === 'entries' && (st.type === 'triple' || st.type === 'quad')) prepareLabTriQuad(st);
     }
     if (st.type === 'rr') {
       var g = st.config.groups || 1;
@@ -1295,6 +1303,24 @@ var Stage = (function () {
     st.status = 'active';
     if (FT.stageDone(st)) st.status = 'done';
     return true;
+  }
+
+  /* 三败/四败的实验室入口：胜者组入口队排在种子前列，其余队按「直入败者组」交给稳定引擎 */
+  function prepareLabTriQuad(st) {
+    var E = (st.config && st.config.labEntries) || {};
+    var wbKeys = ['W1a', 'W1b', 'W2a', 'W2b', 'WF'], lbKeys = ['L1a', 'L1b'];
+    var seen = {}, wb = [], lb = [];
+    wbKeys.forEach(function (k) { if (E[k] && !seen[E[k]]) { seen[E[k]] = 1; wb.push(E[k]); } });
+    lbKeys.forEach(function (k) { if (E[k] && !seen[E[k]]) { seen[E[k]] = 1; lb.push(E[k]); } });
+    st.teamIds = wb.concat(lb);
+    var w = FT.pow2(st.teamIds.length) / 2;
+    if (lb.length && lb.length === st.teamIds.length - w) {
+      st.config.startMode = 'lbStart';
+      st.config.lbEntryTids = lb.slice();
+    } else {
+      delete st.config.startMode;
+      delete st.config.lbEntryTids;
+    }
   }
 
   /* 自定义对阵排位（st.seatOrder）：长度 = pow2(队数) 的签位数组（队伍 id 或 null 轮空），
