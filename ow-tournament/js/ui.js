@@ -42,7 +42,7 @@ var UI = (function () {
     { k: 'teal', n: '深海青' }, { k: 'brown', n: '暖炭棕' },
     { k: 'crimson', n: '暗红夜' }, { k: 'slate', n: '石墨灰' }
   ];
-  var uiPrefs = { theme: 'orange', bg: 'navy', themeCustom: '', bgCustom: '', glass: 68, cols: 3, standCols: 2, wide: 0, winColor: 1, loseColor: 1, loseAlpha: 38, scoreSize: 100, scoreLayout: 'horizontal', fastScore: 0, srcOrd: 'group', brLayout: 'classic', showNo: 1 };
+  var uiPrefs = { theme: 'orange', bg: 'navy', themeCustom: '', bgCustom: '', glass: 68, cols: 3, standCols: 2, wide: 0, winColor: 1, loseColor: 1, loseAlpha: 38, scoreSize: 100, scoreLayout: 'horizontal', fastScore: 0, srcOrd: 'group', brLayout: 'classic', showNo: 1, hlTeams: [], hlOn: 1 };
   /* 实验室开放式自定义：显式 opt-in，克隆件按普通正式赛事对待，仅带标记与指定小字 */
   var LAB_NOTE = '暂为实验室功能，如有bug请向作者汇报';
   function labNoteHTML(cls) { return '<div class="lab-note' + (cls ? ' ' + cls : '') + '">' + UT.ic('alert') + ' ' + LAB_NOTE + '</div>'; }
@@ -80,9 +80,13 @@ var UI = (function () {
       Object.assign(uiPrefs, o);
       if (o.showNo == null) uiPrefs.showNo = 1; // 旧设置/旧备份没有编号开关 → 默认启用
     }
-    if (uiPrefs.cols !== 2 && uiPrefs.cols !== 3) uiPrefs.cols = 3;
+    if (uiPrefs.cols !== 1 && uiPrefs.cols !== 2 && uiPrefs.cols !== 3) uiPrefs.cols = 3; // 1 组 = 占满一排（V1.1.42）
     if (uiPrefs.elimCols !== 1 && uiPrefs.elimCols !== 2) uiPrefs.elimCols = 2; // 淘汰赛每排：3太挤
     if (uiPrefs.standCols !== 1 && uiPrefs.standCols !== 2) uiPrefs.standCols = 2;
+    // 高亮队伍（V1.1.42）：最多 4 支规范队名 + 一键开关（预览轨迹标色，本地界面偏好）
+    if (!Array.isArray(uiPrefs.hlTeams)) uiPrefs.hlTeams = [];
+    uiPrefs.hlTeams = uiPrefs.hlTeams.filter(function (n) { return typeof n === 'string' && n; }).slice(0, 4);
+    uiPrefs.hlOn = uiPrefs.hlOn === 0 ? 0 : 1;
     if (typeof uiPrefs.wide !== 'number' || uiPrefs.wide < 0 || uiPrefs.wide > 100) uiPrefs.wide = 0;
     // 盘分线着色两个独立开关（1=开）+ 败方暗白亮度（10–100，默认 38 = 旧值 .38）
     uiPrefs.winColor = uiPrefs.winColor === 0 || uiPrefs.winColor === false ? 0 : 1;
@@ -300,7 +304,8 @@ var UI = (function () {
       '<span class="hint-inline">50 = 最通透（模糊更强）→ 100 = 实心不透明；默认 68，控制顶栏与设置弹窗</span>') +
       row('小组每排（循环/瑞士）', '<select class="sel" data-uifld="cols">' +
       '<option value="3"' + (uiPrefs.cols === 3 ? ' selected' : '') + '>3 组（紧凑）</option>' +
-      '<option value="2"' + (uiPrefs.cols === 2 ? ' selected' : '') + '>2 组（更开放）</option></select>' +
+      '<option value="2"' + (uiPrefs.cols === 2 ? ' selected' : '') + '>2 组（更开放）</option>' +
+      '<option value="1"' + (uiPrefs.cols === 1 ? ' selected' : '') + '>1 组（占满一排）</option></select>' +
       '<span class="hint-inline">循环赛/瑞士轮赛程里每行排几个小组块</span>') +
       row('小组每排（淘汰赛）', '<select class="sel" data-uifld="elimCols">' +
       '<option value="2"' + (uiPrefs.elimCols === 2 ? ' selected' : '') + '>2 组（并排）</option>' +
@@ -1308,6 +1313,7 @@ var UI = (function () {
     'script-open': 1, 'script-copy': 1, 'script-dl': 1,
     'team-name': 1, 'prize-board-open': 1, 'chart-open': 1, 'chart-dl': 1, 'lab-open': 1, 'lab-run': 1,
     'flow-open': 1, 'guess-poster': 1,
+    'career-hl': 1, 'hl-toggle': 1, 'hl-remove': 1, // 高亮队伍（V1.1.42）：只改本地界面偏好，只读共享可用
     'bug-open': 1, 'bug-copy': 1, 'bug-dl': 1
   };
   /* 协作录分员：在只读白名单基础上只放开「录入/修改比分」（改队伍/赛制/设置仍全部拦截） */
@@ -1574,6 +1580,22 @@ var UI = (function () {
     return html;
   }
 
+  /* 侧栏「高亮队伍」区（V1.1.42）：已高亮列表（可单个移除 / 点队名看生涯）+ 一键开关显示；所有视图通用 */
+  function sideHlBody() {
+    var list = hlList();
+    if (!list.length) return '';
+    var on = uiPrefs.hlOn !== 0;
+    var rows = list.map(function (n) {
+      return '<div class="sr-hl-row' + (on ? '' : ' off') + '"><span class="sr-hl-dot"></span>' +
+        '<span class="sr-hl-n" data-act="team-name" data-name="' + esc(n) + '" title="点击打开该队生涯卡">' + esc(n) + '</span>' +
+        '<button class="sr-hl-x" data-act="hl-remove" data-name="' + esc(n) + '" title="取消高亮该队伍">✕</button></div>';
+    }).join('');
+    return '<section class="sr-sec"><div class="sr-st"><span>高亮队伍</span><span>' + list.length + ' / 4</span></div>' +
+      '<div class="sr-hl-list">' + rows + '</div>' +
+      '<button class="sr-hl-tog' + (on ? ' on' : '') + '" data-act="hl-toggle" title="一键开启/关闭所有高亮显示（不影响已选队伍）">' +
+      (on ? '◉ 关闭高亮显示' : '◌ 开启高亮显示') + '</button></section>';
+  }
+
   function renderSide(r) {
     var el = sideEnsure();
     var show = !!(r && (r.view === 'list' || r.view === 'tour' || r.view === 'stage' || r.view === 'board'));
@@ -1594,6 +1616,7 @@ var UI = (function () {
     } else {
       body = sideGlobalBody();
     }
+    body += sideHlBody(); // 高亮队伍（V1.1.42）：所有视图的侧栏都带开关区
     el.innerHTML =
       '<div class="sr-mask" data-act="side-close"></div>' +
       '<button class="sr-edge" data-act="side-toggle" aria-label="打开侧栏" aria-expanded="' + (sideOpen ? 'true' : 'false') +
@@ -2497,6 +2520,30 @@ var UI = (function () {
     return res;
   }
 
+  /* ---------- 高亮队伍（V1.1.42）----------
+   * 生涯卡点「高亮此队伍」（最多 4 支）→ 所有赛事预览里标出该队轨迹；
+   * 按「队名 + 别名归并」匹配（Store.aliasOf），跨赛事生效；uiPrefs.hlTeams 存规范队名，hlOn 一键开关 */
+  function hlCanon(name) {
+    try { return ((Store.aliasOf ? Store.aliasOf(name) : name) || name || ''); } catch (e) { return name || ''; }
+  }
+  function hlList() {
+    return Array.isArray(uiPrefs.hlTeams) ? uiPrefs.hlTeams.filter(function (n) { return typeof n === 'string' && n; }) : [];
+  }
+  function hlActiveSet() {
+    if (uiPrefs.hlOn === 0) return null;
+    var l = hlList();
+    return l.length ? l.map(hlCanon) : null;
+  }
+  function hlHasName(name) {
+    var s = hlActiveSet();
+    return !!(s && name && s.indexOf(hlCanon(name)) >= 0);
+  }
+  function hlHasTid(tid) {
+    if (!tid || !CT) return false;
+    var tm = findTeam(CT, tid);
+    return hlHasName(tm ? tm.name : null);
+  }
+
   /* 本赛事对阵列表（V1.0.4.79）：生涯卡内展示该队在当前赛事的逐场结果，点场次跳明细 */
   function ctFixturesHTML(tid) {
     if (!CT || !tid) return '';
@@ -2542,6 +2589,7 @@ var UI = (function () {
       '<span class="career-head-acts">' +
       (c.aliases && c.aliases.length ? '<span class="badge" title="已归并的别名队名">别名 ' + c.aliases.length + ' 个</span>' : '') +
       (!isV0 ? '<button class="btn-mini" data-act="career-alias-open" data-name="' + esc(c.name) + '" title="把旧称/简称并入本队，生涯与奖金按同队累计">' + UT.ic('wrench') + ' 别名归并</button>' : '') +
+      '<button class="btn-mini' + (hlHasName(c.name) ? ' ok' : '') + '" data-act="career-hl" data-name="' + esc(c.name) + '" title="在所有赛事预览里高亮该队轨迹（最多 4 支，侧栏可一键开关）">' + UT.ic('sparkles') + (hlHasName(c.name) ? ' 取消高亮' : ' 高亮此队伍') + '</button>' +
       '<button class="btn-mini" data-act="prize-board-open" title="全部队伍跨赛事累计奖金排行">' + UT.ic('coins') + ' 奖金榜</button>' +
       '</span></div>' +
       (c.aliases && c.aliases.length ? '<div class="career-alias-line dim">含别名：' + esc(c.aliases.join('、')) + '</div>' : '') +
@@ -5228,6 +5276,14 @@ var UI = (function () {
       ? '<button class="btn-mini" data-act="tb-add">＋ 添加同分规则</button>'
       : '<span class="hint-inline">最多 ' + FT.TB_MAX + ' 条</span>';
     var summary = chain.map(function (c) { return FT.TB_RULES[c]; }).join(' → ') + ' → 种子顺位';
+    /* 对手分计算方式：仅当同分规则链里启用「对手分」时才出现（默认去一高一低后求和） */
+    var hasOpp = chain.indexOf('opp') >= 0;
+    var oppMode = FT.oppModeOf(st);
+    var oppSelect = Object.keys(FT.OPP_MODES).map(function (k) {
+      return '<option value="' + k + '"' + (k === oppMode ? ' selected' : '') + '>' + FT.OPP_MODES[k] + '</option>';
+    }).join('');
+    var oppRow = hasOpp ? row('对手分算法', '<select class="sel" data-cfg="oppMode">' + oppSelect + '</select>' +
+      '<span class="hint-inline">作用于全部含「对手分」的排名/锁定/同分裁决；对手不足 3 个时去极值口径自动回退全部求和/平均</span>') : '';
     var byeRow = st.type === 'swiss'
       ? row('轮空分', ptsSel('byePts', cfg.byePts != null ? cfg.byePts : (cfg.winPts || 1)) +
         '<span class="hint-inline">轮空（含因避免二次交手而判的轮空）每场记此分，0 = 不计分</span>')
@@ -5264,7 +5320,9 @@ var UI = (function () {
       gpmRow +
       row('同分规则', '<div class="tblist">' + (chainRows || '<span class="hint-inline">无（直接看种子顺位）</span>') + '</div>' + addBtn +
         '<div class="hint">依次比较，全部并列 → 种子顺位（队伍加入顺序）兜底。当前链：' + esc(summary) +
-        '<br>盘分/盘分净胜 基于每盘明细（比分栏「盘」按钮录入，如 2:1、3:1、2:1 → 大分3:0）；无明细时退回大分。</div>');
+        (hasOpp ? '（对手分：' + esc(FT.OPP_MODES[oppMode]) + '）' : '') +
+        '<br>盘分/盘分净胜 基于每盘明细（比分栏「盘」按钮录入，如 2:1、3:1、2:1 → 大分3:0）；无明细时退回大分。</div>') +
+      oppRow;
   }
 
   /* 二败组入组顺序（三败制草稿页可自定义对阵） */
@@ -7960,6 +8018,8 @@ var UI = (function () {
     }
     var t1id = (m.status === 'ready' || m.status === 'done' || m.status === 'bye') ? (f1 === 1 ? m.t1 : m.t2) : null;
     var t2id = (m.status === 'ready' || m.status === 'done' || m.status === 'bye') ? (f2 === 1 ? m.t1 : m.t2) : null;
+    // 高亮队伍（V1.1.42）：本场涉及高亮队 → 行淡描边 + 该队名主题色加粗；只加标记，不改其他队观感
+    var h1 = hlHasTid(t1id) || hlHasName(n1), h2 = hlHasTid(t2id) || hlHasName(n2);
     // 特殊瑞士轮：队名后挂 W-L；已定（晋级/淘汰）再挂状态 badge（进行中不重复标注）
     var sko = st.type === 'swissko' ? swisskoRecMap(st) : null;
     function skoHTML(tid) {
@@ -7969,11 +8029,11 @@ var UI = (function () {
       if (s.txt) out += ' <span class="badge ' + s.cls + '">' + s.txt + '</span>';
       return out;
     }
-    return '<div class="' + cls + '" data-mid="' + m.id + '">' +
+    return '<div class="' + cls + (h1 || h2 ? ' hl' : '') + '" data-mid="' + m.id + '">' +
       noHTML +
-      '<span class="tn a' + w1 + '"' + (t1id ? ' data-act="team-card" data-tid="' + t1id + '"' : '') + '>' + esc(n1) + skoHTML(t1id) + '</span>' +
+      '<span class="tn a' + w1 + (h1 ? ' hl' : '') + '"' + (t1id ? ' data-act="team-card" data-tid="' + t1id + '"' : '') + '>' + esc(n1) + skoHTML(t1id) + '</span>' +
       '<span class="score">' + (m.stage === 'tiebreak' ? '<span class="dim" title="同分加赛">〔同分加赛〕</span>' : '') + score + '</span>' +
-      '<span class="tn b' + w2 + '"' + (t2id ? ' data-act="team-card" data-tid="' + t2id + '"' : '') + '>' + esc(n2) + skoHTML(t2id) + '</span>' +
+      '<span class="tn b' + w2 + (h2 ? ' hl' : '') + '"' + (t2id ? ' data-act="team-card" data-tid="' + t2id + '"' : '') + '>' + esc(n2) + skoHTML(t2id) + '</span>' +
       '<span class="mact">' + act + '</span></div>';
   }
 
@@ -8075,6 +8135,11 @@ var UI = (function () {
   /* ---------- 同分规则 → 积分榜列（选了几条规则就显示几列） ---------- */
   function signNum(x) { return (x >= 0 ? '+' : '') + x; }
 
+  function oppDispVal(v) {
+    v = Number(v) || 0;
+    return String(Math.round(v * 100) / 100);
+  }
+
   function ruleCellVal(rule, r, ctx) {
     switch (rule) {
       case 'h2h': return ctx.h2h && ctx.h2h[r.tid] != null ? String(ctx.h2h[r.tid]) : '<span class="dim">—</span>';
@@ -8082,7 +8147,7 @@ var UI = (function () {
       case 'mw': return (r.mw || 0) + ':' + (r.ml || 0);
       case 'rd': return signNum((r.rfor || 0) - (r.ragainst || 0));
       case 'rw': return (r.rfor || 0) + ':' + (r.ragainst || 0);
-      case 'opp': return String(r.oppPts != null ? r.oppPts : (r.buchholz || 0));
+      case 'opp': return oppDispVal(r.oppPts != null ? r.oppPts : (r.buchholz || 0));
       case 'winrate': return r.played ? (100 * r.w / r.played).toFixed(1) + '%' : '—';
       case 'pts': return String(r.pts || 0);
       case 'wins': return String(r.w || 0);
@@ -9265,13 +9330,14 @@ var UI = (function () {
     }
     // 分组 + 总排名前N：提前锁定按整体名次区间推算（组内名次不适用，V1.0.0.52）
     var groupedTopN = !!(qi && qi.cut && qi.cut.mode === 'topN' && isGroupedStage(st));
-    var rowCls = function (flags, tint, i, why) {
+    var rowCls = function (flags, tint, i, why, extra) {
       var cls = [];
       if (i < 1) cls.push('qline');
       if (tint) cls.push(tint);
       if (flags.q) cls.push('cut-qual');
       if (flags.b) cls.push('cut-bye');
       if (flags.p) cls.push('cut-pi');
+      if (extra) cls.push(extra); // 高亮队伍（V1.1.42）
       var s = cls.length ? ' class="' + cls.join(' ') + '"' : '';
       // 紫（复活牌/局空）：css 禁改 → 内联底色 + title 悬停注明
       if (tint === 'ql-revive') {
@@ -9315,7 +9381,7 @@ var UI = (function () {
             chainCells(chain, r, ctx) +
             roundColsRow(rcRR, r.tid) +
             chgCell(prev, r.tid, i);
-          return '<tr' + rowCls(flags, tint, i, purpleWhy(ppl, r.tid)) + '>' + cells + '</tr>';
+          return '<tr' + rowCls(flags, tint, i, purpleWhy(ppl, r.tid), hlHasTid(r.tid) ? 'hl' : null) + '>' + cells + '</tr>';
         }).join('');
         return '<div class="standbox"><h4>' + title + '</h4><table class="stand">' +
           '<thead><tr><th>#</th><th>队伍</th><th>胜</th><th>负</th><th>平</th>' +
@@ -9356,7 +9422,7 @@ var UI = (function () {
           chainCells(chain, r, ctx) +
           roundColsRow(rcSW, r.tid) +
           chgCell(prev, r.tid, i);
-        return '<tr' + rowCls(flags, tint, i, purpleWhy(ppl, r.tid)) + '>' + cells + '</tr>';
+        return '<tr' + rowCls(flags, tint, i, purpleWhy(ppl, r.tid), hlHasTid(r.tid) ? 'hl' : null) + '>' + cells + '</tr>';
       }).join('');
       return '<div class="standbox"><h4>' + title + thruTag + '</h4>' +
         '<table class="stand"><thead><tr><th>#</th><th>队伍</th><th>战绩</th>' +
@@ -10105,6 +10171,9 @@ var UI = (function () {
 
   function mbox(t, st, m) {
     var cls = 'mtch st-' + m.status;
+    /* 高亮队伍（V1.1.42）：涉及高亮队 → 盒描边 + 队名标色（淘汰赛行动轨迹） */
+    var hlAny = hlHasName(sideDisp(st, m, 1)) || hlHasName(sideDisp(st, m, 2));
+    if (hlAny) cls += ' hl';
     /* 显示侧序（boxSides）：混源掉落框走得更远的一侧在上行；只换显示取侧，结构数据不动 */
     var ord = boxSides(st, m);
     var inner;
@@ -10119,8 +10188,10 @@ var UI = (function () {
         var wbye = !seat && mk && sd && sd.tid && st.config && st.config.byeTids &&
           st.config.startMode !== 'lbStart' &&
           st.config.byeTids.indexOf(sd.tid) >= 0 && m.stage === 'wb' && m.round === 1;
-        return '<div class="mh' + (seat ? ' bye-seat' : ' dim') + '"><span class="tn">' +
-          esc(sideDisp(st, m, which)) + '</span>' +
+        var sdName = sideDisp(st, m, which); // 高亮队伍（V1.1.42）
+        var sdHl = (sd && sd.tid && hlHasTid(sd.tid)) || hlHasName(sdName);
+        return '<div class="mh' + (seat ? ' bye-seat' : ' dim') + (sdHl ? ' hl' : '') + '"><span class="tn">' +
+          esc(sdName) +
           (seat || wbye ? '<span class="byetag">轮空</span>' : '') + '</div>';
       }
       inner = pendHalf(ord[0]) + pendHalf(ord[1]);
@@ -10175,7 +10246,7 @@ var UI = (function () {
     var right = '<span class="sc' + scCls + '">' + (sc === null || sc === undefined ? '' : sc) + '</span>' + handi;
     // 轮空席位（种子直接坐在下一轮）：预览与未开赛时白字 +「轮空」标；开赛后恢复现状（V0.30.1）
     var seatMark = seatMarkOn(st) && (byeSeatOf(st, side) || ladderByeSeat(st, m, side));
-    var cls = 'mh' + w + (seatMark ? ' bye-seat' : '');
+    var cls = 'mh' + w + (seatMark ? ' bye-seat' : '') + (hlHasTid(tid) || hlHasName(name) ? ' hl' : ''); // 高亮队伍（V1.1.42）
     var byetag = seatMark ? '<span class="byetag">轮空</span>' : '';
     // 波次签位轮空标注（配置了「轮空来源」）：轮空队首场 = WB 第2轮轮空场，同样标「轮空」
     if (!byetag && seatMarkOn(st) && tid && st.config && st.config.byeTids &&
@@ -10653,6 +10724,23 @@ var UI = (function () {
           nav('#/board');
           break;
         }
+        case 'hl-toggle': { // 侧栏：一键开启/关闭高亮队伍显示（V1.1.42）
+          uiPrefs.hlOn = uiPrefs.hlOn === 0 ? 1 : 0;
+          saveUiPrefs(); render();
+          toast(uiPrefs.hlOn ? '已开启高亮显示（' + hlList().length + ' 支）' : '已关闭高亮显示（已选队伍保留）');
+          break;
+        }
+        case 'hl-remove': { // 侧栏：移除单支高亮队伍（V1.1.42）
+          var hrN = el.getAttribute('data-name') || '';
+          if (!hrN) break;
+          var hrList = hlList(), hrIdx = -1;
+          hrList.forEach(function (n, i3) { if (hlCanon(n) === hlCanon(hrN)) hrIdx = i3; });
+          if (hrIdx < 0) break;
+          hrList.splice(hrIdx, 1);
+          uiPrefs.hlTeams = hrList; saveUiPrefs(); render();
+          toast('已取消高亮「' + hlCanon(hrN) + '」');
+          break;
+        }
         case 'side-score': { // 侧栏「下一场」→ 打开录分（跨阶段先跳转再打开）
           var sssid = el.getAttribute('data-sid'), ssmid = el.getAttribute('data-mid');
           if (!t || !sssid || !ssmid) break;
@@ -11019,6 +11107,7 @@ var UI = (function () {
           render();
           break;
         case 'board-expand': // 赛季积分榜「展开全部」→ 二级页 #/board（全量队伍，吃同一套列设置）
+          boardTab = 'season'; // 之前看过「联赛/数据中心」Tab 时状态会残留 → 这里固定回赛季积分榜
           nav('#/board');
           break;
         case 'sb-settings': // 排行榜右上角 ⚙：展开/收起积分与展示列设置面板
@@ -11650,6 +11739,29 @@ var UI = (function () {
           break;
         }
         case 'nav-tour': nav('#/t/' + el.getAttribute('data-id')); break;
+        case 'career-hl': { // 生涯卡：高亮/取消高亮该队伍（最多 4 支，V1.1.42）
+          var hlN = el.getAttribute('data-name') || '';
+          if (!hlN) break;
+          var hlC = hlCanon(hlN), hlCur = hlList(), hlIdx = -1;
+          hlCur.forEach(function (n, i4) { if (hlCanon(n) === hlC) hlIdx = i4; });
+          if (hlIdx >= 0) {
+            hlCur.splice(hlIdx, 1);
+            uiPrefs.hlTeams = hlCur; saveUiPrefs(); render();
+            toast('已取消高亮「' + hlC + '」');
+          } else {
+            if (hlCur.length >= 4) { toast('最多同时高亮 4 支队伍，请先在侧栏取消其他队伍', false); break; }
+            hlCur.push(hlC);
+            uiPrefs.hlTeams = hlCur; uiPrefs.hlOn = 1; saveUiPrefs(); render();
+            toast('已高亮「' + hlC + '」：所有赛事预览会标出它的轨迹（侧栏可一键关闭）');
+          }
+          var hlBtn = document.querySelector('#modalBody [data-act="career-hl"]');
+          if (hlBtn) { // 原位刷新按钮态，弹窗内容保持不动
+            var hlNow2 = hlHasName(hlC);
+            hlBtn.className = 'btn-mini' + (hlNow2 ? ' ok' : '');
+            hlBtn.innerHTML = UT.ic('sparkles') + (hlNow2 ? ' 取消高亮' : ' 高亮此队伍');
+          }
+          break;
+        }
         case 'career-alias-open': {
           openAliasModal(el.getAttribute('data-name') || '');
           break;
@@ -13548,6 +13660,7 @@ var UI = (function () {
         if (key === 'mapWinPts') st.config.mapWinPts = parseFloat(v);
         if (key === 'mapDrawPts') st.config.mapDrawPts = parseFloat(v);
         if (key === 'rounds') st.config.rounds = parseInt(v, 10) || 1;
+        if (key === 'oppMode') st.config.oppMode = FT.OPP_MODES[v] ? v : FT.OPP_MODE_DEF;
         if (key === 'needWins' || key === 'needLosses') {
           // 特殊瑞士轮：轮数自动 = 几胜 + 几败 − 1（只读展示，引擎同口径）
           st.config.rounds = (parseInt(st.config.needWins, 10) || 3) + (parseInt(st.config.needLosses, 10) || 3) - 1;
@@ -13557,7 +13670,7 @@ var UI = (function () {
         if (key === 'gfRule' || key === 'lfRule' || key === 'qf1Rule' || key === 'qf2Rule' || key === 'qf3Rule' || key === 'groups' || key === 'startMode' || key === 'lbSplit' || key === 'ladderDouble' || key === 'byeFrom' || key === 'mapPtsMode' ||
           key === 'playin' || key === 'reseed' || key === 'splitHalves' || // 三赛制开关：k 输入显隐/回显随开关联动（agent-71）
           key === 'winPts' || key === 'drawPts' || key === 'mapWinPts' || key === 'mapDrawPts' || key === 'byePts' ||
-          key === 'rankBy' || key === 'tiebreak' || key === 'needWins' || key === 'needLosses' ||
+          key === 'rankBy' || key === 'tiebreak' || key === 'oppMode' || key === 'needWins' || key === 'needLosses' ||
           key === 'kingLB' || key === 'kingLBMode') {
           render(); // 积分规则/入场方式/排名依据变更 → 备注与预览实时刷新（rankBy/tiebreak 影响积分列与直接对话，V1.0.0.52）
         }
