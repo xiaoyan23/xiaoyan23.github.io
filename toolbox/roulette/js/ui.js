@@ -2,8 +2,8 @@
 var UI = (function () {
   'use strict';
 
-  var VERSION = 'V0.1.10.8';
-  var FONT = 'system-ui, -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif';
+  var VERSION = 'V0.1.10.9';
+  var FONT = '"Inter", "MiSans", "PingFang SC", "HarmonyOS Sans SC", "Noto Sans SC", system-ui, -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif';
   var DEG = Math.PI / 180;
 
   var app = null;
@@ -50,6 +50,21 @@ var UI = (function () {
   }
   function fmt(n) { return Number(n).toLocaleString('zh-CN'); }
   function $(id) { return document.getElementById(id); }
+
+  /* 界面线性图标：1.5px 等线宽单色内联 SVG（Lucide 几何），替代界面层的装饰性符号 */
+  var ICONS = {
+    sliders: '<line x1="21" x2="14" y1="4" y2="4"/><line x1="10" x2="3" y1="4" y2="4"/><line x1="21" x2="12" y1="12" y2="12"/><line x1="8" x2="3" y1="12" y2="12"/><line x1="21" x2="16" y1="20" y2="20"/><line x1="12" x2="3" y1="20" y2="20"/><line x1="14" x2="14" y1="2" y2="6"/><line x1="8" x2="8" y1="10" y2="14"/><line x1="16" x2="16" y1="18" y2="22"/>',
+    info: '<circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/>',
+    rotate: '<path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/>',
+    import: '<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" x2="12" y1="15" y2="3"/>',
+    plus: '<path d="M5 12h14"/><path d="M12 5v14"/>',
+    undo: '<path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 5.5 5.5 5.5 5.5 0 0 1-5.5 5.5H11"/>',
+    copy: '<rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/>',
+    check: '<path d="M20 6 9 17l-5-5"/>'
+  };
+  function ic(name, cls) {
+    return '<svg class="ic' + (cls ? ' ' + cls : '') + '" viewBox="0 0 24 24" aria-hidden="true">' + (ICONS[name] || '') + '</svg>';
+  }
 
   function toast(msg) {
     var t = $('toast');
@@ -156,7 +171,7 @@ var UI = (function () {
       var on = cur === t[0];
       return '<button type="button" class="theme-card' + (on ? ' on' : '') + '" data-seg="theme" data-val="' + t[0] + '">' +
         '<span class="sw" style="background:linear-gradient(90deg,' + t[2] + ' 0 33%,' + t[3] + ' 33% 67%,' + t[4] + ' 67% 100%)"></span>' +
-        '<span class="tn">' + t[1] + '</span>' + (on ? '<span class="tk">✓</span>' : '') + '</button>';
+        '<span class="tn">' + t[1] + '</span>' + (on ? '<span class="tk">' + ic('check') + '</span>' : '') + '</button>';
     }).join('') + '</div>';
   }
   function cssv(name, fb) {
@@ -182,7 +197,7 @@ var UI = (function () {
       var on = cur === id;
       return '<button type="button" class="pal-btn' + (on ? ' on' : '') + '" data-seg="palette" data-val="' + id + '" title="' + PALETTES[id].name + '">' +
         '<span class="bar" style="background:' + palettePreview(id) + '"></span>' +
-        '<span class="pn">' + PALETTES[id].name + '</span>' + (on ? '<span class="pk">✓</span>' : '') + '</button>';
+        '<span class="pn">' + PALETTES[id].name + '</span>' + (on ? '<span class="pk">' + ic('check') + '</span>' : '') + '</button>';
     }).join('') + '</div>';
   }
   /* 扇区底色上的文字取深色还是浅色（按相对亮度决定） */
@@ -265,7 +280,7 @@ var UI = (function () {
 
     var mainBtn;
     if (spinning) mainBtn = '<button class="btn primary big" disabled>抽取中…</button>';
-    else if (done) mainBtn = '<button class="btn good big" data-act="reset">↻ 重新开始</button>';
+    else if (done) mainBtn = '<button class="btn good big" data-act="reset">' + ic('rotate') + '重新开始</button>';
     else mainBtn = '<button class="btn primary big" data-act="spin"' + ((removeMode ? an < 1 : n < App.ITEM_MIN) || n < App.ITEM_MIN ? ' disabled' : '') + '>开始抽取</button>';
 
     var resetBtn = (!done && !spinning)
@@ -326,7 +341,7 @@ var UI = (function () {
     }
 
     return topbar('轮盘', '小严23 · 随机决定轮盘 · ' + VERSION,
-      '<button class="btn" data-nav="settings">⚙ 设置</button><button class="btn" data-nav="about">关于</button>') +
+      '<button class="btn" data-nav="settings">' + ic('sliders') + '设置</button><button class="btn" data-nav="about">' + ic('info') + '关于</button>') +
       '<div class="wrap">' +
       '<div class="wheel-main">' +
       '<div class="wheel-col">' +
@@ -350,14 +365,14 @@ var UI = (function () {
       '<section class="panel"><h2>选项 <span class="dim">（' + (removeMode ? '剩 ' + an + ' 项 / 共 ' + n + ' 项' : n + ' 项') + ' · 最多 ' + App.ITEM_MAX + ' 项）</span></h2>' +
       '<div class="preset-bar">' +
       '<select id="presetSel" data-change="preset" title="切换选项分组（场景库）" aria-label="选项分组">' + presetOpts + '</select>' +
-      '<button class="btn mini-btn" data-act="preset-new" title="以当前选项新建一个分组并切换过去">＋分组</button>' +
+      '<button class="btn mini-btn" data-act="preset-new" title="以当前选项新建一个分组并切换过去">' + ic('plus') + '分组</button>' +
       '<button class="btn mini-btn" data-act="preset-rename" title="重命名当前分组">改名</button>' +
       '<button class="btn mini-btn" data-act="preset-del" title="删除当前分组">×</button>' +
       '</div>' +
       '<div class="add-box"><textarea id="itemInput" rows="2" maxlength="20000" spellcheck="false" placeholder="输入选项，回车添加；也可粘贴多行或「火锅、烧烤，日料 麻辣烫」这样混排的文字，点「全部导入」自动拆开并去重"></textarea>' +
       '<div class="add-btns">' +
       '<button class="btn primary" data-act="add-item">添加</button>' +
-      '<button class="btn accent" data-act="import-items" title="把输入框里的文字自动按换行 / 逗号 / 顿号 / 分号 / 空格拆开，每段各作为一个选项一次导入，重复的自动跳过">⇩ 全部导入</button>' +
+      '<button class="btn accent" data-act="import-items" title="把输入框里的文字自动按换行 / 逗号 / 顿号 / 分号 / 空格拆开，每段各作为一个选项一次导入，重复的自动跳过">' + ic('import') + '全部导入</button>' +
       '</div>' +
       '<div class="hint add-tip">智能拆分导入：换行、逗号（, ，）、顿号（、）、分号（; ；）、空格（含全角空格）混排都能直接粘贴——自动拆成一个个选项、空项跳过、重复的自动去重（只留一个）、每项最多 ' + App.TEXT_MAX + ' 字。选项右侧的「×1」是权重，点一下切到下一档（1–5），越大扇区越宽、越容易被抽中。</div>' +
       '</div>' +
@@ -370,8 +385,8 @@ var UI = (function () {
 
       '<section class="panel"><h2>抽取记录 <span class="dim">（共 ' + rounds.length + ' 轮）</span></h2>' +
       roundsHTML +
-      (rounds.length ? '<div class="row wrap mt"><button class="btn mini-btn" data-act="undo-round">↶ 撤销上一轮</button>' +
-        '<button class="btn mini-btn" data-act="copy-results" title="把当前分组的全部抽取结果复制成文字">⧉ 复制结果</button></div>' : '') +
+      (rounds.length ? '<div class="row wrap mt"><button class="btn mini-btn" data-act="undo-round">' + ic('undo') + '撤销上一轮</button>' +
+        '<button class="btn mini-btn" data-act="copy-results" title="把当前分组的全部抽取结果复制成文字">' + ic('copy') + '复制结果</button></div>' : '') +
       '</section>' +
 
       '<section class="panel"><h2>轮盘外观 <span class="dim">（即时生效）</span></h2>' +
@@ -454,7 +469,16 @@ var UI = (function () {
   /* ---------------- 关于页 ---------------- */
   var CHANGELOG = [
     {
-      v: VERSION, date: '2027-01-01', cur: true, items: [
+      v: VERSION, date: '2027-01-02', cur: true, items: [
+        '字体与数字排版：界面字体栈改为 Inter / Plus Jakarta Sans / MiSans / PingFang SC / HarmonyOS Sans / Noto Sans SC 现代无衬线，全局启用等宽数字（tabular-nums），轮盘画布内的文字字体同步；统计块数字、轮盘大小百分比、权重档位「×1–×5」、抽取轮次等数字纵向对齐更整齐',
+        '间距与圆角按 8px 栅格收敛：面板内边距 16px、面板间距 16px、面板圆角 14px，按钮 10px、弹窗 16px、统计块与主题卡 12px、标签徽章 6px；顶栏按钮保持圆角玻璃胶囊（999px）不变；页面上下留白与手机端边距同步收紧',
+        '降噪：选项列表、抽取记录、快速设置行、开关行的虚线分隔改成极弱的白色细线（6% 不透明度）；成功 / 危险 / 已完成标记 / 更新日志徽章改用低饱和语义色，去掉刺眼的彩色硬边；说明性提示文字统一为次要灰色，不再与正文抢亮度',
+        '界面图标去掉装饰性符号，改为统一的 1.5px 线宽单色内联图标：设置、关于、重新开始、全部导入、分组、撤销上一轮、复制结果以及主题 / 轮盘配色卡上的选中勾；关于页玩法说明与更新日志里引用这些符号的文字一并改为纯名称（功能与数据不变）',
+        '可访问性与动效偏好：按钮、卡片、输入框、下拉框补上键盘聚焦时的描边（:focus-visible），输入框聚焦带主题色柔光环；系统开启「减少动态效果」时全局过渡与动画降到最短；柔光玻璃、6 套界面配色与 6 套轮盘配色保持不变'
+      ]
+    },
+    {
+      v: 'V0.1.10.8', date: '2027-01-01', items: [
         '顶栏去掉底部横线与阴影硬边：顶栏本身透明无边框、无阴影，背景和模糊全部交给 .topbar::before，并向下多延伸 16px 做柔化过渡，底部渐隐到完全透明，与页面背景无缝衔接、不再有“顶栏框”的边界感',
         '顶栏渐变与模糊重调：底色用随主题 --topbar 变化的 5 段柔和渐变（顶部约 80% → 中部 58% → 30% → 8% → 完全透明），模糊加强到 backdrop-filter: blur(28px) saturate(165%)，并用 mask-image 让模糊自上而下从 #000 衰减到透明（92% → 58% → 22% → 0）；不支持 backdrop-filter 时回退为深色渐隐、同样没有底边线',
         '顶栏按键（设置 / 关于 / ← 轮盘）与左上角图标改成圆角玻璃胶囊：全圆角 + 600 字重、白色渐变底、24% 白色高光描边、内高光与轻阴影、深色文字阴影，悬停提亮并加强主题色边框高光；文字和按钮确保在模糊层之上'
@@ -469,7 +493,7 @@ var UI = (function () {
     },
     {
       v: 'V0.1.10.5', date: '2026-12-30', items: [
-        '智能拆分导入：「⇩ 全部导入」不再只认换行——粘贴的一大段文字里混着换行、逗号（, ，）、顿号（、）、分号（; ；）、空格（含全角空格）都能自动拆开，每段各作为一个选项；单行里带这些分隔符时点「添加」或直接回车也会按同样规则拆分导入',
+        '智能拆分导入：「全部导入」不再只认换行——粘贴的一大段文字里混着换行、逗号（, ，）、顿号（、）、分号（; ；）、空格（含全角空格）都能自动拆开，每段各作为一个选项；单行里带这些分隔符时点「添加」或直接回车也会按同样规则拆分导入',
         '导入自动去重：与现有选项重名、或同一批里重复出现的，只保留第一个并跳过其余；提示里会写明「自动去重跳过 N 个重复」。空项照旧跳过、每项最多 24 字、最多 40 项上限不变；「批量编辑」仍按每行一个选项不拆分',
         '新增「抽中即移除」模式（设置 → 抽取规则 → 抽中处理）：默认仍是「涂灰保留」；切到「抽中即移除」后，抽中的选项直接从轮盘和右侧列表里拿掉，剩下的扇区按原有权重重新均分，可以继续按轮盘直到抽满设定数量或全部抽完',
         '抽中即移除模式下：状态条显示「抽中即移除 · 剩 X 项」，选项标题显示「剩 X 项 / 共 Y 项」，抽取记录与「复制结果」仍完整保留被抽走的选项；点「撤销上一轮」或「重置轮盘」会把选项放回轮盘，切回「涂灰保留」则已抽中的选项重新以涂灰显示'
@@ -486,8 +510,8 @@ var UI = (function () {
     {
       v: 'V0.1.8', date: '2026-12-30', items: [
         '选项权重：每个选项右侧的「×1」点一下切到下一档（1–5 循环），权重越大扇区越宽、被抽中的机会也按权重放大（5 倍权重 ≈ 普通选项的 5 倍机会）；设了权重后状态条显示「含权重设置」',
-        '多套选项分组（场景库）：选项面板上方新增分组下拉框，点「＋分组」把当前选项复制成新分组（比如「今天吃什么」「周末去哪」「惩罚清单」），可改名、删除，下拉切换即换一整套选项与抽取记录；旧存档自动迁移成「默认分组」',
-        '抽取结果一键复制：抽取记录面板新增「⧉ 复制结果」，把当前分组的选项、每一轮抽中结果和汇总一键复制成文字，方便发群里或记录（剪贴板不可用时会弹出可手动复制的文本框）',
+        '多套选项分组（场景库）：选项面板上方新增分组下拉框，点「分组」按钮把当前选项复制成新分组（比如「今天吃什么」「周末去哪」「惩罚清单」），可改名、删除，下拉切换即换一整套选项与抽取记录；旧存档自动迁移成「默认分组」',
+        '抽取结果一键复制：抽取记录面板新增「复制结果」，把当前分组的选项、每一轮抽中结果和汇总一键复制成文字，方便发群里或记录（剪贴板不可用时会弹出可手动复制的文本框）',
         '抽中庆祝动效 + 手机振动：抽中瞬间轮盘上撒彩带庆祝（约 2 秒自动消失），安卓 App / 支持振动的手机浏览器轻振一下；「设置 → 抽取规则」里新增「抽中振动」开关，系统开启「减少动态效果」时不放彩带',
         '柔光玻璃扩展到更多场景：除顶栏外，结果栏、底部提示气泡（toast）、弹窗和弹窗遮罩也改成半透明 + 背景模糊 + 柔光高光的玻璃质感，颜色跟随界面配色主题',
         '设置页「数据」显示分组数量'
@@ -496,7 +520,7 @@ var UI = (function () {
     {
       v: 'V0.1.6', date: '2026-12-30', items: [
         '默认指针数从 2 个改为 1 个（正上方一个指针，绝大多数场景够用；想要一次抽两项仍可在「轮盘外观 / 设置」里选 2–6 个）',
-        '「选项」输入框改为多行输入，新增「⇩ 全部导入」一键导入：粘贴一大段文字，每行一个名字，点一下就把每一行各作为一个选项全部加进列表',
+        '「选项」输入框改为多行输入，新增「全部导入」一键导入：粘贴一大段文字，每行一个名字，点一下就把每一行各作为一个选项全部加进列表',
         '多行不再只能点按钮：输入框里是多行文字时直接按回车或点「添加」也会按「每行一个选项」全部导入；Shift+Enter 可手动换行',
         '导入细节：空行自动跳过、每行去掉首尾空白并最多 24 字、追加在现有选项后面、超过 40 项上限时提示已导入多少个与多少个未导入',
         '界面配色、轮盘大小、配色、指针数、抽取规则、关于页 / 设置页与数据保存方式不变'
@@ -540,14 +564,14 @@ var UI = (function () {
 
       '<section class="panel"><h2>玩法说明</h2>' +
       '<ul class="rule-list">' +
-      '<li><b>一键全部导入（智能拆分）：</b>在「选项」输入框里粘贴文字后点「⇩ 全部导入」，会自动按换行、逗号（, ，）、顿号（、）、分号（; ；）、空格（含全角空格）拆开，每段各作为一个选项一次加完；单行里带这些分隔符时点「添加」或直接回车也会按同样规则拆分导入。空项自动跳过、重复的自动去重（与现有选项重名或同一批里重复的只留第一个），每项最多 24 字，追加在现有选项后面，最多 40 项；Shift+Enter 可手动换行。「批量编辑」仍按每行一个选项、不拆分。</li>' +
+      '<li><b>一键全部导入（智能拆分）：</b>在「选项」输入框里粘贴文字后点「全部导入」，会自动按换行、逗号（, ，）、顿号（、）、分号（; ；）、空格（含全角空格）拆开，每段各作为一个选项一次加完；单行里带这些分隔符时点「添加」或直接回车也会按同样规则拆分导入。空项自动跳过、重复的自动去重（与现有选项重名或同一批里重复的只留第一个），每项最多 24 字，追加在现有选项后面，最多 40 项；Shift+Enter 可手动换行。「批量编辑」仍按每行一个选项、不拆分。</li>' +
       '<li><b>选项权重：</b>选项列表里每个选项右侧有「×1」，点一下依次切到 ×2、×3、×4、×5、再回到 ×1。权重越大，这个选项在轮盘上的扇区就越宽，抽中它的机会也按权重放大（例如其余 7 项都是 ×1，某一项设成 ×5，它被抽中的机会约是普通选项的 5 倍）。权重只影响抽中概率，不影响指针数与涂灰规则。</li>' +
-      '<li><b>选项分组（场景库）：</b>「选项」面板最上方的下拉框可以切换不同分组（比如「今天吃什么」「周末去哪」）；点「＋分组」把当前选项复制成一个新分组并切过去，之后各自增删改、各自保留抽取记录；「改名」重命名当前分组，「×」删除当前分组（至少保留 1 组，最多 12 组）。</li>' +
+      '<li><b>选项分组（场景库）：</b>「选项」面板最上方的下拉框可以切换不同分组（比如「今天吃什么」「周末去哪」）；点「分组」按钮把当前选项复制成一个新分组并切过去，之后各自增删改、各自保留抽取记录；「改名」重命名当前分组，「×」删除当前分组（至少保留 1 组，最多 12 组）。</li>' +
       '<li><b>指针：</b>默认 1 个（正上方），可选 1–6 个并均匀分布在圆周上；2 个指针时居于正上与正下，同一时刻各指一个选项，轮盘转一圈同时选中两项。</li>' +
       '<li><b>涂灰与连续抽取：</b>抽中的扇区会涂灰并描上金边，右侧「抽取记录」写明第几轮抽中了谁，选项列表标「已抽中」；接着再按轮盘就能继续抽，直到达到「抽取数量」上限或全部选项抽完。</li>' +
       '<li><b>抽中即移除：</b>在「设置 → 抽取规则 → 抽中处理」里可以选「涂灰保留」（默认）或「抽中即移除」。选后者时，抽中的选项直接从轮盘和右侧选项列表里拿掉，剩下的扇区按原有权重重新均分；状态条显示「抽中即移除 · 剩 X 项」，可以继续按轮盘直到抽满设定数量或全部抽完。抽取记录与「复制结果」仍完整保留被抽走的选项；点「撤销上一轮」或「重置轮盘」会把它们放回轮盘。</li>' +
       '<li><b>抽中庆祝：</b>抽中时轮盘上会撒彩带（约 2 秒后自动消失），手机 / 安卓 App 会轻振一下；电脑浏览器没有振动。可在「设置 → 抽取规则」里关闭音效或「抽中振动」，系统开启「减少动态效果」时不放彩带。</li>' +
-      '<li><b>复制结果：</b>有抽取记录后，「抽取记录」面板底部出现「⧉ 复制结果」，点一下把当前分组的选项、每一轮抽中和汇总复制成文字；剪贴板不可用时会弹出文本框供手动复制。</li>' +
+      '<li><b>复制结果：</b>有抽取记录后，「抽取记录」面板底部出现「复制结果」，点一下把当前分组的选项、每一轮抽中和汇总复制成文字；剪贴板不可用时会弹出文本框供手动复制。</li>' +
       '<li><b>名额不足时：</b>例如上限 3 项、2 个指针已抽 2 项，下一轮只会记 1 项，另一个指针不会多吞名额。</li>' +
       '<li><b>操作：</b>点轮盘任意位置或中央「开始」按钮都能转；「撤销上一轮」可回退最近一轮，「重置轮盘 / 重新开始」清空所有涂灰与记录；左上角的小转盘图标在任何页面点一下都回到本工具首页（轮盘主界面）。</li>' +
       '<li><b>自定义：</b>主界面右侧可即时调指针数、轮盘大小、轮盘配色、选项权重与分组；「设置」里还有界面配色、标签字号、旋转时长、抽取数量、抽中处理（涂灰保留 / 抽中即移除）、音效与抽中振动，全部自动记在本机。</li>' +
