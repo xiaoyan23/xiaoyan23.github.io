@@ -204,7 +204,7 @@ var Extras = (function () {
     var done = ms.filter(function (m) { return m.status === 'done'; }).length;
     var ranks = (info && info.ranks) || [];
     var top3 = ranks.slice(0, 3).map(function (r, i) {
-      return '<div class="poster-medal m' + (i + 1) + '"><span class="pm">' + ['🥇', '🥈', '🥉'][i] +
+      return '<div class="poster-medal m' + (i + 1) + '"><span class="pm">' + UT.ic('award') +
         '</span><span class="pn">' + esc(r.name) + '</span><span class="pr">第 ' + (i + 1) + ' 名</span></div>';
     }).join('') || '<div class="poster-medal m1"><span class="pn">暂无最终名次</span></div>';
     var types = (t.stages || []).map(function (s) { return Stage.typeName(s.type); });
@@ -215,7 +215,7 @@ var Extras = (function () {
       '<div class="poster-sub">' + esc(uniqTypes || '多赛制') + ' · ' + (t.teams || []).length + ' 支队伍 · ' +
       (t.stages || []).length + ' 个阶段 · ' + done + '/' + ms.length + ' 场已完赛</div></div>' +
       '<div class="poster-mid"><div class="poster-champ">' +
-      '<div class="pcrown">👑</div><div class="plabel">冠军</div>' +
+      '<div class="pcrown">' + UT.ic('crown') + '</div><div class="plabel">冠军</div>' +
       '<div class="poster-pname">' + esc(ranks[0] ? ranks[0].name : '待定') + '</div></div>' +
       '<div class="poster-podium">' + top3 + '</div></div>' +
       '<div class="poster-foot"><div><span>总奖金池</span><b>¥ ' + prize.toLocaleString('zh-CN') + '</b></div>' +
