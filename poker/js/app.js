@@ -7,9 +7,9 @@ var App = (function () {
   var HIST_KEY = 'xy23poker.history.v1';
   var ACH_KEY = 'xy23poker.ach.v1';
 
-  var VERSION = 'V0.2.16.2';
+  var VERSION = 'V0.3.1.3';
   var THEME_IDS = ['classic', 'ocean', 'plum', 'sand', 'celadon', 'moss', 'clay', 'slate'];
-  var VARIANTS = ['holdem', 'omaha', 'omaha5'];
+  var VARIANTS = ['holdem', 'omaha', 'omaha5', 'shortdeck', 'six'];
   var HISTORY_MAX = 30;
 
   var DEFAULTS = {
@@ -21,12 +21,16 @@ var App = (function () {
     structure: Engine.structPreset('standard'),
     probHoldem: Cards.PROBS.map(function (p) { return p.pct; }),
     probOmaha: Cards.PROBS_OMAHA.map(function (p) { return p.pct; }),
-    probOmaha5: Cards.PROBS_OMAHA5.map(function (p) { return p.pct; })
+    probOmaha5: Cards.PROBS_OMAHA5.map(function (p) { return p.pct; }),
+    /* V0.2.16.2 新赛制 / 新赛规 / 新赛场（默认关闭，保持原玩法） */
+    bombPot: false, bombEvery: 5, bombBB: 2,
+    sideStraddle: false, side72: false, side72BB: 2, sideWinButton: false, sideStandUp: false,
+    runTwice: false, capBB: 0, shortTrack: false
   };
 
   /* 战绩 + 进阶数据 */
   function blankMode() { return { cash: { hands: 0, wins: 0 }, tour: { hands: 0, wins: 0 }, sng: { hands: 0, wins: 0 } }; }
-  function blankVariant() { return { holdem: { hands: 0, wins: 0 }, omaha: { hands: 0, wins: 0 }, omaha5: { hands: 0, wins: 0 } }; }
+  function blankVariant() { return { holdem: { hands: 0, wins: 0 }, omaha: { hands: 0, wins: 0 }, omaha5: { hands: 0, wins: 0 }, shortdeck: { hands: 0, wins: 0 }, six: { hands: 0, wins: 0 } }; }
   function statDef() {
     return {
       hands: 0, wins: 0, tourneys: 0, titles: 0, profit: 0, bestPot: 0,
@@ -93,6 +97,13 @@ var App = (function () {
     var st = Engine.normStructure(S.structure);
     S.structure = st || Engine.structPreset('standard');
     if (VARIANTS.indexOf(S.variant) < 0) S.variant = DEFAULTS.variant;
+    if ([3, 5, 10].indexOf(Number(S.bombEvery)) < 0) S.bombEvery = DEFAULTS.bombEvery; else S.bombEvery = Number(S.bombEvery);
+    if ([1, 2, 3, 5].indexOf(Number(S.bombBB)) < 0) S.bombBB = DEFAULTS.bombBB; else S.bombBB = Number(S.bombBB);
+    if ([1, 2, 3, 5].indexOf(Number(S.side72BB)) < 0) S.side72BB = DEFAULTS.side72BB; else S.side72BB = Number(S.side72BB);
+    if ([0, 30, 50, 100].indexOf(Number(S.capBB)) < 0) S.capBB = DEFAULTS.capBB; else S.capBB = Number(S.capBB);
+    S.bombPot = !!S.bombPot; S.sideStraddle = !!S.sideStraddle; S.side72 = !!S.side72;
+    S.sideWinButton = !!S.sideWinButton; S.sideStandUp = !!S.sideStandUp;
+    S.runTwice = !!S.runTwice; S.shortTrack = !!S.shortTrack;
     if (THEME_IDS.indexOf(S.theme) < 0) S.theme = DEFAULTS.theme;
     S.autoNext = !!S.autoNext; S.customOn = !!S.customOn;
     S.probHoldem = sanitizeProb(S.probHoldem, Cards.PROBS);
@@ -114,7 +125,7 @@ var App = (function () {
       var src = st.byMode && st.byMode[m];
       if (src) { out.byMode[m].hands = Number(src.hands) || 0; out.byMode[m].wins = Number(src.wins) || 0; }
     });
-    ['holdem', 'omaha', 'omaha5'].forEach(function (v) {
+    ['holdem', 'omaha', 'omaha5', 'shortdeck', 'six'].forEach(function (v) {
       var src = st.byVariant && st.byVariant[v];
       if (src) { out.byVariant[v].hands = Number(src.hands) || 0; out.byVariant[v].wins = Number(src.wins) || 0; }
     });
@@ -244,12 +255,12 @@ var App = (function () {
       if (stats.streak > stats.bestStreak) stats.bestStreak = stats.streak;
       var m = G.mode && stats.byMode[G.mode] ? G.mode : null;
       if (m) { stats.byMode[m].hands++; if (heroWon) stats.byMode[m].wins++; }
-      var vk = G.variant === 'omaha' ? 'omaha' : G.variant === 'omaha5' ? 'omaha5' : 'holdem';
+      var vk = G.variant === 'omaha' ? 'omaha' : G.variant === 'omaha5' ? 'omaha5' : G.variant === 'shortdeck' ? 'shortdeck' : G.variant === 'six' ? 'six' : 'holdem';
       if (stats.byVariant[vk]) { stats.byVariant[vk].hands++; if (heroWon) stats.byVariant[vk].wins++; }
       if (R.pot >= 20 * G.bb) stats.bigPots++;
       if (R.heroWonPots >= 2) stats.multiPots++;
       if (heroWon && R.heroAllIn) stats.allinWins++;
-      if (heroWon && R.heroCat === 9) stats.royal++;
+      if (heroWon && (G.variant === 'six' ? (R.heroCat === 17 || R.heroCat === 15) : R.heroCat === 9)) stats.royal++;
     }
     saveStats();
 
@@ -279,9 +290,12 @@ var App = (function () {
           return p.winners.some(function (w) { return w.id === 0 && w.cat === cat; });
         });
       };
-      if (heroWonWith(9)) got.push('royal');
-      if (heroWonWith(8)) got.push('sf');
-      if (heroWonWith(7)) got.push('quads');
+      if (G.variant === 'six'
+        ? (heroWonWith(17) || heroWonWith(15)) : heroWonWith(9)) got.push('royal');
+      if (G.variant === 'six'
+        ? (heroWonWith(17) || heroWonWith(16) || heroWonWith(15) || heroWonWith(14)) : heroWonWith(8)) got.push('sf');
+      if (G.variant === 'six'
+        ? (heroWonWith(13) || heroWonWith(11)) : heroWonWith(7)) got.push('quads');
       if (R.heroWonPots >= 2) got.push('multi');
       if (heroWon && R.heroAllIn) got.push('allin');
       if (R.pot >= 20 * G.bb) got.push('bigpot');
