@@ -1496,3 +1496,10 @@ button.sr-next:hover { background: color-mix(in srgb, var(--accent) 16%, transpa
 
 .lab-toggle { padding: 8px 0 2px; border-top: 1px dashed var(--line); margin-top: 6px; }
 .lab-toggle .btn-mini { margin-left: 8px; }
+
+/* 实验室辅助面板：泳道图 / 预览 / 对比 / 体检 */
+.lab-lanes { margin-top: 10px; padding: 8px 10px; border-radius: 8px; background: var(--surface2); display: flex; flex-direction: column; gap: 6px; }
+.lab-lane { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; font-size: 12px; line-height: 1.5; }
+.lab-lane b { flex: 0 0 96px; color: var(--dim); font-weight: 600; }
+.lab-lane span { padding: 2px 7px; border-radius: 6px; background: var(--surface); border: 1px solid var(--line); }
+.lab-lane span.dim { border-color: transparent; background: none; padding: 0; }
