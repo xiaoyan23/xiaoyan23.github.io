@@ -221,7 +221,7 @@ var Engine = (function () {
       if (ratios[cat] > bestR) { bestR = ratios[cat]; best = dd; }
       if (K <= 0 || Math.random() < ratios[cat] / K) return dd;
     }
-    log('⚠ 自定义概率过于极端，本次取最接近的一次发牌', 'hl');
+    log('提示：自定义概率过于极端，本次取最接近的一次发牌', 'hl');
     return best;
   }
 
@@ -271,7 +271,7 @@ var Engine = (function () {
       if (G.handNo > 1 && (G.handNo - 1) % lh === 0 && G.level < maxLv) {
         G.level++;
         var nb = blindsAt(G.level);
-        log('⬆ 升盲至 ' + nb.sb + '/' + nb.bb + (nb.ante ? ' · 前注 ' + nb.ante : ''), 'hl');
+        log('升盲至 ' + nb.sb + '/' + nb.bb + (nb.ante ? ' · 前注 ' + nb.ante : ''), 'hl');
         emit('level');
       }
     }
@@ -500,14 +500,14 @@ var Engine = (function () {
             return { id: id, name: G.players[id].name, hand: Cards.describe(evals[id]), five: evals[id].five, cat: evals[id].cat };
           })
         });
-        log('🏆 ' + ws.map(function (id) { return G.players[id].name; }).join('、') +
+        log(ws.map(function (id) { return G.players[id].name; }).join('、') +
           ' 赢得底池 ' + pt.amt + '（' + Cards.describe(best) + '）', 'win');
       });
     } else {
       var w = inHand[0];
       w.chips += pot;
       winnersInfo.push({ amt: pot, winners: [{ id: w.id, name: w.name, hand: null, five: null, cat: null }] });
-      log('🏆 ' + w.name + ' 收下底池 ' + pot + '（其余人弃牌）', 'win');
+      log(w.name + ' 收下底池 ' + pot + '（其余人弃牌）', 'win');
     }
 
     /* 对手 HUD：按本手行动时间线累计入池率 / 翻前加注率 / 摊牌 */
@@ -562,8 +562,8 @@ var Engine = (function () {
       busted.forEach(function (p) {
         p.out = true;
         if (G.mode !== 'cash') p.place = remain + 1;
-        log((G.mode === 'cash' ? '🚪 ' + p.name + ' 离桌（筹码耗尽）'
-          : '❌ ' + p.name + ' 淘汰 · 第 ' + p.place + ' 名'), p.isHero ? 'hl' : '');
+        log((G.mode === 'cash' ? p.name + ' 离桌（筹码耗尽）'
+          : p.name + ' 淘汰 · 第 ' + p.place + ' 名'), p.isHero ? 'hl' : '');
       });
     }
     emit('hand-result');
