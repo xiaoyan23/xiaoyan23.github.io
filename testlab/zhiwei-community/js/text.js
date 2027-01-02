@@ -123,12 +123,35 @@
     else if (vs >= 0.95) add('price', ['起售 {price}，定价还算有诚意', '{price} 这个起售价，不算贵']);
     else add('price', ['起售 {price}，配置是给到了，就看品牌认可度了']);
     // 起步存储
-    if (m.storageStart >= 256) add('storage', ['{storage}GB 起步，这点比 128 起步的良心']);
+    if (m.storageStart >= 512) add('storage', ['{storage}GB 起步，这个容量给得很干脆', '{storage}GB 起步，重度用户不用纠结版本了']);
+    else if (m.storageStart >= 256) add('storage', ['{storage}GB 起步，这点比 128 起步的良心']);
     else if (P >= 2500) add('storage', ['{price} 元的机子还是 128GB 起步，稍微有点抠']);
+    else add('storage', ['{storage}GB 起步，这个价位算常规操作']);
     // 游戏
     if (m.chipPct != null && m.chipPct >= 150) add('game', ['{chip} 加 {refresh}Hz 屏，游戏党应该会关注', '打游戏这配置够了，就看散热调校了']);
-    // 平板
-    if (m.kind === 'tablet') add('tablet', ['平板这个配置，用来追剧和轻办公很合适', '这个尺寸的平板，带出门办公也不累赘']);
+    // 平板 / 大屏
+    if (m.kind === 'tablet') {
+      add('tablet', ['平板这个配置，用来追剧和轻办公很合适', '这个尺寸的平板，带出门办公也不累赘']);
+      if (m.screenSize >= 11) add('tablet', ['{screenSize} 寸大屏平板，分屏办公和追剧都够用']);
+      if (m.chipPct != null && m.chipPct >= 150) add('tablet', ['平板给到 {chip} {pct}，剪片和游戏也能扛']);
+    }
+    // 极端参数兜底
+    if (m.peakNit != null && m.peakNit < 1000 && P >= 2000) add('screen', ['峰值亮度只有 {peakNit}nit，户外大太阳底下有点吃力']);
+    if (m.refresh != null && m.refresh <= 90 && P >= 1800) add('refresh', ['都这个价位了还是 {refresh}Hz，高刷党可能有点介意']);
+    if (m.weight > 199 && m.weight < 225) add('weight', ['{weight}g 中规中矩，戴壳之后有点分量']);
+    if (m.wirelessW >= 50) add('wireless', ['{wirelessW}W 无线充给得很猛，随手放一下就回血']);
+    else if (m.wirelessW > 0 && m.wirelessW < 20) add('wireless', ['有 {wirelessW}W 无线充，有总比没有强']);
+    // 长焦细分
+    if (/潜望/.test(String(m.tele))) add('tele', ['带潜望长焦，远景这块含金量很高', '给到潜望长焦，这个价位确实越级了']);
+    else if (/直立/.test(String(m.tele))) add('tele', ['给了直立长焦，拍人拍远景比纯主摄裁切实在']);
+    // 高端价位
+    if (P >= 6000) add('price', ['{price} 直接站上高端价位，品牌力这次得跟上', '这个价位买的是旗舰体验和质感，参数只是入场券']);
+    // 发布会规模
+    if (m.launchScale === 'offline') add('launch', ['线下发布会排面拉满，现场体验区人气很高', '线下发布会阵仗不小，能看出官方这次很重视']);
+    else if (m.launchScale === 'live') add('launch', ['直播发布会节奏干脆，半小时把重点讲完了', '直播发布会实时弹幕很热闹']);
+    else add('launch', ['线上发布节奏挺干脆，配置一次讲清楚']);
+    // 官方备注
+    if (m.note) add('note', ['首销政策「{note}」挺实在，想冲首发的可以看看']);
     // 护眼（通用）
     add('eye', ['就关心调光给得足不足，晚上看手机不少眼才是真的好']);
     // 设计/外观
@@ -276,6 +299,33 @@
       ];
       groups.push({ title: '预热 · ' + p.name, items: pickReactions(t, 2, R) });
     });
+    (events.promos || []).forEach(function (pr) {
+      var who = pr.modelName === '全系' ? '全系' : ('「' + pr.modelName + '」');
+      var t = [
+        who + '这周有促销，' + pr.name + '档力度，准备下单了',
+        who + '促销来了，纠结要不要现在冲',
+        '促销只有这一周？那得抓紧看看 ' + who
+      ];
+      groups.push({ title: '促销 · ' + pr.modelName, items: pickReactions(t, 2, R) });
+    });
+    if (events.season) {
+      var sea = events.season;
+      var t = [
+        sea.name + '来了，全系都在冲量，蹲个好价',
+        '大促周就是换机窗口，看官方给的诚意了',
+        sea.name + '期间下单是不是最划算？在线等'
+      ];
+      groups.push({ title: '大促 · ' + sea.name, items: pickReactions(t, 2, R) });
+    }
+    if (report && report.event) {
+      var ev = report.event;
+      var t = [
+        '「' + ev.title + '」这事你们怎么看？',
+        ev.title + '……官方不出来说两句吗',
+        '刷到「' + ev.title + '」，希望官方别装死'
+      ];
+      groups.push({ title: '热议 · ' + ev.title, items: pickReactions(t, 2, R) });
+    }
     if (!groups.length) {
       groups.push({
         title: '本周风平浪静', items: [
@@ -284,6 +334,14 @@
           { handle: '日常党小鹿', text: '速报：官方今日摸鱼，散了散了。' }
         ]
       });
+    }
+    // 粉丝活跃度影响整体语气（高活跃加一组热闹话，低活跃加一组催更 / 失望话）
+    var act = 55;
+    try { if (E().fansActivity) act = E().fansActivity(state); } catch (e) { }
+    if (act >= 75) {
+      groups.push({ title: '社区氛围 · 活跃', items: pickReactions(['最近社区好热闹，天天有人蹲消息', '粉丝群都在自发安利，氛围是真好', '官方回复变勤快了，这波必须支持'], 2, R) });
+    } else if (act <= 40) {
+      groups.push({ title: '社区氛围 · 冷清', items: pickReactions(['最近社区有点安静，官方多出来说说话吧', '帖子越来越少，大家都在等新东西', '水帖都没人发了，是不是都去看友商了'], 2, R) });
     }
     return groups;
   }
@@ -308,6 +366,25 @@
     if (report.removed.length) L.push('本周清库到期下架：' + report.removed.join('、') + '。');
     if (report.rivalMoves && report.rivalMoves.length) L.push('友商反制：本周 ' + report.rivalMoves.length + ' 条动作（' + report.rivalMoves.map(function (m) { return m.rivalName; }).slice(0, 3).join('、') + '），影响已计入本周销量；可在运营台选择跟降或不回应。');
     else if (state.world && state.world.rivalOn === false) L.push('友商反制开关已关闭：本周不模拟友商动作与竞争压力。');
+    if (report.season) L.push('本周是「' + report.season.name + '」：全系在售机型周销量 ×' + report.season.mult + '，热度同步上升，适合叠加促销冲量。');
+    if (report.promos && report.promos.length) report.promos.forEach(function (pr) {
+      L.push('促销活动：' + (pr.modelName === '全系' ? '全系' : '「' + pr.modelName + '」') + '执行' + pr.name + '档促销，本周周销量 ×' + pr.mult + '，热度与口碑的副作用已计入。');
+    });
+    if (report.event) L.push('行业事件：「' + report.event.title + '」正在发生，可到运营台或本期战报里选一个应对；不回应视为观望。');
+    var act = (E().fansActivity ? E().fansActivity(state) : 55);
+    if (act >= 75) L.push('粉丝活跃度 ' + act + '/100：社区气氛很热，注意及时接住粉丝反馈，别让热度空转。');
+    else if (act <= 40) L.push('粉丝活跃度 ' + act + '/100：社区偏冷，建议在战报里多回复 / 置顶几条评论，或发点新动作把气氛带起来。');
+    else if (report.stats && report.stats.onSale) L.push('粉丝活跃度 ' + act + '/100：对评价点「已阅 / 置顶 / 回复」可以把它继续拉高，高活跃会改变下期评论语气。');
+    if (report.stats && report.stats.rank && report.stats.onSale) L.push('性价比排名：' + report.stats.rank + '/' + report.stats.rankTotal + '（按在售机型平均每千元芯片锚点 % 与友商阵容比较）。');
+    if (state.models && state.models.length && E().benchmark) {
+      var onSaleM = state.models.filter(function (m) { return m.status === 'on_sale'; });
+      var warn = null;
+      for (var bi = 0; bi < onSaleM.length && bi < 12; bi++) {
+        var bm = E().benchmark(state, onSaleM[bi].id);
+        if (bm && bm.verdict !== '合理') { warn = bm; break; }
+      }
+      if (warn) L.push('定价体检：「' + warn.name + '」当前 ¥' + warn.price + ' 相对同档' + warn.verdict + '，建议价位区间约 ' + warn.low + '–' + warn.high + ' 元（产品线里可点「竞品对标」看明细）。');
+    }
     if (!state.pending.length && !report.pendingCount) L.push('本周没有官方动作，热度增长会放缓；可以考虑预热、发布或调价。');
     L.push('本月还剩 ' + (E().WEEKS_PER_MONTH - state.cal.w) + ' 周（下一期：' + report.nextLabel + '）。');
     if (report.isHorizon) L.push('已超出当前友商参考终点（' + E().horizonLabel() + '）：现实友商参考用完，之后的友商动态只作泛化描述；可在「设置 → 数据包」导入新友商并把终点往后推。');
@@ -323,12 +400,20 @@
     var anchor = launched.length ? launched[0].price : (state.models.length ? state.models[0].price : 2499);
     var near = E().compsFor({ price: anchor }, 4);
     var c1 = pick(near, R);
-    var moves = ['动作不断，价格战还会继续', '开始预热新机，档期撞上了', '渠道端已经在冲量', '把入门款又调了一轮价'];
-    rivals.push('友商方面，' + c1.name + '（¥' + c1.price + '，' + c1.chip + ' ' + c1.pct + '%）在' + bandWord(c1.price) + '档' + pick(moves, R) + '。');
-    var c2 = pick(comps.filter(function (c) { return c.name !== c1.name; }), R);
-    rivals.push('行业消息：' + c2.chip + ' 平台的机型陆续铺开，' + bandWord(c2.price) + '档竞争加剧；' + pick(['各家的节奏都在往本季度末压', '线下渠道的备货意愿在回升', '新一轮新芯片的讨论已经起来了'], R) + '。');
+    var moves = ['动作不断，价格战还会继续', '开始预热新机，档期撞上了', '渠道端已经在冲量', '把入门款又调了一轮价', '在电商平台加码了分期免息'];
+    if (c1) rivals.push('友商方面，' + c1.name + '（¥' + c1.price + '，' + c1.chip + ' ' + c1.pct + '%）在' + bandWord(c1.price) + '档' + pick(moves, R) + '。');
+    var rest = comps.filter(function (c) { return !c1 || c.name !== c1.name; });
+    var c2 = pick(rest, R);
+    if (c2) rivals.push('行业消息：' + c2.chip + ' 平台的机型陆续铺开，' + bandWord(c2.price) + '档竞争加剧；' + pick(['各家的节奏都在往本季度末压', '线下渠道的备货意愿在回升', '新一轮新芯片的讨论已经起来了', '同档位的横评内容开始扎堆出现'], R) + '。');
+    if (state.world && state.world.rivalOn !== false && E().rivalLevel) {
+      var lv = E().rivalLevel(state);
+      if (lv.id === 0) rivals.push('竞争观察：目前友商节奏偏温和，新品与让利都比较克制，适合稳价打磨产品。');
+      else if (lv.id === 2) rivals.push('竞争观察：行业进入残酷模式，友商降价与发新机的频率明显加快，注意守住主力价位段。');
+    }
+    if (report && report.isHorizon) rivals.push('提示：当前已超出内置现实友商参考终点（' + E().horizonLabel() + '），以上友商动态为泛化描述。');
     // 供应链
-    var sup = ['知存 S4.0 与自研存储交付正常，超大 VC 散热模组产能充足', '知芯产线稼动率稳定，外购芯片渠道价平稳', '电池与快充物料供应稳定，未出现缺货'];
+    var sup = ['知存 S4.0 与自研存储交付正常，超大 VC 散热模组产能充足', '知芯产线稼动率稳定，外购芯片渠道价平稳', '电池与快充物料供应稳定，未出现缺货', '屏幕面板与影像模组交期正常', '存储颗粒价格平稳，大内存版本备货充足'];
+    if (report && report.season) sup.push(report.season.name + '备货进入高峰，仓储与物流压力可控');
     supply.push('供应链：' + pick(sup, R) + '。');
     if (launched.length) supply.push('「' + launched[0].name + '」首销约 ' + launched[0].firstSale + ' 万台，备货节奏正常。');
     return { rivals: rivals, supply: supply };
@@ -380,7 +465,73 @@
         checklist: ['已核对知联生态已发布配件清单', '属于对产品线的期待，不涉及已上市能力']
       });
     }
+    // 4) 事件 / 大促 / 促销 追加投稿（替换最后一条，保持不超过 4 条）
+    function pushExtra(text, handle, checklist) {
+      if (out.length >= 4) out.pop();
+      out.push({ handle: handle, text: text, checklist: checklist });
+    }
+    if (report && report.event) {
+      pushExtra('「' + report.event.title + '」这事官方打算怎么处理？想听听正式说法。', pick(['老周', '科技迷小K'], R), ['当前事件卡：' + report.event.title, '属于对公开事件的询问，合规']);
+    } else if (report && report.season) {
+      var sm = onSale.length ? pick(onSale, R) : null;
+      pushExtra(report.season.name + '到了，' + (sm ? ('「' + sm.name + '」会不会有活动价？') : '今年会有什么优惠？'), pick(['价格敏感型小陈', '等等党本党'], R), ['当前周期：' + report.season.name, '属于对在售机型或档期活动的合理询问']);
+    } else if (report && report.promos && report.promos.length) {
+      var pr = report.promos[0];
+      pushExtra((pr.modelName === '全系' ? '全系促销' : '「' + pr.modelName + '」的促销') + '到什么时候？后面还会有类似力度吗？', pick(['通勤党阿峰', '价格敏感型小陈'], R), ['当前战报促销：' + pr.modelName + ' · ' + pr.name + '档', '属于对公开活动的合理追问']);
+    }
     return out.slice(0, 4);
+  }
+
+  // ---------- 本地生成器（AI 不可用时的兜底与本地换一批） ----------
+  function suggestNames(opts) {
+    opts = opts || {};
+    var brand = String(opts.brand || '知未').trim() || '知未';
+    var series = String(opts.series || '').trim().replace(/\s*系列$/, '');
+    var level = String(opts.level || '').trim();
+    var price = Number(opts.price) || 1999;
+    var isPad = opts.kind === 'tablet';
+    var base = series || (brand + (isPad ? ' Pad' : ' 数字'));
+    var gens;
+    if (isPad) gens = ['Pro', 'Max', 'Air', 'SE', 'GT'];
+    else if (price >= 5000) gens = ['Ultra', 'Pro Max', 'Pro', 'RS', 'Master'];
+    else if (price >= 3000) gens = ['Pro', 'Pro+', 'Max', 'GT', 'Plus'];
+    else if (price >= 2000) gens = ['Pro', 'GT', 'Max', 'Plus', '标准'];
+    else gens = ['标准', 'SE', 'Lite', 'C', 'i'];
+    var n0 = (Math.floor(price / 100) % 9) + 1;
+    var out = [];
+    gens.forEach(function (g, i) {
+      var num = String(n0 + i);
+      var nm = base + ' ' + num + (g === '标准' ? '' : ' ' + g);
+      nm = nm.replace(/\s+/g, ' ').trim();
+      if (out.indexOf(nm) < 0) out.push(nm);
+    });
+    if (level) {
+      var extra = base + ' ' + level;
+      if (out.indexOf(extra) < 0 && out.length < 6) out.push(extra);
+    }
+    return out.slice(0, 5);
+  }
+
+  function localReply(comment, handle, modelName) {
+    var s = String(comment || ''), nm = modelName || '这款机';
+    if (/续航|电池|mAh|充电|快充|无线/.test(s)) return '关于『' + nm + '』的续航与充电，我们做了完整场景优化，后续也会在社区同步实测数据，感谢关注。';
+    if (/发热|游戏|散热|芯片|帧率|性能/.test(s)) return '『' + nm + '』的散热和调度还在持续调优，后续 OTA 会继续打磨，欢迎关注实测。';
+    if (/拍照|影像|长焦|主摄|成片|样张|镜头/.test(s)) return '影像这块我们很重视，『' + nm + '』的算法还会持续更新，样张图集也会尽快放到社区。';
+    if (/屏幕|亮度|护眼|刷新率|Hz|调光/.test(s)) return '屏幕参数是实打实的，护眼调校我们也会继续跟进，欢迎到店体验。';
+    if (/重量|手感|厚|轻|g/.test(s)) return '手感确实是我们重点打磨的部分，建议去线下摸一摸『' + nm + '』真机。';
+    if (/价格|售价|便宜|贵|性价比|降价|优惠|值不值/.test(s)) return '定价是我们反复权衡的结果，近期可以多留意官方活动与' + nm + '的档期，会有惊喜。';
+    if (/配色|颜色|存储|版本|现货|预约|什么时候|上市/.test(s)) return '新的版本和配色在规划中，具体以官方公告为准，先关注社区消息。';
+    if (/平板|配件|笔|键盘|生态/.test(s)) return '平板与配件生态也在推进，有新消息会第一时间在社区公布。';
+    if (/停产|清库|下架/.test(s)) return '清库期间价格会更友好，想要的话可以趁这段时间入手。';
+    if (/系统|更新|OTA|bug|Bug|耗电/.test(s)) return '你反馈的情况已经记录，研发同学会跟进排查，修复进展会在社区同步。';
+    return '感谢你的留言，『' + nm + '』后续的进展我们会第一时间同步在社区，也欢迎继续提意见。';
+  }
+
+  function localSubmissions(state, rep, variant) {
+    var R = rng('localsubs|' + ((rep && rep.round) || 0) + '|' + (variant || 0) + '|' + (state && state.world ? state.world.company : ''));
+    var report = rep ? { event: rep.event, season: rep.season, promos: rep.promos } : {};
+    var safe = (state && state.models && state.preheats) ? state : { models: [], preheats: [] };
+    return buildSubmissions(safe, {}, report, R);
   }
 
   // ---------- 官方口径 ----------
@@ -390,9 +541,17 @@
     events.launched.forEach(function (l) {
       var m = l.model;
       var s = '「' + m.name + '」（' + m.level + ' · ' + E2.chipShort(m.chip) + (m.chipPct != null ? ' ' + m.chipPct + '%' : '') + '）正式发布，' + m.price + ' 元起，' + (l.fromPreheat ? '预热转正，' : '') + '发布即上市。';
+      if (l.scaleName) s += '发布会形式：' + l.scaleName + '。';
       if (m.note) s += m.note;
       out.push({ title: '发布 · ' + m.name, official: s });
     });
+    (events.promos || []).forEach(function (pr) {
+      var s = (pr.modelName === '全系' ? '全系在售机型' : '「' + pr.modelName + '」') + '开启' + pr.name + '档促销：本周对应机型周销量 ×' + pr.mult + '，热度 +' + pr.heat + (pr.rep ? ('，口碑 ' + pr.rep) : '') + '。';
+      out.push({ title: '促销活动 · ' + pr.modelName + ' · ' + pr.name + '档', official: s });
+    });
+    if (report.season) {
+      out.push({ title: '大促 · ' + report.season.name, official: '本周为' + report.season.name + '，全系在售机型周销量 ×' + report.season.mult + '，热度 +' + report.season.heat + '。' });
+    }
     events.preheats.forEach(function (p) {
       var s = '「' + p.name + '」开启' + p.hype + '：' + p.teaser + '。';
       if (p.announced.length) s += '已公布：' + p.announced.join('、') + '。';
@@ -435,5 +594,8 @@
     report.preheatArea = (report.preheatArea || []).map(function (p) { return p; });
   }
 
-  root.ZW_TEXT = { buildReport: buildReport, collectTopics: collectTopics, buildReview: buildReview, rng: rng, hashStr: hashStr };
+  root.ZW_TEXT = {
+    buildReport: buildReport, collectTopics: collectTopics, buildReview: buildReview, rng: rng, hashStr: hashStr,
+    suggestNames: suggestNames, localReply: localReply, localSubmissions: localSubmissions
+  };
 })(typeof window !== 'undefined' ? window : globalThis);
