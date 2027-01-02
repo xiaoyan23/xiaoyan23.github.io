@@ -7,8 +7,10 @@ var App = (function () {
   var MULTI_KEY = 'xy23ic.multi.v1';
   var ARCHIVE_KEY = 'xy23ic.archive.v1';
   var PUZZLE_KEY = 'xy23ic.puzzle.v1';
+  var DAILY_KEY = 'xy23ic.daily.v1';
   var MAX_MULTI = 30;
   var MAX_ARCHIVE = 20;
+  var PUZZLE_MAX = 19;   /* 残局关号上限（当前 10 关，预留扩展） */
   var THEMES = [
     { id: 'amber', name: '琥珀暖木', c1: '#e0a458' },
     { id: 'teal',  name: '松石青',   c1: '#5bb5a2' },
@@ -21,7 +23,7 @@ var App = (function () {
     { id: 'dusk',  name: '暮石', c1: '#d5c8de', c2: '#7f6d93' },
     { id: 'mist',  name: '雾石', c1: '#ced9e6', c2: '#70849c' }
   ];
-  var DIFF_NAMES = { easy: '轻松', normal: '普通', hard: '老手' };
+  var DIFF_NAMES = { easy: '轻松', normal: '普通', hard: '老手', master: '大师' };
   var SIDE_NAMES = { w: '执白先手', b: '执黑后手', random: '随机' };
 
   var DEFAULTS = {
@@ -35,9 +37,10 @@ var App = (function () {
     multiLoop: false,       /* 3 人双循环：随机 1 队与另外两队各加赛 1 场（共 5 场） */
     clockOn: false,         /* 对局计时（包干制） */
     clockMin: 10,           /* 每方时限：5 / 10 / 15 分钟 */
-    difficulty: 'normal',   /* easy / normal / hard */
+    difficulty: 'normal',   /* easy / normal / hard / master */
     aiPace: 'fast',         /* AI 思考节奏：fast 0.15s / normal 0.6s / slow 1.2s */
     side: 'w',              /* w / b / random（人机时玩家执子） */
+    handicap: 'none',       /* 人机让子：none 不让 / pawn AI 少一兵 / knight AI 少一马 */
     theme: 'amber',         /* amber / teal / plum / slate */
     board: 'wood',          /* wood / stone / dusk / mist */
     uiScale: 100,           /* UI 比例 80–130（百分比） */
@@ -49,6 +52,7 @@ var App = (function () {
   var STAT_DEF = { games: 0, wins: 0, losses: 0, draws: 0, pvp: 0, multi: 0 };
 
   var S = {}, stats = {}, multiRecords = [], archive = [], puzzleSolved = [];
+  var daily = { last: '', streak: 0, total: 0 };   /* 每日一题打卡：最近完成日期 / 连续天数 / 累计天数 */
   function clone(o) { return JSON.parse(JSON.stringify(o)); }
   function inList(v, list, def) { return list.indexOf(v) >= 0 ? v : def; }
 
@@ -64,9 +68,10 @@ var App = (function () {
     if (S.multiDouble && S.multiSize === 4) S.multiThird = false;   /* 4 人双败赛制下不设季军赛 */
     S.clockOn = !!S.clockOn;
     S.clockMin = [5, 10, 15].indexOf(Number(S.clockMin)) >= 0 ? Number(S.clockMin) : 10;
-    S.difficulty = inList(S.difficulty, ['easy', 'normal', 'hard'], DEFAULTS.difficulty);
+    S.difficulty = inList(S.difficulty, ['easy', 'normal', 'hard', 'master'], DEFAULTS.difficulty);
     S.aiPace = inList(S.aiPace, ['fast', 'normal', 'slow'], DEFAULTS.aiPace);
     S.side = inList(S.side, ['w', 'b', 'random'], DEFAULTS.side);
+    S.handicap = inList(S.handicap, ['none', 'pawn', 'knight'], DEFAULTS.handicap);
     S.theme = inList(S.theme, THEMES.map(function (t) { return t.id; }), DEFAULTS.theme);
     S.board = inList(S.board, BOARDS.map(function (b) { return b.id; }), DEFAULTS.board);
     var sc = Math.round(Number(S.uiScale));
@@ -106,11 +111,33 @@ var App = (function () {
     try { ps = JSON.parse(localStorage.getItem(PUZZLE_KEY) || 'null'); } catch (e) {}
     puzzleSolved.length = 0;
     if (ps && Array.isArray(ps.solved)) {
-      ps.solved.forEach(function (n) { n = Number(n); if (n >= 0 && n <= 9 && puzzleSolved.indexOf(n) < 0) puzzleSolved.push(n); });
+      ps.solved.forEach(function (n) { n = Number(n); if (n >= 0 && n <= PUZZLE_MAX && n % 1 === 0 && puzzleSolved.indexOf(n) < 0) puzzleSolved.push(n); });
       puzzleSolved.sort(function (a, b) { return a - b; });
     }
+    var dl = null;
+    try { dl = JSON.parse(localStorage.getItem(DAILY_KEY) || 'null'); } catch (e) {}
+    daily.last = dl && typeof dl.last === 'string' ? dl.last : '';
+    daily.streak = dl ? toCount(dl.streak) : 0;
+    daily.total = dl ? toCount(dl.total) : 0;
+    if (daily.last && !daily.total) daily.total = 1;
     applyLook();
   }
+  function dateStr(d) {
+    return d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2);
+  }
+  function todayStr() { return dateStr(new Date()); }
+  /* 完成今日一题：同一天只记一次；连续日期 streak+1，否则重置为 1 */
+  function markDaily() {
+    var today = todayStr();
+    if (daily.last === today) return daily;
+    var y = dateStr(new Date(Date.now() - 86400000));
+    daily.streak = daily.last === y ? daily.streak + 1 : 1;
+    daily.last = today;
+    daily.total = daily.total + 1;
+    saveDaily();
+    return daily;
+  }
+  function saveDaily() { try { localStorage.setItem(DAILY_KEY, JSON.stringify(daily)); } catch (e) {} }
   function saveSet() { try { localStorage.setItem(SET_KEY, JSON.stringify(S)); } catch (e) {} }
   function saveStats() { try { localStorage.setItem(STAT_KEY, JSON.stringify(stats)); } catch (e) {} }
   function saveMulti() { try { localStorage.setItem(MULTI_KEY, JSON.stringify(multiRecords)); } catch (e) {} }
@@ -147,6 +174,49 @@ var App = (function () {
     savePuzzle();
   }
   function resetPuzzle() { puzzleSolved.length = 0; savePuzzle(); }
+  /* 导入「导出战绩 JSON」得到的对象：分块覆盖本机数据（缺失或不合法的块保持原样） */
+  function toCount(n) { n = Number(n); return isFinite(n) && n > 0 ? Math.floor(n) : 0; }
+  function importData(d) {
+    if (!d || typeof d !== 'object' || Array.isArray(d)) return { ok: false, msg: '格式不正确：需要「导出战绩 JSON」得到的对象' };
+    var parts = [];
+    if (d.stats && typeof d.stats === 'object' && !Array.isArray(d.stats)) {
+      Object.keys(stats).forEach(function (k) { delete stats[k]; });
+      Object.keys(STAT_DEF).forEach(function (k) { stats[k] = toCount(d.stats[k]); });
+      saveStats();
+      parts.push('本地战绩 ' + stats.games + ' 局');
+    }
+    if (Array.isArray(d.multiRecords)) {
+      var mr = d.multiRecords.filter(function (r) { return r && r.id && Array.isArray(r.ranking); }).slice(0, MAX_MULTI);
+      multiRecords.length = 0;
+      Array.prototype.push.apply(multiRecords, mr);
+      saveMulti();
+      parts.push('多人排行 ' + mr.length + ' 届');
+    }
+    if (Array.isArray(d.archive)) {
+      var ar = d.archive.filter(function (r) { return r && r.id && Array.isArray(r.moves) && Array.isArray(r.sans); }).slice(0, MAX_ARCHIVE);
+      archive.length = 0;
+      Array.prototype.push.apply(archive, ar);
+      saveArchive();
+      parts.push('对局存档 ' + ar.length + ' 局');
+    }
+    var solvedRaw = (d.puzzle && Array.isArray(d.puzzle.solved)) ? d.puzzle.solved : (Array.isArray(d.puzzle) ? d.puzzle : null);
+    if (solvedRaw) {
+      puzzleSolved.length = 0;
+      solvedRaw.forEach(function (n) { n = Number(n); if (n >= 0 && n <= PUZZLE_MAX && n % 1 === 0 && puzzleSolved.indexOf(n) < 0) puzzleSolved.push(n); });
+      puzzleSolved.sort(function (a, b) { return a - b; });
+      savePuzzle();
+      parts.push('残局进度 ' + puzzleSolved.length + ' 关');
+    }
+    if (d.daily && typeof d.daily === 'object' && !Array.isArray(d.daily)) {
+      daily.last = typeof d.daily.last === 'string' ? d.daily.last : '';
+      daily.streak = toCount(d.daily.streak);
+      daily.total = toCount(d.daily.total);
+      saveDaily();
+      parts.push('每日一题打卡 ' + daily.total + ' 天');
+    }
+    if (!parts.length) return { ok: false, msg: '未找到可导入的 stats / multiRecords / archive / puzzle 字段' };
+    return { ok: true, parts: parts };
+  }
   function applyLook() {
     document.documentElement.style.setProperty('--ui-scale', String(S.uiScale / 100));
     document.body.setAttribute('data-theme', S.theme);
@@ -192,12 +262,13 @@ var App = (function () {
   else setTimeout(boot, 0);
 
   return {
-    S: S, stats: stats, multiRecords: multiRecords, archive: archive, puzzleSolved: puzzleSolved,
+    S: S, stats: stats, multiRecords: multiRecords, archive: archive, puzzleSolved: puzzleSolved, daily: daily,
     DEFAULTS: DEFAULTS, THEMES: THEMES, BOARDS: BOARDS,
     DIFF_NAMES: DIFF_NAMES, SIDE_NAMES: SIDE_NAMES,
     saveSet: saveSet, saveStats: saveStats, saveMulti: saveMulti, saveArchive: saveArchive,
     addArchive: addArchive, removeArchive: removeArchive, clearArchive: clearArchive,
-    solvePuzzle: solvePuzzle, resetPuzzle: resetPuzzle,
+    todayStr: todayStr, markDaily: markDaily,
+    solvePuzzle: solvePuzzle, resetPuzzle: resetPuzzle, importData: importData,
     addMultiRecord: addMultiRecord, clearMultiRecords: clearMultiRecords,
     applyLook: applyLook,
     clearStats: clearStats, resetSettings: resetSettings,
