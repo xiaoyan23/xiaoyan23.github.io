@@ -38,17 +38,25 @@ var App = (function () {
     { id: 'steady_50', name: '稳健走位', desc: '单局 50 分且非撞墙/撞障碍结束' },
     { id: 'wrap_100', name: '穿墙高手', desc: '开启穿墙单局得分达到 100' },
     { id: 'shield_save', name: '护盾挡灾', desc: '用护盾抵挡一次致命撞击' },
-    { id: 'maze_50', name: '迷宫行者', desc: '在随机迷宫或蛇形走廊地形下单局得分达到 50' }
+    { id: 'maze_50', name: '迷宫行者', desc: '在随机迷宫或蛇形走廊地形下单局得分达到 50' },
+    { id: 'len_25', name: '蛇身长长', desc: '单局蛇身长度达到 25 格' },
+    { id: 'fast_100', name: '疾速百分', desc: '高速档单局得分达到 100' },
+    { id: 'daily_first', name: '每日一图', desc: '完成一次每日挑战' },
+    { id: 'games_20', name: '常驻玩家', desc: '累计完成 20 局' },
+    { id: 'sprint_100', name: '冲刺百分', desc: '在 60 秒冲刺里单局得分达到 100' },
+    { id: 'challenge_10', name: '十关突破', desc: '闯关通过第 10 关' },
+    { id: 'challenge_clear', name: '全部通关', desc: '通过闯关全部 20 关' }
   ];
 
   var DEFAULTS = {
     theme: 'amber',
     playerColor: 'jade',
     opponentColor: 'auto',
-    mode: 'ai',              /* solo | ai | pvp | challenge */
+    mode: 'ai',              /* solo | ai | pvp | challenge | sprint */
     grid: 20,
     appleChance: 35,
     difficulty: 'normal',
+    aiStyle: 'safe',         /* rush | safe | follow */
     speed: 'normal',
     wrapWall: false,
     items: true,
@@ -56,17 +64,31 @@ var App = (function () {
     terrain: 'none',         /* none | corners | cross | ring | custom */
     customObstacles: [],
     sound: true,
+    soundEat: true,
+    soundCombo: true,
+    soundEnd: true,
     showGrid: true,
     boardWide: 100,
+    /* 手机端触控 */
+    dpadSize: 'normal',      /* small | normal | large */
+    dpadPos: 'center',       /* left | center | right */
+    swipeSens: 'normal',     /* low | normal | high */
+    vibrate: true,
+    /* 按键映射（单人模式）：每个方向映射到一个物理键；WASD 备用可关 */
+    keymap: { up: 'arrowup', down: 'arrowdown', left: 'arrowleft', right: 'arrowright' },
+    wasdExtra: true,
     challengeTarget: 50,
     challengeShrinkEvery: 30,
     challengeShrinkStep: 1,
     challengeTime: 45
   };
+  var KEY_TOKENS = ['arrowup', 'arrowdown', 'arrowleft', 'arrowright', 'w', 'a', 's', 'd'];
   var STAT_DEF = {
     games: 0, best: 0, wins: 0, losses: 0, draws: 0, pvp: 0, pvpWins: 0,
     apples: 0, itemsTotal: 0, maxCombo: 0, challengeBestLevel: 0, challengeBestScore: 0,
-    dailyDate: '', dailyBest: 0
+    challengeStars: 0, challengeClear: false, sprintBest: 0,
+    maxLen: 0, dailyDate: '', dailyBest: 0, dailyPlays: 0,
+    dailyHistory: [], recent: [], modePlays: {}, modeBest: {}
   };
 
   var S = {}, stats = {}, board = [], ach = {};
@@ -82,7 +104,7 @@ var App = (function () {
     return { playerColor: pc, opponentColor: oc };
   }
   function modeName(m) {
-    return { solo: '单人经典', ai: 'AI 对战', pvp: '双人热座', challenge: '闯关挑战', daily: '每日挑战' }[m] || 'AI 对战';
+    return { solo: '单人经典', ai: 'AI 对战', pvp: '双人热座', challenge: '闯关挑战', daily: '每日挑战', sprint: '60 秒冲刺' }[m] || 'AI 对战';
   }
   function currentScore(G) {
     var pl = Engine.snakeById('player');
@@ -145,7 +167,24 @@ var App = (function () {
     S.terrain = c.terrain;
     S.customObstacles = c.customObstacles.map(function (p) { return { x: p.x, y: p.y }; });
     S.sound = !!S.sound;
+    S.soundEat = S.soundEat !== false;
+    S.soundCombo = S.soundCombo !== false;
+    S.soundEnd = S.soundEnd !== false;
     S.showGrid = !!S.showGrid;
+    if (['rush', 'safe', 'follow'].indexOf(S.aiStyle) < 0) S.aiStyle = DEFAULTS.aiStyle;
+    if (['small', 'normal', 'large'].indexOf(S.dpadSize) < 0) S.dpadSize = DEFAULTS.dpadSize;
+    if (['left', 'center', 'right'].indexOf(S.dpadPos) < 0) S.dpadPos = DEFAULTS.dpadPos;
+    if (['low', 'normal', 'high'].indexOf(S.swipeSens) < 0) S.swipeSens = DEFAULTS.swipeSens;
+    S.vibrate = S.vibrate !== false;
+    S.wasdExtra = S.wasdExtra !== false;
+    var km = (S.keymap && typeof S.keymap === 'object') ? S.keymap : {};
+    var defKm = DEFAULTS.keymap;
+    S.keymap = {
+      up: KEY_TOKENS.indexOf(km.up) >= 0 ? km.up : defKm.up,
+      down: KEY_TOKENS.indexOf(km.down) >= 0 ? km.down : defKm.down,
+      left: KEY_TOKENS.indexOf(km.left) >= 0 ? km.left : defKm.left,
+      right: KEY_TOKENS.indexOf(km.right) >= 0 ? km.right : defKm.right
+    };
     var ids = THEMES.map(function (t) { return t.id; });
     if (ids.indexOf(S.theme) < 0) S.theme = DEFAULTS.theme;
     var pids = PALETTE.map(function (p) { return p.id; });
@@ -169,6 +208,10 @@ var App = (function () {
     var st = clone(STAT_DEF);
     try { Object.assign(st, JSON.parse(localStorage.getItem(STAT_KEY) || '{}')); } catch (e) {}
     if (typeof st.games !== 'number') st = clone(STAT_DEF);
+    if (!Array.isArray(st.dailyHistory)) st.dailyHistory = [];
+    if (!Array.isArray(st.recent)) st.recent = [];
+    if (!st.modePlays || typeof st.modePlays !== 'object') st.modePlays = {};
+    if (!st.modeBest || typeof st.modeBest !== 'object') st.modeBest = {};
     Object.keys(stats).forEach(function (k) { delete stats[k]; });
     Object.assign(stats, st);
 
@@ -224,7 +267,14 @@ var App = (function () {
       steady_50: score >= 50 && G.phase === 'over' && ['wall', 'obstacle', 'timeout'].indexOf(G.overBy) < 0,
       wrap_100: !!(G.cfg.wrapWall && score >= 100),
       shield_save: !!G.shieldUsed,
-      maze_50: !!(G.cfg && (G.cfg.terrain === 'maze' || G.cfg.terrain === 'corridor') && score >= 50)
+      maze_50: !!(G.cfg && (G.cfg.terrain === 'maze' || G.cfg.terrain === 'corridor') && score >= 50),
+      len_25: !!(pl && pl.body && pl.body.length >= 25),
+      fast_100: !!(G.cfg && G.cfg.speed === 'fast' && score >= 100),
+      daily_first: (stats.dailyPlays || 0) >= 1,
+      games_20: (stats.games || 0) >= 20,
+      sprint_100: !!(G.cfg && G.cfg.mode === 'sprint' && score >= 100),
+      challenge_10: (stats.challengeBestLevel || 0) >= 10,
+      challenge_clear: !!stats.challengeClear
     };
     var got = [];
     ACHIEVEMENTS.forEach(function (a) {
@@ -276,28 +326,51 @@ var App = (function () {
     if (!G) return;
     var pl = Engine.snakeById('player');
     var score = currentScore(G);
+    var mode = G.cfg.mode;
     stats.games++;
-    if (G.cfg.mode !== 'daily') stats.best = Math.max(stats.best || 0, score);
+    if (mode !== 'daily') stats.best = Math.max(stats.best || 0, score);
     stats.apples = (stats.apples || 0) + (pl ? pl.apples : 0);
     stats.itemsTotal = (stats.itemsTotal || 0) + (pl ? pl.items || 0 : 0);
     stats.maxCombo = Math.max(stats.maxCombo || 0, pl ? pl.multiplier || 1 : 1);
-    if (G.cfg.mode === 'ai') {
-      if (G.winner === 'player') stats.wins++;
+    stats.maxLen = Math.max(stats.maxLen || 0, pl && pl.body ? pl.body.length : 0);
+    stats.modePlays = stats.modePlays || {};
+    stats.modeBest = stats.modeBest || {};
+    stats.modePlays[mode] = (stats.modePlays[mode] || 0) + 1;
+    stats.modeBest[mode] = Math.max(stats.modeBest[mode] || 0, score);
+    var won = false;
+    if (mode === 'ai') {
+      if (G.winner === 'player') { stats.wins++; won = true; }
       else if (G.winner === 'ai') stats.losses++;
       else stats.draws++;
-    } else if (G.cfg.mode === 'pvp') {
+    } else if (mode === 'pvp') {
       stats.pvp++;
-      if (G.winner === 'player1' || G.winner === 'player2') stats.pvpWins++;
-    } else if (G.cfg.mode === 'challenge') {
+      if (G.winner === 'player1' || G.winner === 'player2') { stats.pvpWins++; won = true; }
+    } else if (mode === 'challenge') {
       stats.challengeBestLevel = Math.max(stats.challengeBestLevel || 0, G.level);
       stats.challengeBestScore = Math.max(stats.challengeBestScore || 0, score);
-    } else if (G.cfg.mode === 'daily') {
+      stats.challengeStars = Math.max(stats.challengeStars || 0, Engine.totalStars(G));
+      if (G.overBy === 'clear' || G.level >= Engine.MAX_LEVEL) stats.challengeClear = true;
+      if (G.overBy === 'clear') won = true;
+    } else if (mode === 'daily') {
       var dday = G.cfg.date || dateStr();
       if (stats.dailyDate !== dday) { stats.dailyDate = dday; stats.dailyBest = 0; }
       stats.dailyBest = Math.max(stats.dailyBest || 0, score);
+      stats.dailyPlays = (stats.dailyPlays || 0) + 1;
+      var hist = Array.isArray(stats.dailyHistory) ? stats.dailyHistory : [];
+      var hit = null;
+      for (var hi = 0; hi < hist.length; hi++) if (hist[hi] && hist[hi].date === dday) { hit = hist[hi]; break; }
+      if (hit) { hit.score = Math.max(hit.score || 0, score); hit.plays = (hit.plays || 0) + 1; }
+      else hist.push({ date: dday, score: score, plays: 1 });
+      hist.sort(function (a, b) { return String(b.date).localeCompare(String(a.date)); });
+      stats.dailyHistory = hist.slice(0, 7);
+    } else if (mode === 'sprint') {
+      stats.sprintBest = Math.max(stats.sprintBest || 0, score);
     }
+    var recent = Array.isArray(stats.recent) ? stats.recent : [];
+    recent.unshift({ mode: mode, score: score, date: dateStr(), won: won, level: mode === 'challenge' ? G.level : 0 });
+    stats.recent = recent.slice(0, 10);
     saveStats();
-    if (G.cfg.mode !== 'daily') recordBoard(G);
+    if (mode !== 'daily') recordBoard(G);
     checkAchievements(G);
   }
 
@@ -325,6 +398,7 @@ var App = (function () {
 
   return {
     S: S, stats: stats, DEFAULTS: DEFAULTS, THEMES: THEMES, PALETTE: PALETTE,
+    KEY_TOKENS: KEY_TOKENS,
     TERRAIN_NAMES: TERRAIN_NAMES, ACHIEVEMENTS: ACHIEVEMENTS,
     saveSet: saveSet, saveStats: saveStats, applyTheme: applyTheme,
     colorById: colorById, resolveColors: resolveColors, modeName: modeName,
