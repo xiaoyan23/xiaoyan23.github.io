@@ -2,11 +2,11 @@
 
 export const APP = {
   name: '割草',
-  version: 'V0.1.3.9',
+  version: 'V0.1.4.10',
   subtitle: '3D 割草模拟 · 越割越快',
   author: '小严23',
   bilibili: 'https://b23.tv/B35VmGK',
-  buildDate: '2027-01-02'
+  buildDate: '2027-01-03'
 };
 
 /* 清空机制：已割比例达到 CLEAR_THRESHOLD 即自动清掉剩余草并按清场结算发清场奖励 CLEAR_BONUS_RATE；
@@ -160,6 +160,17 @@ export const KING_AFFIXES = [
   { id: 'swift',  name: '疾行', icon: '👣', hpMul: 1.0, rewardMul: 1.2, speed: 1.15, dropProps: 2, desc: '缓慢朝玩家移动，赏金 ×1.2' }
 ];
 export function findKingAffix(id) { return KING_AFFIXES.find(a => a.id === id) || KING_AFFIXES[0]; }
+/* 雾天专属草王（不在普通词缀池里，计入图鉴 kings） */
+export const BOSS_MIST = { id: 'mist', name: '雾隐', icon: '🌫️', hpMul: 1.0, rewardMul: 1.1, dropProps: 3, desc: '雾天专属：多掉 1 个道具草、赏金 ×1.1' };
+
+/* ---------- 5 把工具自带基础动作（不占技能树，独立冷却；右键 / 空格 或触屏按钮触发） ---------- */
+export const TOOL_ACTIONS = {
+  sickle: { id: 'sickle_act', name: '回旋斩', icon: '🌀', cd: 7, type: 'radial', radiusMul: 1.8, powerMul: 1.4, desc: '回旋斩：周围 1.8×割幅，1.4×割力（冷却 7 秒）' },
+  scythe: { id: 'scythe_act', name: '钩割成排', icon: '🪝', cd: 8, type: 'line', lenMul: 3.2, widthMul: 1.3, powerMul: 1.5, desc: '钩割成排：前方直排 3.2×割幅长、1.3×割幅宽，1.5×割力（冷却 8 秒）' },
+  long:   { id: 'long_act', name: '直线横扫', icon: '➖', cd: 9, type: 'line', lenMul: 4.6, widthMul: 1.15, powerMul: 1.6, desc: '直线横扫：前方长条 4.6×割幅长、1.15×割幅宽，1.6×割力（冷却 9 秒）' },
+  twin:   { id: 'twin_act', name: '双刃交替', icon: '✳️', cd: 7, type: 'twin', sideMul: 1.05, radiusMul: 1.7, powerMul: 1.35, desc: '双刃交替：左右两侧各扫一圈 1.7×割幅，1.35×割力（冷却 7 秒）' },
+  mower:  { id: 'mower_act', name: '引擎冲刺', icon: '🛻', cd: 10, type: 'dash', dur: 3, speedMul: 1.35, radiusMul: 1.1, powerMul: 1.1, desc: '引擎冲刺：朝当前方向冲刺 3 秒，沿途碾压带草（冷却 10 秒）' }
+};
 
 /* ---------- 季节（7 天轮换，春→夏→秋→冬）与局内天气（V0.1.2.1） ---------- */
 export const SEASONS = [
@@ -176,10 +187,10 @@ export function seasonOf(date) {
   return SEASONS[(idx + SEASONS.length) % SEASONS.length];
 }
 export const WEATHERS = [
-  { id: 'clear', name: '晴', icon: '🌤️', windMul: 1.0, propRespawnMul: 1.0, fogNear: 26, fogFar: 66, desc: '无特殊影响' },
-  { id: 'rain',  name: '雨', icon: '🌧️', windMul: 0.85, propRespawnMul: 0.7, fogNear: 22, fogFar: 56, desc: '道具草复生更快（间隔 ×0.7）' },
-  { id: 'wind',  name: '风', icon: '🌬️', windMul: 1.7, propRespawnMul: 1.0, fogNear: 26, fogFar: 62, desc: '风更大，草叶摇摆更猛（无收益影响）' },
-  { id: 'dusk',  name: '雾', icon: '🌫️', windMul: 0.9, propRespawnMul: 1.1, fogNear: 17, fogFar: 46, desc: '视野更近，道具草略少' }
+  { id: 'clear', name: '晴', icon: '🌤️', windMul: 1.0, propRespawnMul: 1.0, fogNear: 26, fogFar: 66, desc: '无特殊影响（安稳收割）', rule: '晴：无额外机制' },
+  { id: 'rain',  name: '雨', icon: '🌧️', windMul: 0.85, propRespawnMul: 0.7, fogNear: 22, fogFar: 56, desc: '道具草复生 ×0.7；每 8–12 秒落雷劈倒一丛草（2.5×割力，可伤草王）', rule: '雨：随机落雷' },
+  { id: 'wind',  name: '风', icon: '🌬️', windMul: 1.7, propRespawnMul: 1.0, fogNear: 26, fogFar: 62, desc: '风更大；风车吹割效率 ×1.5（伤害与范围提升）', rule: '风：风车增强 ×1.5' },
+  { id: 'dusk',  name: '雾', icon: '🌫️', windMul: 0.9, propRespawnMul: 1.1, fogNear: 17, fogFar: 46, desc: '视野更近；雷达只在自身附近显示；草王变为雾隐草王（多掉 1 个道具草）', rule: '雾：雾隐草王' }
 ];
 export function rollWeather(rng) {
   const r = (typeof rng === 'function' ? rng() : Math.random());
@@ -348,7 +359,7 @@ export const THEME_PALETTES = Object.fromEntries(THEMES.map(t => [t.id, t]));
 export const CODEX_CATS = [
   { id: 'kinds', name: '草丛图鉴', icon: '🌿', list: () => KINDS.map(k => ({ id: String(k.id), name: k.name, icon: k.icon || '🌿', desc: `硬度 ${k.toughMin}-${k.toughMax} · 收益 ×${k.yieldMul}` })), coin: 30, dust: 2 },
   { id: 'props', name: '道具草图鉴', icon: '🍀', list: () => PROPS.map(p => ({ id: p.id, name: p.name, icon: p.icon, desc: p.desc })), coin: 50, dust: 3 },
-  { id: 'kings', name: '草王词缀', icon: '👑', list: () => KING_AFFIXES.map(a => ({ id: a.id, name: `${a.name}草王`, icon: a.icon, desc: a.desc })), coin: 400, dust: 18 },
+  { id: 'kings', name: '草王词缀', icon: '👑', list: () => KING_AFFIXES.concat([BOSS_MIST]).map(a => ({ id: a.id, name: `${a.name}草王`, icon: a.icon, desc: a.desc })), coin: 400, dust: 18 },
   { id: 'items', name: '一次性道具', icon: '🎒', list: () => ITEMS.map(it => ({ id: it.id, name: it.name, icon: it.icon, desc: it.desc })), coin: 100, dust: 5 },
   { id: 'combos', name: '道具草组合', icon: '🌀', list: () => COMBOS.map(c => ({ id: c.id, name: c.name, icon: c.icon, desc: c.desc })), coin: 150, dust: 8 },
   { id: 'evos', name: '进化分支', icon: '🧬', list: () => Object.values(EVOLUTIONS).flatMap(e => e.branches.map(b => ({ id: b.id, name: b.name, icon: b.icon, desc: b.desc }))), coin: 250, dust: 12 }
