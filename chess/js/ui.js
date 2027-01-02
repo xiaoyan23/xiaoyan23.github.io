@@ -1682,6 +1682,33 @@ var UI = (function () {
     }
     return { ok: true, msg: '局面合法，可以开始对局' };
   }
+  var B64_CHARS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
+  function b64EncodeAscii(str) {
+    var out = '', i;
+    for (i = 0; i < str.length; i += 3) {
+      var c1 = str.charCodeAt(i) & 255, c2 = i + 1 < str.length ? str.charCodeAt(i + 1) & 255 : NaN, c3 = i + 2 < str.length ? str.charCodeAt(i + 2) & 255 : NaN;
+      out += B64_CHARS.charAt(c1 >> 2);
+      out += B64_CHARS.charAt(((c1 & 3) << 4) | (isNaN(c2) ? 0 : c2 >> 4));
+      out += isNaN(c2) ? '=' : B64_CHARS.charAt(((c2 & 15) << 2) | (isNaN(c3) ? 0 : c3 >> 6));
+      out += isNaN(c3) ? '=' : B64_CHARS.charAt(c3 & 63);
+    }
+    return out;
+  }
+  function b64DecodeAscii(str) {
+    var clean = String(str || '').replace(/[^A-Za-z0-9+/=]/g, '');
+    var out = '', i;
+    for (i = 0; i < clean.length; i += 4) {
+      var c1 = B64_CHARS.indexOf(clean.charAt(i));
+      var c2 = B64_CHARS.indexOf(clean.charAt(i + 1));
+      var c3 = clean.charAt(i + 2) === '=' ? -1 : B64_CHARS.indexOf(clean.charAt(i + 2));
+      var c4 = clean.charAt(i + 3) === '=' ? -1 : B64_CHARS.indexOf(clean.charAt(i + 3));
+      if (c1 < 0 || c2 < 0) return '';
+      out += String.fromCharCode((c1 << 2) | (c2 >> 4));
+      if (c3 >= 0) out += String.fromCharCode(((c2 & 15) << 4) | (c3 >> 2));
+      if (c3 >= 0 && c4 >= 0) out += String.fromCharCode(((c3 & 3) << 6) | c4);
+    }
+    return out;
+  }
   function encodeShare(rec) {
     try {
       var payload = {
@@ -1690,14 +1717,14 @@ var UI = (function () {
         b: rec.board.map(function (p) { return p || '.'; }).join(''),
         m: rec.mode || 'pvp'
       };
-      return 'CQ1:' + btoa(JSON.stringify(payload));
+      return 'CQ1:' + b64EncodeAscii(JSON.stringify(payload));
     } catch (e) { return ''; }
   }
   function decodeShare(code) {
     code = (code || '').trim();
     if (code.indexOf('CQ1:') !== 0) return { ok: false, msg: '分享码格式不正确（应以 CQ1: 开头）' };
     try {
-      var payload = JSON.parse(atob(code.slice(4)));
+      var payload = JSON.parse(b64DecodeAscii(code.slice(4)));
       if (!payload || typeof payload.b !== 'string' || payload.b.length !== 90) return { ok: false, msg: '分享码内容不完整' };
       var allowed = '.KABNRCPkabnrcp';
       var board = [];
@@ -3764,6 +3791,8 @@ var UI = (function () {
     startGame: startGame, MODES: MODES,
     PUZZLES: PUZZLES, startPuzzle: startPuzzle, openReplayById: openReplayById,
     reviewGame: reviewGame, pgnText: pgnText,
+    exportGamesText: exportGamesText, parseGamesText: parseGamesText,
+    encodeShare: encodeShare, decodeShare: decodeShare, buildShareCard: buildShareCard,
     replayState: function () { return replay; },
     multiState: function () { return multi; },
     clockState: function () { return clock ? { left: { r: clock.r, b: clock.b } } : null; },
