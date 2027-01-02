@@ -697,3 +697,16 @@ button, input, textarea, select { font-family: inherit; font-variant-numeric: in
   .act-btns .btn { flex: 1 1 auto; min-width: 6.4rem; padding: .57rem .5rem; }
   .menu-hero .logo-big { font-size: 2.28rem; }
 }
+
+/* ---------- 走子回看 / 复盘评估 / 每日一题 ---------- */
+.mv-btn { background: none; border: 0; padding: 0; font: inherit; line-height: inherit; text-align: left; cursor: pointer; }
+.mv-btn:disabled { cursor: default; }
+.mv-btn.cur { text-decoration: underline; text-underline-offset: 3px; }
+.mv-btn:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; border-radius: .21rem; }
+.ev { display: inline-block; font-style: normal; font-size: .72rem; line-height: 1.5; padding: 0 .29rem; border-radius: .29rem; margin: 0 .14rem; vertical-align: .07rem; }
+.ev-good { color: var(--green); background: rgba(99,168,132,.14); }
+.ev-ok { color: var(--dim); background: rgba(255,255,255,.06); }
+.ev-inacc { color: #d9a441; background: rgba(217,164,65,.14); }
+.ev-blunder { color: var(--red); background: rgba(207,116,109,.16); }
+.eval-sum { display: flex; flex-wrap: wrap; gap: .29rem; }
+.imp-err { color: var(--red); }
