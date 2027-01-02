@@ -10,9 +10,10 @@ var Store = (function () {
   var onChange = null; // UI 订阅：远端变更时回调
   var bc = null;
   var viewer = false;  // 只读共享模式：不读写 localStorage
+  var recorder = false; // 协作录分模式：同样不写本机库，但允许通过共享通道提交比分
 
   function blank() {
-    return { v: 1, rev: 0, tournaments: {}, order: [], leagues: {} };
+    return { v: 1, rev: 0, tournaments: {}, order: [], leagues: {}, aliases: {} };
   }
 
   function valid(o) {
@@ -41,14 +42,25 @@ var Store = (function () {
   }
 
   /* 只读共享：注入单赛事快照（纯内存，不落到本机赛事库） */
-  function setViewerSnapshot(snap) {
+  function setViewerSnapshot(snap, opts) {
     viewer = true;
+    recorder = !!(opts && opts.recorder);
     if (valid(snap)) {
       db = snap;
       db.order = Object.keys(db.tournaments); // 只展示共享的那一场
     } else db = blank();
   }
   function isViewer() { return viewer; }
+  function isRecorder() { return recorder; }
+
+  /* 协作日志回滚：按房主保存的赛前整赛事快照还原（仅房主本机调用） */
+  function restoreTournament(obj) {
+    if (viewer || !obj || !obj.id) return false;
+    if (!db.tournaments[obj.id]) db.order.push(obj.id);
+    db.tournaments[obj.id] = obj;
+    save();
+    return true;
+  }
 
   /* 远端（其他窗口）变更 → 采纳并通知 UI */
   function adopt() {
@@ -121,6 +133,49 @@ var Store = (function () {
     delete db.tournaments[id];
     db.order = db.order.filter(function (x) { return x !== id; });
     save();
+  }
+
+  /* ---------------- 队名别名（别名→主名 的映射，随整库保存/导出/合并） ---------------- */
+  function aliases() {
+    if (!db) return {};
+    if (!db.aliases || typeof db.aliases !== 'object' || Array.isArray(db.aliases)) db.aliases = {};
+    return db.aliases;
+  }
+  function aliasOf(name) {
+    var a = aliases(), cur = String(name == null ? '' : name), guard = 0;
+    while (a[cur] && a[cur] !== cur && guard++ < 20) cur = a[cur];
+    return cur;
+  }
+  function aliasGroup(name) {
+    var canonical = aliasOf(name), out = [canonical];
+    Object.keys(aliases()).forEach(function (k) {
+      if (k !== canonical && aliasOf(k) === canonical && out.indexOf(k) < 0) out.push(k);
+    });
+    return out;
+  }
+  function setAlias(aliasName, canonical) {
+    aliasName = String(aliasName == null ? '' : aliasName).trim();
+    canonical = String(canonical == null ? '' : canonical).trim();
+    if (!aliasName || !canonical) return false;
+    var can = aliasOf(canonical);
+    if (aliasName === can) return false;
+    if (aliasOf(aliasName) === can) return false;
+    if (aliasName === aliasOf(canonical)) return false;
+    var a = aliases();
+    // 若别名的链条经过被指向者会成环 → 拒绝（保护）
+    var probe = can, guard = 0;
+    while (probe && guard++ < 20) { if (probe === aliasName) return false; probe = a[probe]; }
+    Object.keys(a).forEach(function (k) { if (a[k] === aliasName && k !== aliasName) a[k] = can; });
+    a[aliasName] = can;
+    save();
+    return true;
+  }
+  function removeAlias(aliasName) {
+    var a = aliases();
+    if (!a[aliasName]) return false;
+    delete a[aliasName];
+    save();
+    return true;
   }
 
   /* ---------------- 导入 / 导出 ---------------- */
@@ -242,12 +297,20 @@ var Store = (function () {
             if (!db.leagues[lk] && d.leagues[lk]) db.leagues[lk] = d.leagues[lk];
           });
         }
+        // 队名别名（别名→主名）：本地未记录的别名一并带入
+        if (d.aliases && typeof d.aliases === 'object' && !Array.isArray(d.aliases)) {
+          var alM = aliases();
+          Object.keys(d.aliases).forEach(function (ak) {
+            if (!alM[ak] && typeof d.aliases[ak] === 'string' && d.aliases[ak]) alM[ak] = d.aliases[ak];
+          });
+        }
         save();
         return { merge: true, added: added, skipped: skipped };
       }
       db = { v: 1, rev: d.rev || 0, tournaments: d.tournaments,
         order: d.order.filter(function (id0) { return !!d.tournaments[id0]; }),
-        leagues: (d.leagues && typeof d.leagues === 'object' && !Array.isArray(d.leagues)) ? d.leagues : {} };
+        leagues: (d.leagues && typeof d.leagues === 'object' && !Array.isArray(d.leagues)) ? d.leagues : {},
+        aliases: (d.aliases && typeof d.aliases === 'object' && !Array.isArray(d.aliases)) ? d.aliases : {} };
       save();
       // 整库导入默认一并恢复全局界面设置（旧版备份无 uiPrefs 时保持本机不变）
       if (o.uiPrefs && typeof o.uiPrefs === 'object' && !Array.isArray(o.uiPrefs)) writeUiPrefs(o.uiPrefs);
@@ -339,7 +402,9 @@ var Store = (function () {
     load: load, save: save, initSync: initSync,
     list: list, get: get, create: create, touch: touch, remove: remove,
     exportAll: exportAll, exportOne: exportOne, importText: importText, previewImport: previewImport,
-    setViewerSnapshot: setViewerSnapshot, isViewer: isViewer, raw: function () { return db; },
+    setViewerSnapshot: setViewerSnapshot, isViewer: isViewer, isRecorder: isRecorder,
+    restoreTournament: restoreTournament, raw: function () { return db; },
+    aliases: aliases, aliasOf: aliasOf, aliasGroup: aliasGroup, setAlias: setAlias, removeAlias: removeAlias,
     clearAll: clearAll, makeSample: makeSample,
     get db() { return db; }
   };
