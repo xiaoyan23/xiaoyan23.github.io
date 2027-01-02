@@ -1,5 +1,7 @@
 /* ============ 国际象棋 · 本地 AI（alpha-beta + 子力位置评估） ============
-   三档：easy 轻松（浅层 + 随机扰动）/ normal 普通（2 层 + 静态搜索）/ hard 老手（迭代加深 3–4 层）
+   四档：easy 轻松（浅层 + 随机扰动）/ normal 普通（2 层 + 静态搜索）/ hard 老手（迭代加深 3–4 层）
+        / master 大师（迭代加深至多 6 层 + 静态搜索，单步上限约 2.6 秒）
+   另有 analyze(s, depth, budget) 供复盘评估使用（浅层搜索返回该局面走子方视角分值）。
    纯本地计算，有节点与时间上限，避免卡住页面。 */
 var AI = (function () {
   'use strict';
@@ -182,7 +184,8 @@ var AI = (function () {
     var cfg = {
       easy:   { maxDepth: 1, budget: 250,  quiet: false, noise: 90 },
       normal: { maxDepth: 2, budget: 450,  quiet: true,  noise: 12 },
-      hard:   { maxDepth: 4, budget: 1100, quiet: true,  noise: 0 }
+      hard:   { maxDepth: 4, budget: 1100, quiet: true,  noise: 0 },
+      master: { maxDepth: 6, budget: 2600, quiet: true,  noise: 0 }
     }[difficulty] || { maxDepth: 2, budget: 450, quiet: true, noise: 12 };
 
     var ctx = {
@@ -199,5 +202,20 @@ var AI = (function () {
     return result && result.move ? result.move : ms[Math.floor(Math.random() * ms.length)];
   }
 
-  return { bestMove: bestMove, evaluate: evaluate, VAL: VAL };
+  /* 复盘评估用：返回当前走子方视角的最佳分值与最佳着法（浅层 + 静态搜索，带时间上限） */
+  function analyze(s, depth, budget) {
+    var ms = Engine.legalMoves(s, null, s.turn);
+    if (!ms.length) return { move: null, score: -MATE };   /* 将死或困毙均判负 */
+    var ctx = { nodes: 0, deadline: Date.now() + (budget || 60), abort: false, useQuiet: true, killers: [] };
+    var result = null;
+    for (var d = 1; d <= (depth || 2); d++) {
+      var r = rootSearch(s, d, ctx, 0);
+      if (ctx.abort) break;
+      result = r;
+      if (Math.abs(r.score) > MATE - 100) break;
+    }
+    return { move: result && result.move ? result.move : ms[0], score: result ? clampCap(result.score) : clampCap(evaluate(s)) };
+  }
+
+  return { bestMove: bestMove, evaluate: evaluate, analyze: analyze, VAL: VAL };
 })();
