@@ -66,7 +66,7 @@ var Cards = (function () {
      四条带一对 = 四条 + 一对（两个四条也算）；同色 = 红/黑同色 5 或 6 张（6 张压 5 张） */
   var SIX_NAMES = ['高牌', '一对', '两对', '同色', '三条', '顺子', '三对', '同花', '葫芦', '长顺子', '长同花', '四条', '双三条', '四条带一对', '同花顺', '皇家同花顺', '六张同花顺', '六张皇家同花顺'];
   var PROBS_SIX = [
-    { name: '六张皇家同花顺', pct: 0.0006,  per: '' },
+    { name: '六张皇家同花顺', pct: 0.00055, per: '' },
     { name: '六张同花顺',     pct: 0.0043,  per: '' },
     { name: '皇家同花顺',     pct: 0.0083,  per: '' },
     { name: '同花顺',         pct: 0.0688,  per: '' },
@@ -521,15 +521,28 @@ var Cards = (function () {
     }
   }
 
+  /* 松果扑克：从 3 张底牌里任取 2 张，配公共牌按德州判定，取最大 */
+  function classifyBestTwo(hole, board, short) {
+    var best = null;
+    for (var i = 0; i < hole.length - 1; i++) {
+      for (var j = i + 1; j < hole.length; j++) {
+        var ev = classify([hole[i], hole[j]].concat(board || []), short);
+        if (!best || cmp(ev, best) > 0) best = ev;
+      }
+    }
+    return best || classify((hole || []).slice(0, 2).concat(board || []), short);
+  }
+
   /* 胜率估算（蒙特卡洛）
-   * hero: 底牌(2张=德州/4张=奥马哈) board: [0..5张（自研六张 0..6 张）] oppCount: 对手数
-   * iters: 模拟次数 holeSize: 底牌张数(默认2) opts: { short: 短牌6+, six: 自研六张 }
+   * hero: 底牌(2张=德州/松果/4张=奥马哈) board: [0..5张（自研六张 0..6 张）] oppCount: 对手数
+   * iters: 模拟次数 holeSize: 底牌张数(默认2) opts: { short: 短牌6+, six: 自研六张, pineapple: 松果(3张取2) }
    * 返回 { win, tie, lose } */
   function equity(hero, board, oppCount, iters, holeSize, opts) {
     holeSize = holeSize || hero.length || 2;
     opts = opts || {};
     var short = !!opts.short;
     var six = !!opts.six;
+    var pineapple = !!opts.pineapple;
     var omaha = holeSize >= 4;
     var boardN = six ? 6 : 5;
     var dead = hero.concat(board);
@@ -540,6 +553,9 @@ var Cards = (function () {
     var win = 0, tie = 0;
     var fullBoard = board.length === boardN;
     var boardOff = oppCount * holeSize;
+    function evHold(holeArr, bd) {
+      return (pineapple && holeArr.length > 2) ? classifyBestTwo(holeArr, bd, short) : classify(holeArr.concat(bd), short);
+    }
     for (var it = 0; it < iters; it++) {
       var d = deck.slice();
       for (var i = 0; i < need; i++) {
@@ -548,12 +564,12 @@ var Cards = (function () {
       }
       var boardNow = fullBoard ? board : board.concat(d.slice(boardOff, boardOff + (boardN - board.length)));
       var heroEv = omaha ? classifyOmaha(hero, boardNow)
-        : six ? classifySix(hero.concat(boardNow)) : classify(hero.concat(boardNow), short);
+        : six ? classifySix(hero.concat(boardNow)) : evHold(hero, boardNow);
       var beaten = false, beatenBy = false;
       for (var o = 0; o < oppCount; o++) {
         var oh = d.slice(o * holeSize, (o + 1) * holeSize);
         var oe = omaha ? classifyOmaha(oh, boardNow)
-          : six ? classifySix(oh.concat(boardNow)) : classify(oh.concat(boardNow), short);
+          : six ? classifySix(oh.concat(boardNow)) : evHold(oh, boardNow);
         var r = cmp(heroEv, oe);
         if (r > 0) beaten = true;
         else if (r < 0) beatenBy = true;
@@ -571,7 +587,7 @@ var Cards = (function () {
     PROBS_SHORTDECK: PROBS_SHORTDECK, PROBS_SIX: PROBS_SIX, SIX_NAMES: SIX_NAMES,
     rank: rank, suit: suit, label: label, rankLabel: rankLabel, isRed: isRed,
     freshDeck: freshDeck, shuffle: shuffle, catName: catName,
-    classify: classify, classifyOmaha: classifyOmaha, classifySix: classifySix,
+    classify: classify, classifyOmaha: classifyOmaha, classifySix: classifySix, classifyBestTwo: classifyBestTwo,
     straight6High: straight6High, cmp: cmp, describe: describe, equity: equity
   };
 })();
