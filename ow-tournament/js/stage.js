@@ -17,8 +17,7 @@ var Stage = (function () {
     crossover: { name: '交叉淘汰赛', icon: '⇄' },
     ladder: { name: '分级挑战赛', icon: '⇶' },
     king:   { name: '擂台赛', icon: '♛' },
-    bridge: { name: '全员名次排定赛', icon: '⌗' },
-    revive: { name: '复活赛 / 外卡池', icon: '⟳' }
+    bridge: { name: '全员名次排定赛', icon: '⌗' }
   };
 
   function typeName(t) { return TYPES[t] ? TYPES[t].name : t; }
@@ -38,7 +37,6 @@ var Stage = (function () {
       mapWinPts: 0, mapDrawPts: 0, mapPtsMode: 'result',
       rankBy: 'wins', tiebreak: ['md', 'rd', 'opp']
     };
-    if (type === 'revive') return { groups: 1, reviveType: 'single', reviveSlots: [], wildcard: 2, targetSid: '' };
     if (type === 'bridge') return { groups: 1, bridgeMain: 'single', bo: 3 };
     if (type === 'single') return { groups: 1, thirdPlace: true, exact: { fifth: false, seventh: false } };
     if (type === 'double') return { groups: 1, grandReset: true, exact: { fifth: false, seventh: false } };
@@ -79,9 +77,12 @@ var Stage = (function () {
       id: UT.uid('s'),
       name: def.name || ('第' + (t.stages.length + 1) + '阶段'),
       type: def.type || 'single',
-      kind: def.kind === 'final' ? 'final' : def.kind === 'playin' ? 'playin' : 'group', // 小组/最终/附加赛
+      kind: def.kind === 'final' ? 'final' : def.kind === 'playin' ? 'playin'
+        : def.kind === 'revive' ? 'revive' : 'group', // 小组/最终/附加赛/复活赛
       bo: def.bo || 3,
-      config: Object.assign(defaultConfig(def.type || 'single'), def.config || {}),
+      config: Object.assign(defaultConfig(def.type || 'single'),
+        def.kind === 'revive' ? { reviveSlots: [], wildcard: 2, targetSid: '' } : {},
+        def.config || {}),
       src: noSrc ? (def.src || null) // 大阶段子阶段：src=null = 块分配（内部附加赛由 def 显式给 src）
         : Object.assign({ mode: t.stages.length ? 'topN' : 'all', n: 4, perGroup: 2 }, def.src || {}),
       teamIds: [],
@@ -1128,8 +1129,17 @@ var Stage = (function () {
     if (st.status !== 'draft') return false;
     if (st.teamIds.length < 2) throw new Error('参赛队伍至少 2 支');
     if (st.kind === 'final') st.config.groups = 1; // 最终阶段不分组
+    if (st.kind === 'revive') st.config.groups = 1; // 复活赛 / 外卡池单池（赛制由 st.type 决定）
     st.matches = [];
     if (st.swissPlan) st.swissPlan = null; // 重新开赛 → 下一轮预览计划一并清空（不主动创建字段）
+    if (st.lab === 1) {
+      // 实验室开放式自定义：仅当显式标记 st.lab 时走独立生成器，既有赛制分支零改动
+      st.groups = null;
+      st.matches = FT.genLab(st);
+      st.status = 'active';
+      if (FT.stageDone(st)) st.status = 'done';
+      return true;
+    }
     if (st.type === 'rr') {
       var g = st.config.groups || 1;
       if (!st.groups || st.groups.length !== g || !validGroups(st)) autoGroups(st, g);
@@ -1219,13 +1229,6 @@ var Stage = (function () {
       // 擂台赛：单池渐进生成（1号坐擂、2..N排队、败者回队尾；每场完赛后补下一场）
       st.groups = null;
       FT.genKing(st);
-    } else if (st.type === 'revive') {
-      // 复活赛 / 外卡池：汇总多个已完成阶段的名次段，按所选赛制决出外卡胜者
-      st.groups = null;
-      var rvTy = st.config.reviveType || 'single';
-      st.matches = rvTy === 'rr' ? FT.genRR(st).matches
-        : rvTy === 'bridge' ? FT.genBridge(st.teamIds, st.config).matches
-        : FT.genSingle(st.teamIds, st.config).matches;
     } else if (st.type === 'bridge') {
       // 全员名次排定赛：主干（单败/双败）+ 按淘汰轮次分档名次桥，一次性生成全部排位场次
       st.groups = null;
@@ -1288,6 +1291,7 @@ var Stage = (function () {
       for (var xi = 0; xi < xpiMs.length; xi++) st.matches.push(xpiMs[xi]);
       FT.resolve(st.matches, st);
     }
+    if (st.kind === 'revive') st.groups = null; // 复活池永远单池，不沿用分组缓存
     st.status = 'active';
     if (FT.stageDone(st)) st.status = 'done';
     return true;
@@ -1422,7 +1426,7 @@ var Stage = (function () {
 
     // 先处理下游影响，再统一解析（交叉淘汰赛按场次分段：阶段二走淘汰级联、阶段一走循环/瑞士重排）
     if (st.type === 'single' || st.type === 'double' || st.type === 'triple' || st.type === 'quad' ||
-      st.type === 'ladder' || (st.type === 'crossover' && !p1S)) {
+      st.type === 'ladder' || (st.lab === 1 && st.type !== 'rr') || (st.type === 'crossover' && !p1S)) {
       if (!oldWinner || oldWinner !== newWinner) FT.cascadeReset(st.matches, m.id);
     } else if (st.type === 'swiss' || (p1S && p1S.type === 'swiss')) {
       reworkSwiss(st.type === 'crossover' ? p1S : st, m.round, m.group);
@@ -2799,7 +2803,7 @@ var Stage = (function () {
   }
   /* 复活赛结束：取前 wildcard 名胜者挤占目标草稿阶段常规末位门票（总数不变、不重建签位来源） */
   function applyRevive(t, st) {
-    if (!t || !st || st.type !== 'revive' || st.status !== 'done' || st.reviveApplied) return false;
+    if (!t || !st || st.kind !== 'revive' || st.status !== 'done' || st.reviveApplied) return false;
     var cfg = st.config || {};
     var target = (t.stages || []).find(function (s) { return s.id === cfg.targetSid; });
     if (!target || target.status !== 'draft' || target.id === st.id) return false;
