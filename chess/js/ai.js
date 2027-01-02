@@ -1,11 +1,71 @@
-/* ============ 中国象棋 · AI（轻松 / 普通 / 老手） ============ */
+/* ============ 中国象棋 · AI（轻松 / 普通 / 老手 / 大师） ============ */
 /* 接口：AI.chooseMove(state, difficulty) → {from, to} | null（无合法着法时）
    easy   ：贪心吃子 + 大幅随机扰动，会送子
    normal ：负极大 alpha-beta，深度 2
    hard   ：深度 4 迭代加深 alpha-beta + MVV-LVA 排序 + 吃子静态搜索，限时 ≤2 秒
+   master ：深度 5 + 开局库，中盘强攻更强，限时 ≤2.8 秒
    puzzle ：残局专用强防守，深度 5 + 吃子静态搜索 5 层，优先拖延将死并寻找反击，限时 ≤2.2 秒 */
 var AI = (function () {
   'use strict';
+
+  /* 常见开局库（标准记谱；用于大师档选着与对局内开局识别） */
+  var OPENINGS = [
+    { name: '中炮对屏风马', moves: ['炮二平五', '马8进7', '马二进三', '车9平8', '车一平二', '卒7进1'] },
+    { name: '中炮对单提马', moves: ['炮二平五', '马2进3', '马二进三', '车1平2', '车一平二', '马8进9'] },
+    { name: '中炮对反宫马', moves: ['炮二平五', '马2进3', '马二进三', '炮8平6', '车一平二', '马8进7'] },
+    { name: '飞相局', moves: ['相三进五', '马8进7', '马二进三', '车9平8', '车一平二', '卒7进1'] },
+    { name: '仙人指路', moves: ['兵七进一', '卒3进1', '马二进三', '马8进7', '车一平二', '车9平8'] },
+    { name: '过宫炮', moves: ['炮二平六', '马8进7', '马二进三', '车9平8', '车一平二', '卒7进1'] },
+    { name: '起马局', moves: ['马二进三', '卒7进1', '兵七进一', '马8进7', '车一平二', '车9平8'] }
+  ];
+
+  function identifyOpening(notes) {
+    if (!notes || !notes.length) return '';
+    var best = '';
+    for (var i = 0; i < OPENINGS.length; i++) {
+      var line = OPENINGS[i].moves;
+      if (notes.length > line.length) continue;
+      var ok = true;
+      for (var j = 0; j < notes.length; j++) {
+        if (line[j] !== notes[j]) { ok = false; break; }
+      }
+      if (ok && (!best || line.length > best.length)) best = line;
+    }
+    return best ? best.name : '';
+  }
+
+  function bookMove(state, side) {
+    if (!state || state.puzzle) return null;
+    var cfgBoard = state.cfg && state.cfg.board;
+    if (cfgBoard) {
+      for (var bi = 0; bi < 90; bi++) if (cfgBoard[bi] !== Engine.INITIAL[bi]) return null;
+    }
+    var hist = state.history || [];
+    if (hist.length >= 10) return null;
+    var pos;
+    try { pos = Engine.replayAt(hist, hist.length); } catch (e) { return null; }
+    var notes = pos.history.map(function (h) { return h.notation; });
+    var lines = [];
+    for (var i = 0; i < OPENINGS.length; i++) {
+      var line = OPENINGS[i].moves;
+      if (notes.length >= line.length) continue;
+      var ok = true;
+      for (var j = 0; j < notes.length; j++) {
+        if (line[j] !== notes[j]) { ok = false; break; }
+      }
+      if (ok) lines.push(line);
+    }
+    if (!lines.length) return null;
+    var pickLine = lines[Math.floor(Math.random() * lines.length)];
+    var target = pickLine[notes.length];
+    var legal = Engine.legalMoves(state, side);
+    for (var k = 0; k < legal.length; k++) {
+      if (Engine.notation(state, legal[k].from, legal[k].to) === target) {
+        return { from: legal[k].from, to: legal[k].to };
+      }
+    }
+    return null;
+  }
 
   var VAL = { k: 0, r: 900, n: 400, c: 400, b: 200, a: 200, p: 100 };
   var MATE = 1000000;
@@ -209,15 +269,20 @@ var AI = (function () {
       return { from: em.from, to: em.to };
     }
 
+    if (difficulty === 'master') {
+      var bm = bookMove(state, side);
+      if (bm) return bm;
+    }
     var puzzle = difficulty === 'puzzle';
-    var hard = difficulty === 'hard' || puzzle;
+    var master = difficulty === 'master';
+    var hard = difficulty === 'hard' || puzzle || master;
     var p = clonePos(state);
     var ctx = {
-      nodes: 0, aborted: false, qmax: puzzle ? 5 : (hard ? 4 : 2),
-      deadline: Date.now() + (puzzle ? 2200 : (hard ? 1700 : 1200)),
-      maxNodes: puzzle ? 900000 : (hard ? 500000 : 120000)
+      nodes: 0, aborted: false, qmax: puzzle ? 5 : (master ? 5 : (hard ? 4 : 2)),
+      deadline: Date.now() + (puzzle ? 2200 : (master ? 2800 : (hard ? 1700 : 1200))),
+      maxNodes: puzzle ? 900000 : (master ? 950000 : (hard ? 500000 : 120000))
     };
-    var best = searchBest(p, side, puzzle ? 5 : (hard ? 4 : 2), ctx);
+    var best = searchBest(p, side, puzzle ? 5 : (master ? 5 : (hard ? 4 : 2)), ctx);
     if (!best) best = pick(moves);
     return { from: best.from, to: best.to };
   }
@@ -225,6 +290,8 @@ var AI = (function () {
   return {
     chooseMove: chooseMove,
     evaluate: evaluate,
+    OPENINGS: OPENINGS,
+    identifyOpening: identifyOpening,
     VAL: VAL, MATE: MATE
   };
 })();
