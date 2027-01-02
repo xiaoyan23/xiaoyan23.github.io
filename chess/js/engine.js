@@ -362,7 +362,7 @@ var Engine = (function () {
     else if (cfg.redIsHuman === false) humanSide = 'b';
     else humanSide = 'r';
     var mode = cfg.mode === 'pvp' ? 'pvp' : (cfg.mode === 'multi' ? 'multi' : 'ai');
-    var difficulty = ['easy', 'normal', 'hard'].indexOf(cfg.difficulty) >= 0 ? cfg.difficulty : 'normal';
+    var difficulty = ['easy', 'normal', 'hard', 'master'].indexOf(cfg.difficulty) >= 0 ? cfg.difficulty : 'normal';
     if (mode !== 'ai') humanSide = null;   /* 双人 / 多人热座：双方都是人 */
     var board = Array.isArray(cfg.board) ? cfg.board.slice() : INITIAL.slice();
     var turn = cfg.turn === 'b' ? 'b' : 'r';
