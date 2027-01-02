@@ -1617,7 +1617,9 @@
         '新增「团队与人才体系」：可招聘与培养工程师、设计师、供应链专家，团队规模与技能等级影响研发速度、研发成功率、新机口碑与物料采购成本，薪资按日计入支出；培养出骨干后会被友商高薪挖角，可发股权激励留人 180 天',
         '新增「名人堂与多周目传承」：通关自动生成品牌档案与份额 / 利润 / 创新 / 口碑四维评级并记入本机名人堂；可按 25% 比例（上限 20 点）带走技术点或选择一项品牌遗产（口碑 / 专利库 / 供应链人脉 / 粉丝基础 / 产线遗产 / 天使投资）带入下一局，达成条件还会解锁新的开局模板（技术极客 / 供应链大师 / 营销奇才）',
         '新功能旧存档兼容：读档自动补齐供应链、财务中心、社区、以旧换新、产品系列、友商财务、促销日历、团队与名人堂字段，旧机型按数字系列与不承诺系统更新兜底；新增面板在 8 套主题色下均通过主题变量适配，选中态保持主题色高亮',
-        '界面规范一轮优化：字号层级与 8px 间距栅格收敛，圆角统一为大容器 / 卡片 / 按钮 / 徽标四档；全局数字等宽对齐并补充键盘焦点环与减弱动效适配；侧栏导航与「关于」入口的几何字符、提示标题里的装饰符号改为 1.5px 单色线性 SVG 图标与纯文字；概览、定价模拟、多指标与股价曲线改为平滑线、细虚线网格与末点描环，定价与多指标曲线配色跟随当前主题色'
+        '界面规范一轮优化：字号层级与 8px 间距栅格收敛，圆角统一为大容器 / 卡片 / 按钮 / 徽标四档；全局数字等宽对齐并补充键盘焦点环与减弱动效适配；侧栏导航与「关于」入口的几何字符、提示标题里的装饰符号改为 1.5px 单色线性 SVG 图标与纯文字；概览、定价模拟、多指标与股价曲线改为平滑线、细虚线网格与末点描环，定价与多指标曲线配色跟随当前主题色',
+        '图表与间距细节优化：概览 / 股价 / 机型详情 / 定价模拟曲线新增悬停与触控准星及极简浮窗（日期与数值、定价 / 预计日销 / 日毛利），机型详情曲线改跟随主题色；残留奇数间距与侧栏宽度回收至 8px 栅格',
+        '新增「拓展」经营版块：运营商合约机与集采（折扣包销合约、每日配额交付、欠交违约金）、门店网络（旗舰 / 标准 / 下沉三档门店租金与需求品牌加成）、自研 SoC 流片（投入与产线验证周期，成功后性能提升与 BOM 下降、失败可重试）、影像与音频联名（限时品牌与设计加成）、渠道控价（严格 / 平衡 / 宽松三档取舍品牌与放量）、二手回收翻新与拆件（按档升级提升回收加工收益）、上市后股东回报与业绩指引（分红 / 回购 / 季度指引兑现评估）、大事记时间线与战报长图导出；开局首页新增「自定义沙盒参数」二级菜单（对手强度 / 事件频率 / 市场波动 / 需求波动 / 研发速度 / 成长倍率），沙盒局带标记且不进入标准名人堂'
       ]
     },
     {
@@ -2270,6 +2272,55 @@
     if (r.units) extendTo2027(r.units);
     if (r.online) extendTo2027(r.online);
   });
+
+  /* ---------------- 拓展系统配置（运营商 / 门店 / SoC / 联名 / 控价 / 翻新 / 股东 / 沙盒） ---------------- */
+  D.EXPAND = {
+    CARRIER: {
+      breachMult: 0.35,
+      plans: [
+        { id: 'std', name: '标准集采包', discount: 0.88, units: 60000, days: 60, reqBrand: 22, reqYear: 2010, desc: '运营商门店走量机，折扣适中' },
+        { id: 'value', name: '千元走量包', discount: 0.92, units: 400000, days: 120, reqBrand: 28, reqYear: 2012, desc: '低价大单，考验产能与库存' },
+        { id: 'big', name: '旗舰定制包', discount: 0.82, units: 180000, days: 90, reqBrand: 35, reqYear: 2014, desc: '旗舰定制机，折扣深但量大' }
+      ]
+    },
+    STORES: {
+      demandCap: 0.28,
+      tiers: [
+        { id: 'flagship', name: '旗舰体验店', cost: 4.0e6, rentDaily: 1.8e4, demandPct: 0.0022, brandDaily: 0.006, cap: 12 },
+        { id: 'standard', name: '标准授权店', cost: 9.0e5, rentDaily: 3200, demandPct: 0.0010, brandDaily: 0.002, cap: 60 },
+        { id: 'town', name: '下沉合作店', cost: 2.5e5, rentDaily: 800, demandPct: 0.00045, brandDaily: 0.0008, cap: 150 }
+      ]
+    },
+    SOC: { cost: 1.5e8, days: 150, perfGain: 0.10, bomCut: 0.05, failPenaltyDays: 45, yieldBase: 0.72, minYear: 2014, maxGen: 3 },
+    COBRAND: {
+      items: [
+        { id: 'camera', name: '影像联名（相机品牌）', cost: 6.0e7, days: 365, camBoost: 0.07, designAdd: 1.5, brandDaily: 0.012, demandPct: 0.02, buzzMult: 1.03 },
+        { id: 'audio', name: '音频联名（音响品牌）', cost: 3.5e7, days: 365, camBoost: 0.02, designAdd: 2.5, brandDaily: 0.010, demandPct: 0.015, buzzMult: 1.04 }
+      ]
+    },
+    PRICE_CTRL: {
+      modes: [
+        { id: 'strict', name: '严格控价', demandMult: 0.97, brandDaily: 0.02, desc: '严查乱价窜货：需求 -3%，渠道信心与品牌每天小幅提升' },
+        { id: 'balanced', name: '平衡', demandMult: 1.0, brandDaily: 0, desc: '默认策略，不奖不罚' },
+        { id: 'lax', name: '宽松放量', demandMult: 1.035, brandDaily: -0.015, desc: '默许渠道促销：需求 +3.5%，但乱价侵蚀品牌' }
+      ]
+    },
+    REFURB: { upCosts: { 1: 6.0e7, 2: 1.6e8 }, rates: { 1: 0.35, 2: 0.50, 3: 0.62 }, maxLevel: 3 },
+    SHAREHOLDER: {
+      guidances: [
+        { id: 'aggressive', name: '乐观指引', minGrowth: 0.08, desc: '要求季度营收环比 ≥ +8%，达标股价 +5%，否则 -6%' },
+        { id: 'steady', name: '稳健指引', minGrowth: 0.03, desc: '要求季度营收环比 ≥ +3%，达标股价 +5%，否则 -6%' },
+        { id: 'conservative', name: '保守指引', minGrowth: -0.02, desc: '要求季度营收环比 ≥ -2%，达标股价 +5%，否则 -6%' }
+      ],
+      dividendCashPct: 0.10, dividendCapPct: 0.02, dividendLift: 0.025,
+      buybackCashPct: 0.08, buybackMax: 5e8, buybackLift: 0.035
+    },
+    REPORT: { maxTimeline: 80 },
+    SANDBOX: {
+      rdOptions: [0.6, 0.8, 1, 1.2, 1.5],
+      growthOptions: [0.6, 0.8, 1, 1.2, 1.5]
+    }
+  };
 
   PE.data = D;
 })(typeof window !== 'undefined' ? window : globalThis);
