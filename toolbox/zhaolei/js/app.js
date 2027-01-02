@@ -439,7 +439,7 @@
     D.site.changelog.forEach(function (entry, ei) {
       entry.items.forEach(function (it, ii) {
         html += '<li><time>' + esc(entry.date) + '</time>' +
-          (ii === 0 ? '<b>' + esc(entry.title) + '</b>' : '') +
+          (ii === 0 ? '<b>' + esc(entry.v || entry.title || '') + '</b>' : '') +
           '<p>' + esc(it) + '</p></li>';
       });
     });
@@ -604,9 +604,15 @@
     var box = document.getElementById('aboutChangelog');
     if (!box) { return; }
     box.innerHTML = D.site.changelog.map(function (entry) {
-      return '<div class="changelog-item"><h4><time>' + esc(entry.date) + '</time>' + esc(entry.title) + '</h4>' +
+      var ver = entry.v || entry.title || '';
+      return '<div class="changelog-item' + (entry.cur ? ' is-cur' : '') + '"><h4>' +
+        (ver ? '<span class="log-ver">' + esc(ver) + '</span>' : '') +
+        (entry.cur ? '<span class="log-cur">当前</span>' : '') +
+        '<time>' + esc(entry.date) + '</time></h4>' +
         '<ul>' + entry.items.map(function (i) { return '<li>' + esc(i) + '</li>'; }).join('') + '</ul></div>';
     }).join('');
+    var vEl = document.getElementById('aboutVersion');
+    if (vEl && D.site.version) { vEl.textContent = '当前版本 ' + D.site.version; }
   }
   function openAbout() {
     buildAbout();
