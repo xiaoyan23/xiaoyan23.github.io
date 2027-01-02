@@ -7,10 +7,11 @@ import {
   TOOL_MAX_LV, TOOL_LV, SKILL_PATHS, SKILL_NODES_PER_PATH, SKILL_FEATURE_AT, SKILL_POINTS_MAX, TOOL_SKILLS,
   skillPointsOf, skillSpent, skillTreeOf,
   findGrass, findMap, findTool, findXpDiff, findTheme, THEMES, REBIRTH, CODEX_CATS, CODEX_TOTAL,
-  seasonOf, findSeason, findWeather, rebirthOf
+  seasonOf, findSeason, findWeather, rebirthOf, TOOL_ACTIONS
 } from './config.js';
 import { QUALITY_MODES } from './quality.js';
 import { COIN_SLOTS } from './save.js';
+import { GUIDE_STEPS } from './meta.js';
 import {
   fmtNum, toolActionInfo, attrActionInfo, mapActionInfo, xpToolActionInfo, itemActionInfo, achievementList, skillTreeView,
   barSlotActionInfo, themeActionInfo, codexView
@@ -18,6 +19,7 @@ import {
 
 const $ = id => document.getElementById(id);
 const hex = c => '#' + Number(c).toString(16).padStart(6, '0');
+const CORE_UI_NAME = { stone: '🪨 磐石核心', regen: '💚 再生核心', bounty: '🎁 丰饶核心', swift: '👣 疾行核心' };
 
 export function createUi(G) {
   const el = {};
@@ -32,6 +34,7 @@ export function createUi(G) {
     'hudMode', 'hudMain', 'hudSub', 'xpBarWrap', 'hudLevel', 'xpBarFill', 'hudTimer', 'timerText',
     'comboPill', 'comboNum', 'comboMul', 'comboEmbrace', 'toolPill', 'hudBuffs', 'runHint', 'btnPause', 'btnEnd',
     'itemBar', 'radar', 'radarCanvas', 'radarText', 'skillBtn', 'skillIco', 'skillName', 'skillCd',
+    'toolActBtn', 'toolActIco', 'toolActName', 'toolActCd', 'startGuide',
     'sheetMask', 'sheet', 'toast', 'fallback', 'floats'].forEach(k => { el[k] = $(k); });
 
   let sheetType = null;
@@ -83,7 +86,26 @@ export function createUi(G) {
       `<span>最高分 <b>${fmtNum(xs.bestScore)}</b></span>` +
       `<span>${ic('crown')} 成就 <b>${achCount}+${achXp}</b>/${ACHIEVEMENTS.length * 2}</span>`;
     const m = findMap(cs.mapId);
-    el.startMeta.textContent = `${APP.version} · 金币玩法当前：${m.name} / ${cs.tool ? findTool(cs.tool).name : '小镰刀'}（${slot ? slot.name : '自动存档'}）`;
+    const ti = G.titleInfo ? G.titleInfo() : null;
+    const tTxt = ti && ti.current ? ` · 称号：${ti.current.icon} ${ti.current.name}` : '';
+    el.startMeta.textContent = `${APP.version} · 金币玩法当前：${m.name} / ${cs.tool ? findTool(cs.tool).name : '小镰刀'}（${slot ? slot.name : '自动存档'}）${tTxt}`;
+    renderStartGuide();
+  }
+  /* 开始界面 · 新手 6 步引导卡（当前步骤高亮，完成领小奖励；说明里可关闭） */
+  function renderStartGuide() {
+    if (!el.startGuide) return;
+    const gi = G.guideInfo ? G.guideInfo() : null;
+    if (!gi || (!gi.active && !gi.claimable)) { el.startGuide.hidden = true; el.startGuide.innerHTML = ''; return; }
+    el.startGuide.hidden = false;
+    el.startGuide.dataset.step = String(gi.step);
+    const cur = gi.steps[gi.step];
+    const dots = gi.steps.map(s => `<span class="gd-dot${s.done ? ' done' : ''}${s.current ? ' cur' : ''}" title="${esc(s.name)}">${s.done ? '✓' : s.idx + 1}</span>`).join('');
+    const claimBtn = gi.claimable ? `<button class="btn sm primary" data-act="guide-claim" type="button">领取引导奖励 +${fmtNum(gi.pending)} 草币</button>` : '';
+    el.startGuide.innerHTML = `<div class="gd-head"><b>🌱 新手引导 ${gi.done ? '已完成' : (gi.step + 1) + '/' + gi.total}</b><span class="dim">完成每步领草币，共 6200</span></div>
+      <div class="gd-dots">${dots}</div>
+      <div class="gd-cur">${gi.active && cur ? `当前：<b>${esc(cur.name)}</b><span class="dim">（奖励 ${cur.reward} 草币）</span><div class="gd-hint">${esc(cur.hint)}</div>` : (gi.claimable ? '<b>🎉 引导全部完成，奖励可领取</b>' : '')}</div>
+      ${claimBtn}
+      ${gi.active ? '<button class="btn sm ghost" data-act="guide-off" type="button">跳过引导</button>' : ''}`;
   }
 
   /* ================= 金币玩法主界面（第二层菜单：存档 + 升级与工具 + 进田） ================= */
@@ -131,7 +153,9 @@ export function createUi(G) {
     const ready = oi.orders.filter(o => o.done && !o.claimed).length;
     const wi = G.workshopInfo ? G.workshopInfo() : { maps: [], max: 5 };
     const rep = oi.npcs.map(n => `${n.icon}Lv${n.rep.lv}`).join(' ');
-    return `<div class="hub-line"><span class="hub-k">田庄养成</span><span class="dim">${sp} ｜ 设施 ${facLv}/${facMax} 级 ｜ 村庄声望 ${rep} ｜ 待领订单 ${ready} ｜ 工坊地图 ${wi.maps.length}/${wi.max}</span></div>`;
+    const ti = G.titleInfo ? G.titleInfo() : null;
+    const coreN = G.coresInfo ? G.coresInfo().sockets.length : 0;
+    return `<div class="hub-line"><span class="hub-k">田庄养成</span><span class="dim">${sp} ｜ 设施 ${facLv}/${facMax} 级 ｜ 村庄声望 ${rep} ｜ 待领订单 ${ready} ｜ 工坊地图 ${wi.maps.length}/${wi.max} ｜ 词缀核心 ${coreN}/3${ti && ti.current ? ' ｜ 称号 ' + ti.current.icon + ti.current.name : ''}</span></div>`;
   }
   function barSummary(save) {
     const bar = Array.isArray(save.itemBar) ? save.itemBar : [];
@@ -388,8 +412,18 @@ export function createUi(G) {
         <div class="si-desc dim">当前加成：${f.lv > 0 ? facilityEffectText(f.id, f.lv) : '尚未建造'}</div>
       </div><div class="si-btns">${btn}</div></div>`;
     }).join('');
+    const ci = G.coresInfo ? G.coresInfo() : { cores: [], sockets: [], max: 3 };
+    const sockHtml = `<div class="meta-sec core-box"><div class="set-label">💎 草王词缀核心镶嵌 <span class="dim">击败草王掉落核心；最多镶嵌 ${ci.max} 个，小幅常驻加成（三个同词缀也可叠）</span></div>
+      <div class="core-sockets">${Array.from({ length: ci.max }).map((_, i) => {
+        const s = ci.sockets[i];
+        return s ? `<button class="core-slot on" data-act="unsocket-core" data-idx="${i}" type="button" title="点击卸下">${s.icon || '💎'} <b>${s.name}</b><small>${s.desc} · 点击卸下</small></button>`
+          : `<div class="core-slot empty">＋ 空镶嵌孔 ${i + 1}</div>`;
+      }).join('')}</div>
+      <div class="core-list">${ci.cores.map(c => `<button class="core-chip${c.count > 0 ? '' : ' zero'}" data-act="socket-core" data-id="${c.id}" type="button" ${c.count > 0 ? '' : 'disabled'}>${c.icon} ${c.name} <b>×${c.count}</b><small>${c.desc}</small></button>`).join('')}</div>
+      <div class="hint">核心来自草王击杀：磐石/再生/丰饶/疾行对应 4 种词缀；雾隐草王随机掉 1 个。镶嵌与卸下都不消耗核心。</div></div>`;
     setSheet(`<div class="sheet-head"><h2>${ic('home')} 田埂设施</h2><button class="btn ghost" data-act="close-sheet" type="button" aria-label="关闭">${ic('close')}</button></div>
       <div class="hint">金币玩法专属，10 种设施 × 最高 Lv12（已建 ${total}/${maxTotal} 级）；全部用草币升级，匠人声望每级减价 1%（最高 -10%）。当前：${ic('coin')} ${fmtNum(cs.coins)} 草币</div>
+      ${sockHtml}
       <div class="shop-list">${cards}</div>`, 'facilities');
   }
   function facilityEffectText(id, lv) {
@@ -441,8 +475,8 @@ export function createUi(G) {
         const shareBox = wsShare === m.id
           ? `<textarea id="wsShareOut" class="ws-code" readonly>${esc(G.encodeWorkshop(m.id) || '')}</textarea><div class="si-desc dim">复制上面分享码发给别人，对方在下方粘贴后点「导入分享码」即可</div>` : '';
         return `<div class="shop-item meta-card"><div class="si-ico">${ic('grid')}</div><div class="si-main">
-          <div class="si-name">${esc(m.name)}<span class="lv">${m.w} 格田 · 草 ${m.grass} 格${m.props ? ' · 道具 ' + m.props : ''}</span></div>
-          <div class="si-desc">${m.bestClear ? `最佳清场 ${m.bestClear}s` : '尚未清场'} · 12×12 网格</div>${shareBox}
+          <div class="si-name">${esc(m.name)}<span class="lv">${m.w} 格田 · 草 ${m.grass} 格${m.props ? ' · 道具 ' + m.props : ''}${m.mech ? ' · 机关 ' + m.mech : ''}</span></div>
+          <div class="si-desc">${m.bestClear ? `最佳清场 ${m.bestClear}s` : '尚未清场'} · 12×12 网格${m.firstReward ? ' · <span class="tag eq">首通奖励已领</span>' : ' · 首通 +500 草币 +15 星屑'}${m.challenge && (m.challenge.time || m.challenge.weather !== 'auto' || m.challenge.noItems) ? ` · 挑战：${m.challenge.time ? '限时 ' + m.challenge.time + 's' : ''}${m.challenge.weather !== 'auto' ? ' 固定' + (findWeather(m.challenge.weather).name) + '天' : ''}${m.challenge.noItems ? ' 禁道具' : ''}` : ''}</div>${shareBox}
         </div><div class="si-btns">
           <button class="btn sm primary" data-act="ws-play" data-id="${m.id}" type="button">${ic('play')} 开一局</button>
           <button class="btn sm" data-act="ws-edit" data-id="${m.id}" type="button">${ic('edit')} 编辑</button>
@@ -451,28 +485,39 @@ export function createUi(G) {
         </div></div>`;
       }).join('');
       setSheet(`<div class="sheet-head"><h2>${ic('grid')} 草田工坊</h2><button class="btn ghost" data-act="close-sheet" type="button" aria-label="关闭">${ic('close')}</button></div>
-        <div class="hint">在 12×12 网格上自选 15 种格子（空地 / 8 种草 / 6 种道具草），可选 24 / 36 / 48 / 62 格田。最多保存 ${info.max} 张图（当前 ${info.maps.length}/${info.max}），用分享码导入导出；开一局沿用金币玩法规则与养成加成。</div>
+        <div class="hint">在 12×12 网格上自选 21 种格子（空地 / 8 种草 / 6 种道具草 / 5 种机关：石墙·风道·宝箱·泉眼·毒草，机关最多 ${info.mechMax} 格），可选 24 / 36 / 48 / 62 格田；地图可设挑战规则（限时 60/120/180 秒、固定天气、禁用道具），首通奖励 +500 草币 +15 星屑（每图一次）。最多保存 ${info.max} 张图（当前 ${info.maps.length}/${info.max}），分享码 GR2.（带挑战规则）/ GR1.（普通图）互通导入；开一局沿用金币玩法规则与养成加成。</div>
         <div class="sheet-btns"><button class="btn primary" data-act="ws-new" type="button" ${info.maps.length >= info.max ? 'disabled' : ''}>${ic('plus')} 新建地图</button></div>
-        <div class="ws-import"><textarea id="wsImportInput" class="ws-code" placeholder="粘贴分享码（GR1. 开头）"></textarea><button class="btn sm" data-act="ws-import" type="button">导入分享码</button></div>
+        <div class="ws-import"><textarea id="wsImportInput" class="ws-code" placeholder="粘贴分享码（GR1. 或 GR2. 开头）"></textarea><button class="btn sm" data-act="ws-import" type="button">导入分享码</button></div>
         <div class="shop-list">${cards || '<div class="hint">还没有工坊地图，点「新建地图」开始画。</div>'}</div>`, 'workshop');
     } else {
       const e = wsEdit;
       const pal = info.chars.split('').map(ch => {
-        const nm = info.charName(ch), cls = ch === '.' ? 'empty' : (ch >= 'a' ? 'prop' : 'grass');
-        return `<button class="ws-pal ${cls}${e.palette === ch ? ' on' : ''}" data-act="ws-palette" data-code="${ch}" type="button" title="${nm}">${ch === '.' ? '空' : ch.toUpperCase()}<small>${nm}</small></button>`;
+        const nm = info.charName(ch), cls = ch === '.' ? 'empty' : (info.mechChars && info.mechChars.indexOf(ch) >= 0 ? 'mech' : (ch >= 'a' ? 'prop' : 'grass'));
+        return `<button class="ws-pal ${cls}${e.palette === ch ? ' on' : ''}" data-act="ws-palette" data-code="${ch}" type="button" title="${nm}">${ch === '.' ? '空' : (ch >= 'a' ? ch.toUpperCase() : ch)}<small>${nm}</small></button>`;
       }).join('');
       const cells = e.grid.split('').map((ch, i) => {
-        const cls = ch === '.' ? 'empty' : (ch >= 'a' ? 'prop' : 'grass');
-        return `<button class="ws-cell ${cls}" data-act="ws-cell" data-i="${i}" type="button" title="${i}：${info.charName(ch)}">${ch === '.' ? '' : (ch >= 'a' ? ch.toUpperCase() : ch)}</button>`;
+        const cls = ch === '.' ? 'empty' : (info.mechChars && info.mechChars.indexOf(ch) >= 0 ? 'mech' : (ch >= 'a' ? 'prop' : 'grass'));
+        const label = ch === '.' ? '' : (info.mechChars && info.mechChars.indexOf(ch) >= 0 ? (info.mechNames[ch] || ch).slice(0, 1) : (ch >= 'a' ? ch.toUpperCase() : ch));
+        return `<button class="ws-cell ${cls}" data-act="ws-cell" data-i="${i}" type="button" title="${i}：${info.charName(ch)}">${label}</button>`;
       }).join('');
       const grass = e.grid.split('').filter(c => c >= '0' && c <= '7').length;
       const props = e.grid.split('').filter(c => c >= 'a' && c <= 'f').length;
+      const mech = e.grid.split('').filter(c => info.mechChars && info.mechChars.indexOf(c) >= 0).length;
+      if (!e.challenge) e.challenge = info.defaultChallenge;
+      const c = e.challenge;
+      const wLabel = { auto: '自动随机', clear: '晴（无额外）', rain: '雨（随机落雷）', wind: '风（风车 ×1.5）', dusk: '雾（雾隐草王）' };
+      const chalHtml = `<div class="meta-sec ws-challenge"><div class="set-label">工坊挑战规则 <span class="dim">可选；首通该图奖励 +500 草币 +15 星屑（每图一次）</span></div>
+        <div class="set-row"><span class="set-label">限时</span><div class="seg">${[0, 60, 120, 180].map(s => `<button class="btn sm${(c.time || 0) === s ? ' on' : ''}" data-act="ws-time" data-v="${s}" type="button">${s ? s + ' 秒' : '不限时'}</button>`).join('')}</div></div>
+        <div class="set-row"><span class="set-label">固定天气</span><div class="seg">${['auto', 'clear', 'rain', 'wind', 'dusk'].map(id => `<button class="btn sm${c.weather === id ? ' on' : ''}" data-act="ws-weather" data-v="${id}" type="button">${wLabel[id]}</button>`).join('')}</div></div>
+        <div class="set-row"><span class="set-label">禁用一次性道具 <span class="dim">${c.noItems ? '已禁用（只靠工具与技能）' : '允许使用道具栏'}</span></span><button class="switch${c.noItems ? ' on' : ''}" data-act="ws-noitems" type="button" aria-label="禁用一次性道具"></button></div>
+      </div>`;
       setSheet(`<div class="sheet-head"><h2>${ic('grid')} 草田工坊 · 编辑</h2><button class="btn ghost" data-act="ws-back" type="button" aria-label="关闭">${ic('close')}</button></div>
         <div class="set-group"><div class="set-label">地图名称</div><input id="wsNameInput" class="ws-name" maxlength="12" value="${esc(e.name)}" placeholder="地图名称（12 字内）"></div>
         <div class="set-group"><div class="set-label">田地尺寸</div><div class="seg">${info.sizes.map(s => `<button class="btn sm${e.w === s.w ? ' on' : ''}" data-act="ws-size" data-w="${s.w}" type="button">${s.name}</button>`).join('')}</div></div>
         <div class="set-group"><div class="set-label">画笔 <span class="dim">先选格子类型，再点下方网格；当前：${info.charName(e.palette)}</span></div><div class="ws-palette">${pal}</div></div>
         <div class="ws-grid">${cells}</div>
-        <div class="hint">草地 ${grass} 格 · 道具草 ${props} 格（至少 8 格草才能保存）· 剩余为空地 ${144 - grass - props} 格</div>
+        <div class="hint">草地 ${grass} 格 · 道具草 ${props} 格 · 机关格 ${mech}/${info.mechMax}（石墙挡路 / 风道加速 / 宝箱给奖励 / 泉眼周期割草 / 毒草减速掉连斩）· 至少 8 格草才能保存 · 剩余空地 ${144 - grass - props - mech} 格</div>
+        ${chalHtml}
         <div class="sheet-btns">
           <button class="btn primary" data-act="ws-save" type="button">${ic('save')} 保存</button>
           <button class="btn" data-act="ws-save-play" type="button">${ic('save')} 保存并开一局</button>
@@ -513,7 +558,7 @@ export function createUi(G) {
         <div class="seg">${[80, 100, 125].map(v => `<button class="btn sm${(s.uiScale || 100) === v ? ' on' : ''}" data-act="set-uiscale" data-id="${v}" type="button">${v}%</button>`).join('')}</div>
         <div class="hint">手柄通过浏览器 Gamepad API 原生支持，插上即可用。高对比度同时会加深文字与按钮边框，方便色弱辨识。</div>
       </div>
-      <div class="hint">操作说明：键盘 WASD / 方向键移动、E 主动技能、1–5 使用道具栏、Esc 暂停；手柄左摇杆移动、A 技能、B/X/Y 道具栏 1/2/3、Start 暂停。</div>
+      <div class="hint">操作说明：键盘 WASD / 方向键移动、E 主动技能、空格或鼠标右键 工具基础动作、1–5 使用道具栏、Esc 暂停；手柄左摇杆移动、A 技能、B/X/Y 道具栏 1/2/3、Start 暂停。</div>
       <div class="sheet-btns">
         <button class="btn danger sm" data-act="ask-clear-saves" type="button">清空全部存档</button>
       </div>`, 'settings');
@@ -596,6 +641,17 @@ export function createUi(G) {
       <div class="about-block"><h3>道具草 <span class="dim">割到即触发短时增益，会在一段时间后重新长出来</span></h3><ul>${props}</ul></div>
       <div class="about-block"><h3>一次性道具 <span class="dim">共 ${ITEMS.length} 种 · 金币 / 经验各自独立商店与 3 → 5 格道具栏</span></h3><ul>${items}</ul></div>
       <div class="about-block"><h3>草的种类 <span class="dim">共 ${KINDS.length} 种普通草 + ${PROPS.length} 种道具草 + 草王</span></h3><ul>${kinds}</ul></div>
+      <div class="about-block"><h3>V0.1.4.10 新玩法说明 <span class="dim">天气专属玩法 · 工具基础动作 · 工坊机关与挑战 · 草王多阶段与核心 · 称号名片 · 新手引导</span></h3>
+        <ul>
+          <li><b>天气专属玩法</b>：<b>晴</b>无额外机制；<b>雨</b>每 8–12 秒随机落雷劈倒一丛草（2.5×割力，可伤草王），道具草复生间隔 ×0.7；<b>风</b>风车吹割效率 ×1.5（伤害 ×1.5、范围略宽）；<b>雾</b>视野更近，雷达只在自身附近显示，草王变为「🌫️雾隐草王」（多掉 1 个道具草、赏金 ×1.1）。</li>
+          <li><b>5 把工具自带基础动作</b>（不占技能树，独立冷却，右键 / 空格 / 触屏 HUD 按钮触发）：${TOOLS.map(t => { const a = TOOL_ACTIONS[t.id]; return a ? `<b>${t.icon}${t.name}·${a.name}</b>（${a.desc}）` : ''; }).join('；')}。只强化手感与工具差异，不额外增加乘区。</li>
+          <li><b>工坊机关格与挑战图</b>：工坊新增 5 种机关格（最多 8 格）：<b>石墙</b>挡路不可穿过、<b>风道</b>圈内移速 +25%、<b>宝箱</b>靠近开启一次 +300 收益并掉 1 道具草、<b>泉眼</b>站圈内每 3 秒释放 2.2×割幅 / 0.8×割力脉冲、<b>毒草</b>圈内移速 -38% 且持续掉连斩。地图可选挑战规则：限时 60/120/180 秒（到点结算无清场奖励）、固定天气、禁用一次性道具；首通每张图一次性奖励 +500 草币 +15 星屑。分享码 GR2. 带挑战规则，兼容旧 GR1.。</li>
+          <li><b>草王多阶段与词缀核心</b>：草王血量 ≤66% 进入二阶段（每 4.5 秒震地冲击，近身 3.8 范围内减速 1.2 秒并打断 15% 连斩，离远可躲）；≤33% 进入三阶段（狂暴：移速提升、每秒再生 0.8 血、击败赏金 +20%，每 3 秒震地一次），不额外堆血量。割倒草王掉落对应词缀核心（磐石 +5% 割力 / 再生 +0.15 秒连斩保持 / 丰饶 +3% 道具草数量 / 疾行 +3% 移速），在田埂设施里最多镶嵌 3 个，可随时卸下。</li>
+          <li><b>称号与庄园名片</b>：12 个称号（新手上路 / 千丛割手 / 连斩达人 / 千连霸主 / 草王猎手 / 屠王宗师 / 工坊大师 / 秘境旅人 / 图鉴收藏家 / 草币富翁 / 田契传人 / 名望庄园）按统计自动解锁，仅展示不影响数值；在「统计成就」里佩戴，开始界面与存档显示当前称号。每局结算会用 Canvas 生成「庄园名片」（草币或得分、最高连斩、草王击杀、工具、田皮），可保存 PNG 分享。</li>
+          <li><b>新手 6 步引导链</b>：${GUIDE_STEPS.map((s, i) => `${i + 1}.${s.name}（+${s.reward} 草币）`).join(' → ')}；新账号在开始界面显示引导卡，完成一步自动发一步奖励（合计 6200 草币，低于小镰刀 Lv1→Lv3 成本），可跳过，也可在下方随时重新开启。</li>
+        </ul>
+        <div class="sheet-btns"><button class="btn sm primary" data-act="guide-claim" type="button">领取待领引导奖励${G.guideInfo && G.guideInfo().pending ? '（' + fmtNum(G.guideInfo().pending) + ' 草币）' : ''}</button><button class="btn sm ghost" data-act="guide-off" type="button">关闭新手引导</button><button class="btn sm ghost" data-act="guide-on" type="button">开启新手引导</button></div>
+      </div>
       <div class="about-block"><h3>V0.1.3.2 新玩法说明</h3>
         <ul>
           <li><b>草灵伙伴</b>：青团 / 火团 / 风团 / 雷团 4 系，每系 3 阶（Lv1–6 幼生、7–13 成长、14–20 觉醒）、最高 Lv20；金币与经验玩法通用。Lv1–10 花草币喂养，Lv11 起可改用星屑；基础喂养价 1600 草币、每级 ×1.38，每级加成与阶段额外加成已调低。</li>
@@ -635,6 +691,17 @@ export function createUi(G) {
         <h3>更新日志 <span class="dim">${APP.version}</span></h3>
         <div class="logentry cur">
           <div class="logver"><span class="ver">${APP.version}</span><span class="badge">当前</span><span class="dim">${APP.buildDate}</span></div>
+          <ul>
+            <li>天气专属玩法：晴无额外机制；雨每 8–12 秒随机落雷劈倒一丛草（2.5×割力、可伤草王），道具草复生间隔 ×0.7；风天风车吹割效率 ×1.5；雾天视野更近、雷达只在自身附近显示，草王变为「雾隐」形态（多掉 1 个道具草、赏金 ×1.1）。</li>
+            <li>5 把工具自带基础动作（不占技能树，右键 / 空格 / 触屏 HUD 按钮触发，独立冷却 7–10 秒）：小镰刀回旋斩、镰刀钩割成排、长柄直线横扫、双刃交替、割草机 3 秒引擎冲刺；只强化手感与工具差异，不额外增加乘区。</li>
+            <li>草田工坊新增 5 种机关格（最多 8 格）：石墙挡路、风道加速、宝箱开启给收益并掉道具草、泉眼周期脉冲割草、毒草减速并持续掉连斩；地图可设限时 60/120/180 秒、固定天气、禁用道具三类挑战规则；每张图首通一次性奖励 500 草币 +15 星屑；分享码升级 GR2.（带规则）并兼容 GR1.。</li>
+            <li>草王多阶段与词缀核心：草王血量 ≤66% 进入二阶段（震地冲击，近身减速并打断 15% 连斩，离远可躲），≤33% 进入三阶段（狂暴：加速、每秒再生、赏金 +20%），不额外堆血量；击败掉落对应词缀核心（磐石 / 再生 / 丰饶 / 疾行），可在田埂设施镶嵌最多 3 个提供小幅常驻加成，可随时卸下。</li>
+            <li>称号与庄园名片：12 个称号按统计自动解锁，仅展示不影响数值，可在统计成就里佩戴并显示在开始界面与存档；每局结算用 Canvas 生成庄园名片（草币或得分、最高连斩、草王击杀、工具与田皮），可保存 PNG。</li>
+            <li>新手 6 步引导链：新存档在开始界面显示引导卡（完成第一次收割 → 工具强化到 Lv2 → 首次清场 → 技能树点 1 个节点 → 解锁草灵 → 完成草丛秘境），完成一步累计一笔小奖励（合计 6200 草币）由按钮手动领取，可跳过，说明页可重新开启。</li>
+          </ul>
+        </div>
+        <div class="logentry">
+          <div class="logver"><span class="ver">V0.1.3.9</span><span class="dim">2027-01-02</span></div>
           <ul>
             <li>关于与说明拆分：关于面板仅保留项目介绍、版本、作者、联系我与更新日志；右上角新增「说明」入口与独立面板，集中收录玩法规则与操作、连斩 / 割意、草王、工具技能树、双分支进化与流派专精卡、道具草组合、统计与成就、画质与移动端、道具草、一次性道具、草种以及各版本新玩法说明。</li>
             <li>音效库扩展：保留原有音效并新增 32 个合成音效接口，覆盖界面开关 / 面板 / 装备 / 开局、踩草、割意升阶、技能分型与冷却就绪、道具草分型、7 种一次性道具、草王刷新 / 受击 / 倒地、风车、连携、秘境，以及强化 / 解锁 / 草灵喂养 / 设施建造 / 订单 / 工坊 / 田皮 / 转生 / 图鉴 / 成就 / 纪录结算等事件反馈。</li>
@@ -826,6 +893,10 @@ export function createUi(G) {
     const hist = Array.isArray(save.history) ? save.history.slice(-10).reverse() : [];
     const maxV = Math.max(1, ...hist.map(h => h.v || 0));
     const histHtml = hist.length ? hist.map((h, i) => `<div class="hist-row"><span class="hist-idx">${hist.length - i}</span><span class="hist-bar"><i style="width:${Math.max(3, Math.round((h.v || 0) / maxV * 100))}%"></i></span><b>${fmtNum(h.v || 0)}</b><span class="dim">连斩 ${h.combo || 0} · ${Math.round(h.time || 0)}s · ${h.kind === 'clear' ? '清场' : h.kind === 'timeup' ? '时间到' : '收工'}</span></div>`).join('') : '<div class="dim">还没有对局记录</div>';
+    const ti = G.titleInfo ? G.titleInfo() : null;
+    const titleHtml = ti ? `<div class="about-sub">称号（已解锁 ${ti.list.filter(t => t.done).length}/${ti.list.length} · 仅展示，不影响数值；佩戴后显示在开始界面 / 存档与庄园名片）</div>
+      <div class="title-list">${ti.list.map(t => `<button class="title-chip${t.done ? ' done' : ''}${t.on ? ' on' : ''}" data-act="pick-title" data-id="${t.done && t.on ? '' : t.id}" type="button" ${t.done ? '' : 'disabled'} title="${esc(t.desc)}">${t.icon} <b>${t.name}</b><small>${t.done ? (t.on ? '佩戴中 · 点击卸下' : '点击佩戴') : esc(t.desc)}</small></button>`).join('')}</div>
+      <div class="sheet-btns"><button class="btn sm ghost" data-act="pick-title" data-id="" type="button" ${ti.current ? '' : 'disabled'}>卸下当前称号</button></div>` : '';
     setSheet(
       `<div class="sheet-head"><h2>${ic('chart')} 统计与成就 <span class="dim">${isXp ? '经验玩法（独立统计）' : '金币玩法（独立统计）'}</span></h2><button class="btn ghost" data-act="close-sheet" type="button" aria-label="关闭">${ic('close')}</button></div>
       <div class="stat-grid">${rows.map(r => `<div class="stat-cell"><span>${r[0]}</span><b>${r[1]}</b></div>`).join('')}</div>
@@ -834,7 +905,8 @@ export function createUi(G) {
       <div class="about-sub">各田最佳${isXp ? '（单局最高分 / 最高连斩）' : '（最快清场 / 最高单局草币 / 最高连斩）'}</div>
       <table class="stat-table"><thead><tr><th>田地</th>${isXp ? '<th>最高分</th><th>最高连斩</th>' : '<th>最佳用时</th><th>最高草币</th><th>最高连斩</th>'}</tr></thead><tbody>${mapRows}</tbody></table>
       <div class="about-sub">成就（${doneN}/${ACHIEVEMENTS.length} · 金币玩法奖励草币、经验玩法奖励星屑）</div>
-      <div class="ach-list">${achHtml}</div>`, 'stats');
+      <div class="ach-list">${achHtml}</div>
+      ${titleHtml}`, 'stats');
   }
 
   /* 结算图：本局草币 / 得分与连斩曲线；平滑曲线 + 轻渐变填充 + 仅标注峰值，可重播动画 */
@@ -986,6 +1058,67 @@ export function createUi(G) {
       newAch.map(a => `<div class="na-item"><span>${a.icon}</span><b>${a.name}</b><em>${a.desc}</em><i>+${unit} ${fmtNum(a.reward)}</i></div>`).join('') + '</div>';
   }
 
+  /* ================= 庄园名片（结算 Canvas 生成，仅本地展示/保存 PNG，无需后端） ================= */
+  let lastCardUrl = '';
+  function makeManorCard(r) {
+    try {
+      const cv = document.createElement('canvas');
+      cv.width = 720; cv.height = 420;
+      const x = cv.getContext('2d');
+      if (!x) return '';
+      const isXp = r.mode === 'xp';
+      const save = isXp ? G.xpSave() : G.coinSave();
+      const th = findTheme(save.theme);
+      const bg = '#1c2a22';
+      const g = x.createLinearGradient(0, 0, 720, 420);
+      g.addColorStop(0, '#1f3327'); g.addColorStop(1, '#101a15');
+      x.fillStyle = g; x.fillRect(0, 0, 720, 420);
+      x.fillStyle = 'rgba(255,255,255,0.05)'; x.fillRect(18, 18, 684, 384);
+      x.strokeStyle = 'rgba(242,198,92,0.55)'; x.lineWidth = 2; x.strokeRect(18, 18, 684, 384);
+      /* 草叶装饰 */
+      for (let i = 0; i < 26; i++) {
+        const gx = 40 + (i * 137) % 640, gh = 16 + (i * 29) % 34;
+        x.strokeStyle = i % 3 === 0 ? 'rgba(255,224,102,0.35)' : 'rgba(134,239,172,0.32)';
+        x.lineWidth = 3; x.beginPath(); x.moveTo(gx, 390); x.quadraticCurveTo(gx + 6, 390 - gh * 0.6, gx + (i % 2 ? 12 : -10), 390 - gh); x.stroke();
+      }
+      const title = G.titleInfo ? G.titleInfo().current : null;
+      x.fillStyle = '#f2e8c9'; x.font = 'bold 34px "Microsoft YaHei", sans-serif';
+      x.fillText('割草 · 庄园名片', 44, 74);
+      x.fillStyle = '#9fd8b4'; x.font = '18px "Microsoft YaHei", sans-serif';
+      x.fillText(`${isXp ? '经验玩法' : '金币玩法'} · ${th.icon} ${th.name} · ${r.reason === 'clear' ? '清场丰收' : (r.reason === 'timeup' ? '时间到' : '提前收工')}`, 46, 106);
+      if (title) {
+        x.fillStyle = '#ffd75e'; x.font = 'bold 20px "Microsoft YaHei", sans-serif';
+        x.fillText(`${title.icon} ${title.name}`, 46, 138);
+      }
+      const tool = findTool(r.toolId || save.tool || 'sickle');
+      const rows = [
+        [isXp ? '本局得分' : '草币收入', fmtNum(isXp ? (r.score || 0) : (r.total || 0))],
+        ['最高连斩', fmtNum(r.maxCombo || 0)],
+        ['草王击杀', fmtNum(r.kings || 0)],
+        ['割断草丛', fmtNum(r.cuts || 0)],
+        ['使用工具', `${tool.icon} ${tool.name}`]
+      ];
+      x.font = 'bold 26px "Microsoft YaHei", sans-serif';
+      rows.forEach((row, i) => {
+        const yy = 190 + i * 42;
+        x.fillStyle = '#cfe6d6'; x.font = '19px "Microsoft YaHei", sans-serif'; x.fillText(row[0], 48, yy);
+        x.fillStyle = i === 0 ? '#ffd75e' : '#ffffff'; x.font = 'bold 25px "Microsoft YaHei", sans-serif'; x.fillText(row[1], 220, yy);
+      });
+      if (r.coresGained && r.coresGained.length) {
+        x.fillStyle = '#c4b5fd'; x.font = '16px "Microsoft YaHei", sans-serif';
+        x.fillText(`掉落词缀核心 ×${r.coresGained.length}：${r.coresGained.map(id => (G.coresInfo ? (G.coresInfo().cores.find(c => c.id === id) || {}).name || id : id)).join('、')}`, 48, 388);
+      }
+      x.fillStyle = '#7f9c8a'; x.font = '14px "Microsoft YaHei", sans-serif';
+      x.fillText('割草 · 本地生成  ' + new Date().toLocaleDateString('zh-CN'), 530, 392);
+      return cv.toDataURL('image/png');
+    } catch (e) { return ''; }
+  }
+  function manorCardHtml(r) {
+    lastCardUrl = makeManorCard(r);
+    if (!lastCardUrl) return '';
+    return `<div class="manor-card"><div class="about-sub">🪪 庄园名片（本局成绩生成，可保存 PNG 分享）</div><img src="${lastCardUrl}" alt="庄园名片" class="manor-img"><div class="sheet-btns"><button class="btn sm" data-act="download-card" type="button">保存名片 PNG</button></div></div>`;
+  }
+
   function showResult(r) {
     if (!r) return;
     if (r.mode === 'coin') {
@@ -1003,7 +1136,7 @@ export function createUi(G) {
         else if (r.prevClearTime > 0) fastTxt = `<span class="dim">比最快慢 ${Math.max(0, r.time - r.prevClearTime).toFixed(1)}s</span>`;
       }
       setSheet(
-        `<div class="res-head"><h2>${r.reason === 'clear' ? '丰收结算' : '收工结算'}</h2><div class="sub">${sub}</div></div>
+        `<div class="res-head"><h2>${r.reason === 'clear' ? '丰收结算' : (r.reason === 'timeup' ? '工坊挑战 · 时间到' : '收工结算')}</h2><div class="sub">${sub}${r.firstReward ? ' · 🎁 ' + esc(r.firstReward) : ''}</div></div>
         <div class="res-grid">
           <div class="res-cell gold"><span>草币收入</span><b>+${fmtNum(r.total)}${tag('bestHarvest')}</b></div>
           <div class="res-cell"><span>割断草丛</span><b>${fmtNum(r.cuts)}</b></div>
@@ -1014,8 +1147,10 @@ export function createUi(G) {
           <div class="res-cell"><span>${ic('crown')} 草王击杀</span><b>${r.kings || 0}${r.bossReward ? ' <span class="dim">+' + fmtNum(r.bossReward) + '</span>' : ''}</b></div>
           <div class="res-cell"><span>${ic('bolt')} 组合 / 主动技能</span><b>${r.combos || 0} / ${r.skillsUsed || 0}</b></div>
         </div>
+        ${r.coresGained && r.coresGained.length ? `<div class="hub-line"><span class="hub-k">💎 词缀核心</span><span class="dim">${r.coresGained.map(id => (CORE_UI_NAME[id] || id)).join('、')}（已入背包，可在田埂设施镶嵌）</span></div>` : ''}
         ${resultChartHtml(r)}
         ${achBlock(r.newAch, false)}
+        ${manorCardHtml(r)}
         <div class="hub-line"><span class="hub-k">${ic('coin')} 草币余额</span><b>${fmtNum(r.coins)}</b> <span class="dim">已保存到「${slot ? slot.name : '自动存档'}」${r.newAch && r.newAch.length ? '（含成就奖励）' : ''}</span></div>
         <div class="sheet-btns">
           <button class="btn primary" data-act="result-retry" type="button">再开一局</button>
@@ -1051,6 +1186,7 @@ export function createUi(G) {
         </div>
         ${resultChartHtml(r)}
         ${achBlock(r.newAch, true)}
+        ${manorCardHtml(r)}
         <div class="hub-line"><span class="hub-k">${ic('spark')} 星屑余额</span><b>${fmtNum(r.dustTotal)}</b> <span class="dim">可在「经验商店」解锁初始工具、强化开局属性（与金币玩法无关）${r.newAch && r.newAch.length ? '；含成就奖励星屑' : ''}</span></div>
         <div class="sheet-btns">
           <button class="btn primary" data-act="result-retry" type="button">再来一局</button>
@@ -1102,8 +1238,8 @@ export function createUi(G) {
     lastCombo = 0;
     const isXp = G.game.state.mode === 'xp';
     el.runHint.textContent = isXp
-      ? '走进草丛自动挥割 · 升级三选一（含分支进化 / 专精卡）· 道具栏 1~5 · 主动技能按 E 或点右下技能键'
-      : '走进草丛自动挥割 · 道具栏 1~5 · 主动技能按 E 或点右下技能键 · 已割 80% 会刷出带词缀的草王';
+      ? '走进草丛自动挥割 · 右键/空格 工具动作 · 升级三选一（含分支进化 / 专精卡）· 道具栏 1~5 · 主动技能按 E 或点右下技能键'
+      : '走进草丛自动挥割 · 右键/空格 工具动作 · 道具栏 1~5 · 主动技能按 E · 已割 80% 刷草王（半血进二阶段）';
     el.runHint.hidden = false;
     el.runHint.style.animation = 'none'; void el.runHint.offsetWidth; el.runHint.style.animation = '';
     el.btnEnd.innerHTML = ic('check') + (isXp ? ' 放弃' : ' 收工');
@@ -1118,9 +1254,10 @@ export function createUi(G) {
     const se = S.season || seasonOf(new Date());
     const we = S.weather || findWeather('clear');
     const fmapName = r.customMapName ? `工坊·${r.customMapName}` : fmap.name;
+    const chal = r.challenge && r.challenge.time > 0 ? ` · ⏱限时${r.challenge.time}s${r.challenge.noItems ? '·禁道具' : ''}` : '';
     el.hudMode.textContent = isXp
       ? `经验玩法 · ${findXpDiff(S.diff.id).name} · ${fmap.name} · ${se.icon}${se.name}季 · ${we.icon}${we.name}`
-      : `金币玩法 · ${fmapName} · ${se.icon}${se.name}季 · ${we.icon}${we.name}`;
+      : `金币玩法 · ${fmapName} · ${se.icon}${se.name}季 · ${we.icon}${we.name}${chal}`;
     el.hudMain.className = 'hud-main' + (isXp ? ' xp' : '');
     if (isXp) {
       el.hudMain.textContent = `✦ ${fmtNum(r.totalYield)}`;
@@ -1134,10 +1271,18 @@ export function createUi(G) {
       el.hudTimer.classList.toggle('low', tl <= 20);
     } else {
       el.hudMain.textContent = `🪙 ${fmtNum(Math.floor(r.coins))}`;
-      el.hudSub.textContent = `已割 ${fmtNum(r.cuts)} / ${fmtNum(f.total)} · 道具草 ${r.props} · 最高连斩 ${fmtNum(r.maxCombo)}${f.boss && f.boss.alive && f.boss.affix ? ` · 👑 ${f.boss.affix.icon}${f.boss.affix.name}草王 ${Math.max(1, Math.ceil(f.boss.hp / f.boss.maxHp * 100))}%` : (f.boss && f.boss.alive ? ' · 👑 草王在场' : '')}`;
+      el.hudSub.textContent = `已割 ${fmtNum(r.cuts)} / ${fmtNum(f.total)} · 道具草 ${r.props} · 最高连斩 ${fmtNum(r.maxCombo)}${f.boss && f.boss.alive && f.boss.affix ? ` · 👑 ${f.boss.affix.icon}${f.boss.affix.mist ? '雾隐' : ''}${f.boss.affix.name}草王 ${Math.max(1, Math.ceil(f.boss.hp / f.boss.maxHp * 100))}%` : (f.boss && f.boss.alive ? ' · 👑 草王在场' : '')}`;
       el.xpBarWrap.hidden = true;
-      el.hudTimer.hidden = true;
+      if (r.challenge && r.challenge.time > 0) {
+        el.hudTimer.hidden = false;
+        const tl = Math.max(0, S.timeLeft), mm = Math.floor(tl / 60), ss = Math.floor(tl % 60);
+        el.timerText.textContent = `${String(mm).padStart(2, '0')}:${String(ss).padStart(2, '0')}`;
+        el.hudTimer.classList.toggle('low', tl <= 15);
+      } else el.hudTimer.hidden = true;
+      el.hudSub.textContent += ` · ${we.icon}${we.rule || ''}`;
+      if (r.toolDash) el.hudSub.textContent += ` · 🛻 冲刺 ${Math.max(0, r.toolDash.left).toFixed(1)}s`;
     }
+    updateToolActBtn();
     /* V0.1.3 草丛秘境提示：传送门倒计时 / 小关目标与剩余秒数 */
     const sec = r.secret;
     if (sec) {
@@ -1180,6 +1325,21 @@ export function createUi(G) {
     updateRadar(S, f);
   }
 
+  /* HUD 工具基础动作按钮：每把工具自带，不占技能树；独立冷却（右键 / 空格 / 触屏点按） */
+  function updateToolActBtn() {
+    if (!el.toolActBtn) return;
+    const a = G.toolActionInfo ? G.toolActionInfo() : null;
+    if (!a) { el.toolActBtn.hidden = true; return; }
+    el.toolActBtn.hidden = false;
+    el.toolActIco.textContent = a.icon;
+    el.toolActName.textContent = a.name;
+    const cooling = a.cdLeft > 0.001;
+    el.toolActBtn.classList.toggle('cooling', cooling);
+    el.toolActBtn.disabled = cooling;
+    el.toolActCd.textContent = cooling ? `冷却 ${a.cdLeft.toFixed(1)}s` : `就绪 · 冷却 ${a.cd}s`;
+    el.toolActBtn.title = a.desc;
+    el.toolActBtn.style.display = '';
+  }
   /* HUD 主动技能按钮：有主动特性才显示；冷却中显示剩余秒数并置灰 */
   function updateSkillBtn() {
     if (!el.skillBtn) return;
@@ -1232,17 +1392,21 @@ export function createUi(G) {
     ctx.clearRect(0, 0, W, H);
     ctx.fillStyle = 'rgba(8, 20, 15, 0.62)';
     ctx.fillRect(0, 0, W, H);
-    /* 剩余站立草丛：亮黄绿点 */
+    const pxw = (typeof G.playerPos === 'function') ? G.playerPos() : null;
+    const dusk = S.weather && S.weather.id === 'dusk';
+    const nearP = (wx, wz) => !dusk || !pxw || Math.hypot(wx - pxw.x, wz - pxw.z) <= 7.5;
+    /* 剩余站立草丛：亮黄绿点（雾天雷达只在自身附近显示） */
     ctx.fillStyle = '#ffe066';
     for (let i = 0; i < f.count; i++) {
       if (f.state[i] !== 0) continue;
+      if (!nearP(f.px[i], f.pz[i])) continue;
       const x = (f.px[i] + half) / span * W;
       const y = (f.pz[i] + half) / span * H;
       ctx.fillRect(x - 1, y - 1, 2, 2);
     }
     /* 草王：红点 + 外圈 */
     const bs = f.boss;
-    if (bs && bs.alive) {
+    if (bs && bs.alive && nearP(bs.x, bs.z)) {
       const bx = (bs.x + half) / span * W, by = (bs.z + half) / span * H;
       ctx.fillStyle = '#ff3b5c';
       ctx.beginPath(); ctx.arc(bx, by, 4.6, 0, Math.PI * 2); ctx.fill();
@@ -1250,7 +1414,6 @@ export function createUi(G) {
       ctx.beginPath(); ctx.arc(bx, by, 7, 0, Math.PI * 2); ctx.stroke();
     }
     /* 玩家：白色圆点 + 外圈 */
-    const pxw = (typeof G.playerPos === 'function') ? G.playerPos() : null;
     if (pxw) {
       const ux = (pxw.x + half) / span * W, uy = (pxw.z + half) / span * H;
       ctx.fillStyle = '#ffffff';
@@ -1330,16 +1493,19 @@ export function createUi(G) {
       case 'ws-new': {
         const info = G.workshopInfo();
         if (info.maps.length >= info.max) { toast(`工坊最多保存 ${info.max} 张图，请先删除一张`); return; }
-        wsEdit = { id: null, name: '工坊草图' + (info.maps.length + 1), w: 36, grid: info.blankGrid, palette: '0' };
+        wsEdit = { id: null, name: '工坊草图' + (info.maps.length + 1), w: 36, grid: info.blankGrid, palette: '0', challenge: { ...info.defaultChallenge } };
         wsShare = null; renderWorkshop(); break;
       }
       case 'ws-edit': {
         const info = G.workshopInfo();
         const m = info.maps.find(x => x.id === t.dataset.id);
         if (!m) return;
-        wsEdit = { id: m.id, name: m.name, w: m.w, grid: m.grid, palette: '0' };
+        wsEdit = { id: m.id, name: m.name, w: m.w, grid: m.grid, palette: '0', challenge: m.challenge ? { ...m.challenge } : { ...info.defaultChallenge } };
         wsShare = null; renderWorkshop(); break;
       }
+      case 'ws-time': if (wsEdit && wsEdit.challenge) { wsEdit.challenge.time = Number(t.dataset.v) || 0; renderWorkshop(true); } break;
+      case 'ws-weather': if (wsEdit && wsEdit.challenge) { wsEdit.challenge.weather = t.dataset.v || 'auto'; renderWorkshop(true); } break;
+      case 'ws-noitems': if (wsEdit && wsEdit.challenge) { wsEdit.challenge.noItems = !wsEdit.challenge.noItems; renderWorkshop(true); } break;
       case 'ws-palette': if (wsEdit) { wsEdit.palette = t.dataset.code; renderWorkshop(true); } break;
       case 'ws-cell': if (wsEdit) {
         const i = Number(t.dataset.i), g = wsEdit.grid.split('');
@@ -1358,7 +1524,7 @@ export function createUi(G) {
       case 'ws-save':
       case 'ws-save-play': {
         if (!wsEdit) return;
-        const raw = { id: wsEdit.id || ('w' + Date.now().toString(36) + Math.floor(Math.random() * 999)), name: (wsEdit.name || '未命名草田').trim().slice(0, 12), w: wsEdit.w, grid: wsEdit.grid };
+        const raw = { id: wsEdit.id || ('w' + Date.now().toString(36) + Math.floor(Math.random() * 999)), name: (wsEdit.name || '未命名草田').trim().slice(0, 12), w: wsEdit.w, grid: wsEdit.grid, challenge: wsEdit.challenge || { time: 0, weather: 'auto', noItems: false } };
         const r = G.saveWorkshop(raw);
         if (r.ok) {
           wsEdit = null;
@@ -1371,6 +1537,21 @@ export function createUi(G) {
         const inp = document.getElementById('wsImportInput');
         const r = G.importWorkshopCode(inp ? inp.value : '');
         if (r.ok) { wsShare = null; renderWorkshop(); }
+        break;
+      }
+      case 'guide-off': if (G.setGuideOff) G.setGuideOff(true); break;
+      case 'guide-on': if (G.setGuideOff) G.setGuideOff(false); break;
+      case 'guide-claim': if (G.claimGuideReward) G.claimGuideReward(); break;
+      case 'socket-core': if (G.socketCore) G.socketCore(t.dataset.id); break;
+      case 'unsocket-core': if (G.unsocketCore) G.unsocketCore(Number(t.dataset.idx)); break;
+      case 'pick-title': if (G.setTitle) G.setTitle(t.dataset.id || ''); break;
+      case 'download-card': {
+        if (lastCardUrl) {
+          const a = document.createElement('a');
+          a.href = lastCardUrl; a.download = 'grass-manor-card.png';
+          document.body.appendChild(a); a.click(); a.remove();
+          toast('庄园名片已保存为 PNG');
+        }
         break;
       }
       case 'confirm-ok': confirmOk(); break;
@@ -1453,6 +1634,21 @@ export function createUi(G) {
     onAct(t.dataset.act, t, e);
   });
   if (el.skillBtn) el.skillBtn.addEventListener('click', () => { G.useSkill(); });
+  if (el.toolActBtn) el.toolActBtn.addEventListener('click', () => { if (G.useToolAction) G.useToolAction(); });
+  if (el.startGuide) el.startGuide.addEventListener('click', e => {
+    const off = e.target.closest('[data-act="guide-off"]');
+    const claim = e.target.closest('[data-act="guide-claim"]');
+    if (off && G.setGuideOff) { G.audioClick(); G.setGuideOff(true); }
+    else if (claim && G.claimGuideReward) { G.audioClick(); G.claimGuideReward(); }
+  });
+  /* 右键工具基础动作（对局中、无弹窗时）；屏蔽浏览器右键菜单 */
+  const gameCanvas = $('scene');
+  if (gameCanvas) {
+    gameCanvas.addEventListener('contextmenu', e => { e.preventDefault(); });
+    gameCanvas.addEventListener('pointerdown', e => {
+      if (e.button === 2 && sheetType === null && !el.hud.hidden && G.useToolAction) { e.preventDefault(); G.useToolAction(); }
+    });
+  }
 
   window.addEventListener('keydown', e => {
     if (sheetType === 'levelup') {
@@ -1472,6 +1668,7 @@ export function createUi(G) {
     }
     if (sheetType === null && !el.hud.hidden) {
       if (e.code === 'KeyE') { G.useSkill(); return; }
+      if (e.code === 'Space') { e.preventDefault(); if (G.useToolAction) G.useToolAction(); return; }
       if (e.code === 'Digit1' || e.code === 'Digit2' || e.code === 'Digit3' || e.code === 'Digit4' || e.code === 'Digit5') {
         G.useItemSlot(Number(e.code.slice(-1)) - 1);
         return;
