@@ -161,7 +161,7 @@ const game = createGame({
       else game.state.run.codexReward = (game.state.run.codexReward || 0) + r.reward;
     }
     if (mode === 'xp') persistXp(); else persistCoin();
-    ui.toast(`📖 图鉴收录：${r.icon} ${r.name}，奖励 ${r.currency === 'xp' ? '✦' : '🪙'} ${fmtNum(r.reward)}`);
+    ui.toast(`图鉴收录：${r.icon} ${r.name}，奖励 ${r.currency === 'xp' ? '✦' : '🪙'} ${fmtNum(r.reward)}`);
     ui.refreshStart();
     return r;
   },
@@ -185,7 +185,7 @@ const game = createGame({
     view = 'result';
     ui.setScreen('result');
     ui.showResult(result);
-    if (newlyDone > 0) ui.toast(`📜 ${newlyDone} 个村庄订单已完成，回主界面领取奖励`);
+    if (newlyDone > 0) ui.toast(`${newlyDone} 个村庄订单已完成，回主界面领取奖励`);
     ui.refreshStart();
   }
 });
@@ -622,7 +622,7 @@ const G = {
     if (!rb.can) { audio.deny(); ui.toast(rb.why); return; }
     const next = rb.tickets + 1;
     ui.askConfirm({
-      title: `🌾 转生 · 第 ${next} 张田契？`,
+      title: `转生田契 · 第 ${next} 张？`,
       text: `转生会清空当前存档的草币、工具 / 属性 / 田地解锁 / 道具栏与技能树，但保留统计、成就、图鉴、外观与已有田契。转生后永久获得：草币收益 +${next * 20}%、割力 +${next * 10}%、攻速 +${next * 5}%${rb.tickets === 0 ? '；首次转生立即赠送 10 万草币和「田契金穗」田皮，并保留迷你田 / 小田解锁' : ''}。`,
       ok: '确认转生', danger: true,
       onOk: () => {
@@ -669,7 +669,7 @@ const G = {
         return { ok: false, msg: '已取消选方向' };
       }
       aiming = { slot: slotIdx, id };
-      ui.toast('🚜 选择方向：按方向键 / 推摇杆');
+      ui.toast('选择方向：按方向键 / 推摇杆');
       ui.updateHud();
       return { ok: true, msg: '等待选择方向', aiming: true };
     }
