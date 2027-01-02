@@ -133,17 +133,19 @@ var Engine = (function () {
 
   /* ---------------- 建局 ---------------- */
   function newGame(cfg) {
-    var variant = (cfg.variant === 'omaha' || cfg.variant === 'omaha5' || cfg.variant === 'shortdeck' || cfg.variant === 'six') ? cfg.variant : 'holdem';
+    var variant = (cfg.variant === 'omaha' || cfg.variant === 'omaha5' || cfg.variant === 'shortdeck' || cfg.variant === 'six' || cfg.variant === 'pineapple') ? cfg.variant : 'holdem';
     var rules = {
       bombPot: !!cfg.bombPot, bombEvery: Math.max(2, Math.round(Number(cfg.bombEvery) || 5)), bombBB: Math.max(1, Math.round(Number(cfg.bombBB) || 2)),
       straddle: !!cfg.sideStraddle, bounty72: !!cfg.side72, bountyBB: Math.max(1, Math.round(Number(cfg.side72BB) || 2)),
       winButton: !!cfg.sideWinButton, standUp: !!cfg.sideStandUp,
-      runTwice: !!cfg.runTwice, capBB: Math.max(0, Math.round(Number(cfg.capBB) || 0)), shortTrack: !!cfg.shortTrack
+      runTwice: !!cfg.runTwice, capBB: Math.max(0, Math.round(Number(cfg.capBB) || 0)), shortTrack: !!cfg.shortTrack,
+      jackpot: !!cfg.jackpot
     };
     G = {
       cfg: cfg, mode: cfg.mode, handNo: 0, level: 0, variant: variant, rules: rules,
       structure: cfg.mode === 'cash' ? null : normStructure(cfg.structure),
       players: [], board: [], boardPlan: [], deck: [], street: '', phase: 'idle',
+      jackpotPool: Math.max(0, Math.round(Number(cfg.jackpotPool) || 0)),
       dealer: (Math.random() * cfg.players) | 0, holdDealer: false,
       sbIdx: -1, bbIdx: -1, stratIdx: -1, toAct: -1, pending: [],
       currentBet: 0, minRaise: cfg.bb, sb: cfg.sb, bb: cfg.bb, ante: 0, startChips: [],
@@ -214,6 +216,7 @@ var Engine = (function () {
   function isOmaha() { return !!G && (G.variant === 'omaha' || G.variant === 'omaha5'); }
   function isShort() { return !!G && G.variant === 'shortdeck'; }
   function isSix() { return !!G && G.variant === 'six'; }
+  function isPineapple() { return !!G && G.variant === 'pineapple'; }
   /* 本玩法公共牌总数：自研六张 6 张，其余 5 张 */
   function boardN() { return G && G.variant === 'six' ? 6 : 5; }
 
@@ -221,6 +224,7 @@ var Engine = (function () {
     var heroHole = deal.holes[0] || [];
     if (isOmaha()) return Cards.classifyOmaha(heroHole, deal.board).cat;
     if (isSix()) return Cards.classifySix(heroHole.concat(deal.board)).cat;
+    if (isPineapple() && heroHole.length > 2) return Cards.classifyBestTwo(heroHole, deal.board).cat;
     return Cards.classify(heroHole.concat(deal.board), isShort()).cat;
   }
 
@@ -250,11 +254,15 @@ var Engine = (function () {
     return best;
   }
 
-  /* 摊牌判牌（德州/短牌取 7 张最佳，自研六张取 8 张最佳，奥马哈类强制恰好 2 张底牌 + 3 张公共牌） */
+  /* 摊牌判牌（德州/短牌取 7 张最佳，自研六张取 8 张最佳，奥马哈类强制恰好 2 张底牌 + 3 张公共牌，松果 3 张底牌取最佳 2 张） */
+  function evalHoleBoard(hole, bd) {
+    if (isOmaha()) return Cards.classifyOmaha(hole, bd);
+    if (isSix()) return Cards.classifySix(hole.concat(bd));
+    if (isPineapple() && hole && hole.length > 2) return Cards.classifyBestTwo(hole, bd);
+    return Cards.classify(hole.concat(bd), isShort());
+  }
   function evalPlayer(p) {
-    if (isOmaha()) return Cards.classifyOmaha(p.hole, G.board);
-    if (isSix()) return Cards.classifySix(p.hole.concat(G.board));
-    return Cards.classify(p.hole.concat(G.board), isShort());
+    return evalHoleBoard(p.hole, G.board);
   }
 
   function blindsAt(level) {
@@ -314,6 +322,7 @@ var Engine = (function () {
     G.players.forEach(function (p) {
       p.committed = 0; p.total = 0; p.folded = false; p.allIn = false; p.lastAction = '';
       if (!p.out) p.hole = [];
+      p.discarded = [];
     });
     G.startChips = G.players.map(function (p) { return p.chips; });
     G.standTokens = G.standTokens.filter(function (id) { return G.players[id] && !G.players[id].out; });
@@ -321,9 +330,9 @@ var Engine = (function () {
     var rig = G.rig; G.rig = null;
     var alive = alivePlayers();
     var sd = isShort();
-    var holeN = G.variant === 'omaha5' ? 5 : G.variant === 'omaha' ? 4 : 2;
+    var holeN = G.variant === 'omaha5' ? 5 : G.variant === 'omaha' ? 4 : G.variant === 'pineapple' ? 3 : 2;
     var custom = null;
-    if (!rig && G.cfg.customProb && G.cfg.customProb.on && !sd && !isSix()) {
+    if (!rig && G.cfg.customProb && G.cfg.customProb.on && !sd && !isSix() && !isPineapple()) {
       custom = G.variant === 'omaha5' ? G.cfg.customProb.omaha5
         : G.variant === 'omaha' ? G.cfg.customProb.omaha : G.cfg.customProb.holdem;
     }
@@ -333,7 +342,7 @@ var Engine = (function () {
     G.board = [];
 
     /* 炸弹底池（现金桌）：每 N 手触发，全员前注 N×大盲，跳过翻前直接发翻牌 */
-    if (!sd && G.mode === 'cash' && G.rules.bombPot && G.rules.bombEvery > 0 && (G.handNo % G.rules.bombEvery === 0) && alive.length >= 2) {
+    if (!sd && !isPineapple() && G.mode === 'cash' && G.rules.bombPot && G.rules.bombEvery > 0 && (G.handNo % G.rules.bombEvery === 0) && alive.length >= 2) {
       G.isBomb = true;
       var bAnte = G.rules.bombBB * G.bb;
       alive.forEach(function (p) {
@@ -508,6 +517,12 @@ var Engine = (function () {
     /* 河牌发出前已无人可继续下注（全下/封顶）→ 记录，用于「全下发两次」判定 */
     if (G.board.length < boardN() && inHandPlayers().length > 1 && actorsLeft().length <= 1) G.allInEarly = true;
 
+    /* 松果扑克：翻前结束后先从 3 张底牌里弃掉 1 张，再发翻牌（全下也照常弃牌） */
+    if (G.street === 'preflop' && isPineapple() && inHandPlayers().length > 1) {
+      beginDiscard();
+      return;
+    }
+
     if (G.street === 'preflop') { G.street = 'flop'; dealStreet(3); }
     else if (G.street === 'flop') { G.street = 'turn'; dealStreet(1); }
     else if (G.street === 'turn') { G.street = 'river'; dealStreet(1); }
@@ -527,6 +542,68 @@ var Engine = (function () {
     if (G.toAct < 0) { G.pending = []; endStreet(); return; }
     emit('street');
     emit('turn');
+  }
+
+  /* ---------------- 松果扑克：翻前结束后的弃 1 张 ---------------- */
+  function discardWorstFor(p) {
+    var h = p.hole;
+    if (!h || h.length !== 3) return;
+    var pairs = [[0, 1], [0, 2], [1, 2]], best = -1, keep = [0, 1];
+    pairs.forEach(function (pr) {
+      var s = preflopStrength([h[pr[0]], h[pr[1]]]);
+      if (s > best) { best = s; keep = pr; }
+    });
+    var gone = -1;
+    for (var i = 0; i < 3; i++) if (keep.indexOf(i) < 0) gone = i;
+    var card = h[gone];
+    p.hole = [h[keep[0]], h[keep[1]]];
+    p.discarded = [card];
+    log(p.name + ' 弃掉一张底牌');
+  }
+  function beginDiscard() {
+    G.phase = 'discard'; G.toAct = -1; G.pending = [];
+    log('· 松果扑克：从 3 张底牌中弃掉 1 张，保留 2 张进入翻牌', 'hl');
+    G.players.forEach(function (p) {
+      if (p.hole && p.hole.length === 3 && !(p.isHero && !p.folded)) discardWorstFor(p);
+    });
+    var hero = G.players[0];
+    if (hero && !hero.folded && !hero.out && hero.hole.length === 3) {
+      emit('discard');
+      return;
+    }
+    resumeAfterDiscard();
+  }
+  function resumeAfterDiscard() {
+    if (!G || G.phase !== 'discard') return;
+    G.phase = 'betting';
+    G.street = 'flop';
+    dealStreet(3);
+    var can = actorsLeft();
+    if (can.length <= 1) {
+      emit('street');
+      emit('runout');
+      return;
+    }
+    G.pending = can.map(function (p) { return p.id; });
+    G.toAct = nextPending(G.dealer);
+    if (G.toAct < 0) { G.pending = []; endStreet(); return; }
+    emit('street');
+    emit('turn');
+  }
+  function heroDiscard(idx) {
+    if (!G || G.phase !== 'discard' || !isPineapple()) return false;
+    var hero = G.players[0];
+    if (!hero || hero.folded || hero.out || !hero.hole || hero.hole.length !== 3) return false;
+    idx = Number(idx);
+    if (idx < 0 || idx > 2 || idx !== Math.floor(idx)) return false;
+    var card = hero.hole.splice(idx, 1)[0];
+    hero.discarded = [card];
+    hero.lastAction = '弃掉 ' + Cards.label(card);
+    log(hero.name + ' 弃掉 ' + Cards.label(card), 'hl');
+    recordAct(0, '弃掉 ' + Cards.label(card), { kind: 'discard' });
+    emit('action', { type: 'discard', pid: 0, name: hero.name, amt: 0 });
+    resumeAfterDiscard();
+    return true;
   }
 
   /* UI/测试定时调用：继续发完公共牌或摊牌 */
@@ -581,11 +658,7 @@ var Engine = (function () {
       log('· 全下发两次：牌面 1 ' + boardA.map(Cards.label).join(' ') + ' / 牌面 2 ' + boardB.map(Cards.label).join(' '), 'hl');
     }
 
-    function evOnBoard(p, bd) {
-      if (isOmaha()) return Cards.classifyOmaha(p.hole, bd);
-      if (isSix()) return Cards.classifySix(p.hole.concat(bd));
-      return Cards.classify(p.hole.concat(bd), isShort());
-    }
+    function evOnBoard(p, bd) { return evalHoleBoard(p.hole, bd); }
 
     if (showdown) {
       evals = {};
@@ -699,6 +772,76 @@ var Engine = (function () {
       log(G.players[wbId].name + ' 赢下底池，下一手拿按钮位', 'hl');
     }
 
+    /* 坏牌累积奖池（Bad Beat Jackpot）：每手从赢家奖金抽 0.5BB 入池；
+       摊牌时四条及以上的好牌被更高牌击败，全桌分池：输家 50%、赢家 25%、其余在场玩家共分 25% */
+    var jackpot = null;
+    if (G.mode === 'cash' && G.rules.jackpot) {
+      var poolBefore = G.jackpotPool || 0;
+      var feeTarget = Math.round(G.bb * 0.5);
+      var jpWinAmt = {};
+      winnersInfo.forEach(function (wi) {
+        var jshare = Math.floor(wi.amt / wi.winners.length);
+        var jrem = wi.amt - jshare * wi.winners.length;
+        wi.winners.forEach(function (w, k) { jpWinAmt[w.id] = (jpWinAmt[w.id] || 0) + jshare + (k < jrem ? 1 : 0); });
+      });
+      var actualFee = 0;
+      Object.keys(jpWinAmt).forEach(function (k) {
+        if (actualFee >= feeTarget) return;
+        var jid = Number(k);
+        var take = Math.min(feeTarget - actualFee, jpWinAmt[k], G.players[jid].chips);
+        if (take > 0) { G.players[jid].chips -= take; actualFee += take; }
+      });
+      var jpPool = poolBefore + actualFee;
+      var jpHit = null;
+      if (showdown && evals && jpPool > 0) {
+        var jpBest = null, jpBestId = -1;
+        inHand.forEach(function (p) {
+          var e = evals[p.id];
+          if (!jpBest || Cards.cmp(e, jpBest) > 0) { jpBest = e; jpBestId = p.id; }
+        });
+        var qCat = isSix() ? 11 : 7;
+        var jpLoseEv = null, jpLoseId = -1;
+        inHand.forEach(function (p) {
+          if (p.id === jpBestId) return;
+          var e = evals[p.id];
+          if (e.cat >= qCat && (!jpLoseEv || Cards.cmp(e, jpLoseEv) > 0)) { jpLoseEv = e; jpLoseId = p.id; }
+        });
+        if (jpLoseId >= 0 && Cards.cmp(jpBest, jpLoseEv) > 0) {
+          jpHit = { loserId: jpLoseId, winnerId: jpBestId, loserEv: jpLoseEv, winnerEv: jpBest };
+        }
+      }
+      var jpShares = [];
+      if (jpHit) {
+        var paidPool = jpPool;
+        var lShare = Math.floor(paidPool * 0.5);
+        var wShare = Math.floor(paidPool * 0.25);
+        var restShare = paidPool - lShare - wShare;
+        var others = G.players.filter(function (p) { return !p.out && p.id !== jpHit.loserId && p.id !== jpHit.winnerId; });
+        var perShare = others.length ? Math.floor(restShare / others.length) : 0;
+        var remShare = restShare - perShare * others.length;
+        var giveShare = function (id, role, amt) {
+          if (amt <= 0) return;
+          G.players[id].chips += amt;
+          jpShares.push({ id: id, name: G.players[id].name, role: role, amt: amt });
+        };
+        giveShare(jpHit.loserId, 'loser', lShare + (others.length ? 0 : restShare));
+        giveShare(jpHit.winnerId, 'winner', wShare);
+        others.forEach(function (p, oi) { giveShare(p.id, 'table', perShare + (oi < remShare ? 1 : 0)); });
+        jpPool = 0;
+        log('坏牌奖池触发！' + G.players[jpHit.loserId].name + ' 的' + Cards.describe(jpHit.loserEv) + '被 ' +
+          G.players[jpHit.winnerId].name + ' 的' + Cards.describe(jpHit.winnerEv) + '击败，奖池 ' + paidPool + ' 全桌分配', 'win');
+      } else if (actualFee > 0) {
+        log('坏牌奖池：本手抽 ' + actualFee + ' 入池（当前奖池 ' + jpPool + '）');
+      }
+      G.jackpotPool = jpPool;
+      jackpot = {
+        enabled: true, contrib: actualFee, poolBefore: poolBefore, poolAfter: jpPool, hit: !!jpHit,
+        loser: jpHit ? { id: jpHit.loserId, name: G.players[jpHit.loserId].name, hand: Cards.describe(jpHit.loserEv), cat: jpHit.loserEv.cat } : null,
+        winner: jpHit ? { id: jpHit.winnerId, name: G.players[jpHit.winnerId].name, hand: Cards.describe(jpHit.winnerEv), cat: jpHit.winnerEv.cat } : null,
+        shares: jpShares
+      };
+    }
+
     /* 对手 HUD：按本手行动时间线累计入池率 / 翻前加注率 / 摊牌 */
     var tl = G.handTimeline;
     G.players.forEach(function (p) {
@@ -736,6 +879,7 @@ var Engine = (function () {
       bb: G.bb, sb: G.sb, ante: G.ante || 0, level: G.level,
       isBomb: !!G.isBomb, runTwice: runTwice, boards: runTwice ? [boardA.slice(), boardB.slice()] : null,
       side72: side72, standUp: standUp, winBtn: winBtn, cap: G.cap || 0, variant: G.variant,
+      jackpot: jackpot,
       replay: {
         timeline: G.handTimeline.slice(),
         holes: G.players.map(function (p) {
@@ -842,6 +986,13 @@ var Engine = (function () {
     return G.summary;
   }
 
+  /* 直接结束当前局（每日挑战退出 / 领奖后清理状态，不发结算事件、不计入战绩） */
+  function abandon() {
+    if (!G) return false;
+    G.phase = 'over'; G.toAct = -1; G.pending = [];
+    return true;
+  }
+
   /* ---------------- AI ---------------- */
   function preflopStrength(hole) {
     var r1 = Cards.rank(hole[0]), r2 = Cards.rank(hole[1]);
@@ -865,11 +1016,11 @@ var Engine = (function () {
   function handStrength(p) {
     var opp = inHandPlayers().filter(function (x) { return x.id !== p.id; }).length;
     if (opp <= 0) opp = 1;
-    var eq = Cards.equity(p.hole, G.board, opp, 60, p.hole.length, { short: isShort(), six: isSix() });
+    var eq = Cards.equity(p.hole, G.board, opp, 60, p.hole.length, { short: isShort(), six: isSix(), pineapple: isPineapple() });
     var e = eq.win + eq.tie * 0.5;
     if (G.board.length === 0) {
-      /* 奥马哈类、短牌与自研六张翻前直接用蒙特卡洛胜率（无简化口诀） */
-      if (isOmaha() || isShort() || isSix()) return Math.max(0, Math.min(1, e));
+      /* 奥马哈类、短牌、自研六张与松果扑克翻前直接用蒙特卡洛胜率（无简化口诀） */
+      if (isOmaha() || isShort() || isSix() || isPineapple()) return Math.max(0, Math.min(1, e));
       return Math.max(0, Math.min(1, preflopStrength(p.hole) * 0.35 + e * 0.65));
     }
     var ev = evalPlayer(p);
@@ -1049,6 +1200,7 @@ var Engine = (function () {
     newGame: newGame, state: state, setHandler: setHandler, rigHand: rigHand,
     startHand: startHand, nextHand: nextHand, runoutStep: runoutStep,
     doAction: doAction, aiAct: aiAct, heroAct: heroAct, actionInfo: actionInfo,
+    discardHero: heroDiscard, abandon: abandon,
     computePots: computePots, finishHand: finishHand, needGameOver: needGameOver,
     endGame: endGame, leave: leave, maxToOf: maxToOf,
     totalPot: totalPot, inHandPlayers: inHandPlayers, alivePlayers: alivePlayers
