@@ -417,7 +417,8 @@
       supply: null, finAcc: null, finQuarters: [], finTrack: { capex: 0, rdInvest: 0 },
       community: null, tradein: null, series: null, rivals: null, ownedBrands: [], acquisitions: [],
       promoCal: null, team: null, hallSaved: false, legacy: { techCarry: false, legacyId: null, templateId: null, applied: [] },
-      legacyLaunchRating: 0, finWarnDay: -999
+      legacyLaunchRating: 0, finWarnDay: -999,
+      sandboxCustom: false, expand: null
     };
 
     state.competitors.forEach(function (c, i) {
@@ -435,6 +436,7 @@
 
     // V3.17.12 开场模式：先应用资金/品牌/负债/开关修正，再推「公司成立」新闻
     S.applyStartMode(state, opts.scenario || null, opts.challenge || null);
+    if (opts.sandbox && opts.sandbox.on) S.expandApplySandbox(state, opts.sandbox);
     S.ensureRound3(state);
     if (opts.legacy) S.applyLegacy(state, opts.legacy);
 
@@ -1416,6 +1418,7 @@
       var daily = S.marketUnits(rdef, state.year) / 365 * S.seasonFactor(rdef, state.month) * state.difficulty.demand * dayNoise;
       if (state.shock) daily *= state.shock.demand;
       daily *= S.promoDemandMult(state);
+      if (S.expandDemandMult) daily *= S.expandDemandMult(state, rdef && rdef.id);
       reg.ramp = Math.min(1, reg.ramp + 1 / 120);
       daily *= 0.15 + 0.85 * reg.ramp;
       if (state.flags.demandHit > 0) daily *= 0.94;
@@ -1510,6 +1513,12 @@
         accRevToday += accIncome;
       }
     });
+    // 拓展系统日结算（运营商合约交付 / 门店租金 / 翻新 / 业绩指引等）
+    var xpDay = S.expandTick(state, totalSales);
+    var xpRev = (xpDay && xpDay.revenue) || 0;
+    var xpCost = (xpDay && xpDay.cost) || 0;
+    totalRevenue += xpRev;
+    totalSales += (xpDay && xpDay.carrierUnits) || 0;
     // V3.17.12 生态服务收入：按当日销量（激活设备 churn 后）与 ARPU 结算
     var ecoRev = S.ecoTick(state, totalSales);
     totalRevenue += ecoRev;
@@ -1520,7 +1529,7 @@
     var salary = S.teamSalaryDaily(state);
     var osMaint = S.osMaintDaily(state);
     var netProfit = totalRevenue - bomSpend - marketing - opex - fixedRegion - interest
-      - salary - osMaint - tradeinSubsidy - writeDown - promoCost;
+      - salary - osMaint - tradeinSubsidy - writeDown - promoCost - xpCost;
     state.cash += netProfit;
     state.stats.revenue += totalRevenue;
     state.stats.units += totalSales;
@@ -1540,7 +1549,7 @@
     finAcc.marketing += marketing;
     finAcc.opex += opex + fixedRegion;
     finAcc.salary += salary;
-    finAcc.extra += osMaint + tradeinSubsidy + writeDown + promoCost;
+    finAcc.extra += osMaint + tradeinSubsidy + writeDown + promoCost + xpCost;
     finAcc.interest += interest;
     finAcc.profit += netProfit;
     finAcc.units += totalSales;
@@ -2001,6 +2010,14 @@
     out.camMult *= 1 + (tb.cam || 0);
     out.designAdd += (tb.design || 0);
     out.bomMult *= 1 + (tb.bom || 0);
+    if (typeof S.expandMods === 'function') {
+      var xm = S.expandMods(state);
+      out.perfMult *= xm.perfMult || 1;
+      out.camMult *= xm.camMult || 1;
+      out.bomMult *= xm.bomMult || 1;
+      out.designAdd += xm.designAdd || 0;
+      out.buzzMult *= xm.buzzMult || 1;
+    }
     return out;
   };
 
@@ -3824,6 +3841,7 @@
     S.rivalsEnsure(state);
     S.promoEnsure(state);
     S.teamEnsure(state);
+    S.expandEnsure(state);
     (state.products || []).forEach(function (p) {
       if (!p) return;
       p.osYears = S.osNormalizeYears(p.osYears);
@@ -4382,6 +4400,7 @@
   };
   S.tradeinTick = function (state, totalSales) {
     var tr = S.tradeinEnsure(state);
+    tr.todayUnits = 0;
     if (!tr.on || !(totalSales > 0)) return 0;
     var rr = S.brandResaleRate(state);
     var rate = clamp(D.TRADEIN.tradeRateBase + rr * D.TRADEIN.tradeRateK, D.TRADEIN.tradeRateMin, D.TRADEIN.tradeRateMax);
@@ -4393,6 +4412,7 @@
     state.stats.tradeinSubsidy = (state.stats.tradeinSubsidy || 0) + subsidy;
     tr.totalUnits += units;
     tr.recycled += units;
+    tr.todayUnits = units;
     if (state.eco) state.eco.devices = num(state.eco.devices, 0) + units;
     return subsidy;
   };
@@ -4994,11 +5014,13 @@
       techUnlocked: (tech.unlocked || []).length,
       breakthr: S.breakthroughCount(state),
       dims: dims, total: total, grade: grade, finished: !!state.finished,
+      custom: !!state.sandboxCustom,
       metrics: { share: share, profit: profit, innovation: innovation, rating: rating }
     };
   };
   S.hallRecord = function (hall, archive) {
     hall = S.hallEnsure(hall);
+    if (archive && archive.custom) return hall;
     archive.recDay = archive.recDay || Date.now();
     hall.runs.unshift(archive);
     if (hall.runs.length > D.LEGACY_CFG.maxRuns) hall.runs.length = D.LEGACY_CFG.maxRuns;
@@ -5083,6 +5105,392 @@
   S.round3DailyTick = function (state) {
     S.supplyContractTick(state);
     S.communityDailyTick(state);
+  };
+
+  /* ======================================================================
+   * 拓展系统：运营商 / 门店 / 自研SoC / 联名 / 控价 / 翻新 / 股东回报 / 大事记 / 沙盒
+   * ====================================================================== */
+  function xpFind(list, id) {
+    var arr = list || [];
+    for (var i = 0; i < arr.length; i++) if (arr[i].id === id) return arr[i];
+    return null;
+  }
+  S.expandEnsure = function (state) {
+    if (!state) return null;
+    if (!state.expand || typeof state.expand !== 'object') state.expand = {};
+    var ex = state.expand;
+    if (!ex.carrier || typeof ex.carrier !== 'object') ex.carrier = { contract: null, done: 0, breach: 0 };
+    if (!ex.stores || typeof ex.stores !== 'object') ex.stores = { flagship: 0, standard: 0, town: 0 };
+    if (!ex.soc || typeof ex.soc !== 'object') ex.soc = { status: 'idle', gen: 0, startDay: 0, doneDay: 0, nextDay: 0 };
+    if (!ex.cobrand || typeof ex.cobrand !== 'object') ex.cobrand = { camera: null, audio: null };
+    if (!ex.priceCtrl) ex.priceCtrl = 'balanced';
+    if (!ex.refurb || typeof ex.refurb !== 'object') ex.refurb = { on: false, level: 1, totalUnits: 0, totalProfit: 0 };
+    if (!ex.sh || typeof ex.sh !== 'object') ex.sh = { guidance: 'steady', lastQuarter: null, dividends: 0, buybacks: 0, evals: [] };
+    if (!Array.isArray(ex.timeline)) ex.timeline = [];
+    if (!Array.isArray(ex.sh.evals)) ex.sh.evals = [];
+    if (!state.stats) state.stats = {};
+    ['expandRev', 'expandCost', 'expandProfit', 'carrierUnits', 'refurbUnits'].forEach(function (k) {
+      if (!isFinite(Number(state.stats[k]))) state.stats[k] = 0;
+    });
+    return ex;
+  };
+  S.expandLog = function (state, text, kind) {
+    var ex = S.expandEnsure(state), cfg = D.EXPAND || {};
+    ex.timeline.push({ d: state.day || 0, date: S.dateString(state.day || 0), text: String(text), k: kind || 'info' });
+    var max = (cfg.REPORT && cfg.REPORT.maxTimeline) || 80;
+    if (ex.timeline.length > max) ex.timeline.shift();
+  };
+  S.expandApplySandbox = function (state, sb) {
+    S.expandEnsure(state);
+    state.sandboxCustom = true;
+    var valid = function (list, def, id) {
+      for (var i = 0; i < (list || []).length; i++) if (list[i].id === id) return id;
+      return def;
+    };
+    var cfg = sb || {};
+    state.rivalAggr = valid(D.RIVAL_AGGR_MODES, state.rivalAggr || 'std', cfg.rivalAggr);
+    state.eventMode = valid(D.EVENT_MODES, state.eventMode || 'std', cfg.eventMode);
+    state.shockMode = valid(D.SHOCK_MODES, state.shockMode || 'std', cfg.shockMode);
+    state.demandMode = valid(D.DEMAND_MODES, state.demandMode || 'normal', cfg.demandMode);
+    var rd = clamp(Number(cfg.rdSpeed) || 1, 0.4, 2);
+    var gr = clamp(Number(cfg.growth) || 1, 0.4, 2);
+    state.rdCostMult = (state.rdCostMult || 1) / rd;
+    state.growthMult = (state.growthMult || 1) * gr;
+    state.sandboxCfg = { rivalAggr: state.rivalAggr, eventMode: state.eventMode, shockMode: state.shockMode, demandMode: state.demandMode, rdSpeed: rd, growth: gr };
+    S.expandLog(state, '自定义沙盒开局：对手 ' + state.rivalAggr + ' / 事件 ' + state.eventMode + ' / 波动 ' + state.shockMode + ' / 需求 ' + state.demandMode + ' / 研发×' + rd + ' / 成长×' + gr, 'info');
+    S.pushNews(state, '本局启用自定义沙盒参数，成绩带沙盒标记、不进入标准名人堂。', 'info');
+  };
+  S.expandDemandMult = function (state, regionId) {
+    var ex = S.expandEnsure(state), cfg = D.EXPAND || {};
+    var mult = 1;
+    var sm = 0;
+    ((cfg.STORES && cfg.STORES.tiers) || []).forEach(function (t) {
+      sm += (Number(ex.stores[t.id]) || 0) * t.demandPct;
+    });
+    mult *= 1 + Math.min((cfg.STORES && cfg.STORES.demandCap) || 0.28, sm);
+    ((cfg.COBRAND && cfg.COBRAND.items) || []).forEach(function (it) {
+      if (ex.cobrand[it.id] && state.day < ex.cobrand[it.id]) mult *= 1 + it.demandPct;
+    });
+    var pc = xpFind(cfg.PRICE_CTRL && cfg.PRICE_CTRL.modes, ex.priceCtrl);
+    if (pc) mult *= pc.demandMult || 1;
+    if (ex.refurb.on) mult *= 1 - 0.006 * clamp(ex.refurb.level || 1, 1, 3);
+    return mult;
+  };
+  S.expandMods = function (state) {
+    var ex = S.expandEnsure(state), cfg = D.EXPAND || {};
+    var out = { perfMult: 1, camMult: 1, bomMult: 1, designAdd: 0, buzzMult: 1 };
+    if (ex.soc.status === 'done' && ex.soc.gen > 0) {
+      var socCfg = cfg.SOC || {};
+      out.perfMult *= 1 + (socCfg.perfGain || 0.10) * ex.soc.gen;
+      out.bomMult *= Math.pow(1 - (socCfg.bomCut || 0.05), ex.soc.gen);
+    }
+    ((cfg.COBRAND && cfg.COBRAND.items) || []).forEach(function (it) {
+      if (ex.cobrand[it.id] && state.day < ex.cobrand[it.id]) {
+        out.camMult *= 1 + (it.camBoost || 0);
+        out.designAdd += it.designAdd || 0;
+        out.buzzMult *= it.buzzMult || 1;
+      }
+    });
+    return out;
+  };
+  S.expandTick = function (state, totalSales) {
+    var ex = S.expandEnsure(state), cfg = D.EXPAND || {};
+    var res = { revenue: 0, cost: 0, units: 0, carrierUnits: 0 };
+    if (!state.expand) return res;
+    // 联名到期
+    ((cfg.COBRAND && cfg.COBRAND.items) || []).forEach(function (it) {
+      var until = ex.cobrand[it.id];
+      if (until && state.day >= until) {
+        ex.cobrand[it.id] = null;
+        S.pushNews(state, it.name + '合约到期，后续机型不再享受联名加成。', 'info');
+        S.expandLog(state, it.name + '合约到期', 'info');
+      }
+    });
+    // 门店租金与品牌日增
+    var brandAdd = 0;
+    ((cfg.STORES && cfg.STORES.tiers) || []).forEach(function (t) {
+      var n = Number(ex.stores[t.id]) || 0;
+      if (n > 0) {
+        res.cost += n * t.rentDaily;
+        brandAdd += n * t.brandDaily;
+      }
+    });
+    var pc = xpFind(cfg.PRICE_CTRL && cfg.PRICE_CTRL.modes, ex.priceCtrl);
+    if (pc) brandAdd += pc.brandDaily || 0;
+    ((cfg.COBRAND && cfg.COBRAND.items) || []).forEach(function (it) {
+      if (ex.cobrand[it.id] && state.day < ex.cobrand[it.id]) brandAdd += it.brandDaily || 0;
+    });
+    if (brandAdd) state.brand = clamp((state.brand || 0) + brandAdd, 1, 100);
+    // 自研 SoC 流片完成判定
+    var socCfg = cfg.SOC || {};
+    if (ex.soc.status === 'running' && state.day >= ex.soc.doneDay) {
+      var prob = (socCfg.yieldBase || 0.72) + clamp((state.brand || 0) / 250, 0, 0.15) + Math.max(0, (ex.soc.gen || 0) - (ex.soc.attemptGen || ex.soc.gen || 0)) * 0;
+      var ok = hashNoise(state, 77) < prob;
+      if (ok) {
+        ex.soc.status = 'done';
+        ex.soc.gen = (ex.soc.gen || 0) + 1;
+        S.pushNews(state, '自研 SoC 流片成功：第 ' + ex.soc.gen + ' 代芯片量产，后续新机性能 +' + Math.round((socCfg.perfGain || 0.10) * 100) + '%、BOM -' + Math.round((socCfg.bomCut || 0.05) * 100) + '%。', 'good');
+        S.expandLog(state, '自研 SoC 第 ' + ex.soc.gen + ' 代流片成功', 'good');
+      } else {
+        ex.soc.status = 'idle';
+        ex.soc.nextDay = state.day + (socCfg.failPenaltyDays || 45);
+        S.pushNews(state, '自研 SoC 流片失败：良率未达标，项目暂缓并可重新投片。', 'bad');
+        S.expandLog(state, '自研 SoC 流片失败', 'bad');
+      }
+    }
+    // 运营商集采合约交付
+    var ct = ex.carrier.contract;
+    if (ct) {
+      var p = null;
+      (state.products || []).forEach(function (x) { if (x && x.id === ct.pid) p = x; });
+      if (!p) {
+        ex.carrier.contract = null;
+        S.expandLog(state, '集采合约对应机型已不存在，合约终止', 'bad');
+      } else {
+        var daysLeft = Math.max(1, ct.daysLeft);
+        var quota = Math.min(ct.remain, Math.ceil(ct.remain / daysLeft));
+        var r = S.sellInto(state, p, quota);
+        var got = r.units || 0;
+        res.revenue += got * ct.price;
+        res.units += got;
+        res.carrierUnits += got;
+        if (p.skus && p.skus.length) p.stock = p.skus.reduce(function (a, s) { return a + (s.stock || 0); }, 0);
+        state.stats.carrierUnits = (state.stats.carrierUnits || 0) + got;
+        ex.carrier.done = (ex.carrier.done || 0) + got;
+        ct.remain = Math.max(0, ct.remain - got);
+        ct.daysLeft--;
+        var shortfall = Math.max(0, quota - got);
+        if (shortfall > quota * 0.1) {
+          var pen = shortfall * ct.price * (cfg.CARRIER ? cfg.CARRIER.breachMult : 0.35);
+          res.cost += pen;
+          ex.carrier.breach = (ex.carrier.breach || 0) + pen;
+          state.brand = clamp((state.brand || 0) - 0.15, 1, 100);
+        }
+        if (ct.remain <= 0.5) {
+          S.pushNews(state, '运营商集采合约完成交付：累计 ' + fmtUnits(ct.units) + ' 台，合约价 ¥' + Math.round(ct.price) + '。', 'good');
+          S.expandLog(state, '完成集采交付 ' + fmtUnits(ct.units) + ' 台', 'good');
+          ex.carrier.contract = null;
+        } else if (ct.daysLeft <= 0) {
+          var remPen = ct.remain * ct.price * (cfg.CARRIER ? cfg.CARRIER.breachMult : 0.35);
+          res.cost += remPen;
+          ex.carrier.breach = (ex.carrier.breach || 0) + remPen;
+          state.brand = clamp((state.brand || 0) - 1.0, 1, 100);
+          S.pushNews(state, '集采合约到期未交付完：剩余 ' + fmtUnits(ct.remain) + ' 台，支付违约金 ' + fmtMoney(remPen) + '。', 'bad');
+          S.expandLog(state, '集采合约违约，赔付 ' + fmtMoney(remPen), 'bad');
+          ex.carrier.contract = null;
+        }
+      }
+    }
+    // 二手回收翻新与拆件
+    var rf = ex.refurb;
+    if (rf.on) {
+      var raw = (state.tradein && state.tradein.todayUnits) || 0;
+      var lv = intClamp(rf.level, 1, 3, 1);
+      var rr = ((cfg.REFURB && cfg.REFURB.rates) || { 1: 0.35, 2: 0.50, 3: 0.62 })[lv] || 0.35;
+      var cu = Math.floor(raw * rr);
+      if (cu > 0) {
+        var rp = S.refPrice(state.year) || 800;
+        var rev = cu * rp * (0.26 + 0.04 * lv);
+        var cost = cu * rp * (0.20 + 0.025 * lv);
+        res.revenue += rev;
+        res.cost += cost;
+        res.units += cu;
+        rf.totalUnits = (rf.totalUnits || 0) + cu;
+        rf.totalProfit = (rf.totalProfit || 0) + (rev - cost);
+        state.stats.refurbUnits = (state.stats.refurbUnits || 0) + cu;
+      }
+    }
+    // 上市后业绩指引：每季度评估一次
+    if (state.ipo) {
+      var qKey = state.year * 4 + Math.floor((state.month - 1) / 3);
+      if (ex.sh.lastQuarter == null) ex.sh.lastQuarter = qKey;
+      else if (qKey !== ex.sh.lastQuarter) {
+        ex.sh.lastQuarter = qKey;
+        var hist = state.history || [], n = hist.length;
+        var cur = 0, prev = 0;
+        for (var i = Math.max(0, n - 90); i < n; i++) cur += num(hist[i].rev, 0);
+        for (var j = Math.max(0, n - 180); j < Math.max(0, n - 90); j++) prev += num(hist[j].rev, 0);
+        if (cur > 0 && prev > 0) {
+          var g = (cur - prev) / prev;
+          var gd = xpFind(cfg.SHAREHOLDER && cfg.SHAREHOLDER.guidances, ex.sh.guidance);
+          var target = gd ? gd.minGrowth : 0.03;
+          var beat = g >= target;
+          var ip = state.ipo;
+          var lift = beat ? 1.05 : 0.94;
+          ip.price = Math.max(0.5, Math.round((ip.price || 1) * lift * 100) / 100);
+          ip.marketCap = Math.round(ip.price * (ip.shares || 1));
+          ip.sentiment = clamp((ip.sentiment || 1) + (beat ? 0.08 : -0.08), 0.6, 1.6);
+          ex.sh.evals.unshift({ d: state.day, date: S.dateString(state.day), g: g, target: target, beat: beat, guidance: ex.sh.guidance });
+          if (ex.sh.evals.length > 8) ex.sh.evals.length = 8;
+          S.pushNews(state, (beat ? '📈' : '📉') + '业绩指引' + (beat ? '达标' : '未达标') + '：季度营收环比 ' +
+            (g >= 0 ? '+' : '') + (g * 100).toFixed(1) + '%（指引目标 ' + (target * 100).toFixed(0) + '%），股价 ' + ip.price + ' 元。', beat ? 'good' : 'bad');
+          S.expandLog(state, '业绩指引' + (beat ? '达标' : '未达标') + '（环比 ' + (g * 100).toFixed(1) + '%）', beat ? 'good' : 'bad');
+        }
+      }
+    }
+    state.stats.expandRev = (state.stats.expandRev || 0) + res.revenue;
+    state.stats.expandCost = (state.stats.expandCost || 0) + res.cost;
+    state.stats.expandProfit = (state.stats.expandProfit || 0) + (res.revenue - res.cost);
+    return res;
+  };
+  S.expandCarrierSign = function (state, planId, productId) {
+    var ex = S.expandEnsure(state), cfg = D.EXPAND || {};
+    if (ex.carrier.contract) return { ok: false, msg: '已有进行中的集采合约' };
+    var plan = xpFind(cfg.CARRIER && cfg.CARRIER.plans, planId);
+    if (!plan) return { ok: false, msg: '标包不存在' };
+    if (state.year < (plan.reqYear || 2010)) return { ok: false, msg: '尚未到该标包开放年份' };
+    if ((state.brand || 0) < plan.reqBrand) return { ok: false, msg: '品牌值不足 ' + plan.reqBrand };
+    var p = null;
+    (state.products || []).forEach(function (x) { if (x && x.id === productId) p = x; });
+    if (!p) return { ok: false, msg: '请选择一款在售机型' };
+    var price = Math.max(1, Math.round((p.price || 0) * plan.discount) - 1);
+    ex.carrier.contract = {
+      planId: plan.id, planName: plan.name, pid: p.id, pname: p.name,
+      discount: plan.discount, price: price, units: plan.units, remain: plan.units,
+      days: plan.days, daysLeft: plan.days
+    };
+    S.pushNews(state, '签署运营商集采「' + plan.name + '」：' + p.name + ' 合约价 ¥' + Math.round(price) + '，共 ' + fmtUnits(plan.units) + ' 台 / ' + plan.days + ' 天。', 'good');
+    S.expandLog(state, '签署运营商集采「' + plan.name + '」', 'good');
+    return { ok: true, msg: '已签署集采合约' };
+  };
+  S.expandStoreChange = function (state, tierId, delta) {
+    var ex = S.expandEnsure(state), cfg = D.EXPAND || {};
+    var tier = xpFind(cfg.STORES && cfg.STORES.tiers, tierId);
+    if (!tier) return { ok: false, msg: '门店类型不存在' };
+    var cur = Number(ex.stores[tierId]) || 0;
+    if (delta > 0) {
+      if (cur >= tier.cap) return { ok: false, msg: tier.name + '已达上限 ' + tier.cap + ' 家' };
+      if ((state.cash || 0) < tier.cost) return { ok: false, msg: '现金不足，开店需要 ' + fmtMoney(tier.cost) };
+      state.cash -= tier.cost;
+      ex.stores[tierId] = cur + 1;
+      S.expandLog(state, '新开' + tier.name + ' 1 家（累计 ' + (cur + 1) + ' 家）', 'good');
+      return { ok: true, msg: '已开设' + tier.name, cost: tier.cost };
+    }
+    if (delta < 0) {
+      if (cur <= 0) return { ok: false, msg: '没有可关闭的门店' };
+      ex.stores[tierId] = cur - 1;
+      S.expandLog(state, '关闭' + tier.name + ' 1 家（剩余 ' + (cur - 1) + ' 家）', 'info');
+      return { ok: true, msg: '已关闭 1 家' + tier.name };
+    }
+    return { ok: false, msg: '无效操作' };
+  };
+  S.expandSocStart = function (state) {
+    var ex = S.expandEnsure(state), cfg = D.EXPAND || {}, soc = cfg.SOC || {};
+    if (state.year < (soc.minYear || 2014)) return { ok: false, msg: '到 ' + (soc.minYear || 2014) + ' 年才能投片自研 SoC' };
+    if (ex.soc.status === 'running') return { ok: false, msg: '流片进行中，剩余 ' + Math.max(0, ex.soc.doneDay - state.day) + ' 天' };
+    if (ex.soc.gen >= (soc.maxGen || 3)) return { ok: false, msg: '自研 SoC 已迭代到最高代数' };
+    if (state.day < (ex.soc.nextDay || 0)) return { ok: false, msg: '流片失败冷却中，还需 ' + (ex.soc.nextDay - state.day) + ' 天' };
+    var cost = Math.round((soc.cost || 1.5e8) * (1 + ex.soc.gen * 0.6));
+    if ((state.cash || 0) < cost) return { ok: false, msg: '现金不足，投片需要 ' + fmtMoney(cost) };
+    state.cash -= cost;
+    ex.soc.status = 'running';
+    ex.soc.startDay = state.day;
+    ex.soc.doneDay = state.day + (soc.days || 150);
+    ex.soc.attemptGen = ex.soc.gen;
+    S.pushNews(state, '自研 SoC 第 ' + (ex.soc.gen + 1) + ' 代投片：投入 ' + fmtMoney(cost) + '，预计 ' + (soc.days || 150) + ' 天后验证。', 'info');
+    S.expandLog(state, '启动自研 SoC 第 ' + (ex.soc.gen + 1) + ' 代流片（' + fmtMoney(cost) + '）', 'info');
+    return { ok: true, msg: '已投片，' + (soc.days || 150) + ' 天后见分晓', cost: cost };
+  };
+  S.expandSocCost = function (state) {
+    var soc = (D.EXPAND && D.EXPAND.SOC) || {};
+    var ex = S.expandEnsure(state);
+    return Math.round((soc.cost || 1.5e8) * (1 + (ex.soc.gen || 0) * 0.6));
+  };
+  S.expandCobrandSign = function (state, id) {
+    var ex = S.expandEnsure(state), cfg = D.EXPAND || {};
+    var it = xpFind(cfg.COBRAND && cfg.COBRAND.items, id);
+    if (!it) return { ok: false, msg: '联名项目不存在' };
+    if (ex.cobrand[id] && state.day < ex.cobrand[id]) return { ok: false, msg: '该联名仍在合约期内' };
+    if ((state.cash || 0) < it.cost) return { ok: false, msg: '现金不足，联名需要 ' + fmtMoney(it.cost) };
+    state.cash -= it.cost;
+    ex.cobrand[id] = state.day + it.days;
+    S.pushNews(state, '签约' + it.name + '：投入 ' + fmtMoney(it.cost) + '，' + it.days + ' 天内新机享受联名加成。', 'good');
+    S.expandLog(state, '签约' + it.name + '（' + it.days + ' 天）', 'good');
+    return { ok: true, msg: '联名已生效', cost: it.cost };
+  };
+  S.expandSetPriceCtrl = function (state, mode) {
+    var ex = S.expandEnsure(state), cfg = D.EXPAND || {};
+    var m = xpFind(cfg.PRICE_CTRL && cfg.PRICE_CTRL.modes, mode);
+    if (!m) return { ok: false, msg: '控价模式不存在' };
+    if (ex.priceCtrl === mode) return { ok: true, msg: '当前已是「' + m.name + '」' };
+    ex.priceCtrl = mode;
+    S.pushNews(state, '渠道控价策略切换为「' + m.name + '」：' + m.desc + '。', 'info');
+    S.expandLog(state, '渠道控价改为「' + m.name + '」', 'info');
+    return { ok: true, msg: '已切换为' + m.name };
+  };
+  S.expandRefurbToggle = function (state, on) {
+    var ex = S.expandEnsure(state);
+    ex.refurb.on = !!on;
+    S.pushNews(state, ex.refurb.on ? '二手回收翻新业务已开启：回收旧机拆件翻新，按等级产生加工收益。' : '二手回收翻新业务已暂停。', ex.refurb.on ? 'good' : 'info');
+    S.expandLog(state, ex.refurb.on ? '开启二手回收翻新' : '暂停二手回收翻新', 'info');
+    return { ok: true, msg: ex.refurb.on ? '翻新业务已开启' : '翻新业务已暂停' };
+  };
+  S.expandRefurbUp = function (state) {
+    var ex = S.expandEnsure(state), cfg = D.EXPAND || {};
+    var rf = ex.refurb, maxLv = (cfg.REFURB && cfg.REFURB.maxLevel) || 3;
+    if (rf.level >= maxLv) return { ok: false, msg: '翻新产线已满级' };
+    var cost = (cfg.REFURB && cfg.REFURB.upCosts && cfg.REFURB.upCosts[rf.level]) || 0;
+    if ((state.cash || 0) < cost) return { ok: false, msg: '现金不足，升级需要 ' + fmtMoney(cost) };
+    state.cash -= cost;
+    rf.level = (rf.level || 1) + 1;
+    S.pushNews(state, '回收翻新产线升级至 Lv.' + rf.level + '：旧机回收加工比例提升。', 'good');
+    S.expandLog(state, '翻新产线升级至 Lv.' + rf.level + '（' + fmtMoney(cost) + '）', 'good');
+    return { ok: true, msg: '翻新产线已升至 Lv.' + rf.level, cost: cost };
+  };
+  S.expandSetGuidance = function (state, id) {
+    var ex = S.expandEnsure(state), cfg = D.EXPAND || {};
+    var g = xpFind(cfg.SHAREHOLDER && cfg.SHAREHOLDER.guidances, id);
+    if (!g) return { ok: false, msg: '指引档位不存在' };
+    ex.sh.guidance = id;
+    S.pushNews(state, '业绩指引调整为「' + g.name + '」：' + g.desc + '。', 'info');
+    S.expandLog(state, '业绩指引改为「' + g.name + '」', 'info');
+    return { ok: true, msg: '指引已调整为' + g.name };
+  };
+  S.expandDividend = function (state) {
+    var ex = S.expandEnsure(state), cfg = (D.EXPAND && D.EXPAND.SHAREHOLDER) || {};
+    var p = state.ipo;
+    if (!p) return { ok: false, msg: '尚未上市' };
+    var amount = Math.min((state.cash || 0) * (cfg.dividendCashPct || 0.10), (p.marketCap || 0) * (cfg.dividendCapPct || 0.02));
+    if (!(amount > 1e5)) return { ok: false, msg: '可分配现金不足' };
+    state.cash -= amount;
+    p.price = Math.max(0.5, Math.round((p.price || 1) * (1 + (cfg.dividendLift || 0.025)) * 100) / 100);
+    p.marketCap = Math.round(p.price * (p.shares || 1));
+    p.sentiment = clamp((p.sentiment || 1) + 0.05, 0.6, 1.6);
+    ex.sh.dividends = (ex.sh.dividends || 0) + amount;
+    S.pushNews(state, '现金分红 ' + fmtMoney(amount) + '：股东回报提升，股价 ' + p.price + ' 元。', 'good');
+    S.expandLog(state, '现金分红 ' + fmtMoney(amount), 'good');
+    return { ok: true, msg: '已派发分红 ' + fmtMoney(amount), amount: amount };
+  };
+  S.expandBuyback = function (state) {
+    var ex = S.expandEnsure(state), cfg = (D.EXPAND && D.EXPAND.SHAREHOLDER) || {};
+    var p = state.ipo;
+    if (!p) return { ok: false, msg: '尚未上市' };
+    var amount = Math.min((state.cash || 0) * (cfg.buybackCashPct || 0.08), cfg.buybackMax || 5e8);
+    if (!(amount > 1e5)) return { ok: false, msg: '可动用现金不足' };
+    state.cash -= amount;
+    p.price = Math.max(0.5, Math.round((p.price || 1) * (1 + (cfg.buybackLift || 0.035)) * 100) / 100);
+    p.marketCap = Math.round(p.price * (p.shares || 1));
+    p.sentiment = clamp((p.sentiment || 1) + 0.06, 0.6, 1.6);
+    ex.sh.buybacks = (ex.sh.buybacks || 0) + amount;
+    S.pushNews(state, '股份回购 ' + fmtMoney(amount) + '：提振市场信心，股价 ' + p.price + ' 元。', 'good');
+    S.expandLog(state, '股份回购 ' + fmtMoney(amount), 'good');
+    return { ok: true, msg: '已完成回购 ' + fmtMoney(amount), amount: amount };
+  };
+  S.expandReportData = function (state) {
+    S.expandEnsure(state);
+    var arch = S.hallArchive(state);
+    var ex = state.expand;
+    var tl = ex.timeline.slice(-12).reverse();
+    var activeNames = (state.products || []).slice(-3).map(function (p) { return p.name; });
+    return {
+      brandName: state.brandName || '品牌', date: S.dateString(state.day), day: state.day,
+      year: state.year, grade: arch.grade, total: arch.total, dims: arch.dims,
+      brand: r1(state.brand), cash: Math.round(state.cash), units: Math.round(state.stats.units || 0),
+      revenue: Math.round(state.stats.revenue || 0), profit: Math.round(state.stats.profit || 0),
+      launched: state.stats.launched || 0, ipo: !!state.ipo,
+      custom: !!state.sandboxCustom, timeline: tl, products: activeNames,
+      expandProfit: Math.round((state.stats.expandProfit || 0))
+    };
   };
 
 })(typeof window !== 'undefined' ? window : globalThis);
