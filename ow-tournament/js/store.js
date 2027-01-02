@@ -20,13 +20,39 @@ var Store = (function () {
     return !!(o && typeof o === 'object' && o.v === 1 && o.tournaments && typeof o.tournaments === 'object' && Array.isArray(o.order));
   }
 
+  /* 旧版「复活赛 / 外卡池」是独立赛制 type='revive'；V1.1.20 起迁到阶段类型 kind='revive'，
+     赛制由 config.reviveType 转为 st.type。加载/导入时静默迁移，旧赛事零损失。 */
+  function normalizeLegacy(o) {
+    if (!o || typeof o !== 'object') return o;
+    var containers = [o.tournaments, o.db && o.db.tournaments];
+    if (o.one) containers.push({ _one: o.one });
+    containers.forEach(function (ts) {
+      if (!ts || typeof ts !== 'object') return;
+      Object.keys(ts).forEach(function (k) {
+        var t = ts[k];
+        if (!t || !Array.isArray(t.stages)) return;
+        t.stages.forEach(function (s) {
+          if (!s || s.type !== 'revive') return;
+          s.kind = 'revive';
+          var cfg = s.config || (s.config = {});
+          var rt = cfg.reviveType;
+          s.type = (rt === 'rr' || rt === 'bridge') ? rt : 'single';
+          if (!Array.isArray(cfg.reviveSlots)) cfg.reviveSlots = [];
+          if (!cfg.wildcard) cfg.wildcard = 2;
+          if (cfg.targetSid == null) cfg.targetSid = '';
+        });
+      });
+    });
+    return o;
+  }
+
   function load() {
     viewer = false;
     var raw = null;
     try { raw = window.localStorage.getItem(KEY); } catch (e) { raw = null; }
     if (raw) {
       try {
-        var o = JSON.parse(raw);
+        var o = normalizeLegacy(JSON.parse(raw));
         if (valid(o)) { db = o; return db; }
       } catch (e) { /* 坏数据 → 重置 */ }
     }
@@ -45,6 +71,7 @@ var Store = (function () {
   function setViewerSnapshot(snap, opts) {
     viewer = true;
     recorder = !!(opts && opts.recorder);
+    snap = normalizeLegacy(snap);
     if (valid(snap)) {
       db = snap;
       db.order = Object.keys(db.tournaments); // 只展示共享的那一场
@@ -68,7 +95,7 @@ var Store = (function () {
     try { raw = window.localStorage.getItem(KEY); } catch (e) { return; }
     if (!raw) return;
     try {
-      var o = JSON.parse(raw);
+      var o = normalizeLegacy(JSON.parse(raw));
       if (valid(o) && (o.rev || 0) > (db.rev || 0)) {
         db = o;
         if (onChange) onChange();
@@ -244,6 +271,7 @@ var Store = (function () {
       throw new Error('JSON 解析失败：' + e.message);
     }
     if (!o || typeof o !== 'object') throw new Error('文件内容不是有效的 JSON 对象');
+    normalizeLegacy(o);
     var t = null;
     if (o.one) {
       var err = validateTournament(o.one, '单赛事数据');
