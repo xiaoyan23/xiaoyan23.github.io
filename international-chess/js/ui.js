@@ -19,6 +19,7 @@ var UI = (function () {
     puzzle: '<path d="M4 8h4V5a2 2 0 1 1 4 0v3h4v4h3a2 2 0 1 1 0 4h-3v4h-4v-3a2 2 0 1 0-4 0v3H4v-4h3a2 2 0 1 0 0-4H4V8z"/>',
     history: '<path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l4 2"/>',
     download: '<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3"/>',
+    upload: '<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M17 8l-5-5-5 5M12 3v12"/>',
     award: '<circle cx="12" cy="8" r="6"/><path d="M15.48 12.89 17 22l-5-3-5 3 1.52-9.11"/>',
     chart: '<path d="M3 3v18h18"/><path d="M7 15l4-5 4 3 5-7"/>',
     play: '<path d="M7 4.5v15l12-7.5z"/>',
@@ -156,7 +157,56 @@ var UI = (function () {
     { name: '车后配合', tag: '两步杀', hint: '第 1 步：战车平到 h 线将军，黑王只能溜到 g8；第 2 步：后从 e 线杀入底线。',
       fen: 'N6k/2r2pp1/8/2R5/8/8/4Q3/6K1 w - - 0 1', line: ['c5h5', 'h8g8', 'e2e8'] },
     { name: '骑士挡道', tag: '两步杀', hint: '第 1 步：战车沿 g 线将军，黑方只能拿马挡住；第 2 步：后用吃马杀王。',
-      fen: '4n1k1/7p/5Q2/2R5/8/8/8/7K w - - 0 1', line: ['c5g5', 'e8g7', 'f6g7'] }
+      fen: '4n1k1/7p/5Q2/2R5/8/8/8/7K w - - 0 1', line: ['c5g5', 'e8g7', 'f6g7'] },
+    { name: '双车错', tag: '一步杀', hint: '一车在 f7 封住第 7 横线，另一车从 b3 沉到 b8 将军：黑王既下不了第 7 横线，也离不开第 8 横线。',
+      fen: '3k4/5R2/2p5/5p2/8/1R6/8/3K4 w - - 0 1', line: ['b3b8'] },
+    { name: '王护后', tag: '一步杀', hint: '后贴到 g7 将军，白王在 h6 保护后，黑王吃不了后，也找不到别的格子可逃。',
+      fen: '6k1/8/5Q1K/2N5/p7/8/8/8 w - - 0 1', line: ['f6g7'] },
+    { name: '升后封锁', tag: '两步杀', hint: '第 1 步：后从 h1 升到 h7，封死第 7 横线并看住 g8；黑王只能上 e8（或黑兵推进）；第 2 步：战车从 g1 沿 g 线沉到 g8 将杀。',
+      fen: '5k2/8/8/8/4p3/8/8/2K3RQ w - - 0 1', line: ['h1h7', 'f8e8', 'g1g8'] },
+    { name: '象控杀格', tag: '两步杀', hint: '第 1 步：白象平到 h6，提前守住 g7 格；黑王只能退到 h8（或黑兵推进）；第 2 步：后从 c7 走到 g7，有象保护，将杀。',
+      fen: '6k1/2Q5/8/1p6/8/4B3/1K6/8 w - - 0 1', line: ['e3h6', 'g8h8', 'c7g7'] }
+,
+    { name: '后一步杀加练 1', tag: '一步杀', hint: '参考着法：Qc6#。白先走出这一步即可将死黑王。',
+      fen: '6R1/2k5/7Q/1B3p2/8/K7/8/8 w - - 0 1', line: ['h6c6'] },
+    { name: '后一步杀加练 2', tag: '一步杀', hint: '参考着法：Qc7#。白先走出这一步即可将死黑王。',
+      fen: '8/1p1k1B2/8/2R1Q3/5K2/8/8/8 w - - 0 1', line: ['e5c7'] },
+    { name: '车一步杀加练 1', tag: '一步杀', hint: '参考着法：Ra5#。白先走出这一步即可将死黑王。',
+      fen: 'k1K3Q1/1p6/8/3R4/8/8/4B3/8 w - - 0 1', line: ['d5a5'] },
+    { name: '后一步杀加练 3', tag: '一步杀', hint: '参考着法：Qf7#。白先走出这一步即可将死黑王。',
+      fen: '5k2/8/8/p2Q1KN1/8/8/8/8 w - - 0 1', line: ['d5f7'] },
+    { name: '车一步杀加练 2', tag: '一步杀', hint: '参考着法：Rh5#。白先走出这一步即可将死黑王。',
+      fen: 'R4K1k/p7/8/1R6/8/8/3p4/8 w - - 0 1', line: ['b5h5'] },
+    { name: '后一步杀加练 4', tag: '一步杀', hint: '参考着法：Qc7#。白先走出这一步即可将死黑王。',
+      fen: '2k5/4p3/1K2NR2/5p2/8/8/7Q/8 w - - 0 1', line: ['h2c7'] },
+    { name: '后一步杀加练 5', tag: '一步杀', hint: '参考着法：Qb8#。白先走出这一步即可将死黑王。',
+      fen: 'k7/8/N7/7p/8/8/6K1/1Q6 w - - 0 1', line: ['b1b8'] },
+    { name: '后一步杀加练 6', tag: '一步杀', hint: '参考着法：Qf7#。白先走出这一步即可将死黑王。',
+      fen: '5k2/8/8/3Q4/1p6/8/B1K5/8 w - - 0 1', line: ['d5f7'] },
+    { name: '后一步杀加练 7', tag: '一步杀', hint: '参考着法：Qg8#。白先走出这一步即可将死黑王。',
+      fen: '7k/1p6/7p/7K/6R1/8/Q1N5/8 w - - 0 1', line: ['a2g8'] },
+    { name: '后一步杀加练 8', tag: '一步杀', hint: '参考着法：Qg6#。白先走出这一步即可将死黑王。',
+      fen: '2R5/1p4k1/8/1p4K1/8/8/8/1Q5B w - - 0 1', line: ['b1g6'] },
+    { name: '车两步杀加练 1', tag: '两步杀', hint: '参考着法：Ra7+ → …Kh8 → Be5#。白先按主线走，黑方按提示应招。',
+      fen: '4K3/7k/R2B4/p6p/6Q1/8/7p/8 w - - 0 1', line: ['a6a7', 'h7h8', 'd6e5'] },
+    { name: '马两步杀加练 1', tag: '两步杀', hint: '参考着法：Nd6 → …Kb8 → Qb7#。白先按主线走，黑方按提示应招。',
+      fen: '4N3/k7/p1Q1p3/8/8/8/3K4/8 w - - 0 1', line: ['e8d6', 'a7b8', 'c6b7'] },
+    { name: '后两步杀加练 1', tag: '两步杀', hint: '参考着法：Qxg2+ → …Ka7 → Qb7#。白先按主线走，黑方按提示应招。',
+      fen: 'k7/8/1R6/8/2B5/7K/6p1/7Q w - - 0 1', line: ['h1g2', 'a8a7', 'g2b7'] },
+    { name: '王两步杀加练 1', tag: '两步杀', hint: '参考着法：Kf6 → …Kf8 → Rc8#。白先按主线走，黑方按提示应招。',
+      fen: '1N4k1/8/2R1K3/5B2/8/8/6p1/8 w - - 0 1', line: ['e6f6', 'g8f8', 'c6c8'] },
+    { name: '车两步杀加练 2', tag: '两步杀', hint: '参考着法：Rg6 → …Kh7 → Qh6#。白先按主线走，黑方按提示应招。',
+      fen: '7k/p7/3R4/K7/8/8/2p4p/2Q5 w - - 0 1', line: ['d6g6', 'h8h7', 'c1h6'] },
+    { name: '后两步杀加练 2', tag: '两步杀', hint: '参考着法：Qxg7 → …Kd8 → Rb8#。白先按主线走，黑方按提示应招。',
+      fen: '4k3/6p1/1R6/5p2/p7/8/7K/6Q1 w - - 0 1', line: ['g1g7', 'e8d8', 'b6b8'] },
+    { name: '车两步杀加练 3', tag: '两步杀', hint: '参考着法：Rb5 → …Ka8 → Ra3#。白先按主线走，黑方按提示应招。',
+      fen: '8/k2Bp3/8/2R5/8/5R2/1K6/8 w - - 0 1', line: ['c5b5', 'a7a8', 'f3a3'] },
+    { name: '后两步杀加练 3', tag: '两步杀', hint: '参考着法：Qb6 → …f4 → Qb8#。白先按主线走，黑方按提示应招。',
+      fen: 'k7/2B5/3QK3/5p2/1p6/8/6p1/8 w - - 0 1', line: ['d6b6', 'f5f4', 'b6b8'] },
+    { name: '车两步杀加练 4', tag: '两步杀', hint: '参考着法：Re2 → …c5 → Qg7#。白先按主线走，黑方按提示应招。',
+      fen: '7Q/5k2/2p4K/p7/8/8/1p4R1/8 w - - 0 1', line: ['g2e2', 'c6c5', 'h8g7'] },
+    { name: '马两步杀加练 2', tag: '两步杀', hint: '参考着法：Ne4 → …b6 → Rc7#。白先按主线走，黑方按提示应招。',
+      fen: '2R3QK/1p2k3/8/8/8/8/5N2/8 w - - 0 1', line: ['f2e4', 'b7b6', 'c8c7'] }
   ];
 
   function esc(s) {
@@ -317,11 +367,14 @@ var UI = (function () {
     } else {
       settingBody = '<div class="form-grid">' +
         '<div class="field"><label>AI 难度</label>' +
-        seg('difficulty', [['轻松', 'easy'], ['普通', 'normal'], ['老手', 'hard']], S.difficulty, isPvp) +
-        '<div class="fhint">轻松：浅层带随机；普通：2 层静态搜索；老手：迭代加深 3–4 层</div></div>' +
+        seg('difficulty', [['轻松', 'easy'], ['普通', 'normal'], ['老手', 'hard'], ['大师', 'master']], S.difficulty, isPvp) +
+        '<div class="fhint">轻松：浅层带随机；普通：2 层静态搜索；老手：迭代加深 3–4 层；大师：迭代加深至多 6 层（单步最多约 2.6 秒）</div></div>' +
         '<div class="field"><label>你的执子</label>' +
         seg('side', [['执白先手', 'w'], ['执黑后手', 'b'], ['随机', 'random']], S.side, isPvp) +
         '<div class="fhint">' + (isPvp ? '同屏双人由白方先走' : '人机模式生效；执黑时 AI 先走') + '</div></div>' +
+        '<div class="field"><label>让子（仅人机）</label>' +
+        seg('handicap', [['不让子', 'none'], ['让一兵', 'pawn'], ['让一马', 'knight']], S.handicap, isPvp) +
+        '<div class="fhint">AI 开局少下一兵（b 兵）或一马（b8 / b1 马），同屏双人与多人对战不受影响</div></div>' +
         '<div class="field"><label>AI 思考节奏</label>' +
         seg('aiPace', [['快 · 0.15 秒', 'fast'], ['中 · 0.6 秒', 'normal'], ['慢 · 1.2 秒', 'slow']], S.aiPace) +
         '<div class="fhint">AI 落子前的停顿，慢档更像真人思考</div></div>' +
@@ -338,7 +391,7 @@ var UI = (function () {
       '<div class="mode-grid">' +
       '<div class="mode-card' + (!isPvp && !isMulti ? ' on' : '') + '" data-mode="ai">' +
       '<div class="mname">♟ 本地 AI 人机对战</div>' +
-      '<div class="mdesc">与本机 AI 对弈，三档难度任选，可执白、执黑或随机。全程离线计算。</div></div>' +
+      '<div class="mdesc">与本机 AI 对弈，四档难度任选（轻松 / 普通 / 老手 / 大师），可执白、执黑或随机，也可让 AI 一兵或一马。全程离线计算。</div></div>' +
       '<div class="mode-card' + (isPvp ? ' on' : '') + '" data-mode="pvp">' +
       '<div class="mname">♔♚ 同屏双人对战</div>' +
       '<div class="mdesc">白方与黑方轮流在同一块棋盘上落子，适合面对面切磋。</div></div>' +
@@ -359,7 +412,7 @@ var UI = (function () {
       '支持王车易位、吃过路兵、合法走法高亮、提示、悔棋、认输与提议和棋。' +
       '人机与双人对局均可随时悔棋，战绩与选项仅保存在本机浏览器。' +
       '多人对战支持 3 人轮流 / 双循环、4 人单败 / 双败淘汰（可选重置赛）与 6 人轮空淘汰，完赛后生成排行榜并累计名人堂。' +
-      '另有 6 关残局挑战（白先破局）与最近 20 局对局回放（可复制 PGN）。</p>' +
+      '另有 ' + PUZZLES.length + ' 关残局挑战与每日一题（白先破局）、最近 20 局对局回放（可复制 PGN 与复盘评估）。</p>' +
       '<div class="row wrap"><button class="btn" data-nav="puzzle">' + ic('puzzle') + '残局挑战（' + App.puzzleSolved.length + '/' + PUZZLES.length + '）</button>' +
       '<button class="btn" data-nav="archive">' + ic('history') + '对局回放（' + App.archive.length + '）</button>' +
       '<button class="btn" data-nav="settings">' + ic('settings') + '全部设置</button>' +
@@ -385,9 +438,12 @@ var UI = (function () {
       '<div class="field"><label>默认模式</label>' +
       seg('mode', [['本地 AI 人机', 'ai'], ['同屏双人', 'pvp'], ['多人对战', 'multi']], S.mode) + '</div>' +
       '<div class="field"><label>AI 难度</label>' +
-      seg('difficulty', [['轻松', 'easy'], ['普通', 'normal'], ['老手', 'hard']], S.difficulty) + '</div>' +
+      seg('difficulty', [['轻松', 'easy'], ['普通', 'normal'], ['老手', 'hard'], ['大师', 'master']], S.difficulty) + '</div>' +
       '<div class="field"><label>人机执子</label>' +
       seg('side', [['执白先手', 'w'], ['执黑后手', 'b'], ['随机', 'random']], S.side) + '</div>' +
+      '<div class="field"><label>人机让子</label>' +
+      seg('handicap', [['不让子', 'none'], ['让一兵', 'pawn'], ['让一马', 'knight']], S.handicap) +
+      '<div class="fhint">AI 开局少下一兵（b 兵）或一马（b8 / b1 马），仅人机模式生效</div></div>' +
       '<div class="field"><label>AI 思考节奏</label>' +
       seg('aiPace', [['快 · 0.15 秒', 'fast'], ['中 · 0.6 秒', 'normal'], ['慢 · 1.2 秒', 'slow']], S.aiPace) +
       '<div class="fhint">AI 落子前的停顿：快 0.15 秒（默认）/ 中 0.6 秒 / 慢 1.2 秒</div></div>' +
@@ -438,6 +494,7 @@ var UI = (function () {
       '<div class="row wrap mt"><button class="btn" data-nav="multi-rank">' + ic('award') + '多人排行（' + App.multiRecords.length + '）</button>' +
       '<button class="btn" data-nav="archive">' + ic('history') + '对局回放（' + App.archive.length + '）</button>' +
       '<button class="btn" data-act="export-stats">' + ic('download') + '导出战绩 JSON</button>' +
+      '<button class="btn" data-act="import-stats">' + ic('upload') + '导入战绩 JSON</button>' +
       '<button class="btn danger" data-act="clear-stats">清空战绩</button>' +
       '<button class="btn" data-act="reset-settings">恢复默认设置</button></div></section>' +
       footer() + '</div>';
@@ -480,7 +537,7 @@ var UI = (function () {
       '首轮 2 位胜者分别对阵 2 位轮空玩家，胜者进入决赛。可选「季军赛」（半决赛负者争第 3 名）与「5–6 名战」（首轮负者争第 5 名），不设时对应名次并列。</li>' +
       '<li>淘汰赛抽签带滚动动画，先随机配对再揭晓对阵表；多人赛中途退出会二次确认，确认后本届作废（已填名字保留）。</li>' +
       '<li>对局计时（可选）：每方 5 / 10 / 15 分钟包干，轮到谁走棋谁倒计时，超时判负；多人赛记录每场用时，名人堂按名字累计历届成绩，可按夺冠优先或胜率优先排序。</li>' +
-      '<li>残局挑战：6 个经典杀法残局（3 个一步杀 + 3 个两步杀），白先走出参考最优着法即破局并解锁下一关；黑方按主线自动应招，走错会提示重试。</li>' +
+      '<li>残局挑战：' + PUZZLES.length + ' 个杀法残局题库（一步杀 / 两步杀，逐关解锁），白先走出参考最优着法即破局；黑方按主线自动应招，走错会提示重试。另有「每日一题」：每天按日期固定抽 1 关，完成后记录连续打卡天数。</li>' +
       '<li>对局回放：每局结束自动存档最近 20 局（含多人赛每场），可逐手回放并复制 PGN；设置页可一键导出战绩 JSON。</li>' +
       '</ul></section>' +
 
@@ -1475,7 +1532,7 @@ var UI = (function () {
       rec.white = G.playerColor === 'w' ? '玩家' : 'AI';
       rec.black = G.playerColor === 'w' ? 'AI' : '玩家';
       var oTxt = isDraw ? '和棋' : (result.result === G.playerColor ? '胜' : '负');
-      rec.sub = '执' + (G.playerColor === 'w' ? '白' : '黑') + ' · ' + oTxt + (reason ? '（' + reason + '）' : '');
+      rec.sub = '执' + (G.playerColor === 'w' ? '白' : '黑') + (G.handicap ? ' · ' + handicapText(G.handicap) : '') + ' · ' + oTxt + (reason ? '（' + reason + '）' : '');
     } else if (reason) {
       rec.sub = reason;
     }
@@ -1507,14 +1564,66 @@ var UI = (function () {
     replay.ply = ply; replay.s = s;
     render();
   }
+  /* 复盘评估：对每一步用本地浅层搜索比较「最佳着法分值」与「实际着法后的分值」，给出 优 / 良 / 失误 / 漏着 */
+  function evaluateReplay() {
+    if (!replay) return null;
+    var rec = replay.rec, total = rec.moves.length;
+    var s;
+    try { s = rec.startFen ? Engine.loadFEN(rec.startFen) : Engine.newGame(); } catch (e) { s = Engine.newGame(); }
+    var rows = [], key = null;
+    for (var i = 0; i < total; i++) {
+      var m = Engine.findUCI(s, rec.moves[i]);
+      if (!m) break;
+      var mover = s.turn;
+      var before = AI.analyze(s, 2, 45).score;
+      Engine.play(s, m);
+      var st = Engine.status(s), after;
+      if (st.over) after = st.result === 'draw' ? 0 : (st.result === mover ? 98000 : -98000);
+      else after = -AI.analyze(s, 2, 45).score;
+      var loss = 0, label = '—', cls = 'none';
+      if (before >= 4000) {
+        if (after >= 4000) { label = '优'; cls = 'good'; }
+        else { label = '漏着'; cls = 'blunder'; loss = before - after; }
+      } else if (before <= -4000) {
+        label = '—'; cls = 'none'; loss = 0;
+      } else if (after >= 4000) {
+        label = '优'; cls = 'good'; loss = 0;
+      } else {
+        loss = Math.max(0, before - after);
+        if (loss <= 20) { label = '优'; cls = 'good'; }
+        else if (loss <= 60) { label = '良'; cls = 'ok'; }
+        else if (loss <= 180) { label = '失误'; cls = 'inacc'; }
+        else { label = '漏着'; cls = 'blunder'; }
+      }
+      rows.push({ ply: i + 1, san: rec.sans[i] || '', color: mover, loss: Math.round(loss), label: label, cls: cls });
+      if ((cls === 'inacc' || cls === 'blunder') && (!key || loss > key.loss)) key = rows[rows.length - 1];
+    }
+    var counts = { good: 0, ok: 0, inacc: 0, blunder: 0, none: 0 };
+    rows.forEach(function (r) { counts[r.cls]++; });
+    replay.eval = { rows: rows, key: key, counts: counts };
+    return replay.eval;
+  }
   function viewArchive() {
     if (replay) {
       var rec = replay.rec, total = rec.moves.length;
       var st = Engine.status(replay.s);
       var turnTxt = st.over ? (st.detail || st.label) : ((replay.ply % 2 === 0) ? '轮到白方走棋' : '轮到黑方走棋');
+      var evRows = replay.eval ? replay.eval.rows : null;
       var sansHtml = rec.sans.map(function (sn, i) {
-        return '<span class="mv' + (i === replay.ply - 1 ? ' cur' : '') + '">' + ((i % 2 === 0) ? (i / 2 + 1) + '. ' : '') + esc(sn) + '</span>';
+        var er = evRows && evRows[i];
+        var evBadge = er && er.cls !== 'none' ? ' <em class="ev ev-' + er.cls + '">' + er.label + '</em>' : '';
+        return '<span class="mv' + (i === replay.ply - 1 ? ' cur' : '') + '">' + ((i % 2 === 0) ? (i / 2 + 1) + '. ' : '') + esc(sn) + evBadge + '</span>';
       }).join(' ');
+      var evalHTML = '';
+      if (replay.eval) {
+        var e = replay.eval, ek = e.key;
+        evalHTML = '<section class="panel" style="margin:0"><h2>复盘评估</h2>' +
+          '<div class="eval-sum"><span class="ev ev-good">优 ' + e.counts.good + '</span><span class="ev ev-ok">良 ' + e.counts.ok + '</span>' +
+          '<span class="ev ev-inacc">失误 ' + e.counts.inacc + '</span><span class="ev ev-blunder">漏着 ' + e.counts.blunder + '</span></div>' +
+          (ek ? '<div class="side-info mt-s">关键转折点：<b>第 ' + ek.ply + ' 手 ' + esc(ek.san) + '（' + (ek.color === 'w' ? '白' : '黑') + '）</b> · ' + ek.label + '（约亏 ' + ek.loss + ' 分）</div>'
+              : '<div class="side-info mt-s">本局没有明显失误。</div>') +
+          '<div class="hint mt">按本地浅层搜索（2 层 + 静态搜索）逐手比较分值：优 ≤20 分、良 ≤60 分、失误 ≤180 分、漏着 &gt;180 分（1 兵约 100 分）。仅供参考。</div></section>';
+      }
       return topbar('archive', '对局回放 · 第 ' + replay.ply + ' / ' + total + ' 半回合') +
         '<div class="wrap"><div class="actionbar">' +
         '<div class="status-line">' + esc(rec.title) + ' · ' + esc(rec.white) + '（白） vs ' + esc(rec.black) + '（黑） · <b>' + turnTxt + '</b>' +
@@ -1525,6 +1634,7 @@ var UI = (function () {
         '<button class="btn" data-act="rp-next"' + (replay.ply < total ? '' : ' disabled') + '>下一步' + ic('next', true) + '</button>' +
         '<button class="btn" data-act="rp-last"' + (replay.ply < total ? '' : ' disabled') + '>终局' + ic('last', true) + '</button>' +
         '<button class="btn" data-act="rp-pgn">' + ic('copy') + '复制 PGN</button>' +
+        '<button class="btn" data-act="rp-eval">' + ic('chart') + (replay.eval ? '重新评估' : '复盘评估') + '</button>' +
         '<button class="btn ghost" data-act="rp-exit">返回列表</button>' +
         '</div></div>' +
         '<div class="game-main"><div class="table-col">' +
@@ -1533,7 +1643,8 @@ var UI = (function () {
         (rec.result === 'w' ? '白胜 1-0' : rec.result === 'b' ? '黑胜 0-1' : '和棋 1/2') + '</div>' +
         '</div><aside class="side-col">' +
         '<div class="logbox"><div class="lt">走子记录（SAN）</div><div class="llist replay-moves">' + (sansHtml || '尚未走子') + '</div></div>' +
-        '<section class="panel" style="margin:0"><h2>回放操作</h2><div class="hint">用「上一步 / 下一步」逐手回放（键盘 ← → 也可以）；「复制 PGN」得到标准棋谱文本。</div></section>' +
+        evalHTML +
+        '<section class="panel" style="margin:0"><h2>回放操作</h2><div class="hint">用「上一步 / 下一步」逐手回放（键盘 ← → 也可以）；「复制 PGN」得到标准棋谱文本；「复盘评估」逐手标注 优 / 良 / 失误 / 漏着 并找出关键转折点。</div></section>' +
         '</aside></div></div>';
     }
     var list = App.archive;
@@ -1561,9 +1672,21 @@ var UI = (function () {
   }
 
   /* ---------- 残局挑战 ---------- */
+  function dailyIndex(dateStr) {
+    var h = 2166136261;
+    for (var i = 0; i < dateStr.length; i++) { h ^= dateStr.charCodeAt(i); h = Math.imul(h, 16777619); }
+    return (h >>> 0) % PUZZLES.length;
+  }
   function viewPuzzle() {
     var solved = App.puzzleSolved;
     var total = PUZZLES.length;
+    var today = App.todayStr(), dIdx = dailyIndex(today), dp = PUZZLES[dIdx], dDone = App.daily.last === today;
+    var dailyCard = '<section class="panel daily-card"><h2>每日一题 <span class="dim">（' + today + '）</span></h2>' +
+      '<div class="hist-top"><b>第 ' + (dIdx + 1) + ' 关 · ' + esc(dp.name) + '</b><span class="hist-mode">' + dp.tag + ' · 白先</span></div>' +
+      '<p class="muted">每天按日期从 ' + total + ' 关题库中固定抽取 1 关，完成后自动打卡（同一天只记 1 次），不影响闯关进度。</p>' +
+      '<div class="row wrap mt-s"><button class="btn primary" data-pz-daily="1">' + ic('play') + (dDone ? '再练一次今日一题' : '开始今日一题') + '</button>' +
+      (dDone ? '<span class="pz-tag done">' + ic('check') + '今日已完成</span>' : '') +
+      '<span class="hint">连续打卡 <b>' + App.daily.streak + '</b> 天 · 累计 <b>' + App.daily.total + '</b> 天</span></div></section>';
     var cards = PUZZLES.map(function (p, i) {
       var done = solved.indexOf(i) >= 0;
       var unlocked = i === 0 || solved.indexOf(i - 1) >= 0;
@@ -1577,24 +1700,26 @@ var UI = (function () {
         '<div class="row wrap mt-s">' + btn + status + '</div></div>';
     }).join('');
     return topbar('puzzle', '残局挑战 · 白先破局') +
-      '<div class="wrap narrow"><section class="panel"><h2>残局挑战 <span class="dim">（已通过 ' + solved.length + ' / ' + total + ' 关）</span></h2>' +
-      '<p class="muted">每个残局都是白先必胜：走出参考最优着法即可破局并解锁下一关；黑方按主线自动应招，走错会提示重试，可点「提示」高亮关键着法。</p>' +
+      '<div class="wrap narrow">' + dailyCard +
+      '<section class="panel"><h2>残局闯关 <span class="dim">（已通过 ' + solved.length + ' / ' + total + ' 关）</span></h2>' +
+      '<p class="muted">每个残局都是白先必胜：走出参考最优着法即可破局并解锁下一关；黑方按主线自动应招，走错会提示重试，可点「提示」高亮关键着法。第 1–10 关是精编杀法，第 11–30 关是题库加练。</p>' +
       cards +
       '<div class="row wrap mt"><button class="btn" data-act="pz-reset">重置闯关进度</button>' +
       '<span class="hint">进度仅保存在本机浏览器</span></div></section>' + footer() + '</div>';
   }
-  function startPuzzle(idx) {
+  function startPuzzle(idx, isDaily) {
     if (idx === -1 || idx === undefined || idx === null) { window.location.hash = '#/puzzle'; render(); return; }
     var p = PUZZLES[idx];
     if (!p) return;
-    if (idx > 0 && App.puzzleSolved.indexOf(idx - 1) < 0) { toast('请先通过第 ' + idx + ' 关'); return; }
+    if (!isDaily && idx > 0 && App.puzzleSolved.indexOf(idx - 1) < 0) { toast('请先通过第 ' + idx + ' 关'); return; }
     stopTimers(); clockReset();
     G = {
       s: Engine.loadFEN(p.fen), mode: 'puzzle', difficulty: App.S.difficulty,
-      playerColor: 'w', aiColor: 'b',
+      playerColor: 'w', aiColor: 'b', startFen: p.fen,
       gameOver: false, result: null, counted: true,
-      selected: -1, legal: [], hint: null, pendingPromo: null,
-      aiTimer: null, hintTimer: null, puzzleIdx: idx, puzzleP: p, puzzleStep: 0, puzzleTimer: null
+      selected: -1, legal: [], hint: null, pendingPromo: null, reviewPly: null,
+      aiTimer: null, hintTimer: null, puzzleIdx: idx, puzzleP: p, puzzleStep: 0, puzzleTimer: null,
+      puzzleDaily: !!isDaily
     };
     window.location.hash = '#/game';
     render();
@@ -1620,12 +1745,24 @@ var UI = (function () {
   }
   function puzzleSolved(st) {
     G.gameOver = true;
-    G.result = { result: 'w', label: '破局成功', detail: '破局成功', reason: (st && st.reason) || 'checkmate' };
+    var isDaily = !!G.puzzleDaily;
+    G.result = { result: 'w', label: isDaily ? '今日一题完成' : '破局成功', detail: isDaily ? '今日一题完成' : '破局成功', reason: (st && st.reason) || 'checkmate' };
     G.selected = -1; G.legal = []; G.hint = null; G.pendingPromo = null;
-    App.solvePuzzle(G.puzzleIdx);
+    if (isDaily) App.markDaily(); else App.solvePuzzle(G.puzzleIdx);
     soundEnd({ result: 'w' });
     render();
     var idx = G.puzzleIdx, total = PUZZLES.length, next = idx + 1;
+    if (isDaily) {
+      showModal({
+        title: '今日一题完成',
+        body: '<p class="muted">' + App.todayStr() + ' · 第 ' + (idx + 1) + ' 关「' + esc(PUZZLES[idx].name) + '」（' + esc(PUZZLES[idx].tag) + '）已完成。</p>' +
+          '<p class="muted">已连续打卡 <b>' + App.daily.streak + '</b> 天，累计完成 <b>' + App.daily.total + '</b> 天。</p>',
+        maskClose: false, okText: '返回残局列表', cancelText: '再练一次',
+        onOk: function () { closeModal(); window.location.hash = '#/puzzle'; render(); },
+        onCancel: function () { closeModal(); startPuzzle(idx, true); }
+      });
+      return;
+    }
     var body = '<p class="muted">第 ' + (idx + 1) + ' 关 · ' + esc(PUZZLES[idx].name) + '：' + esc(PUZZLES[idx].tag) + '，按最优着法完成破局。</p>' +
       (next < total
         ? '<p class="muted">已解锁第 ' + (next + 1) + ' 关：<b>' + esc(PUZZLES[next].name) + '</b>（' + esc(PUZZLES[next].tag) + '）</p>'
@@ -1646,20 +1783,50 @@ var UI = (function () {
       stats: JSON.parse(JSON.stringify(App.stats)),
       multiRecords: JSON.parse(JSON.stringify(App.multiRecords)),
       archive: JSON.parse(JSON.stringify(App.archive)),
-      puzzle: { solved: App.puzzleSolved.slice() }
+      puzzle: { solved: App.puzzleSolved.slice() },
+      daily: JSON.parse(JSON.stringify(App.daily))
     };
     var json = JSON.stringify(data, null, 2);
     showModal({
       title: '导出战绩 JSON',
-      body: '<p class="muted">包含本地战绩、多人排行（' + App.multiRecords.length + ' 届）、对局存档（' + App.archive.length + ' 局）与残局进度；点「复制」即可复制到剪贴板。</p>' +
+      body: '<p class="muted">包含本地战绩、多人排行（' + App.multiRecords.length + ' 届）、对局存档（' + App.archive.length + ' 局）、残局进度与每日一题打卡；点「复制」即可复制到剪贴板。</p>' +
         '<textarea id="exportBox" class="export-box" readonly rows="8">' + esc(json) + '</textarea>',
       okText: '复制', cancelText: '关闭',
       onOk: function () { closeModal(); copyText(json); toast('战绩 JSON 已复制到剪贴板'); },
       onCancel: function () { closeModal(); }
     });
   }
+  /* ---------- 导入战绩（与导出配对，覆盖恢复） ---------- */
+  function importStats(err, raw) {
+    var body = (err ? '<p class="muted imp-err">' + esc(err) + '</p>' : '') +
+      '<p class="muted">把「导出战绩 JSON」得到的文本粘贴到下面，点「导入并覆盖」后会覆盖本机现有的战绩、多人排行、对局存档、残局进度与每日一题打卡。</p>' +
+      '<textarea id="importBox" class="export-box" rows="8" placeholder="在这里粘贴战绩 JSON">' + esc(raw || '') + '</textarea>';
+    showModal({
+      title: '导入战绩 JSON', maskClose: false, body: body,
+      okText: '导入并覆盖', cancelText: '取消',
+      onOk: function () {
+        var box = document.getElementById('importBox');
+        var txt = box ? box.value : raw;
+        var data;
+        try { data = JSON.parse(txt); } catch (e) { importStats('JSON 解析失败，请检查内容是否复制完整', txt); return; }
+        var res = App.importData(data);
+        if (!res.ok) { importStats(res.msg || '没有可导入的数据', txt); return; }
+        render();
+        toast('已导入并覆盖：' + res.parts.join('、'));
+      },
+      onCancel: function () { closeModal(); }
+    });
+  }
 
   /* ---------- 对局状态与走子 ---------- */
+  function handicapText(h) { return h === 'pawn' ? '让一兵' : h === 'knight' ? '让一马' : ''; }
+  /* 让子：AI 开局少下一兵（b 兵）或一马（b8 / b1 马）；不影响易位权与王的位置 */
+  function applyHandicap(g, aiColor, kind) {
+    if (kind !== 'pawn' && kind !== 'knight') return;
+    var sq = kind === 'knight' ? (aiColor === 'b' ? 1 : 57) : (aiColor === 'b' ? 9 : 49);
+    g.s.board[sq] = '';
+    g.s.posKeys = [Engine.posKey(g.s)];
+  }
   function startGame(mode) {
     var S = App.S;
     if (mode === 'multi') {
@@ -1679,9 +1846,13 @@ var UI = (function () {
       s: Engine.newGame(), mode: mode, difficulty: S.difficulty,
       playerColor: player, aiColor: aiColor,
       gameOver: false, result: null, counted: false,
-      selected: -1, legal: [], hint: null, pendingPromo: null,
+      selected: -1, legal: [], hint: null, pendingPromo: null, reviewPly: null,
       aiTimer: null, hintTimer: null
     };
+    if (mode === 'ai' && S.handicap !== 'none') {
+      G.handicap = S.handicap;
+      applyHandicap(G, aiColor, S.handicap);
+    }
     G.startFen = Engine.fen(G.s);
     window.location.hash = '#/game';
     render();
@@ -1709,7 +1880,7 @@ var UI = (function () {
       return '轮到 <b>' + esc(turnName) + '</b>（' + sideName(S.turn) + '）走棋' + chk +
         ' <span class="dim">多人对战 · ' + esc(mm.label) + ' · 第 ' + S.full + ' 回合</span>';
     }
-    var modeTag = G.mode === 'ai' ? '人机 · ' + App.DIFF_NAMES[G.difficulty] + ' · 执' + (G.playerColor === 'w' ? '白' : '黑')
+    var modeTag = G.mode === 'ai' ? '人机 · ' + App.DIFF_NAMES[G.difficulty] + ' · 执' + (G.playerColor === 'w' ? '白' : '黑') + (G.handicap ? ' · ' + handicapText(G.handicap) : '')
       : '同屏双人';
     if (G.mode === 'ai' && S.turn === G.aiColor) return 'AI 思考中… <span class="dim">' + modeTag + '</span>';
     var check = st.check ? ' · <span class="red-t">被将军</span>' : '';
@@ -1718,7 +1889,7 @@ var UI = (function () {
   function doMove(m) {
     if (!G || G.gameOver || !m) return;
     var rec = Engine.play(G.s, m);
-    G.selected = -1; G.legal = []; G.hint = null; G.pendingPromo = null;
+    G.selected = -1; G.legal = []; G.hint = null; G.pendingPromo = null; G.reviewPly = null;
     soundMove(m);
     var st = Engine.status(G.s);
     if (G.mode === 'puzzle') {
@@ -1740,7 +1911,7 @@ var UI = (function () {
     if (!G) return;
     G.gameOver = true;
     G.result = result;
-    G.selected = -1; G.legal = []; G.hint = null; G.pendingPromo = null;
+    G.selected = -1; G.legal = []; G.hint = null; G.pendingPromo = null; G.reviewPly = null;
     if (!G.counted) {
       G.archiveId = archiveCurrentGame(result);
       App.recordResult(G.mode, result.result, G.playerColor);
@@ -1774,6 +1945,9 @@ var UI = (function () {
     return true;
   }
   function onSquare(sq) {
+    if (!G) return;
+    /* 回看历史局面时，点棋盘直接回到当前局面（不落子） */
+    if (G.reviewPly != null) { G.reviewPly = null; G.selected = -1; G.legal = []; G.hint = null; render(); return; }
     if (!canHumanMove()) return;
     var S = G.s, p = S.board[sq];
     /* 已选中且目标为合法走法 */
@@ -1856,7 +2030,7 @@ var UI = (function () {
       if (G.archiveId) { App.removeArchive(G.archiveId); G.archiveId = null; }
       G.counted = false; clockReset();
     }
-    G.gameOver = false; G.result = null; G.selected = -1; G.legal = []; G.hint = null; G.pendingPromo = null;
+    G.gameOver = false; G.result = null; G.selected = -1; G.legal = []; G.hint = null; G.pendingPromo = null; G.reviewPly = null;
     if (clock) clock.last = nowMs();
     render();
     maybeAI();
@@ -1917,30 +2091,42 @@ var UI = (function () {
   }
 
   /* ---------- 吃子与子力 ---------- */
+  /* 按走子记录统计双方吃掉的棋子（让子开局中 AI 少下的棋子不会被误算成被吃） */
   function capturedInfo(s) {
     var takenByW = [], takenByB = [], adv = 0;
-    for (var t in START_COUNT) {
-      var missingW = START_COUNT[t] - count(s.board, t.toUpperCase());
-      var missingB = START_COUNT[t] - count(s.board, t.toLowerCase());
-      for (var i = 0; i < missingW; i++) { takenByW.push(GLYPH.w[t]); }
-      for (i = 0; i < missingB; i++) { takenByB.push(GLYPH.b[t]); }
-      adv += (missingB - missingW) * AI.VAL[t];
+    for (var i = 0; i < s.san.length; i++) {
+      var m = s.san[i].move;
+      if (!m || !m.captured) continue;
+      var t = Engine.typeOf(m.captured);
+      if (Engine.colorOf(m.captured) === 'b') { takenByW.push(GLYPH.w[t]); adv += AI.VAL[t]; }
+      else { takenByB.push(GLYPH.b[t]); adv -= AI.VAL[t]; }
     }
-    function count(board, ch) { var n = 0; for (var k = 0; k < 64; k++) if (board[k] === ch) n++; return n; }
     return { byW: takenByW.join(''), byB: takenByB.join(''), adv: adv };
   }
 
-  /* ---------- 走子列表 ---------- */
-  function movesHTML(s) {
+  /* ---------- 走子列表（可点击回看历史局面，只读不改棋局） ---------- */
+  function reviewPosition(ply) {
+    var s;
+    try { s = G.startFen ? Engine.loadFEN(G.startFen) : Engine.newGame(); } catch (e) { s = Engine.newGame(); }
+    for (var i = 0; i < ply && i < G.s.san.length; i++) {
+      var m = Engine.findUCI(s, G.s.san[i].uci);
+      if (!m) break;
+      Engine.play(s, m);
+    }
+    return s;
+  }
+  function movesHTML(s, curPly) {
     if (!s.san.length) return '<div class="hint">尚未走子，白方先行。</div>';
     var rows = [], i;
     for (i = 0; i < s.san.length; i += 2) {
       var no = Math.floor(i / 2) + 1;
       var w = s.san[i] ? s.san[i].san : '';
       var b = s.san[i + 1] ? s.san[i + 1].san : '';
-      rows.push('<div class="mv-row' + (i + 2 >= s.san.length ? ' cur' : '') + '">' +
-        '<span class="mv-no">' + no + '.</span><span class="mv-w">' + esc(w) + '</span>' +
-        '<span class="mv-b">' + esc(b) + '</span></div>');
+      var rowCur = curPly === i + 1 || curPly === i + 2;
+      rows.push('<div class="mv-row' + (rowCur ? ' cur' : '') + '">' +
+        '<span class="mv-no">' + no + '.</span>' +
+        '<button type="button" class="mv-btn mv-w' + (curPly === i + 1 ? ' cur' : '') + '" data-mv="' + (i + 1) + '" title="回看这一步之后的局面">' + esc(w) + '</button>' +
+        '<button type="button" class="mv-btn mv-b' + (curPly === i + 2 ? ' cur' : '') + '" data-mv="' + (i + 2) + '"' + (b ? ' title="回看这一步之后的局面"' : ' disabled') + '>' + esc(b) + '</button></div>');
     }
     return rows.join('');
   }
@@ -1982,7 +2168,8 @@ var UI = (function () {
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     var sq = size / 8, S = App.S;
     var RV = playReplay ? replay : null;
-    var s = RV ? RV.s : G.s;
+    var review = (!RV && G && G.reviewPly != null) ? reviewPosition(G.reviewPly) : null;
+    var s = RV ? RV.s : (review || G.s);
     var cs = window.getComputedStyle ? window.getComputedStyle(document.body) : null;
     var light = (cs && cs.getPropertyValue('--sq-light').trim()) || '#e4d7bf';
     var dark = (cs && cs.getPropertyValue('--sq-dark').trim()) || '#a98e6b';
@@ -2033,11 +2220,11 @@ var UI = (function () {
           ctx.lineWidth = Math.max(1, sq * 0.03);
           ctx.strokeRect(hx + 1, hy + 1, sq - 2, sq - 2);
         }
-        if (!RV && G.hint && (idx === G.hint.from || idx === G.hint.to)) {
+        if (!RV && !review && G.hint && (idx === G.hint.from || idx === G.hint.to)) {
           ctx.fillStyle = 'rgba(63,185,80,.34)';
           ctx.fillRect(hx, hy, sq + 0.5, sq + 0.5);
         }
-        if (!RV && idx === G.selected) {
+        if (!RV && !review && idx === G.selected) {
           ctx.fillStyle = 'rgba(224,164,88,.55)';
           ctx.fillRect(hx, hy, sq + 0.5, sq + 0.5);
         }
@@ -2069,7 +2256,7 @@ var UI = (function () {
       ctx.restore();
     }
     /* 合法落点：圆点带柔光，可吃子用发光圆环 */
-    if (!RV && S.showLegal && G.selected >= 0 && G.legal.length) {
+    if (!RV && !review && S.showLegal && G.selected >= 0 && G.legal.length) {
       for (var i = 0; i < G.legal.length; i++) {
         var lm = G.legal[i], lc = lm.to % 8, lr = lm.to >> 3;
         var cx = lc * sq + sq / 2, cy = lr * sq + sq / 2;
@@ -2137,7 +2324,7 @@ var UI = (function () {
       ctx.restore();
     }
     /* 选中框：金色描边 + 外发光 */
-    if (!RV && G.selected >= 0) {
+    if (!RV && !review && G.selected >= 0) {
       var sx = (G.selected % 8) * sq, sy = (G.selected >> 3) * sq;
       ctx.save();
       ctx.strokeStyle = gold; ctx.lineWidth = Math.max(2, sq * 0.055);
@@ -2166,8 +2353,11 @@ var UI = (function () {
   /* ---------- 对局页 ---------- */
   function viewGame() {
     if (!G) return viewMenu();
-    var s = G.s, cap = capturedInfo(s), st = Engine.status(s);
-    var canAct = canHumanMove();
+    var liveS = G.s;
+    var reviewing = G.reviewPly != null && G.reviewPly >= 1 && G.reviewPly < liveS.san.length;
+    var s = reviewing ? reviewPosition(G.reviewPly) : liveS;
+    var cap = capturedInfo(s), st = Engine.status(s);
+    var canAct = canHumanMove() && !reviewing;
     var isMulti = G.mode === 'multi' && !!multi;
     var isPuzzle = G.mode === 'puzzle' && !!G.puzzleP;
     var mm = isMulti ? multi.matches[multi.cur] : null;
@@ -2183,13 +2373,13 @@ var UI = (function () {
       var ck = clockEnsure();
       var wMs = ck ? ck.w : clockFullMs(), bMs = ck ? ck.b : clockFullMs();
       clockHTML = '<div class="clock-bar" id="clockBar">' +
-        '<span class="clock-item' + (s.turn === 'w' && !G.gameOver ? ' active' : '') + (wMs <= 10000 ? ' low' : '') +
+        '<span class="clock-item' + (s.turn === 'w' && !G.gameOver && !reviewing ? ' active' : '') + (wMs <= 10000 ? ' low' : '') +
         '" id="clockWBox">' + wName + ' <b id="clockWVal">' + fmtClock(wMs) + '</b></span>' +
-        '<span class="clock-item' + (s.turn === 'b' && !G.gameOver ? ' active' : '') + (bMs <= 10000 ? ' low' : '') +
+        '<span class="clock-item' + (s.turn === 'b' && !G.gameOver && !reviewing ? ' active' : '') + (bMs <= 10000 ? ' low' : '') +
         '" id="clockBBox">' + bName + ' <b id="clockBVal">' + fmtClock(bMs) + '</b></span>' +
         '</div>';
     }
-    var canUndo = s.san.length > 0 && G.mode !== 'puzzle' && !(G.mode === 'multi' && G.gameOver);
+    var canUndo = liveS.san.length > 0 && G.mode !== 'puzzle' && !(G.mode === 'multi' && G.gameOver) && !reviewing;
     var infoHTML;
     if (isPuzzle) {
       infoHTML = '<section class="panel" style="margin:0"><h2>残局信息</h2><div class="side-info">' +
@@ -2223,7 +2413,7 @@ var UI = (function () {
         '</div></section>';
     } else {
       infoHTML = '<section class="panel" style="margin:0"><h2>局面信息</h2><div class="side-info">' +
-        '模式：<b>' + (G.mode === 'ai' ? '本地 AI 人机（' + App.DIFF_NAMES[G.difficulty] + ' · 执' + (G.playerColor === 'w' ? '白' : '黑') + '）' : '同屏双人') + '</b><br>' +
+        '模式：<b>' + (G.mode === 'ai' ? '本地 AI 人机（' + App.DIFF_NAMES[G.difficulty] + ' · 执' + (G.playerColor === 'w' ? '白' : '黑') + (G.handicap ? ' · ' + handicapText(G.handicap) : '') + '）' : '同屏双人') + '</b><br>' +
         '当前回合：<b>' + sideName(s.turn) + '</b>' + (st.check ? ' <span class="red-t">（将军）</span>' : '') + '<br>' +
         '易位权：<b>' + cr + '</b> · 50 步计数：<b>' + s.half + '/100</b><br>' +
         '已走：<b>' + s.san.length + '</b> 半回合 · 第 <b>' + s.full + '</b> 回合' +
@@ -2232,8 +2422,11 @@ var UI = (function () {
     return topbar('game', isPuzzle ? ('残局挑战 · 第 ' + (G.puzzleIdx + 1) + ' 关') :
         isMulti ? ('多人对战 · ' + esc(mm.label) + ' · ' + wName + ' vs ' + bName) : '对局中') +
       '<div class="wrap"><div class="actionbar">' +
-      '<div class="status-line">' + statusText() + '</div>' + clockHTML +
+      '<div class="status-line">' + (reviewing
+        ? '正在回看第 ' + G.reviewPly + ' / ' + liveS.san.length + ' 手（只读，不改棋局） · ' + sideName(s.turn) + '走棋' + (st.check ? ' · <span class="red-t">被将军</span>' : '')
+        : statusText()) + '</div>' + clockHTML +
       '<div class="act-btns">' +
+      (reviewing ? '<button class="btn primary" data-act="mv-live">' + ic('restart') + '回到当前局面</button>' : '') +
       (isPuzzle
         ? '<button class="btn" data-act="hint"' + (canAct ? '' : ' disabled') + '>' + ic('bulb') + '提示</button>' +
           '<button class="btn" data-act="restart">' + ic('restart') + '重来本关</button>' +
@@ -2253,7 +2446,7 @@ var UI = (function () {
       '<div class="cap-side"><span class="cap-glyphs">' + (cap.byB || '—') + '</span><span class="dim">' + (isMulti && mm ? bName + '（黑）吃子' : '黑方吃子') + '</span></div>' +
       '</div></div>' +
       '<aside class="side-col">' +
-      '<div class="logbox"><div class="lt">走子记录（SAN）</div><div class="llist">' + movesHTML(s) + '</div></div>' +
+      '<div class="logbox"><div class="lt">走子记录（SAN）· 点击可回看</div><div class="llist">' + movesHTML(liveS, reviewing ? G.reviewPly : liveS.san.length) + '</div></div>' +
       infoHTML +
       '<section class="panel" style="margin:0"><h2>快捷键</h2><div class="hint">' +
       '点击棋子选子 / 落子；Esc 取消弹窗或选择；Ctrl+Z 悔棋。' +
@@ -2295,7 +2488,7 @@ var UI = (function () {
   function onSetting(key, val) {
     var S = App.S;
     if (key === 'multiSize' || key === 'clockMin') val = Number(val);
-    if (['mode', 'difficulty', 'side', 'theme', 'board', 'multiSize', 'multiFinal', 'clockMin', 'aiPace'].indexOf(key) >= 0) S[key] = val;
+    if (['mode', 'difficulty', 'side', 'handicap', 'theme', 'board', 'multiSize', 'multiFinal', 'clockMin', 'aiPace'].indexOf(key) >= 0) S[key] = val;
     if (key === 'multiSize' && lobbyByes) {   /* 人数变化后轮空选择回到默认（1、2 号） */
       var b = lobbyByes.filter(function (n) { return n < val; });
       lobbyByes = b.length === 2 ? b : [0, 1];
@@ -2370,6 +2563,16 @@ var UI = (function () {
       multiRankTab = el.getAttribute('data-mtab') === 'events' ? 'events' : 'hall';
       render(); return;
     }
+    if ((el = t.closest('[data-mv]')) && G && !el.disabled) {
+      var mvp = Number(el.getAttribute('data-mv'));
+      if (!mvp || mvp >= G.s.san.length) G.reviewPly = null;
+      else G.reviewPly = mvp;
+      G.selected = -1; G.legal = []; G.hint = null; G.pendingPromo = null;
+      render(); return;
+    }
+    if ((el = t.closest('[data-pz-daily]'))) {
+      startPuzzle(dailyIndex(App.todayStr()), true); return;
+    }
     if ((el = t.closest('[data-pz]')) && !el.disabled) {
       startPuzzle(Number(el.getAttribute('data-pz'))); return;
     }
@@ -2428,8 +2631,10 @@ var UI = (function () {
         else if (G) startGame(G.mode);
       }
       else if (act === 'pz-list') { go('puzzle'); }
+      else if (act === 'mv-live') { if (G) { G.reviewPly = null; G.selected = -1; G.legal = []; } render(); }
+      else if (act === 'rp-eval') { var evr = evaluateReplay(); render(); if (evr) toast('复盘评估完成：' + evr.rows.length + ' 手已标注'); }
       else if (act === 'pz-reset') {
-        showModal({ title: '重置残局进度', body: '<p class="muted">将清空 6 关残局挑战的通关记录，确定吗？</p>',
+        showModal({ title: '重置残局进度', body: '<p class="muted">将清空 ' + PUZZLES.length + ' 关残局挑战的通关记录，确定吗？</p>',
           okText: '重置', cancelText: '取消',
           onOk: function () { closeModal(); App.resetPuzzle(); render(); toast('残局进度已重置'); },
           onCancel: function () { closeModal(); } });
@@ -2441,6 +2646,7 @@ var UI = (function () {
       else if (act === 'rp-exit') { replay = null; render(); }
       else if (act === 'rp-pgn') { if (replay) { copyText(pgnOf(replay.rec)); toast('PGN 已复制到剪贴板'); } }
       else if (act === 'export-stats') { exportStats(); }
+      else if (act === 'import-stats') { importStats('', ''); }
       else if (act === 'clear-archive') {
         showModal({ title: '清空对局存档', body: '<p class="muted">确定清空全部对局存档吗？此操作不可恢复。</p>',
           okText: '清空', cancelText: '取消',
@@ -2498,6 +2704,7 @@ var UI = (function () {
         if (!modalHandler || modalHandler.maskClose !== false) { closeModal(); if (cfn) cfn(); }
       } else if (G && G.pendingPromo) { G.pendingPromo = null; }
       else if (G && G.selected >= 0) { G.selected = -1; G.legal = []; drawBoard(); }
+      else if (G && G.reviewPly != null) { G.reviewPly = null; render(); }
     } else if ((e.ctrlKey || e.metaKey) && (e.key === 'z' || e.key === 'Z')) {
       if (hash() === 'game') { e.preventDefault(); doUndo(); }
     } else if (hash() === 'archive' && replay && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {
