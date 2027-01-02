@@ -220,6 +220,36 @@
     } catch (e) {}
     return '#4ea1ff';
   }
+  function cssVarColor(name, fb) {
+    try {
+      var v = getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+      if (/^#[0-9a-fA-F]{3,8}$/.test(v)) return v;
+    } catch (e) {}
+    return fb;
+  }
+  /* 单色线性图标（1.5px stroke，自绘，无外部依赖）：用于侧栏导航与界面标题，替代几何字符 / Emoji 装饰 */
+  var ICON_PATHS = {
+    dash: '<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>',
+    designer: '<rect x="6" y="2.5" width="12" height="19" rx="2.5"/><path d="M11 18.5h2"/>',
+    rd: '<path d="M9 3h6"/><path d="M10 3v6.2l-5 8.2A2 2 0 0 0 6.7 20.5h10.6A2 2 0 0 0 19 17.4l-5-8.2V3"/><path d="M7.5 15h9"/>',
+    lineup: '<path d="M12 3 3 8l9 5 9-5-9-5Z"/><path d="m3 12 9 5 9-5"/><path d="m3 16 9 5 9-5"/>',
+    market: '<path d="M4 10v10h16V10"/><path d="M3 10 5 4h14l2 6"/><path d="M9 20v-6h6v6"/>',
+    brand: '<path d="M12 3 4 7v5c0 4.6 3.2 8.3 8 9 4.8-.7 8-4.4 8-9V7l-8-4Z"/><path d="m9 12 2 2 4-4"/>',
+    reviews: '<path d="M21 12a8.5 8.5 0 0 1-8.5 8.5H4l1.8-3.2A8.5 8.5 0 1 1 21 12Z"/><path d="M8.5 11h7M8.5 14h4.5"/>',
+    finance: '<path d="M3 7h18v12H3z"/><path d="M3 7V5h18v2"/><path d="M16 13h4"/>',
+    supply: '<path d="M3 7h11v9H3z"/><path d="M14 10h4l3 3v3h-7"/><circle cx="7" cy="18" r="1.6"/><circle cx="17" cy="18" r="1.6"/>',
+    community: '<path d="M20.5 8.8c0 5-8.5 10-8.5 10s-8.5-5-8.5-10a5 5 0 0 1 8.5-3.2A5 5 0 0 1 20.5 8.8Z"/>',
+    team: '<circle cx="9" cy="8" r="3.2"/><path d="M3 20c0-3.3 2.7-5.5 6-5.5s6 2.2 6 5.5"/><path d="M16 5a3 3 0 0 1 0 6"/><path d="M17.5 14.6c2.1.6 3.5 2.4 3.5 5"/>',
+    hall: '<path d="M8 3h8v6a4 4 0 0 1-8 0V3Z"/><path d="M8 5H4v1.5A3.5 3.5 0 0 0 7.5 10"/><path d="M16 5h4v1.5A3.5 3.5 0 0 1 16.5 10"/><path d="M12 13v4"/><path d="M8 20h8"/><path d="M10 17h4l1 3H9l1-3Z"/>',
+    advisor: '<circle cx="12" cy="12" r="9"/><path d="m15.5 8.5-2 5-5 2 2-5 5-2Z"/>',
+    settings: '<circle cx="12" cy="12" r="3"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M18.7 5.3l-2.1 2.1M7.4 16.6l-2.1 2.1"/>',
+    about: '<circle cx="12" cy="12" r="9"/><path d="M12 11v5"/><path d="M12 7.5h.01"/>',
+    help: '<circle cx="12" cy="12" r="9"/><path d="M9.5 9a2.5 2.5 0 1 1 3.7 2.2c-.8.4-1.2.9-1.2 1.8"/><path d="M12 16.5h.01"/>'
+  };
+  function ic(name, size) {
+    var sz = size || 18;
+    return '<svg class="ico-svg" width="' + sz + '" height="' + sz + '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + (ICON_PATHS[name] || '') + '</svg>';
+  }
 
   function openModal(html, opts) {
     var root = $('modalRoot');
@@ -330,24 +360,38 @@
     if (opts.zero) min = 0;
     var span = max - min || 1;
 
-    // 横向网格
-    c.strokeStyle = 'rgba(255,255,255,.05)';
+    // 横向网格（细虚线，弱化辅助线）
+    c.strokeStyle = 'rgba(255,255,255,.045)';
     c.lineWidth = 1;
+    if (c.setLineDash) c.setLineDash([2, 4]);
     for (var i = 0; i <= 4; i++) {
       var gy = padT + (h / 4) * i;
       c.beginPath(); c.moveTo(padL, gy); c.lineTo(padL + w, gy); c.stroke();
     }
+    if (c.setLineDash) c.setLineDash([]);
 
     function X(i) { return padL + (w * i) / Math.max(1, pts.length - 1); }
     function Y(v) { return padT + h - ((v - min) / span) * h; }
+    // 平滑曲线：相邻点中点做二次贝塞尔，避免折线锯齿
+    function trace() {
+      var n = pts.length;
+      c.moveTo(X(0), Y(pts[0].y));
+      if (n === 1) return;
+      if (n === 2) { c.lineTo(X(1), Y(pts[1].y)); return; }
+      for (var k = 1; k < n - 1; k++) {
+        var mx = (X(k) + X(k + 1)) / 2, my = (Y(pts[k].y) + Y(pts[k + 1].y)) / 2;
+        c.quadraticCurveTo(X(k), Y(pts[k].y), mx, my);
+      }
+      c.lineTo(X(n - 1), Y(pts[n - 1].y));
+    }
+    var hex6 = /^#[0-9a-fA-F]{6}$/.test(color);
 
-    // 面积
+    // 面积（收敛的淡渐变）
     var grad = c.createLinearGradient(0, padT, 0, padT + h);
-    grad.addColorStop(0, color + '55');
-    grad.addColorStop(1, color + '00');
+    grad.addColorStop(0, hex6 ? color + '38' : color);
+    grad.addColorStop(1, hex6 ? color + '00' : 'rgba(0,0,0,0)');
     c.beginPath();
-    c.moveTo(X(0), Y(pts[0].y));
-    pts.forEach(function (p, i) { c.lineTo(X(i), Y(p.y)); });
+    trace();
     c.lineTo(X(pts.length - 1), padT + h);
     c.lineTo(X(0), padT + h);
     c.closePath();
@@ -356,10 +400,11 @@
 
     // 线
     c.beginPath();
-    pts.forEach(function (p, i) { i ? c.lineTo(X(i), Y(p.y)) : c.moveTo(X(i), Y(p.y)); });
+    trace();
     c.strokeStyle = color;
-    c.lineWidth = 1.8;
+    c.lineWidth = 1.6;
     c.lineJoin = 'round';
+    c.lineCap = 'round';
     c.stroke();
 
     // 事件打点（发布 / 改款 / 促销 / 对手出手）：竖向虚线 + 顶部圆点
@@ -367,24 +412,28 @@
       opts.marks.forEach(function (mk) {
         var mx = X(Math.max(0, Math.min(pts.length - 1, mk.i)));
         c.save();
-        c.strokeStyle = mk.c; c.globalAlpha = 0.55; c.lineWidth = 1;
+        c.strokeStyle = mk.c; c.globalAlpha = 0.45; c.lineWidth = 1;
         if (c.setLineDash) c.setLineDash([3, 3]);
         c.beginPath(); c.moveTo(mx, padT); c.lineTo(mx, padT + h); c.stroke();
         c.restore();
-        c.beginPath(); c.arc(mx, padT + 1, 2.6, 0, Math.PI * 2); c.fillStyle = mk.c; c.fill();
+        c.beginPath(); c.arc(mx, padT + 1, 2.4, 0, Math.PI * 2); c.fillStyle = mk.c; c.fill();
       });
     }
 
-    // 末点
+    // 末点：淡描环 + 实心点
     var lastX = X(pts.length - 1), lastY = Y(pts[pts.length - 1].y);
     c.beginPath();
-    c.arc(lastX, lastY, 3, 0, Math.PI * 2);
+    c.arc(lastX, lastY, 5.5, 0, Math.PI * 2);
+    c.fillStyle = hex6 ? color + '26' : 'rgba(255,255,255,.10)';
+    c.fill();
+    c.beginPath();
+    c.arc(lastX, lastY, 2.6, 0, Math.PI * 2);
     c.fillStyle = color;
     c.fill();
 
     // 轴标
-    c.fillStyle = '#5f6b7c';
-    c.font = '10px ui-monospace, monospace';
+    c.fillStyle = '#748195';
+    c.font = '10px "JetBrains Mono", ui-monospace, monospace';
     c.fillText(opts.fmt ? opts.fmt(max) : Math.round(max), padL, padT - 1);
     c.fillText(opts.fmt ? opts.fmt(min) : Math.round(min), padL, padT + h + 12);
   }
@@ -420,27 +469,27 @@
 
   /* ---------------- 侧栏 ---------------- */
   var RAIL = [
-    { id: 'dash', ico: '▤', name: '概览' },
-    { id: 'designer', ico: '✚', name: '立项' },
-    { id: 'rd', ico: '⚗', name: '研发' },
-    { id: 'lineup', ico: '▦', name: '机型' },
-    { id: 'market', ico: '◎', name: '市场' },
-    { id: 'brand', ico: '◈', name: '品牌' },
-    { id: 'reviews', ico: '✎', name: '口碑' },
-    { id: 'finance', ico: '▣', name: '财务' },
-    { id: 'supply', ico: '⇄', name: '供应链' },
-    { id: 'community', ico: '♡', name: '社区' },
-    { id: 'team', ico: '♞', name: '团队' },
-    { id: 'hall', ico: '★', name: '名人堂' },
-    { id: 'advisor', ico: '✦', name: '顾问' },
-    { id: 'settings', ico: '⚙', name: '设置' },
-    { id: 'about', ico: 'ⓘ', name: '关于' },
-    { id: 'help', ico: '?', name: '玩法' }
+    { id: 'dash', ico: 'dash', name: '概览' },
+    { id: 'designer', ico: 'designer', name: '立项' },
+    { id: 'rd', ico: 'rd', name: '研发' },
+    { id: 'lineup', ico: 'lineup', name: '机型' },
+    { id: 'market', ico: 'market', name: '市场' },
+    { id: 'brand', ico: 'brand', name: '品牌' },
+    { id: 'reviews', ico: 'reviews', name: '口碑' },
+    { id: 'finance', ico: 'finance', name: '财务' },
+    { id: 'supply', ico: 'supply', name: '供应链' },
+    { id: 'community', ico: 'community', name: '社区' },
+    { id: 'team', ico: 'team', name: '团队' },
+    { id: 'hall', ico: 'hall', name: '名人堂' },
+    { id: 'advisor', ico: 'advisor', name: '顾问' },
+    { id: 'settings', ico: 'settings', name: '设置' },
+    { id: 'about', ico: 'about', name: '关于' },
+    { id: 'help', ico: 'help', name: '玩法' }
   ];
   function renderRail() {
     $('rail').innerHTML = RAIL.map(function (r) {
       return '<button class="rail-item' + (ui.view === r.id ? ' active' : '') + '" data-action="go" data-view="' + r.id + '">' +
-        '<span class="ico">' + r.ico + '</span><span>' + r.name + '</span></button>';
+        '<span class="ico">' + ic(r.ico, 18) + '</span><span>' + r.name + '</span></button>';
     }).join('');
   }
 
@@ -570,7 +619,7 @@
       '<div class="panel">' +
         '<div class="panel-title"><span class="t">动态</span></div>' +
         '<div class="news">' + newsList(8) + '</div>' +
-        '<div class="hint" style="margin-top:8px">💡 ' + esc(D.HINTS[(st.day + 3) % D.HINTS.length]) + '</div>' +
+        '<div class="hint" style="margin-top:8px">' + esc(D.HINTS[(st.day + 3) % D.HINTS.length]) + '</div>' +
       '</div>';
 
     return renderAlerts() + goalPanelHTML() + startModePanel() + kpis +
@@ -613,7 +662,7 @@
     if (!acts.length) return '';
     var a = acts[0];
     return '<div class="panel rival-banner" id="rivalBanner">' +
-      '<div class="panel-title"><span class="t">⚔️ 对手动作待应对</span><span class="hint">' + acts.length + ' 条 · 60 天内有效</span></div>' +
+      '<div class="panel-title"><span class="t">对手动作待应对</span><span class="hint">' + acts.length + ' 条 · 60 天内有效</span></div>' +
       '<div style="margin-bottom:8px">' + esc(a.text) + '</div>' +
       '<button class="btn small good" data-action="go" data-view="market">去「市场 → 行业情报」应对</button>' +
     '</div>';
@@ -699,7 +748,7 @@
         : '';
       return '<div class="panel start-mode-panel">' +
         '<div class="panel-title"><span class="t">' +
-          (it.kind === 'scenario' ? '🎬 时代剧本 · ' : '⚔️ 挑战开局 · ') + esc(it.name) +
+          (it.kind === 'scenario' ? '时代剧本 · ' : '挑战开局 · ') + esc(it.name) +
         '</span><span class="hint">' + stateTxt + '</span></div>' +
         '<div class="hint" style="margin-bottom:4px">' + esc(it.desc || '') + '</div>' +
         '<div class="hint">目标：' + esc(it.goalDesc || '') + '</div>' +
@@ -813,7 +862,7 @@
       (function () {
         var chk = S.lifeCheck ? S.lifeCheck(st, p) : null;
         if (!chk) return '';
-        return '<div class="life-tip ' + (chk.level || 'warn') + '"><span>🩺 ' + esc(chk.text) + '</span>' +
+        return '<div class="life-tip ' + (chk.level || 'warn') + '"><span>' + esc(chk.text) + '</span>' +
           '<button class="btn small' + (chk.level === 'bad' ? ' danger' : ' good') + '" data-action="' + chk.act + '" data-id="' + p.id + '">' +
           (chk.act === 'promo' ? '去促销' : chk.act === 'refit' ? '去改款' : '去停产') + '</button></div>';
       })() +
@@ -1445,7 +1494,7 @@
       statLine('性能综合分', Math.round(stat.specN * 100) + ' / 100', stat.specN > 0.85 ? 'good' : '') +
       statLine('设计分', Math.round(stat.designN * 100), stat.designN > 0.7 ? 'good' : '') +
       statLine('特性分', Math.round(stat.featN * 100), '') +
-      (stat.tuneNote ? '<div class="hint" style="color:var(--good);margin-top:4px">⚙ ' + esc(stat.tuneNote) + '</div>' : '') +
+      (stat.tuneNote ? '<div class="hint" style="color:var(--good);margin-top:4px">' + esc(stat.tuneNote) + '</div>' : '') +
       (stat.flawNotes.length ? '<div class="divider"></div><div class="hint" style="color:var(--warn)">短板：' + esc(stat.flawNotes.join('；')) + '</div>' : '') +
       costBreakdownHTML(stat) +
     '</div>';
@@ -1546,7 +1595,7 @@
       (function () {
         var lc = S.lifeCheck ? S.lifeCheck(st, p) : null;
         if (!lc) return '';
-        return '<div class="life-tip ' + (lc.level || 'warn') + '"><span>🩺 ' + esc(lc.text) + '</span>' +
+        return '<div class="life-tip ' + (lc.level || 'warn') + '"><span>' + esc(lc.text) + '</span>' +
           '<button class="btn small' + (lc.level === 'bad' ? ' danger' : ' good') + '" data-action="' + lc.act + '" data-id="' + p.id + '">' +
           (lc.act === 'promo' ? '去促销' : lc.act === 'refit' ? '去改款' : '去停产') + '</button></div>';
       })() +
@@ -1931,20 +1980,31 @@
       c.strokeStyle = 'rgba(255,255,255,.18)'; c.setLineDash([4, 4]); c.lineWidth = 1;
       c.beginPath(); c.moveTo(padL, zy); c.lineTo(padL + w, zy); c.stroke(); c.setLineDash([]);
     }
-    // 日销（蓝）
-    c.strokeStyle = '#4ea1ff'; c.lineWidth = 2; c.beginPath();
-    pts.forEach(function (p, i) {
-      var y = padT + h * (1 - p.u / maxU);
-      if (i) c.lineTo(X(i), y); else c.moveTo(X(i), y);
-    });
-    c.stroke();
-    // 日毛利（绿）
-    c.strokeStyle = '#3ddc97'; c.lineWidth = 2; c.beginPath();
-    pts.forEach(function (p, i) {
-      var y = padT + h * (1 - (p.profit - minPf) / (maxPf - minPf));
-      if (i) c.lineTo(X(i), y); else c.moveTo(X(i), y);
-    });
-    c.stroke();
+    var accC = themeAccentColor();
+    var goodC = cssVarColor('--good', '#3ddc97');
+    function smoothSeries(ys) {
+      c.beginPath();
+      var n = ys.length;
+      c.moveTo(X(0), ys[0]);
+      if (n === 1) return;
+      if (n === 2) { c.lineTo(X(1), ys[1]); return; }
+      for (var k = 1; k < n - 1; k++) {
+        var mx = (X(k) + X(k + 1)) / 2, my = (ys[k] + ys[k + 1]) / 2;
+        c.quadraticCurveTo(X(k), ys[k], mx, my);
+      }
+      c.lineTo(X(n - 1), ys[n - 1]);
+    }
+    var ysU = pts.map(function (p) { return padT + h * (1 - p.u / maxU); });
+    var ysP = pts.map(function (p) { return padT + h * (1 - (p.profit - minPf) / (maxPf - minPf)); });
+    c.lineJoin = 'round'; c.lineCap = 'round';
+    // 日销（主题强调色，实线）
+    c.strokeStyle = accC; c.lineWidth = 1.8;
+    smoothSeries(ysU); c.stroke();
+    // 日毛利（状态绿，虚线区分）
+    c.strokeStyle = goodC; c.lineWidth = 1.8;
+    if (c.setLineDash) c.setLineDash([4, 3]);
+    smoothSeries(ysP); c.stroke();
+    if (c.setLineDash) c.setLineDash([]);
     // 当前价虚线
     var price = Number(ui.draft.price) || 0;
     var bestI = 0, bestD = Infinity;
@@ -1955,7 +2015,7 @@
     c.strokeStyle = 'rgba(255,255,255,.55)'; c.setLineDash([3, 3]); c.lineWidth = 1;
     c.beginPath(); c.moveTo(X(bestI), padT); c.lineTo(X(bestI), padT + h); c.stroke(); c.setLineDash([]);
     // 轴标
-    c.fillStyle = '#8b98aa'; c.font = '10px sans-serif';
+    c.fillStyle = '#748195'; c.font = '10px "JetBrains Mono", ui-monospace, monospace';
     c.fillText('¥' + comma(pts[0].price), padL, H - 6);
     c.fillText('¥' + comma(pts[pts.length - 1].price), Math.max(padL, padL + w - 46), H - 6);
   }
@@ -2110,7 +2170,7 @@
       var acts = S.rivalResponseList(st).slice(0, 3);
       if (acts.length) {
         var rc = D.RIVAL_RESPONSE || { prCost: 8e6, prDays: 30, prMult: 1.06, promoRate: 0.92, promoDays: 30, windowDays: 60 };
-        resp = '<div class="rival-acts" id="rivalActs"><div class="panel-title" style="margin:0 0 8px"><span class="t" style="font-size:13px">⚔️ 对手动作 · 待应对</span>' +
+        resp = '<div class="rival-acts" id="rivalActs"><div class="panel-title" style="margin:0 0 8px"><span class="t" style="font-size:13px">对手动作 · 待应对</span>' +
           '<span class="hint">' + acts.length + ' 条 · ' + rc.windowDays + ' 天内有效</span></div>' +
           acts.map(function (a) {
             var info = S.rivalResponseInfo(st, a);
@@ -3213,8 +3273,8 @@
         '</span></div>';
     }).join('');
     var dirLine = '';
-    if (st.director) dirLine += '<div class="hint" style="margin-bottom:6px">🎬 ' + esc(S.directorNote(st)) + '</div>';
-    if (st.stance) dirLine += '<div class="hint" style="margin-bottom:6px">🧭 当前战略：<b style="color:var(--accent-2)">' +
+    if (st.director) dirLine += '<div class="hint" style="margin-bottom:6px">' + esc(S.directorNote(st)) + '</div>';
+    if (st.stance) dirLine += '<div class="hint" style="margin-bottom:6px">当前战略：<b style="color:var(--accent-2)">' +
       esc(st.stance.name) + '</b> — ' + esc(st.stance.summary) + '</div>';
     return '<div class="panel" id="aiBriefCard" style="margin-bottom:16px">' +
       '<div class="panel-title"><span class="t">AI 本周简报</span><span class="hint">规则引擎 · ' + rb.dims.length +
@@ -3272,7 +3332,7 @@
       var raList = S.rivalResponseList(st);
       if (raList.length) {
         var ra0 = raList[0];
-        push(89, 'rivalact:' + ra0.id, '⚔️ 对手出手：' + ra0.text + '（还有 ' + raList.length + ' 条待应对）', { view: 'market' });
+        push(89, 'rivalact:' + ra0.id, '对手出手：' + ra0.text + '（还有 ' + raList.length + ' 条待应对）', { view: 'market' });
       }
     }
     if (st.cash > 0 && cm.runway < 40 && (st.debt || 0) > 0) {
@@ -4271,7 +4331,7 @@
       '</div>' +
       '<p class="hint" style="margin-top:16px">快捷键：空格推进一回合，Esc 关闭弹窗。</p>' +
       '<div class="divider" style="margin:14px 0"></div>' +
-      '<div class="panel-title" style="margin:0 0 8px"><span class="hint">💡 小贴士（每天轮换）</span></div>' +
+      '<div class="panel-title" style="margin:0 0 8px"><span class="hint">小贴士（每天轮换）</span></div>' +
       tips.map(function (t) { return '<div class="hint" style="margin-bottom:4px">· ' + esc(t) + '</div>'; }).join('') +
     '</div>';
   }
@@ -5026,7 +5086,7 @@
     if (!st || !st.ipo || !st.ipo.history || st.ipo.history.length < 2) return;
     var cv = $('ipoChart');
     if (!cv) return;
-    drawChart(cv, st.ipo.history.map(function (x) { return { d: x.d, y: x.p }; }), '#3ddc97', {
+    drawChart(cv, st.ipo.history.map(function (x) { return { d: x.d, y: x.p }; }), cssVarColor('--good', '#3ddc97'), {
       zero: false,
       fmt: function (v) { return '¥' + v.toFixed(2); }
     });
@@ -5039,7 +5099,7 @@
     if (ui.view !== 'dash' || !st) return;
     var cm = ui.chartMetric || 'sales';
     var h = st.history.slice(-180);
-    var pts = [], color = '#4ea1ff', zero = false;
+    var pts = [], color = themeAccentColor(), zero = false;
     var fmt = function (v) { return Math.round(v) + ''; };
     if (cm === 'cash') {
       pts = h.map(function (x) { return { d: x.d, y: x.cash }; });
@@ -5049,7 +5109,7 @@
       color = '#e8c37a'; fmt = function (v) { return (Math.round(v * 10) / 10) + ''; };
     } else if (cm === 'share') {
       pts = h.map(function (x) { return { d: x.d, y: x.share }; });
-      color = '#8ecbff'; zero = true; fmt = function (v) { return (Math.round(v * 10) / 10) + '%'; };
+      color = cssVarColor('--accent-2', '#8ecbff'); zero = true; fmt = function (v) { return (Math.round(v * 10) / 10) + '%'; };
     } else if (cm === 'cover') {
       // 库存周转 = 期末总库存 / 当日销量（可售天数），老记录没有 stock 字段会自动跳过
       pts = h.filter(function (x) { return typeof x.stock === 'number'; }).map(function (x) {
