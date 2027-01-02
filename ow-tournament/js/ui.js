@@ -1273,7 +1273,8 @@ var UI = (function () {
     'side-toggle': 1, 'side-close': 1, 'side-board': 1, 'career-open-tour': 1,
     'script-open': 1, 'script-copy': 1, 'script-dl': 1,
     'team-name': 1, 'prize-board-open': 1, 'chart-open': 1, 'chart-dl': 1, 'lab-open': 1, 'lab-run': 1,
-    'flow-open': 1, 'guess-poster': 1
+    'flow-open': 1, 'guess-poster': 1,
+    'bug-open': 1, 'bug-copy': 1, 'bug-dl': 1
   };
   /* 协作录分员：在只读白名单基础上只放开「录入/修改比分」（改队伍/赛制/设置仍全部拦截） */
   var RECORDER_ACTS = Object.assign({}, VIEWER_ACTS, { 'score': 1 });
@@ -7337,6 +7338,10 @@ var UI = (function () {
     }
     items += '<button class="btn" data-act="keys-open" style="display:block;width:100%;margin:6px 0">' + UT.ic('keyboard') + ' 快捷键说明</button>' +
       '<button class="btn" data-act="snaps-open" style="display:block;width:100%;margin:6px 0">' + UT.ic('clock') + ' 本地快照留档（一键回退）</button>';
+    if (t) {
+      items += '<button class="btn" data-act="bug-open" style="display:block;width:100%;margin:6px 0">' +
+        UT.ic('flag') + ' 显示分享进程（反馈bug · 诊断包）</button>';
+    }
     if (!items) { toast('暂无可展示的内容', false); return; }
     openModal('⋯ 更多 · ' + esc(st ? st.name : t.name),
       '<p class="hint">扩展工具与只读展示：不改变当前主界面录分与战绩布局。</p>' + items, null, '关闭');
@@ -10623,6 +10628,20 @@ var UI = (function () {
         case 'live-share-stop':
           stopLiveShare();
           break;
+        case 'bug-open':
+          openBugReportModal();
+          break;
+        case 'bug-copy':
+          copyText(window.__bugReportText || bugReportText(), '诊断进程文本');
+          break;
+        case 'bug-dl': {
+          var btxt = window.__bugReportText || bugReportText();
+          var bpkg = (function () { try { return JSON.parse(btxt); } catch (x) { return null; } })();
+          var bname = '诊断进程-' + safeName((bpkg && bpkg.context && bpkg.context.tName) || '赛事') +
+            '-' + new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-') + '.json';
+          if (download(bname, btxt)) toast('已下载 ' + bname);
+          break;
+        }
         case 'live-collab-open':
           LiveShare.collabEnable().then(function () {
             render(); openLiveShareModal();
@@ -12600,6 +12619,10 @@ var UI = (function () {
               toast('这是赛制包，请在赛事页「⋯ 更多」→「套用赛制包到本赛事」使用', false);
               return;
             }
+            if (oChk && oChk.app === 'ow-tournament-bugreport') {
+              importBugReport(txt);
+              return;
+            }
           } catch (eChk) { /* 交后续解析报错 */ }
           autoSnapshot('导入前自动留档');
           var pv = Store.previewImport(txt);
@@ -13328,7 +13351,8 @@ var UI = (function () {
         '<input class="inp" id="shareUrlIn" readonly value="' + esc(url) + '" style="width:100%;margin-top:8px">' +
         '<div class="row wrap" style="margin-top:10px">' +
         '<button class="btn primary" data-act="live-share-copy">复制只读链接</button>' +
-        '<button class="btn ghost danger" data-act="live-share-stop">停止共享</button></div></div>' + collabHTML
+        '<button class="btn ghost danger" data-act="live-share-stop">停止共享</button>' +
+        '<button class="btn ghost" data-act="bug-open" title="生成诊断进程包，反馈 bug 给作者">' + UT.ic('flag') + ' 显示分享进程（反馈bug）</button></div></div>' + collabHTML
         : '<div class="frow"><span class="flabel">共享方式</span><div class="fvalue">' +
         '<select class="sel" id="shareMode">' +
         '<option value="lan">仅局域网（本机服务，不出公网）</option>' +
@@ -13339,7 +13363,8 @@ var UI = (function () {
         '跨网络：沿用斗地主同款公共加密中转，链接含共享码，拿到即可观看（房主需在线）。</p>' +
         '<div class="row wrap" style="margin-top:14px">' +
         '<button class="btn ghost" data-act="live-share-dl">' + UT.ic('arrowDown') + ' 下载局域网启动包</button>' +
-        '<button class="btn primary" data-act="live-share-start">生成共享码并开始</button></div>');
+        '<button class="btn primary" data-act="live-share-start">生成共享码并开始</button>' +
+        '<button class="btn ghost" data-act="bug-open" title="生成诊断进程包，反馈 bug 给作者">' + UT.ic('flag') + ' 显示分享进程（反馈bug）</button></div>');
   }
   function openLiveShareModal() {
     if (!CT) return;
@@ -13590,6 +13615,136 @@ var UI = (function () {
     }, '导出 PNG', 'modal-poster');
   }
 
+  /* ================= 分享进程（反馈 bug 诊断包） =================
+   * 单赛事现场快照：赛事数据 + 所在路由/阶段 + 最近操作日志 + 全局设置 + 浏览器环境。
+   * 严格剔除共享码/协作码等访问凭证；纯本地生成，可复制文本或下载 JSON。 */
+  function cleanBugUrl(u) {
+    try {
+      var x = new URL(String(u || ''));
+      x.search = ''; x.hash = '';
+      return x.toString();
+    } catch (e) { return String(u || '').replace(/([?&](?:share|rec)=)[^&]*/g, '$1***'); }
+  }
+  function buildBugReport() {
+    var t = CT;
+    if (!t) return null;
+    var si = (typeof LiveShare !== 'undefined' && LiveShare.active) ? LiveShare.info() : {};
+    var ci = (typeof LiveShare !== 'undefined' && LiveShare.collabInfo) ? LiveShare.collabInfo() : {};
+    var ops = (typeof LiveShare !== 'undefined' && LiveShare.oplog) ? LiveShare.oplog() : [];
+    var safeOps = ops.slice(-30).map(function (o) {
+      return { ts: o.ts, actor: o.actor, label: o.label, score: o.score, mid: o.mid, stId: o.stId };
+    });
+    var db = Store.raw() || {};
+    var tCopy = JSON.parse(JSON.stringify(t));
+    var aliases = {};
+    var allAliases = Store.aliases ? Store.aliases() : {};
+    var tNames = (t.teams || []).map(function (x) { return x.name; });
+    Object.keys(allAliases).forEach(function (k) {
+      if (tNames.indexOf(k) >= 0 || tNames.indexOf(allAliases[k]) >= 0) aliases[k] = allAliases[k];
+    });
+    return {
+      app: 'ow-tournament-bugreport', v: 1,
+      createdAt: new Date().toISOString(),
+      version: (typeof CHANGELOG !== 'undefined' && CHANGELOG[0] && CHANGELOG[0].v) || '',
+      env: {
+        ua: navigator.userAgent || '', lang: navigator.language || '',
+        screen: (screen.width || 0) + 'x' + (screen.height || 0),
+        viewport: (window.innerWidth || 0) + 'x' + (window.innerHeight || 0),
+        dpr: window.devicePixelRatio || 1,
+        url: cleanBugUrl(location.href), hash: location.hash || '',
+        online: navigator.onLine !== false,
+        mode: (Store.isRecorder && Store.isRecorder()) ? 'recorder' : (Store.isViewer() ? 'viewer' : 'local')
+      },
+      context: {
+        tId: t.id, tName: t.name,
+        stId: CS ? CS.id : '', stName: CS ? CS.name : '',
+        stageType: CS ? CS.type : '', stageStatus: CS ? CS.status : '',
+        stageCount: (t.stages || []).length,
+        progress: CS ? FT.progress(CS) : null,
+        modalOpen: !!(document.getElementById('modalMask') && !document.getElementById('modalMask').hidden),
+        modalTitle: (document.getElementById('modalTitle') || {}).textContent || ''
+      },
+      share: {
+        active: !!si.role, role: si.role || '', mode: si.mode || '',
+        collabOn: !!ci.on, recorders: Object.keys(ci.recorders || {}).length,
+        locks: Object.keys(ci.locks || {}).length
+      },
+      ops: safeOps,
+      uiPrefs: JSON.parse(JSON.stringify(uiPrefs)),
+      db: { v: 1, rev: db.rev || 0, tournaments: (function () { var o = {}; o[t.id] = tCopy; return o; })(), order: [t.id], aliases: aliases }
+    };
+  }
+  function bugReportText() {
+    var pkg = buildBugReport();
+    return pkg ? JSON.stringify(pkg, null, 2) : '';
+  }
+  function openBugReportModal() {
+    var pkg = buildBugReport();
+    if (!pkg) { toast('请先打开一个赛事再生成诊断包', false); return; }
+    var txt = JSON.stringify(pkg, null, 2);
+    var kb = (txt.length / 1024).toFixed(1);
+    var c = pkg.context, e = pkg.env;
+    var body = '<p class="hint">生成当前赛事的「分享进程」诊断包，用于向作者反馈 bug：包含单赛事完整数据、所在页面/阶段、最近 ' +
+      pkg.ops.length + ' 笔操作日志、全局界面设置与浏览器环境。<b>已自动剔除共享码/协作码等访问凭证</b>，不含本机其他赛事。' +
+      '发送前请确认队名等赛事内容可对外分享。</p>' +
+      '<div class="bug-sum" style="line-height:1.8;font-size:13px">' +
+      '<div>版本：<b>' + esc(pkg.version || '未标注') + '</b> · 时间：' + esc(pkg.createdAt) + '</div>' +
+      '<div>所在位置：' + esc(c.tName) + (c.stName ? ' / ' + esc(c.stName) : '') + ' · ' + esc(e.hash || '#/') + '</div>' +
+      '<div>赛程进度：' + (c.progress ? (c.progress.done || 0) + '/' + (c.progress.total || 0) + ' 场' : '—') +
+      ' · 运行模式：' + esc(e.mode) + ' · 日志：' + pkg.ops.length + ' 笔</div>' +
+      '<div>环境：' + esc(e.screen) + ' / 视口 ' + esc(e.viewport) + ' · ' + esc(e.lang) +
+      ' · ' + esc((e.ua || '').slice(0, 90)) + '</div>' +
+      '<div>界面设置：主题 ' + esc(uiPrefs.theme) + ' · 背景 ' + esc(uiPrefs.bg) + ' · 玻璃 ' + esc(uiPrefs.glass) + '%</div>' +
+      '<div class="dim">包大小约 ' + kb + ' KB · 作者把文件拖入「导入」即可还原现场</div></div>' +
+      '<div class="row wrap" style="margin-top:12px">' +
+      '<button class="btn primary" data-act="bug-copy">' + UT.ic('clipboard') + ' 复制诊断文本</button>' +
+      '<button class="btn ghost" data-act="bug-dl">' + UT.ic('download') + ' 下载 JSON</button></div>';
+    openModal('' + UT.ic('flag') + ' 显示分享进程（反馈 bug）', body, null, '关闭');
+    window.__bugReportText = txt;
+  }
+  function bugReportSummaryHTML(pkg) {
+    var c = pkg.context || {}, e = pkg.env || {}, pr = c.progress || {};
+    var ops = Array.isArray(pkg.ops) ? pkg.ops : [];
+    var opsHTML = ops.length ? ops.slice(-12).reverse().map(function (o) {
+      return '<div class="hint">' + esc(new Date(o.ts).toLocaleString()) + ' · ' + esc(o.actor || '') +
+        ' · ' + esc(o.label || '') + ' <b>' + esc(o.score || '') + '</b></div>';
+    }).join('') : '<div class="hint">无协作录分日志</div>';
+    return '<p class="hint">已按诊断包还原赛事现场（其余本机赛事与设置未被覆盖，导入前已自动留档）。</p>' +
+      '<div class="bug-sum" style="line-height:1.8;font-size:13px">' +
+      '<div>诊断版本：<b>' + esc(pkg.version || '未标注') + '</b> · 生成于 ' + esc(pkg.createdAt) + '</div>' +
+      '<div>现场位置：' + esc(c.tName || '') + (c.stName ? ' / ' + esc(c.stName) : '') +
+      ' · ' + esc(e.hash || '#/') + ' · ' + (pr.total ? (pr.done || 0) + '/' + pr.total + ' 场' : '—') + '</div>' +
+      '<div>环境：' + esc(e.screen || '') + ' / 视口 ' + esc(e.viewport || '') + ' · ' + esc(e.lang || '') +
+      ' · ' + esc(e.ua || '').slice(0, 140) + '</div>' +
+      '<div>模式：' + esc(e.mode || '') + ' · 共享：' + esc((pkg.share && pkg.share.active) ? pkg.share.mode : '未共享') +
+      ' · 界面：主题 ' + esc((pkg.uiPrefs || {}).theme || '') + ' / 背景 ' + esc((pkg.uiPrefs || {}).bg || '') +
+      '</div></div><h4 style="margin-top:12px">最近操作日志（' + ops.length + ' 笔）</h4>' + opsHTML;
+  }
+  function importBugReport(txt) {
+    var pkg;
+    try { pkg = JSON.parse(txt); } catch (e) { toast('诊断包 JSON 解析失败：' + e.message, false); return false; }
+    if (!pkg || pkg.app !== 'ow-tournament-bugreport' || !pkg.db || !pkg.db.tournaments) {
+      toast('不是有效的诊断进程包', false); return false;
+    }
+    var ids = Object.keys(pkg.db.tournaments);
+    if (ids.length !== 1) { toast('诊断包应只包含 1 个赛事', false); return false; }
+    autoSnapshot('导入诊断包前自动留档');
+    var d = JSON.parse(JSON.stringify(pkg.db));
+    var srcT = d.tournaments[ids[0]];
+    if (Store.list().some(function (x) { return x.name === srcT.name; })) srcT.name = srcT.name + ' · 诊断导入';
+    var r = Store.importText(JSON.stringify({ app: 'ow-tournament', v: 1, db: d, uiPrefs: pkg.uiPrefs || null }), { dbMode: 'merge' });
+    var imported = Store.list().find(function (x) { return x.name === srcT.name; });
+    if (pkg.uiPrefs) loadUiPrefs();
+    var id = imported ? imported.id : ids[0];
+    var ctx = pkg.context || {};
+    var sid = ctx.stId && imported && (imported.stages || []).some(function (s) { return s.id === ctx.stId; }) ? ctx.stId : '';
+    location.hash = '#/t/' + id + (sid ? '/' + sid : '');
+    render();
+    openModal('' + UT.ic('flag') + ' 已导入诊断进程包', bugReportSummaryHTML(pkg), null, '关闭');
+    toast('诊断包已导入并定位到现场' + (r && r.skipped ? '（同名赛事已另存副本）' : ''));
+    return true;
+  }
+
   /* ================= 初始化 ================= */
   function init() {
     app = $('app');
@@ -13660,5 +13815,5 @@ var UI = (function () {
     render();
   }
 
-  return { init: init, render: render, toast: toast, _export: { build: buildExportSVG, png: exportPNG, report: buildReport, stageReport: buildStageReport, tourReport: buildTourReport, share: buildShareNode, shareBody: shareBody, road: championRoad, upset: upsetBlock, lock: lockTint, tint: tintFor, qi: qualInfo, purple: purpleSets, wave: waveResolveByeTids, waveRanks: waveGroupRanks, waveRow: wavePatternRow, orgLabels: buildOrgLabels, prizeAdvCount: prizeAdvCount, autoSplitPrize: autoSplitPrize, shortLabel: shortLabel, sideDisp: sideDisp, colLabel: colLabel } };
+  return { init: init, render: render, toast: toast, bugReport: buildBugReport, importBugReport: importBugReport, _export: { build: buildExportSVG, png: exportPNG, report: buildReport, stageReport: buildStageReport, tourReport: buildTourReport, share: buildShareNode, shareBody: shareBody, road: championRoad, upset: upsetBlock, lock: lockTint, tint: tintFor, qi: qualInfo, purple: purpleSets, wave: waveResolveByeTids, waveRanks: waveGroupRanks, waveRow: wavePatternRow, orgLabels: buildOrgLabels, prizeAdvCount: prizeAdvCount, autoSplitPrize: autoSplitPrize, shortLabel: shortLabel, sideDisp: sideDisp, colLabel: colLabel } };
 })();
