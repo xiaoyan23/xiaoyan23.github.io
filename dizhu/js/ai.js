@@ -339,13 +339,44 @@ var AI = (function () {
     var moves = genMoves(G, seat, prev);
     if (!moves.length) return null;
     var i;
+    var lv = lvl || 'normal';
+    if (lv === 'master' && G.aiCount === false) lv = 'hard';
     for (i = 0; i < moves.length; i++) if (moves[i].cards.length === hand.length) return moves[i];   /* 一手能出完 */
-    if (prevTeammate) return null;                                                                /* 队友出的牌不压 */
+    if (prevTeammate) {
+      /* 搭档配合：队友出牌且队友不是快走完的关键时刻，不压队友；若对手报单且队友牌多，高手可用更大牌顶住 */
+      if (lv === 'master' && G.aiCount !== false) {
+        var mateSeat = lastSeat;
+        var otherOppMin = 99;
+        for (var os = 0; os < G.count; os++) if (os !== seat && !isAlly(G, seat, os)) otherOppMin = Math.min(otherOppMin, G.hands[os].length);
+        if (otherOppMin <= 2 && G.hands[mateSeat].length > 2 && prev.tier === 0) {
+          var over = moves.filter(function (x) { return x.interp.tier === 0; });
+          if (over.length) return null;
+        }
+      }
+      return null;                                                                /* 队友出的牌不压 */
+    }
 
     var oppMin = 99;
-    for (var s = 0; s < G.count; s++) {
-      if (s === seat) continue;
-      if (!isAlly(G, seat, s)) oppMin = Math.min(oppMin, G.hands[s].length);
+    if (G.aiCount !== false) {
+      for (var s = 0; s < G.count; s++) {
+        if (s === seat) continue;
+        if (!isAlly(G, seat, s)) oppMin = Math.min(oppMin, G.hands[s].length);
+      }
+    }
+
+    /* 搭档配合：领出时若队友报单 / 报双，优先喂最小的单张 / 对子 */
+    if (!prev && G.aiCount !== false) {
+      var mateMin = 99;
+      for (var as = 0; as < G.count; as++) {
+        if (as !== seat && isAlly(G, seat, as)) mateMin = Math.min(mateMin, G.hands[as].length);
+      }
+      if (mateMin === 1) {
+        var feed1 = moves.filter(function (m) { return m.interp.type === 'single' && m.cards.length === 1; });
+        if (feed1.length) { feed1.sort(function (a, b) { return a.interp.main - b.interp.main; }); return feed1[0]; }
+      } else if (mateMin === 2) {
+        var feed2 = moves.filter(function (m) { return m.interp.type === 'pair' && m.cards.length === 2; });
+        if (feed2.length) { feed2.sort(function (a, b) { return a.interp.main - b.interp.main; }); return feed2[0]; }
+      }
     }
 
     var base = handInfo(G, hand);
@@ -357,7 +388,13 @@ var AI = (function () {
       var wu = 0, j;
       for (j = 0; j < m.cards.length; j++) if (E.isWild(G, m.cards[j])) wu++;
       var sc = tr * 10 + m.interp.main * 0.35 + wu * 6 + (m.interp.tier > 0 ? 24 : 0) + m.cards.length * 0.05;
-      if (lvl === 'easy') sc += Math.random() * 9;
+      if (lv === 'easy') sc += Math.random() * 9;
+      if (lv === 'master') {
+        /* 高手：更重视保留大牌控制与减少拆牌；对手快走完时优先压制 */
+        if (oppMin <= 2 && m.interp.tier === 0) sc -= m.interp.main * 0.25;
+        if (m.interp.type === 'single' && m.interp.main >= 16 && hand.length > 3 && oppMin > 2) sc += 5;
+        if (m.interp.tier > 0 && oppMin > 3 && hand.length > 5) sc += 18;
+      }
       scored.push({ m: m, sc: sc, tr: tr });
     }
     scored.sort(function (a, b) { return a.sc - b.sc; });
@@ -366,14 +403,17 @@ var AI = (function () {
       if (prev.tier === 0) {
         var normal = scored.filter(function (x) { return x.m.interp.tier === 0; });
         var bombs = scored.filter(function (x) { return x.m.interp.tier > 0; });
-        if (lvl === 'easy' && Math.random() < 0.3 && oppMin > 1) return null;
-        if (normal.length) return normal[0].m;
-        if (bombs.length && (oppMin <= 2 || (lvl === 'hard' && oppMin <= 3) || hand.length <= 4)) return bombs[0].m;
+        if (lv === 'easy' && Math.random() < 0.3 && oppMin > 1) return null;
+        if (normal.length) {
+          if (lv === 'master' && oppMin <= 2 && normal.length > 1) return normal[normal.length - 1].m;
+          return normal[0].m;
+        }
+        if (bombs.length && (oppMin <= 2 || (lv === 'hard' && oppMin <= 3) || (lv === 'master' && oppMin <= 4) || hand.length <= 4)) return bombs[0].m;
         return null;
       }
       return scored[0].m;   /* 跟炸弹：有更大的炸弹就顶 */
     }
-    if (lvl === 'easy' && Math.random() < 0.15) return scored[Math.floor(Math.random() * Math.min(3, scored.length))].m;
+    if (lv === 'easy' && Math.random() < 0.15) return scored[Math.floor(Math.random() * Math.min(3, scored.length))].m;
     return scored[0].m;
   }
 
@@ -381,7 +421,7 @@ var AI = (function () {
   function hint(G, seat) { return pick(G, seat, 'normal'); }
 
   /* ---------- 提示升级：返回全部可行牌型（按“相对最优”排序，供循环切换） ---------- */
-  function hintList(G, seat) {
+  function hintList(G, seat, strong) {
     var hand = G.hands[seat];
     var prev = G.last ? G.last.interp : null;
     var moves = genMoves(G, seat, prev);
@@ -398,6 +438,11 @@ var AI = (function () {
       if (m.cards.length === hand.length) sc -= 1000;
       /* 跟普通牌时：优先普通牌型，把炸弹 / 王炸等放到后面循环 */
       if (prev && prev.tier === 0 && m.interp.tier > 0) sc += 60 + m.interp.tier * 8;
+      if (strong) {
+        /* 进阶提示：更看重减少剩余手数与保留炸弹 */
+        sc += tr * 2.5;
+        if (m.interp.tier > 0 && !(prev && prev.tier > 0) && hand.length > 5) sc += 30;
+      }
       /* 先出小牌 / 少拆牌：同分时牌型点数小的优先（已含 main*0.35） */
       scored.push({ m: m, sc: sc });
     }
@@ -420,10 +465,11 @@ var AI = (function () {
   }
   function chooseBid(G, seat) {
     var b = G.bid, s = bidStrength(G, seat), lvl = G.aiLevel || 'normal';
+    var master = lvl === 'master' && G.aiCount !== false;
     if (b.phase === 'score') {
       /* 四人叫分：按 25 张手牌把三人阈值等比放大，再根据牌力选择 1/2/3 分 */
       var scale = (G.hands[seat] ? G.hands[seat].length : 25) / 17;
-      var baseTh = lvl === 'easy' ? 5.4 : lvl === 'hard' ? 4.2 : 4.7;
+      var baseTh = lvl === 'easy' ? 5.4 : (lvl === 'hard' ? 4.2 : (lvl === 'master' ? 4.0 : 4.7));
       var th = baseTh * scale;
       var want = s >= th * 1.24 ? 3 : (s >= th * 1.08 ? 2 : (s >= th ? 1 : 0));
       var minScore = Math.max(1, (b.highest || 0) + 1);
@@ -433,12 +479,12 @@ var AI = (function () {
     }
     if (b.phase === 'call') {
       if (E.callForce && E.callForce(G, seat)) return 'call';   /* 王炸 / 四个 2 必叫地主 */
-      var th = lvl === 'easy' ? 5.4 : lvl === 'hard' ? 4.2 : 4.7;
+      var th = lvl === 'easy' ? 5.4 : (lvl === 'hard' ? 4.2 : (lvl === 'master' ? 4.0 : 4.7));
       return s >= th ? 'call' : 'pass';
     }
-    var rt = lvl === 'easy' ? 7.8 : lvl === 'hard' ? 6.3 : 6.9;
+    var rt = lvl === 'easy' ? 7.8 : (lvl === 'hard' ? 6.3 : (lvl === 'master' ? 6.0 : 6.9));
     if (b.robs === 0) return s >= rt ? 'rob' : 'pass';
-    return s >= rt + 1.1 * b.robs ? 'rob' : 'pass';
+    return s >= rt + (master ? 0.9 : 1.1) * b.robs ? 'rob' : 'pass';
   }
 
   return {
