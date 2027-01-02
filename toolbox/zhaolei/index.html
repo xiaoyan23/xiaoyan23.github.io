@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#14100c">
+<meta name="description" content="赵雷歌曲个人解析：专辑索引、每首歌的词曲与乐器资料，以及逐句对应的个人歌词解析。">
+<title>赵雷 · 歌曲个人解析</title>
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<div class="bg-glow" aria-hidden="true"></div>
+
+<header class="topbar" id="topbar">
+  <div class="topbar-in">
+    <a class="brand" href="#/" id="brandHome" title="回到首页">
+      <span class="brand-ic" aria-hidden="true">
+        <svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+          <circle cx="12" cy="12" r="9"></circle>
+          <circle cx="12" cy="12" r="2.6"></circle>
+          <path d="M12 3a9 9 0 0 1 9 9"></path>
+          <path d="M3.6 15.2a9 9 0 0 0 4.2 4.6"></path>
+        </svg>
+      </span>
+      <span class="brand-text">
+        <span class="brand-title">赵雷 · 歌曲解析</span>
+        <span class="brand-sub">雷子的歌，一句一句读</span>
+      </span>
+    </a>
+    <nav class="topbar-acts" aria-label="页面功能">
+      <a class="btn pill" href="#/recent" id="navRecent">
+        <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8.5"></circle><path d="M12 7.5V12l3 1.8"></path></svg>
+        <span>最近更新</span>
+      </a>
+      <button class="btn pill" type="button" id="btnAbout" aria-haspopup="dialog">
+        <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8.5"></circle><path d="M12 11v5"></path><path d="M12 7.6v.2"></path></svg>
+        <span>关于</span>
+      </button>
+    </nav>
+  </div>
+</header>
+
+<main id="app" class="wrap" tabindex="-1"></main>
+
+<footer class="site-foot">
+  <p>赵雷 · 歌曲个人解析 —— 歌迷的个人手记，非官方页面。</p>
+  <p>词曲、编曲与制作名单整理自公开曲库与专辑资料；歌词与解析随后续稿件逐句补入。</p>
+</footer>
+
+<!-- 关于弹窗：关于本页 / 更新日志 / 联系我 -->
+<div class="modal-backdrop" id="aboutModal" hidden>
+  <section class="modal" role="dialog" aria-modal="true" aria-labelledby="aboutTitle">
+    <div class="modal-head">
+      <h2 id="aboutTitle">关于</h2>
+      <button class="modal-close" type="button" id="aboutClose" aria-label="关闭关于窗口">✕</button>
+    </div>
+
+    <div class="modal-sec">
+      <h3>关于本页</h3>
+      <p>这里是「使用工具」里的赵雷歌曲个人解析：先按专辑列出全部曲目，再为每一首歌整理作词、作曲、编曲与使用的乐器；歌词与我的个人解析会逐句对应摆放。</p>
+      <p>解析还没写到的歌，页面会先保留词曲与乐器资料；写好的部分会同步出现在「最近更新」里。</p>
+    </div>
+
+    <div class="modal-sec">
+      <h3>更新日志</h3>
+      <div id="aboutChangelog"></div>
+    </div>
+
+    <div class="modal-sec">
+      <h3>联系我</h3>
+      <ul class="contact-list">
+        <li><span>作者</span><b>小严23</b></li>
+        <li><span>B 站</span><a href="https://b23.tv/B35VmGK" target="_blank" rel="noopener">b23.tv/B35VmGK</a></li>
+        <li><span>GitHub</span><a href="https://github.com/y2500674168-creator" target="_blank" rel="noopener">github.com/y2500674168-creator</a></li>
+      </ul>
+      <p class="contact-tip">对某句歌词的解析有不同看法，或者发现资料写错了，欢迎来找我聊。</p>
+    </div>
+  </section>
+</div>
+
+<script src="js/data.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>
