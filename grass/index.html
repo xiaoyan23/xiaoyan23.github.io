@@ -82,6 +82,7 @@
       </button>
     </div>
     <div id="startRecords" class="start-records"></div>
+    <div id="startGuide" class="guide-card" hidden></div>
     <div id="startMeta" class="start-meta"></div>
     <div class="start-hint">WASD / 方向键移动 · 触屏用左下摇杆 · 走进草丛自动挥割</div>
   </div>
@@ -171,6 +172,11 @@
   <div id="hudBuffs" class="buff-bar" hidden></div>
   <div id="runHint" class="run-hint" hidden></div>
   <div id="itemBar" class="item-bar" aria-label="道具栏"></div>
+  <button id="toolActBtn" class="skill-btn tool-act-btn" type="button" aria-label="工具基础动作（右键 / 空格）">
+    <span class="sk-ico" id="toolActIco">🌀</span>
+    <span class="sk-txt"><b id="toolActName">工具动作</b><i id="toolActCd"></i></span>
+    <span class="sk-key">空格</span>
+  </button>
   <button id="skillBtn" class="skill-btn" type="button" hidden aria-label="释放主动技能（键盘 E）">
     <span class="sk-ico" id="skillIco"><svg class="ico" aria-hidden="true"><use href="#i-bolt"></use></svg></span>
     <span class="sk-txt"><b id="skillName">主动技能</b><i id="skillCd"></i></span>
