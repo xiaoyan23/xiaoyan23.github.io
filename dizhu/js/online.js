@@ -310,7 +310,7 @@ var Online = (function () {
     return {
       mode: 'online', count: isM22 ? 3 : (cfg.matchOn ? 3 : cfg.count), fourMode: isM22 ? '' : cfg.fourMode, rule: cfg.rule, tingType: cfg.tingType,
       publicMode: cfg.publicMode, softBomb: cfg.softBomb, fiveBomb: cfg.fiveBomb, twoRule: cfg.twoRule,
-      aiLevel: cfg.aiLevel, names: names, match: match || null,
+      aiLevel: cfg.aiLevel, aiCount: true, hintLevel: 'normal', names: names, match: match || null,
       triple1: four ? cfg.opt4Triple1 : true,
       triple2: four ? cfg.opt4Triple2 : cfg.optTriple2 !== false,
       four2: four ? cfg.opt4Four2 : cfg.optFour2 !== false,
