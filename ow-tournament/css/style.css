@@ -222,7 +222,7 @@ h1, h2, h3, h4 { margin: 0; font-weight: 700; }
 .tcard-main { cursor: pointer; }
 .tcard-main h3 { font-size: 16px; margin-bottom: 6px; }
 .tcard .meta { color: var(--dim); font-size: 12px; margin-top: 3px; }
-.tcard-acts { display: flex; gap: 8px; }
+.tcard-acts { display: flex; gap: 8px; flex-wrap: wrap; }
 .empty { text-align: center; color: var(--dim); padding: 46px 16px; grid-column: 1/-1; }
 .empty.sm { padding: 18px 8px; font-size: 13px; }
 .empty-btns { display: flex; gap: 10px; justify-content: center; margin-top: 14px; }
@@ -888,6 +888,8 @@ h1, h2, h3, h4 { letter-spacing: .01em; }
 .card { border-radius: var(--r-card); padding: 16px; border-color: color-mix(in srgb, var(--line) 78%, transparent); }
 .tcard-main h3 { font-size: 16px; font-weight: 600; margin-bottom: 8px; }
 .tcard .meta { margin-top: 4px; }
+/* 赛事卡片按钮：5 个等分铺满卡片宽，窄卡片不再溢出（de-ai-ui 加大内边距后 300~360px 卡片会挤出边界） */
+.tcard-acts .btn { flex: 1 1 0; min-width: 0; padding: 8px 6px; text-align: center; }
 .trow, .srow { border-radius: var(--r-ctrl); border-color: color-mix(in srgb, var(--line) 78%, transparent); }
 .row-acts { gap: 4px; }
 .addbar { gap: 8px; margin-bottom: 12px; }
