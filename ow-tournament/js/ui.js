@@ -24,7 +24,7 @@ var UI = (function () {
     if (dismiss && now - dismiss <= day) return '';
     var txt = last ? '距上次整库备份已超过 7 天（' + UT.fmtTime(last) + '）' : '本机数据尚未做过整库备份';
     return '<div class="banner bkbanner" style="border-color:var(--accent)">' +
-      '<span>💾 ' + txt + '。localStorage 清缓存会丢失全部赛事数据与界面设置。</span>' +
+      '<span>' + UT.ic('save') + ' ' + txt + '。localStorage 清缓存会丢失全部赛事数据与界面设置。</span>' +
       '<span style="margin-left:auto"><button class="btn primary" data-act="export-all">立即导出整库</button> ' +
       '<button class="btn ghost" data-act="bk-dismiss">稍后再说</button></span></div>';
   }
@@ -274,7 +274,7 @@ var UI = (function () {
       '<span class="hint-inline">8 种深色背景与面板色调；与主题色自由组合，保存在本机</span>') +
       row('自定义主题色', '<input type="color" data-uifld="themeCustom" style="width:54px;height:32px;padding:2px;vertical-align:middle" value="' +
       (uiPrefs.themeCustom || '#f99e1a') + '"> <button class="btn-mini" data-act="color-clear" data-k="themeCustom">恢复预设</button>' +
-      '<span class="hint-inline">选色即覆盖上方预设，自动派生按钮/高光配色；单赛事可在赛事页「🎨 配色」单独覆盖</span>') +
+      '<span class="hint-inline">选色即覆盖上方预设，自动派生按钮/高光配色；单赛事可在赛事页「' + UT.ic('palette') + ' 配色」单独覆盖</span>') +
       row('自定义背景色', '<input type="color" data-uifld="bgCustom" style="width:54px;height:32px;padding:2px;vertical-align:middle" value="' +
       (uiPrefs.bgCustom || '#0d1220') + '"> <button class="btn-mini" data-act="color-clear" data-k="bgCustom">恢复预设</button>' +
       '<span class="hint-inline">选色即按该色相派生深色背景与面板色调（自动压暗保证文字可读）</span>') +
@@ -324,10 +324,10 @@ var UI = (function () {
       ' <button class="btn-mini" data-act="color-code-apply">套用</button>' +
       ' <button class="btn-mini" data-act="color-code-copy">复制当前配色码</button>' +
       '<span class="hint-inline">只含主题色/背景色/自定义色/玻璃透度，不含任何赛事数据</span>') +
-      row('档案工具', '<button class="btn ghost" data-act="compare-open">⚖ 双档案对比（任选两份 JSON 看差异）</button> ' +
-      '<button class="btn ghost" data-act="snaps-open">🕒 本地快照</button> ' +
-      '<button class="btn ghost" data-act="keys-open">⌨ 快捷键</button>' +
-      (CT && !Store.isViewer() ? ' <button class="btn ghost" data-act="pack-apply-open">📥 套用赛制包</button>' : '') +
+      row('档案工具', '<button class="btn ghost" data-act="compare-open">' + UT.ic('scale') + ' 双档案对比（任选两份 JSON 看差异）</button> ' +
+      '<button class="btn ghost" data-act="snaps-open">' + UT.ic('clock') + ' 本地快照</button> ' +
+      '<button class="btn ghost" data-act="keys-open">' + UT.ic('keyboard') + ' 快捷键</button>' +
+      (CT && !Store.isViewer() ? ' <button class="btn ghost" data-act="pack-apply-open">' + UT.ic('download') + ' 套用赛制包</button>' : '') +
       '<span class="hint-inline">只读对比与留档回退；导入/重置前会自动留一份本机快照</span>') +
       '<p class="hint">全局设置对所有页面生效并保存在本机，随「导出全部 / 导入」整库备份一同迁移；以后新增的设置都会加在这里。</p>';
   }
@@ -677,7 +677,7 @@ var UI = (function () {
       '<option value="playin">附加赛大阶段（串联：小组 → 淘汰 → 出线）</option>' +
       '<option value="lcq"' + (hasLcq ? ' disabled' : '') + '>LCQ（收集此前落败队伍 · 每赛事唯一）</option>' +
       '</select> <span class="hint-inline">大阶段与 LCQ 在赛事页阶段列表里显示为一个可展开分组行</span>' +
-      (hasLcq ? '<br><span class="dim">⚠ 本赛事已存在 LCQ，创建入口停用</span>' : '') + '</span></div>';
+      (hasLcq ? '<br><span class="dim">' + UT.ic('alert') + ' 本赛事已存在 LCQ，创建入口停用</span>' : '') + '</span></div>';
   }
 
   /* 附加赛大阶段模板区（创建形式=附加赛大阶段 时显示，§9）：
@@ -1273,12 +1273,12 @@ var UI = (function () {
     if (typeof Store.isViewer === 'function' && Store.isViewer()) {
       try { document.body.classList.add('viewer'); } catch (e) {}
       var sh = (typeof LiveShare !== 'undefined' && LiveShare.info) ? LiveShare.info() : {};
-      return '<div class="sharebar viewer">🔒 只读共享' + (sh.code ? ' · 共享码 ' + esc(sh.code) : '') +
+      return '<div class="sharebar viewer">' + UT.ic('lock') + ' 只读共享' + (sh.code ? ' · 共享码 ' + esc(sh.code) : '') +
         ' · 正在实时同步赛事进度，仅可查看与导出图片，无法修改数据</div>';
     }
     if (typeof LiveShare !== 'undefined' && LiveShare.active && LiveShare.active()) {
       var s = LiveShare.info();
-      return '<div class="sharebar host">📡 正在共享本赛事 · 共享码 <b>' + esc(s.code) + '</b>' +
+      return '<div class="sharebar host">' + UT.ic('broadcast') + ' 正在共享本赛事 · 共享码 <b>' + esc(s.code) + '</b>' +
         ' · <span id="shareStatusTxt">连接中…</span>' +
         ' <button class="btn-mini" data-act="live-share-stop">停止共享</button></div>';
     }
@@ -1335,27 +1335,27 @@ var UI = (function () {
   /* ================= 关于 / 更新日志 ================= */
   var CHANGELOG = [
     { v: 'Beta V1.1.18.1', date: '2027-01-02', cur: true, items: [
-      '新增「🏟️ 跨赛事升降级联赛」：赛事库 db.leagues 存联赛→赛季→级别→队伍名单，随整库导出/导入/合并、自动快照、多开同步一起走（单赛事导出不含）',
-      '赛事页「⋯ 更多」新增「🏟️ 联赛归属」：把赛事标记到某联赛的某赛季某级别（可取消）；赛事最后阶段结束后按「最终总榜名次」计入该级别积分榜，积分沿用赛季积分榜 1~16 名映射',
-      '二级页新增第三 Tab「🏟️ 联赛」（与赛季积分榜/数据中心并列），首页赛事总览条加「🏟️ 联赛」入口：新建联赛（2~4 个级别、名称可改）、各级别积分榜（升级区/降级区着色，标注归属赛事与已完赛状态）、编辑名单（每行一队、自动去重）',
-      '赛季结算：点「🏁 结算赛季并生成下一赛季」先预览升降名单与下赛季名单再确认——每级默认升 1 降 1、名额可选 1/2/3，下级前 N 升入上级、上级末 N 降入下级（双方各至少留 1 队、中间级不重叠）；旧赛季封存为只读并记录赛季总冠军（最高级别积分第一），自动生成下一赛季'
+      '新增「跨赛事升降级联赛」：赛事库 db.leagues 存联赛→赛季→级别→队伍名单，随整库导出/导入/合并、自动快照、多开同步一起走（单赛事导出不含）',
+      '赛事页「⋯ 更多」新增「联赛归属」：把赛事标记到某联赛的某赛季某级别（可取消）；赛事最后阶段结束后按「最终总榜名次」计入该级别积分榜，积分沿用赛季积分榜 1~16 名映射',
+      '二级页新增第三 Tab「联赛」（与赛季积分榜/数据中心并列），首页赛事总览条加「联赛」入口：新建联赛（2~4 个级别、名称可改）、各级别积分榜（升级区/降级区着色，标注归属赛事与已完赛状态）、编辑名单（每行一队、自动去重）',
+      '赛季结算：点「结算赛季并生成下一赛季」先预览升降名单与下赛季名单再确认——每级默认升 1 降 1、名额可选 1/2/3，下级前 N 升入上级、上级末 N 降入下级（双方各至少留 1 队、中间级不重叠）；旧赛季封存为只读并记录赛季总冠军（最高级别积分第一），自动生成下一赛季'
     ] },
     { v: 'Beta V1.1.17.1', date: '2027-01-01', items: [
       '新增独立赛制「⌗ 全员名次排定赛」：开赛前可选主干单败/双败，每轮淘汰队按轮次进入「名次桥」分档排位，档内小型淘汰树递归定出具体名次，打完直接产出完整 1~N 名（不用手工建附加赛）',
-      '新增独立赛制「♻ 复活赛 / 外卡池」：可跨多个已完成阶段勾选名次段汇总淘汰队（去重），赛制可选单败/循环/全员名次排定，结束后前 N 名胜者挤占目标草稿阶段常规末位门票（总数不变、只回插一次）；与现有附加赛阶段、LCQ 大阶段完全独立',
-      '新增「🎯 海选漏斗」新建赛事模板：填报名队数与正赛队数（可选正赛赛制），自动递归生成海选→入围→正赛阶段链与 perGroupTopN / topN 配额，带实时预览；模板库同步补「全员名次排定赛」',
+      '新增独立赛制「复活赛 / 外卡池」：可跨多个已完成阶段勾选名次段汇总淘汰队（去重），赛制可选单败/循环/全员名次排定，结束后前 N 名胜者挤占目标草稿阶段常规末位门票（总数不变、只回插一次）；与现有附加赛阶段、LCQ 大阶段完全独立',
+      '新增「海选漏斗」新建赛事模板：填报名队数与正赛队数（可选正赛赛制），自动递归生成海选→入围→正赛阶段链与 perGroupTopN / topN 配额，带实时预览；模板库同步补「全员名次排定赛」',
       '分组阶段新增「自动编织跨组附加赛」可选开关（默认关）：默认相邻组交叉（2 组 A2 vs B3、B2 vs A3），也支持自定义对位串；组完赛后由符号席位自动填队，独立赛区录分，胜者不改原有晋级名额',
-      '新增「📺 解说 / 导播大屏」只读大字视图（#/cast/<赛事ID>）：焦点场次大比分 + 下一场/近期场次 + 实时战绩榜，二级菜单入口，无任何录分按钮',
-      '新增「📊 跨赛事数据中心」（#/board 二级页切换）：跨赛事总榜（场次/胜率/冠军/最佳名次）支持筛选排序与 CSV 导出，另有队伍交手矩阵 H2H',
-      '新增「📦 赛制包」：导出阶段结构 + 来源配额 + 规则 JSON（不含队伍与比分），全局设置内可一键套用到当前赛事（自动留快照）',
+      '新增「解说 / 导播大屏」只读大字视图（#/cast/<赛事ID>）：焦点场次大比分 + 下一场/近期场次 + 实时战绩榜，二级菜单入口，无任何录分按钮',
+      '新增「跨赛事数据中心」（#/board 二级页切换）：跨赛事总榜（场次/胜率/冠军/最佳名次）支持筛选排序与 CSV 导出，另有队伍交手矩阵 H2H',
+      '新增「赛制包」：导出阶段结构 + 来源配额 + 规则 JSON（不含队伍与比分），全局设置内可一键套用到当前赛事（自动留快照）',
       '导入精细化：整库导入可选「整库覆盖 / 仅新增不覆盖同名赛事 / 只导入全局界面设置」，并修复旧备份缺 v:1 时重载被清空的问题',
-      '阶段结束后结果区新增「📈 晋级变化」（入阶段种子→名次升降表，一键复制）、「📋 复制队名」扩展与「🔒 封存/解封阶段」（已结束阶段锁为只读）；赛事页队伍面板新增「🔧 批量改名」（查找替换/前后缀增删、预览与防重名）',
+      '阶段结束后结果区新增「晋级变化」（入阶段种子→名次升降表，一键复制）、「复制队名」扩展与「封存/解封阶段」（已结束阶段锁为只读）；赛事页队伍面板新增「批量改名」（查找替换/前后缀增删、预览与防重名）',
       '存在已结束的最终阶段时，赛事页队伍入口锁定：禁止添加队伍与 ↑↓ 切换全局种子顺位'
     ] },
     { v: 'Beta V1.1.13.59', date: '2027-01-01', items: [
       '修复非最终阶段「最终结果」队名显示过大/发黄的问题（此前海报功能引入了同名 .pname 全局样式，误将结果名单队名放大到 28px）：海报类改名 .poster-pname，结果名单恢复白色小字（前三 15px / 其余 13px）',
       '赛事页队伍入口锁定：存在已结束的最终阶段后，禁止添加队伍（单个/批量）与 ↑↓ 切换全局种子顺位，并给出锁定提示；未完赛赛事行为不变',
-      '每个阶段结束后的队伍排名区新增「📋 复制队名」小选项：按当前名次顺序复制全部队名，可勾选数字排名序号、每行一个队伍名，不换行时可选逗号/顿号/空格分隔，带实时预览；最终阶段总排名同样提供'
+      '每个阶段结束后的队伍排名区新增「复制队名」小选项：按当前名次顺序复制全部队名，可勾选数字排名序号、每行一个队伍名，不换行时可选逗号/顿号/空格分隔，带实时预览；最终阶段总排名同样提供'
     ] },
     { v: 'Beta V1.1.12.57', date: '2027-01-01', items: [
       '整库导出/导入现在连同全局界面设置一起备份与恢复：导出 JSON 新增 uiPrefs（主题色、背景色、自定义色、玻璃透度、布局、配色分享码等），整库导入与自动快照恢复后即时生效；单赛事导出保持不变，旧版备份无全局设置时不覆盖本机设置',
@@ -1371,11 +1371,11 @@ var UI = (function () {
       '精确排名赛区改为自适应列宽：少量名次战不再出现横向滚动条，多列时在手机宽度下自动收窄一屏展示，仅当列数确实过多才滑动；录分按钮移至场次盒下方居中，不横向外伸挤占列宽'
     ] },
     { v: 'Beta V1.1.9.41', date: '2026-12-30', items: [
-      '新增「赛事共享」：赛事页/阶段页「📡 共享」生成 6 位共享码，支持「仅局域网」与「跨网络（加密）」两种模式，观众实时跟随赛程与积分榜变化，可导出 PNG/复制报告，严格只读不能录分或改设置',
-      '局域网共享支持每个用户独立开启：共享弹窗提供「⬇ 下载局域网启动包（zip）」，解压双击 bat 即在本机起服务（端口 8765~8775 自动避让），同一网络任意设备打开只读链接即可观看；赛事数据不出本机网络',
+      '新增「赛事共享」：赛事页/阶段页「共享」生成 6 位共享码，支持「仅局域网」与「跨网络（加密）」两种模式，观众实时跟随赛程与积分榜变化，可导出 PNG/复制报告，严格只读不能录分或改设置',
+      '局域网共享支持每个用户独立开启：共享弹窗提供「下载局域网启动包（zip）」，解压双击 bat 即在本机起服务（端口 8765~8775 自动避让），同一网络任意设备打开只读链接即可观看；赛事数据不出本机网络',
       '跨网络共享沿用斗地主 MQTT over WSS + AES-GCM 加密思路（共享码派生密钥，国内/海外节点自动切换），单条明文上限约 700KB（对应 EMQX 1MB 报文上限），超限时提示改用局域网',
       '修复设置弹窗底部「完成/取消」按钮栏左右未铺满弹窗边框的问题，按钮栏分隔线与底色贯通至弹窗两侧',
-      '二级菜单扩展（不占主界面）：📥 批量表格录分（阶段页「⋯ 更多」，支持 3:1 / 队名对局 / CSV 粘贴并逐行校验）；🖼 赛事总结海报（赛事页「⋯ 更多」，冠军/前三/赛制/场次/奖金池一图导出 PNG）；⚖ 双档案对比（全局设置内，任选两份 JSON 逐场比分、队伍与阶段差异）；🔮 观众竞猜（共享开启时阶段页「⋯ 更多」，预测走共享通道不写赛事数据，房主端汇总支持率与命中榜）',
+      '二级菜单扩展（不占主界面）： 批量表格录分（阶段页「⋯ 更多」，支持 3:1 / 队名对局 / CSV 粘贴并逐行校验）； 赛事总结海报（赛事页「⋯ 更多」，冠军/前三/赛制/场次/奖金池一图导出 PNG）； 双档案对比（全局设置内，任选两份 JSON 逐场比分、队伍与阶段差异）； 观众竞猜（共享开启时阶段页「⋯ 更多」，预测走共享通道不写赛事数据，房主端汇总支持率与命中榜）',
       '草稿小组分配新增「随机抽签码」可选开关（默认留空=原有抽签/蛇形行为逐字节不变）；填码后按码确定性随机分组、同码同队伍结果可复现'
     ] },
     { v: 'Beta V1.1.6.30', date: '2026-12-30', items: [
@@ -1386,15 +1386,15 @@ var UI = (function () {
     ] },
     { v: 'Beta V1.1.6.19', date: '2026-12-30', items: [
       '「擂台连胜赛」更名「擂台赛」，并新增「精确排名」开关与「前2/前3/前4/前6/全部名次」下拉：沿用同一套夺冠条件与全程累计战绩，冠军锁定后由未锁定队伍中战绩最高者接任擂主继续挑战，谁先达标即锁定下一名次；已锁定名次完全固定，不再随后续变化',
-      '擂台赛全新界面：顶部固定擂主卡（战绩 + 进度条 + 距下一名次/夺冠还差多少胜、连胜等）、左侧竖向对战轨迹（擂主更替 👑 标记、原录分按钮照常可用）、右侧实时战绩榜与挑战队列；开启累计败场淘汰后，已淘汰队伍锁定榜单末尾、越早淘汰排越后；实时榜同步渲染晋级线/晋级绿/淘汰红',
+      '擂台赛全新界面：顶部固定擂主卡（战绩 + 进度条 + 距下一名次/夺冠还差多少胜、连胜等）、左侧竖向对战轨迹（擂主更替 标记、原录分按钮照常可用）、右侧实时战绩榜与挑战队列；开启累计败场淘汰后，已淘汰队伍锁定榜单末尾、越早淘汰排越后；实时榜同步渲染晋级线/晋级绿/淘汰红',
       '顶栏与设置弹窗改为柔光玻璃样式（半透明 + 模糊，随主题/背景预设自适应，文字保持高对比可读）',
       '擂台赛多阶段链路复查与加固：第一阶段→擂台赛→第三阶段（前三晋级）来源、名次、预览、导出导入全部同源一致；补齐擂台赛 What-if 模拟/蒙特卡洛的渐进补场、实时战绩榜晋级线着色、perGroup 来源防御提示'
     ] },
     { v: 'Beta V1.1.5.17', date: '2026-12-30', items: [
       '新增「擂台赛」（♛）：1 号种子坐擂、2..N 按种子排队挑战，胜者坐擂/连任、败者回队尾，禁平局；草稿设置提供 7 个可任意勾选的夺冠条件（先达 N 胜 / 先达 N 连胜 / 击败所有挑战者 / 击败 N 支不同队伍 / 连续守擂 N 场 / 领先第二名 N 胜 / 累计盘分达 N）与 ↑↓ 自定义判定顺序，同时满足时按自定义排序取第一条；可选累计 N 败直接淘汰；名次 = 冠军第 1，其余按胜场→大分→小分→种子；赛程预览、对阵图、分享导出、导入校验全接入',
-      '全局设置新增「自定义主题色 / 自定义背景色」取色器（自动派生按钮/高光与深色面板配色，一键恢复预设），赛事页新增「🎨 配色」支持单赛事独立配色（随赛事 JSON 导出/导入，打开其它赛事自动切回）；PNG 分享导出同步当前自定义变量',
+      '全局设置新增「自定义主题色 / 自定义背景色」取色器（自动派生按钮/高光与深色面板配色，一键恢复预设），赛事页新增「配色」支持单赛事独立配色（随赛事 JSON 导出/导入，打开其它赛事自动切回）；PNG 分享导出同步当前自定义变量',
       '首页新增整库备份提醒：从未导出或距上次整库导出超过 7 天时显示可忽略横幅，含「立即导出整库」与「稍后再说」，导出时间存独立本机键不影响赛事数据',
-      '阶段页「⋯ 更多」新增「🩺 赛制体检」（只读）：队伍/场次/来源引用/自交手/比分合法性/轮次倒挂/重复交手/阶段状态与名次表核对，擂台赛与分半区、交叉淘汰赛专项检查，支持一键复制；首页不露出',
+      '阶段页「⋯ 更多」新增「赛制体检」（只读）：队伍/场次/来源引用/自交手/比分合法性/轮次倒挂/重复交手/阶段状态与名次表核对，擂台赛与分半区、交叉淘汰赛专项检查，支持一键复制；首页不露出',
       '导入前核对：整库 JSON 覆盖且存在赛事/逐场比分差异时，先弹出逐场比分变化与增删赛事清单，确认后才覆盖；单赛事导入（追加新赛事）与无差异导入保持原直接完成',
       '新增「跨阶段避免重逢」开关（默认关=旧版逐字节不变）：瑞士轮/特殊瑞士轮配对纳入此前阶段已交手对手；交叉淘汰赛覆盖阶段一历史，阶段二签位在交叉序精神下最小化调整以避开首轮重逢'
     ] },
@@ -1425,7 +1425,7 @@ var UI = (function () {
       '修复总决赛触发 reset 后冠亚军名次颠倒：四败终局名次误按轮次取「最后一场已完赛」总决赛，加赛与原场同轮被取成首场，导致首场胜者（最终亚军）排第1、加赛夺冠者排第2；现沿续场链定位整组系列赛的真正决胜场，未决出加赛结果前不提前封王/淘汰，三败总决赛与败者组决赛同步改用同一判定（双败 gf2、单败、分级挑战双败回归验证通过），阶段名次/最终结果/总榜/生涯与积分榜同源修正',
       '分级挑战赛轮空口径接入渲染：首轮只有最底两名交手，其余种子首轮不作战均算轮空（4队阶梯=第1、2名轮空蓝、第3、4名晋级绿；8队=前6轮空）；开启分半区按每个半区各自除最底两名外轮空（7队分半轮空位=1/2/4不连续）；上游多小组按实际喂入种子序判定（如两组各前4→阶梯8队时每组第1~3轮空、第4打首轮），阶梯自身分组各组独立判定；上游榜单/最终结果轮空蓝与轮空线、进行中锁定（位置集合精确判定）、阶梯对阵图等待席「轮空」标同步生效，引擎新增 FT.ladderByeTids 口径查询，挑战链生成结构零改动',
       '报告分数新增横向/竖向样式并在「设置 → 报告分数样式」切换（本机持久化，默认横向不变）：竖向时每盘明细每组独占一行、左列=方框上行侧/右列=下行侧，原始比分两张队伍卡上下排列；队伍方位复用 boxSides 显示序、输入仍按数据侧绑定，翻场提交不串侧；竖向快速录分按每组左→右、逐排向下（Tab 顺序=Z 字），方向键按视觉方位移动（横向同样修正翻场上下/左右判定），+/- 加减组、快速录分自动弹下一场沿用所选样式',
-      '分享/导出图片升级为可选模块的合成画布：阶段页「📷 分享 / 导出图片」弹出选项，统一带赛事+阶段标题/赛制/状态；淘汰赛与分级挑战可同时或分别分享对阵图、已结束后的最终结果/名次（导出去除交互按钮、保留连线与标记）；循环/瑞士/特殊瑞士轮可独立勾选「详细战绩（逐场比分）」与「积分榜」，且两项各自可选全部组或单个组（如详细战绩 B 组 + 积分榜 A 组），按全量数据现场重建不受当前轮次/小组筛选影响',
+      '分享/导出图片升级为可选模块的合成画布：阶段页「分享 / 导出图片」弹出选项，统一带赛事+阶段标题/赛制/状态；淘汰赛与分级挑战可同时或分别分享对阵图、已结束后的最终结果/名次（导出去除交互按钮、保留连线与标记）；循环/瑞士/特殊瑞士轮可独立勾选「详细战绩（逐场比分）」与「积分榜」，且两项各自可选全部组或单个组（如详细战绩 B 组 + 积分榜 A 组），按全量数据现场重建不受当前轮次/小组筛选影响',
       '修复分享导出 PNG 一片纯深蓝空白：分享画布平时以 fixed + left:-99999px 藏在屏幕外，导出克隆进 SVG foreignObject 时继承了屏幕外定位，背景可见而内容全在画外；现导出前把克隆根节点复位到文档流（position:static / z-index:auto / margin:0），原页面内对阵图/排行榜直接导出路径不变'
     ] },
     { v: 'Beta V1.0.23.212', date: '2026-12-13', items: [
@@ -1455,7 +1455,7 @@ var UI = (function () {
       '锁定渲染稳定性：蓝不再回退——修复"截至第N轮"视图下锁定推演回退旧区间（worst 在4~8跳动致蓝变绿变黄）与锁存指纹缺同分键（同胜负改盘分不失效缓存）两条确定性通道；逐场录入12步断言蓝0回退、冻结队 worst 单调不增',
       '录分弹窗显示序修复：混源方框翻转后，确认胜者药丸默认高亮与大分提示改按显示序推导（此前用数据侧下标排显示侧药丸，输入瞬间跳反侧、提示0:3）——未翻转场逐字节不变，提交链路（data-raw/data-w）零改动',
       '三败败决规则三选项（败决规则行，仅三败）：按生命数（默认，逐字节不变）/ 一场定胜负 / 一败组冠军1:0起步（让分1/2/3默认1，落第1侧，复用GF让分通路）；分组按组各自生效、交叉淘汰三败同源生效；分级挑战/双败无此行（无败决结构）',
-      '首页赛事积分榜增强：①名次积分自定义1~16名（展开页右上⚙设置，落localStorage与页面宽度同通道，默认映射不变）；②新增互斥分段计数列——冠军仅记冠军、Top3仅记第2/3名、Top10仅记第4~10名（另可选Top5=第4~5名）；③列开关：积分/冠军固定，最佳名次/参赛/Top3/Top10/Top5/总奖金可增减；④列表下方「展开全部」进二级页显示全队（同一套列设置）',
+      '首页赛事积分榜增强：①名次积分自定义1~16名（展开页右上设置，落localStorage与页面宽度同通道，默认映射不变）；②新增互斥分段计数列——冠军仅记冠军、Top3仅记第2/3名、Top10仅记第4~10名（另可选Top5=第4~5名）；③列开关：积分/冠军固定，最佳名次/参赛/Top3/Top10/Top5/总奖金可增减；④列表下方「展开全部」进二级页显示全队（同一套列设置）',
       '跨代轮空/败者组直入收录边界修复：下游消费方的配额条目必须指名本阶段才收集（此前"跳过附加赛取淘汰型"会把第4阶段的败者组直入色错画到第1阶段榜上）——四阶段链回归断言：第1阶段只显示前8晋级+9~12附加赛、ql-lb=0',
       '参赛来源两个附加赛复合选项修复：①「上一阶段附加赛来源」无名单时按其来源链估算预览（不再识别不了，应用仍等结束）；②「小组前K+附加赛每组前X」块形态下直通半边误取块内兄弟子阶段导致前K丢失——改节点感知跳块取块前阶段；配额来源(items)主通道零触碰',
       '特殊瑞士轮双奇数池直接交叉公平修复：取人统一为 crossPick（强池派大分最低、弱池派大分最高、并列走既有候选序）——修复"最强3-2打最强2-3"（种子靠后≠大分最弱），阶段A/B共用一套取人，档距>2无中间池的字典序回退保留'
@@ -1498,7 +1498,7 @@ var UI = (function () {
       '新赛制「交叉淘汰赛」：一个阶段内两段式——第一段主循环（循环赛/瑞士轮/特殊瑞士轮三选一，分组数与每组出线数可配）全部完成后自动按交叉签位生成第二段淘汰（单败/双败/三败三选一，支持含轮空/败者组晋级入场方式）；2组=A1对B2、B1对A2，4组=胜者序与次名序逆序交错；提前出线、同分加赛、总决赛三模式、种子分池、同分规则链、手动名次标记全部可用；进度=两段场次合计，阶段二未生成前可手动重新生成'
     ] },
     { v: 'Beta V1.0.13.146', date: '2026-12-09', items: [
-      '一键模拟剩余赛程（🎲）：对进行中阶段随机打完剩余全部比赛，预览口径展示最终排名/对阵/晋级形势，可反复重掷，真实数据零改动；蒙特卡洛概率榜（📊）：剩余赛程整体模拟N次（默认1000，可调至1万）输出各队晋级/夺冠概率条，分组分节统计',
+      '一键模拟剩余赛程（）：对进行中阶段随机打完剩余全部比赛，预览口径展示最终排名/对阵/晋级形势，可反复重掷，真实数据零改动；蒙特卡洛概率榜（）：剩余赛程整体模拟N次（默认1000，可调至1万）输出各队晋级/夺冠概率条，分组分节统计',
       '瑞士轮下一轮配对预览与手动调整：下一轮未生成时预览配对，可换对手（合法池校验）/锁定/恢复自动，采用后按调整生成；改分重排自动作废计划或逐对重校验，旧赛事零变化',
       '种子分池保护：淘汰赛签位可配 1/2号分半区、1-4号分四区（或按队数自动）、同池队伍指定轮数内不相遇；确定性回溯求解，无约束/2的幂时与原签位逐字节一致，双败/三败WB入口同样生效',
       '赛制模板库：新建赛事可选模板一键生成整条阶段链（经典链、分组大阶段链、瑞士轮链、特殊瑞士轮链、双败单阶段、分级挑战赛），来源/配额/轮空已预配，添加队伍后自动填充 all 源',
@@ -1507,14 +1507,14 @@ var UI = (function () {
     { v: 'Beta V1.0.11.132', date: '2026-12-09', items: [
       '大阶段子阶段队伍去重：同一块内某子阶段（如甲组）已添加的队伍不再出现在其他子阶段（如乙组）的种子候选下拉中（块分配前后均生效，非块阶段不变）',
       '种子区间批量加入：队伍面板新增「种子 X ~ Y 批量加入」——按种子号区间一键加入、自动跳过已在赛队伍并提示加入/跳过数、反序输入自动纠正',
-      '首页归档：赛事卡片新增「归档」，主列表与待录分只算未归档赛事；顶部总览条并排「📦 已归档赛事（N）」入口（非 topbar 右上角），归档视图可打开/取消归档/导出/删除；赛季积分榜仍计入归档赛事（历史积分不丢）',
+      '首页归档：赛事卡片新增「归档」，主列表与待录分只算未归档赛事；顶部总览条并排「已归档赛事（N）」入口（非 topbar 右上角），归档视图可打开/取消归档/导出/删除；赛季积分榜仍计入归档赛事（历史积分不丢）',
       '配额来源两处修复：①预览席位按条目标注来源与名次（原先被单池兜底标成「上一阶段第N名」，甲/乙组名额看似消失），来源未就绪的条目显示「签位待定」不再无声丢失；②分组阶段的「整体前N」晋级线恢复显示（画在组表内末位晋级行之后，附加赛黄线不受影响）'
     ] },
     { v: 'Beta V1.0.9.127', date: '2026-12-08', items: [
       '大阶段（并列块）：创建「大阶段」含多个互不干涉的子阶段（独立赛程/榜单/奖金/手动标记），分入方式=种子序均分或蛇形；赛事页分组行展开收起、顶栏按节点序计数；下一阶段来源升级为「配额」条目（来源子阶段+前N名/第a~b名），晋级线/轮空/附加赛色按条目渲染',
       'LCQ 阶段：全局唯一；自动收集其之前阶段的落败队伍，可限定来源阶段与名次范围；不加子阶段=标准单阶段形态；最终阶段来源可配「来自 LCQ 的 N 张门票」',
       '附加赛大阶段（串联块）：可配模板——小组赛（前N，默认4）→ M进K淘汰（默认4进2）→ 出口前K张票（默认2）；N/K 可改、子阶段可增删、可插入内部附加赛子阶段；内部子阶段间晋级线按串联配额渲染',
-      '队伍出场阶段：队伍行 ⚙ 菜单设置「出场阶段」——此前阶段完全不参赛，选定阶段按全局种子序并入；all 源过滤、来源合并、预览、大阶段分入、复制模板全链路生效',
+      '队伍出场阶段：队伍行 菜单设置「出场阶段」——此前阶段完全不参赛，选定阶段按全局种子序并入；all 源过滤、来源合并、预览、大阶段分入、复制模板全链路生效',
       '非2幂双败/三败败者组结构重写：13种常见尺寸×轮空/直入双模式逐项审计（LB实场=N-2 公式断言）；修复直入模式首轮后过早掉落（胜者组R1败者未先两两对战）、双轮空死槽（N=9/10/11 不建空场）；2的幂逐字节不变，lbSplit 跨半区开关保留',
       '复活牌（可选额外权利，折叠配置）：某阶段前N名（分组=每组前N）持牌，未获常规名额者按冠先亚后挤占常规末位门票（总数不变、垫底种子），全进前二则一分不动；预览席位标注「（复活）」',
       '分组淘汰组内榜也可手动标记：组表名次号直入五色标记菜单，终局完全排名覆盖手动标记（与循环/瑞士同规则）',
@@ -1528,7 +1528,7 @@ var UI = (function () {
       '败者组分半区开关（默认开启，草稿阶段设置）：双败/三败的胜者组第1、2轮败者跨半区落入败者组，避免提前重复对战；赛程预览同步变化；关闭恢复旧结构，场次数与轮次不变',
       '瑞士轮配对接近度优化：总差值最小完美匹配替代首解贪心（同战绩优先、无重复对战、轮空语义不变、全程确定性），400例交叉对比更优不劣',
       '奖金池组内名次绑定：「组内第N名」定价存 gp 档、发奖时按队伍当时的组内名次结算（不再漂移到总体名次）；自动换算同口径；旧的全局名次数据完全兼容',
-      '首页二级菜单：待录分汇总与赛季积分榜收入默认折叠的「📋 赛事总览」条（顶部、非右上角）',
+      '首页二级菜单：待录分汇总与赛季积分榜收入默认折叠的「赛事总览」条（顶部、非右上角）',
       '弹窗通用增强：限高内部滚动+底部按钮吸底（长内容不再冲出屏幕）；生涯战绩等长内容用780px加宽弹窗',
       '录分键盘增强：每盘明细页签内 +/- 键快捷增减分组',
       '奖金头尾定价：奖金弹窗新增「头尾定价」——最终阶段输入冠军与末位金额、小组阶段输入组内第1名与末位金额，中间名次按线性自动分配（生成名次表/组内档，保存即生效）',
@@ -1539,7 +1539,7 @@ var UI = (function () {
     ] },
     { v: 'Beta V1.0.4.79', date: '2026-12-08', items: [
       '撤销上一笔录分：录分前对整阶段赛程+状态做快照，顶栏「↩ 撤销上一笔」一键原子回滚（改分同样可撤，最多连撤最近 10 笔）',
-      '本轮战报一键复制：轮次条新增「📋 战报」——当前/选定轮全部比分格式化为文本进剪贴板，分组按组分段，直接发群',
+      '本轮战报一键复制：轮次条新增「战报」——当前/选定轮全部比分格式化为文本进剪贴板，分组按组分段，直接发群',
       '录分键盘流：比分弹窗内 Enter 提交、方向键在比分框间移动（Tab 为浏览器原生）；不自动跳框、兼容两位数，配合快速录分可纯键盘连打',
       '本队赛程速查：生涯卡新增「本赛事对阵」——该队在当前赛事逐场对手与结果，点结果直接跳该场明细弹窗',
       '首页待录分聚合：赛事列表卡片显示「待录 N 场」徽章，列表顶部汇总待录总数并可点击直达对应赛事'
@@ -1547,19 +1547,19 @@ var UI = (function () {
     { v: 'Beta V1.0.3.72', date: '2026-12-08', items: [
       '快速录分模式：全局设置新增开关「录完一场自动打开下一场」——提交比分后按赛程顺序自动弹出同阶段下一场可录比赛，大批量补分不再反复点录入（默认关闭）',
       '复制赛事为模板：赛事列表卡片新增「复制」——队伍名单、阶段结构、赛制规则、奖金配置全保留，阶段回到草稿、比分清空',
-      '名次趋势折线：循环/瑞士排行榜新增「📈 名次趋势」——逐轮名次 SVG 折线（每组一图），悬停线条/圆点查看队伍与逐轮名次',
+      '名次趋势折线：循环/瑞士排行榜新增「名次趋势」——逐轮名次 SVG 折线（每组一图），悬停线条/圆点查看队伍与逐轮名次',
       '逐轮比分格点击跳转：排行榜 R1~R5 的比分格可点 → 直接打开该场明细弹窗（有每盘明细的开明细页签），快速定位与修改',
       '「当前大分」按队伍序显示：左数=正上方左队、右数=右队（原为胜方居左，右边赢了却显示成左边赢的观感）；与下方「大分=赢组数」提示口径统一'
     ] },
     { v: 'Beta V1.0.2.67', date: '2026-12-07', items: [
       'PNG 分享导出：淘汰赛一键导出对阵图、循环/瑞士一键导出排行榜为 PNG 图片（原生 SVG foreignObject + 内联样式，无外部依赖，深色底 ×2 清晰度）',
       '分组淘汰最终结果显示组内名次：名次列改为「A组第1名/B组第2名…」并隐藏奖牌（跨组无可比名次）；循环/瑞士与非分组阶段保持纯数字+奖牌不变',
-      '奖金池四项增强：①总奖金与明细联动（改任意名次金额总额实时=Σ，保存也按Σ写入）；②快捷调整——名次区间统一定价 + 分组阶段「组内第N名每队X元」批量定价；③分组非最终阶段自动换算改为按组内名次递减分档（合计=总额）；④赛事页右上角常驻只读「💰总奖金池」徽章（各阶段合计）'
+      '奖金池四项增强：①总奖金与明细联动（改任意名次金额总额实时=Σ，保存也按Σ写入）；②快捷调整——名次区间统一定价 + 分组阶段「组内第N名每队X元」批量定价；③分组非最终阶段自动换算改为按组内名次递减分档（合计=总额）；④赛事页右上角常驻只读「总奖金池」徽章（各阶段合计）'
     ] },
     { v: 'Beta V1.0.1.64', date: '2026-12-07', items: [
       '同分裁决卡：排行榜点任意名次号 → 与上一名逐条对比（主排序 + 同分规则链），每条标出谁占优、名次最终由哪条规则终结，规则行高亮',
-      '📊 数据统计面板：完赛场次/场均局数/平局场次/最长连胜 + 胜场比分分布与各队得分 Top5 条形图（阶段页现算，可折叠）',
-      '生涯档案增强：生涯卡新增跨赛事「历史交锋」（对手战绩/交手次数/最近交手时间，按交手次数排序）；赛事列表新增「🏆赛季积分榜」（已完赛赛事最终阶段第1~8名 10/8/6/5/4/3/2/1 分按队名聚合，点队名看生涯）'
+      ' 数据统计面板：完赛场次/场均局数/平局场次/最长连胜 + 胜场比分分布与各队得分 Top5 条形图（阶段页现算，可折叠）',
+      '生涯档案增强：生涯卡新增跨赛事「历史交锋」（对手战绩/交手次数/最近交手时间，按交手次数排序）；赛事列表新增「赛季积分榜」（已完赛赛事最终阶段第1~8名 10/8/6/5/4/3/2/1 分按队名聚合，点队名看生涯）'
     ] },
     { v: 'Beta V1.0.0.52', date: '2026-12-07', items: [
       '排行榜更名与精简：「积分榜」统一改名「排行榜」；按胜场排名时隐藏积分列（同分规则链选中「积分」才恢复），按积分排名保留胜平负辅助列',
@@ -1597,7 +1597,7 @@ var UI = (function () {
       '全局设置新增「盘分·胜方标绿」与「盘分·败方压暗」两个独立开关：可只标胜方不压暗败方，或只压暗不标绿；两关=盘分线全部恢复本色（行内比分与对阵盒比分不受影响）',
       '全局设置新增「败方白色亮度」滑杆：所有败方比分的暗白亮度可调（10–100，默认 38，经 CSS 变量 --lose-a 全局生效）；旧版合并开关 scoreColor 自动拆分迁移为上面两个开关',
       '「小组每排数量」拆成两个独立开关：循环/瑞士一个（2/3）、单/双/三败淘汰赛一个（只给 1/2，3 在淘汰赛里太挤），全局设置里分别配置',
-      '草稿阶段「👁 赛程预览」（阶段设置旁的小选项，只读、不代表正式开赛）：不添加任何队伍即可预览淘汰赛对阵；席位名 = 上一阶段名 + 组内名次（如「第2阶段 A组第1」）；上一阶段未结束时按当前名次估算',
+      '草稿阶段「赛程预览」（阶段设置旁的小选项，只读、不代表正式开赛）：不添加任何队伍即可预览淘汰赛对阵；席位名 = 上一阶段名 + 组内名次（如「第2阶段 A组第1」）；上一阶段未结束时按当前名次估算',
       '入场方式行（有上一阶段且非满签时）：含轮空 / 从败者组开始（双败·三败），可选「第 N 名起轮空」（小组第 N 名或总名次第 N 名起拿轮空），预览与正式开赛用同一套分配',
       '循环/瑞士新增分组对局视图：轮次页签右侧的 A组/B组… 选择单一组后，该组比赛按轮次横向从左到右排列',
       '修复：分组淘汰（双败等）对阵图比所在分组块宽时，列头/对阵溢出到相邻分组造成重叠——对阵容器改为容器宽 + 自身横向滚动（普通对阵图同样受益）',
@@ -1608,13 +1608,13 @@ var UI = (function () {
       '按队名跨赛事汇总：不同赛事里的同名队伍视为同一支战队，多赛事战绩自动累计'
     ] },
     { v: 'V0.26.14', date: '2026-12-06', items: [
-      '全局「⚙ 设置」按钮：固定在每个页面右上角（列表/赛事/阶段/关于），统一入口，后续设置项都会加在这里',
+      '全局「设置」按钮：固定在每个页面右上角（列表/赛事/阶段/关于），统一入口，后续设置项都会加在这里',
       '界面设置改为全局偏好（小组每排 / 积分榜每排 / 页面宽度），独立本地存储，所有页面一致生效',
       '提前锁定推算下沉到引擎层，并新增穷举声效性测试：4队与6队按胜场、4队按积分——遍历全部剩余结果，绝不误绿/误红'
     ] },
     { v: 'V0.24.12', date: '2026-12-06', items: [
       '循环/瑞士点「录入」默认打开每盘明细页签（淘汰赛仍默认原始比分）',
-      '⚙赛程设置新增「界面」分类：小组每排 2/3 组、积分榜每排 1/2 个、页面宽度滑杆（0=接近中心 → 100=铺满全屏，带过渡动画）',
+      '赛程设置新增「界面」分类：小组每排 2/3 组、积分榜每排 1/2 个、页面宽度滑杆（0=接近中心 → 100=铺满全屏，带过渡动画）',
       '积分榜按组提前着色：某组全部打完就立即渲染晋级/淘汰/附加赛/轮空颜色，不必等整个阶段结束',
       '晋级线改为行间淡色虚线（淡绿=晋级、淡蓝=轮空、淡黄=附加赛），不带文字标签',
       '逐轮战绩列配色：胜=更明显的绿、平=白、负=红（与晋级淡绿区分）',
@@ -1636,11 +1636,11 @@ var UI = (function () {
     ] },
     { v: 'V0.15.2', date: '2026-12-06', items: [
       '盘积分口径开关：大分胜负（每场比盘分）↔ 每图累计（每赢一张图 +N、平图 +M，无明细时用大分当图数），备注与下拉标签随口径实时切换',
-      '进行中/已结束的循环赛与瑞士轮可在「⚙ 赛程设置」里直接改排名依据、积分规则与同分规则链（改完立即重算积分榜）'
+      '进行中/已结束的循环赛与瑞士轮可在「赛程设置」里直接改排名依据、积分规则与同分规则链（改完立即重算积分榜）'
     ] },
     { v: 'V0.14.7.1', date: '2026-12-06', items: [
       '分组赛程紧凑化：A/B/C 组并排成列（响应式网格，窄屏自动回落单列），比赛行不再横向拉伸；单轮视图隐藏内层冗余轮次头，单组轮次列表限宽居中',
-      '阶段重命名：赛事页阶段列表每行新增 ✎ 按钮（草稿/进行中均可改，空名拒绝）；阶段页「⚙ 赛程设置 → 阶段名称」同样可改'
+      '阶段重命名：赛事页阶段列表每行新增 ✎ 按钮（草稿/进行中均可改，空名拒绝）；阶段页「赛程设置 → 阶段名称」同样可改'
     ] },
     { v: 'V0.14.5.8', date: '2026-12-06', items: [
       '默认同分规则链更新：循环赛 = 大分净胜 → 盘分净胜 → 直接对话；瑞士轮 = 大分净胜 → 盘分净胜 → 对手分',
@@ -1690,7 +1690,7 @@ var UI = (function () {
     ] },
     { v: 'V0.10.0', date: '2026-12-06', items: [
       '分组循环赛按 A/B/C 组独立区块展示赛程，就地录比分',
-      '最终结果升级：🥇🥈🥉 领奖台 + 战绩（淘汰赛胜负场、循环/瑞士积分与胜负平）'
+      '最终结果升级： 领奖台 + 战绩（淘汰赛胜负场、循环/瑞士积分与胜负平）'
     ] },
     { v: 'V0.9.0', date: '2026-12-06', items: [
       'Challonge 风格比分弹窗：原始比分 / 每盘明细网格 / 确认胜者条（点 A 胜自动填 1:0）'
@@ -1701,7 +1701,7 @@ var UI = (function () {
       '每盘明细录入与「盘分 / 盘分净胜」同分规则'
     ] },
     { v: 'V0.7.0', date: '2026-12-06', items: [
-      '阶段页新增「⚙ 赛程设置」：轮空、二败组入组顺序、赛制开关局内直改（按破坏程度分级重建）'
+      '阶段页新增「赛程设置」：轮空、二败组入组顺序、赛制开关局内直改（按破坏程度分级重建）'
     ] },
     { v: 'V0.6.0', date: '2026-12-05', items: [
       '三败淘汰制：胜者组 → 一败组 → 二败组；败者组决赛两场制；总决赛按剩余生命算目标胜场',
@@ -2169,11 +2169,11 @@ var UI = (function () {
       '<span class="dim">' + c.matches + ' 场 · ' + c.w + ' 胜 ' + c.l + ' 负 ' +
       (c.d ? c.d + ' 平 · ' : '· ') + '胜率 ' + rate + '</span></div>' +
       '<div class="career-badges">' +
-      '<span class="badge ok">🏆 冠军 ' + c.champs + ' 次</span>' +
+      '<span class="badge ok">' + UT.ic('trophy') + ' 冠军 ' + c.champs + ' 次</span>' +
       (c.best != null ? '<span class="badge">最佳名次 #' + c.best + '</span>' : '') +
       '<span class="badge">参与赛事 ' + c.rows.length + ' 个</span>' +
       (c.byes ? '<span class="badge">轮空 ' + c.byes + ' 次</span>' : '') +
-      (c.prize > 0 ? '<span class="badge ok">💰 累计奖金 ' + fmtMoney(c.prize) + '</span>' : '') +
+      (c.prize > 0 ? '<span class="badge ok">' + UT.ic('coins') + ' 累计奖金 ' + fmtMoney(c.prize) + '</span>' : '') +
       '</div>';
     if (!c.rows.length) {
       return head + '<div class="empty sm">还没有这支队伍的战绩（按队名跨赛事汇总）。</div>';
@@ -2184,7 +2184,7 @@ var UI = (function () {
         '<td>' + r.matches + '</td>' +
         '<td>' + (r.d ? r.w + '-' + r.l + '-' + r.d : r.w + '-' + r.l) + '</td>' +
         '<td>' + (r.best != null ? '#' + r.best + (r.ongoing ? '（进行中）' : '') : '—') + '</td>' +
-        '<td>' + (r.champ ? '🏆' : '—') + '</td>' +
+        '<td>' + (r.champ ? '' + UT.ic('trophy') + '' : '—') + '</td>' +
         (showPrize ? '<td>' + (r.prize > 0 ? fmtMoney(r.prize) : '—') + '</td>' : '') + '</tr>';
     }).join('');
     return head + (extra || '') + '<table class="stand career"><thead><tr>' +
@@ -2313,7 +2313,7 @@ var UI = (function () {
       '<button class="btn ghost" data-act="nav-list">← 列表</button>' +
       '<div><h1>关于</h1><div class="sub">赛事模拟器 · 本地赛事赛制模拟</div></div></div>' +
       '<div class="topbar-acts">' +
-      '<button class="btn ghost" data-act="app-settings" title="全局设置">⚙ 设置</button>' +
+      '<button class="btn ghost" data-act="app-settings" title="全局设置">' + UT.ic('settings') + ' 设置</button>' +
       '</div></header>' +
       '<main class="wrap narrow">' +
       '<section class="panel">' +
@@ -2428,7 +2428,7 @@ var UI = (function () {
     var total = all.length;
     var arr = limit ? all : all.slice(0, 12); // 首页默认 12 队，二级页全量
     var cols = sbActiveCols();
-    var medals = ['🥇', '🥈', '🥉'];
+    var medals = ['' + UT.ic('award') + '', '' + UT.ic('award') + '', '' + UT.ic('award') + ''];
     function cellVal(a, key) {
       switch (key) {
         case 'pts': return '<b>' + a.pts + '</b>';
@@ -2452,29 +2452,29 @@ var UI = (function () {
     var expand = limit ? '' : '<div style="margin-top:6px"><button class="btn ghost" data-act="board-expand">' +
       '展开全部（共 ' + total + ' 队）</button> <span class="hint">首页显示前 12 队 · 展开进二级页看全部</span></div>';
     return '<section class="panel" id="sbBoard"><h2 style="display:flex;justify-content:space-between;align-items:center">' +
-      '<span>🏆 赛季积分榜</span>' +
-      '<button class="btn ghost" data-act="sb-settings" title="积分（1~16名）与展示列设置">⚙ 设置</button></h2>' +
+      '<span>' + UT.ic('trophy') + ' 赛季积分榜</span>' +
+      '<button class="btn ghost" data-act="sb-settings" title="积分（1~16名）与展示列设置">' + UT.ic('settings') + ' 设置</button></h2>' +
       sbCfgHTML() +
       '<table class="stand"><thead><tr>' + thead + '</tr></thead>' +
       '<tbody>' + rows + '</tbody></table>' + expand +
-      '<p class="hint">跨赛事聚合：每项已完赛赛事按「最终总榜名次」逐位计分（含未进末阶段的队伍，如末阶段12队时第13~16名同样计分；第1~16名默认 10/8/6/5/4/3/2/1，第9~16名 0 分，可在 ⚙ 设置逐名次自定义），按队名汇总；' +
+      '<p class="hint">跨赛事聚合：每项已完赛赛事按「最终总榜名次」逐位计分（含未进末阶段的队伍，如末阶段12队时第13~16名同样计分；第1~16名默认 10/8/6/5/4/3/2/1，第9~16名 0 分，可在 ' + UT.ic('settings') + ' 设置逐名次自定义），按队名汇总；' +
       '计数列分段互斥——冠军只进「冠军」列、Top3 只数第2/3名、Top10 只数第4~10名、Top5 只数第4~5名（与 Top10 并存时各自独立计数）；点队名看生涯战绩。</p></section>';
   }
 
   /* 赛季积分榜二级页（#/board）：全部队伍（不封顶），吃同一套积分/展示列设置；第三 Tab 为跨赛事联赛 */
   function viewBoard() {
-    var sub = boardTab === 'data' ? '📊 跨赛事数据中心 · 总榜与交手矩阵'
-      : boardTab === 'league' ? '🏟️ 跨赛事升降级联赛 · 赛季积分与升降级'
-      : '🏆 赛季积分榜 · 全部队伍';
+    var sub = boardTab === 'data' ? '' + UT.ic('chart') + ' 跨赛事数据中心 · 总榜与交手矩阵'
+      : boardTab === 'league' ? '' + UT.ic('shield') + ' 跨赛事升降级联赛 · 赛季积分与升降级'
+      : '' + UT.ic('trophy') + ' 赛季积分榜 · 全部队伍';
     return '<header class="topbar">' +
       '<div class="brand"><button class="brand-home" data-act="nav-list" title="回到赛事模拟器首页">' +
       '<span class="logo">◉</span><span><h1>赛事模拟器</h1><div class="sub">' + sub + '</div></span></button></div>' +
       '<div class="topbar-acts"><button class="btn' + (boardTab === 'season' ? ' primary' : ' ghost') +
-      '" data-act="board-tab" data-v="season">🏆 赛季积分榜</button>' +
+      '" data-act="board-tab" data-v="season">' + UT.ic('trophy') + ' 赛季积分榜</button>' +
       '<button class="btn' + (boardTab === 'data' ? ' primary' : ' ghost') +
-      '" data-act="board-tab" data-v="data">📊 数据中心</button>' +
+      '" data-act="board-tab" data-v="data">' + UT.ic('chart') + ' 数据中心</button>' +
       '<button class="btn' + (boardTab === 'league' ? ' primary' : ' ghost') +
-      '" data-act="board-tab" data-v="league">🏟️ 联赛</button>' +
+      '" data-act="board-tab" data-v="league">' + UT.ic('shield') + ' 联赛</button>' +
       '<button class="btn ghost" data-act="nav-list">← 返回首页</button></div></header>' +
       '<main class="wrap">' + (boardTab === 'data' ? dataCenterHTML() : boardTab === 'league' ? leagueHTML() : seasonBoard(true)) + '</main>';
   }
@@ -2611,18 +2611,18 @@ var UI = (function () {
       var nT = 0;
       (sn ? (sn.divs || []) : []).forEach(function (d) { nT += (d.teams || []).length; });
       var closed = sn && sn.closed;
-      return '<div class="panel lg-card"><h2 style="margin:0 0 6px">🏟️ ' + esc(lg.name) +
+      return '<div class="panel lg-card"><h2 style="margin:0 0 6px">' + UT.ic('shield') + ' ' + esc(lg.name) +
         '<span class="dim" style="font-weight:400;font-size:12px"> · ' + esc(sn ? sn.name : '') + '</span></h2>' +
         '<div class="hint">' + (sn ? (sn.divs || []).length + ' 个级别 · 共 ' + nT + ' 支队伍 · ' : '') +
-        (closed ? '当前赛季已结算' + (sn.champ ? ' · 🏆 总冠军 ' + esc(sn.champ) : '') : '当前赛季进行中') +
+        (closed ? '当前赛季已结算' + (sn.champ ? ' · ' + UT.ic('trophy') + ' 总冠军 ' + esc(sn.champ) : '') : '当前赛季进行中') +
         ' · 每级升级 ' + lgSlots(lg) + ' / 降级 ' + lgSlots(lg) + '</div>' +
         '<div class="addbar" style="margin-top:8px"><button class="btn primary" data-act="lg-open" data-lid="' + lg.id + '">进入</button>' +
         (Store.isViewer() ? '' : '<button class="btn ghost" data-act="lg-del" data-lid="' + lg.id + '">删除</button>') +
         '</div></div>';
     }).join('') : '<div class="empty sm">还没有联赛。新建一个联赛，把多个赛事归属到赛季与级别，按积分自动升降级。</div>';
     return '<section class="panel"><h2 style="display:flex;justify-content:space-between;align-items:center">' +
-      '<span>🏟️ 跨赛事升降级联赛</span>' + btn + '</h2>' +
-      '<p class="hint">一个联赛下分若干赛季、每赛季分若干级别（自上而下递减）。在赛事页「⋯ 更多 → 🏟️ 联赛归属」把赛事标记到某赛季某级别，' +
+      '<span>' + UT.ic('shield') + ' 跨赛事升降级联赛</span>' + btn + '</h2>' +
+      '<p class="hint">一个联赛下分若干赛季、每赛季分若干级别（自上而下递减）。在赛事页「⋯ 更多 → ' + UT.ic('shield') + ' 联赛归属」把赛事标记到某赛季某级别，' +
       '赛事完赛后按「最终总榜名次」计入该级别积分榜（沿用赛季积分榜 1~16 名积分映射）。赛季结束点「结算」按名额自动升降级并生成下一赛季；最高级别赛季积分第一为赛季总冠军。</p>' +
       cards + '</section>';
   }
@@ -2638,20 +2638,20 @@ var UI = (function () {
         esc(s.name) + (s.closed ? ' · 已结算' : ' · 进行中') + '</option>';
     }).join('');
     var head = '<div class="addbar" style="margin-bottom:8px"><button class="btn ghost" data-act="lg-back">← 联赛列表</button>' +
-      '<b style="font-size:16px">🏟️ ' + esc(lg.name) + '</b>' +
+      '<b style="font-size:16px">' + UT.ic('shield') + ' ' + esc(lg.name) + '</b>' +
       '<span class="dim">赛季</span><select class="sel" id="lgSeasonSel">' + sOpts + '</select>' +
-      (Store.isViewer() ? '' : '<button class="btn ghost" data-act="lg-settings" data-lid="' + lg.id + '">⚙ 联赛设置</button>') +
+      (Store.isViewer() ? '' : '<button class="btn ghost" data-act="lg-settings" data-lid="' + lg.id + '">' + UT.ic('settings') + ' 联赛设置</button>') +
       '</div>';
     var status;
     if (season && season.closed) {
       status = '<div class="panel lg-banner closed">✓ 赛季已结算（' + lgDate(season.closedAt) + '）' +
-        (season.champ ? ' · 🏆 赛季总冠军：<b>' + esc(season.champ) + '</b>' : ' · 无总冠军（最高级别无完赛赛事）') +
+        (season.champ ? ' · ' + UT.ic('trophy') + ' 赛季总冠军：<b>' + esc(season.champ) + '</b>' : ' · 无总冠军（最高级别无完赛赛事）') +
         (season.moves && season.moves.length ? ' · 升降级 ' + season.moves.length + ' 支队伍' : ' · 无升降级') +
         '<span class="dim"> · 历史赛季只读</span></div>';
     } else if (isCur) {
-      status = '<div class="panel lg-banner active">当前赛季进行中（每级升 ' + slots + ' / 降 ' + slots + '，名额可在「⚙ 联赛设置」改）。' +
+      status = '<div class="panel lg-banner active">当前赛季进行中（每级升 ' + slots + ' / 降 ' + slots + '，名额可在「' + UT.ic('settings') + ' 联赛设置」改）。' +
         '把赛事归属到本联赛级别后，完赛即按名次自动计分。' +
-        (editable ? ' <button class="btn primary" data-act="lg-settle" style="margin-left:8px">🏁 结算赛季并生成下一赛季</button>' : '') +
+        (editable ? ' <button class="btn primary" data-act="lg-settle" style="margin-left:8px">' + UT.ic('flag') + ' 结算赛季并生成下一赛季</button>' : '') +
         '</div>';
     } else {
       status = '<div class="panel lg-banner active">历史赛季查看中（非当前赛季，只读）。</div>';
@@ -2677,7 +2677,7 @@ var UI = (function () {
             return '<span class="team-link" data-act="open-t" data-id="' + x.t.id + '" title="点击打开赛事">' +
               esc(x.t.name) + (x.done ? '（已完赛·已计入）' : '（未完成·不计分）') + '</span>';
           }).join('、') + '</div>'
-        : '<div class="hint" style="margin-top:6px">尚无归属赛事：赛事页「⋯ 更多 → 🏟️ 联赛归属」把赛事标记到本级别。</div>';
+        : '<div class="hint" style="margin-top:6px">尚无归属赛事：赛事页「⋯ 更多 → ' + UT.ic('shield') + ' 联赛归属」把赛事标记到本级别。</div>';
       return '<section class="panel lg-div"><h2 style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px">' +
         '<span>' + esc(dv.name) + ' <span class="dim" style="font-weight:400;font-size:12px">' + rows.length + ' 队 · 名单 ' + (dv.teams || []).length + ' 队</span></span>' +
         (editable ? '<button class="btn ghost" data-act="lg-div-edit" data-did="' + dv.id + '">✎ 编辑名单</button>' : '') +
@@ -2686,7 +2686,7 @@ var UI = (function () {
         '<tbody>' + rHtml + '</tbody></table>' + tourHtml + '</section>';
     }).join('');
     return head + status + cards +
-      '<p class="hint">积分口径与赛季积分榜一致（⚙ 年度积分映射在首页赛季积分榜的「⚙ 设置」里调整）；「参赛」= 归属本级别的已完赛赛事数；' +
+      '<p class="hint">积分口径与赛季积分榜一致（' + UT.ic('settings') + ' 年度积分映射在首页赛季积分榜的「' + UT.ic('settings') + ' 设置」里调整）；「参赛」= 归属本级别的已完赛赛事数；' +
       '绿色=升级区 / 红色=降级区；「新」= 不在名单内但出现在赛事中的队伍，结算时自动纳入名单。</p>';
   }
   function leagueHTML() {
@@ -2697,8 +2697,8 @@ var UI = (function () {
   /* 联赛新建 / 设置 / 编辑名单 / 结算 / 赛事归属 弹窗 */
   function openLgNew() {
     if (Store.isViewer()) return;
-    openModal('🏟️ 新建联赛',
-      '<p class="hint">创建后可在「⚙ 联赛设置」里改名称、级别与升降名额；初始名单为空，可在各级别「✎ 编辑名单」里粘贴队伍名。</p>' +
+    openModal('' + UT.ic('shield') + ' 新建联赛',
+      '<p class="hint">创建后可在「' + UT.ic('settings') + ' 联赛设置」里改名称、级别与升降名额；初始名单为空，可在各级别「✎ 编辑名单」里粘贴队伍名。</p>' +
       '<div class="frow"><span class="flabel">联赛名称</span><span class="fvalue"><input class="inp" id="lgNName" placeholder="例如：OW 职业联赛" maxlength="24"></span></div>' +
       '<div class="frow"><span class="flabel">级别数</span><span class="fvalue"><select class="sel" id="lgNDivN">' +
       '<option value="2">2 个级别</option><option value="3">3 个级别</option><option value="4">4 个级别</option></select></span></div>' +
@@ -2731,7 +2731,7 @@ var UI = (function () {
     if (!lg || Store.isViewer()) return;
     var sn = lgSeason(lg, null);
     var divTxt = ((sn && sn.divs) || []).map(function (d) { return d.name; }).join(', ');
-    openModal('⚙ 联赛设置 · ' + esc(lg.name),
+    openModal('' + UT.ic('settings') + ' 联赛设置 · ' + esc(lg.name),
       '<div class="frow"><span class="flabel">联赛名称</span><span class="fvalue"><input class="inp" id="lgSName" value="' + esc(lg.name) + '" maxlength="24"></span></div>' +
       '<div class="frow"><span class="flabel">当前赛季名</span><span class="fvalue"><input class="inp" id="lgSSeason" value="' + esc(sn ? sn.name : '第 1 赛季') + '" maxlength="24"></span></div>' +
       '<div class="frow"><span class="flabel">级别名称</span><span class="fvalue"><input class="inp" id="lgSDivs" value="' + esc(divTxt) + '" placeholder="用逗号分隔，从高到低；数量需与现有级别一致"></span></div>' +
@@ -2784,7 +2784,7 @@ var UI = (function () {
     var plan = lgSettlePlan(lg);
     if (plan.err) { toast(plan.err, false); return; }
     var html = '<p class="hint">结算后旧赛季封存为只读并记录赛季总冠军，同时自动生成下一赛季（按下方升降结果复制各级别名单）。此操作不可自动撤销，继续前可先导出备份。</p>' +
-      '<div style="margin:6px 0"><b>赛季总冠军：</b>' + (plan.champ ? '🏆 ' + esc(plan.champ) : '—（最高级别无完赛赛事）') + '</div>' +
+      '<div style="margin:6px 0"><b>赛季总冠军：</b>' + (plan.champ ? '' + UT.ic('trophy') + ' ' + esc(plan.champ) : '—（最高级别无完赛赛事）') + '</div>' +
       '<div style="margin:6px 0"><b>升降级（每级名额 ' + plan.slots + '）：</b></div>' +
       (plan.moves.length ? '<table class="stand"><thead><tr><th>队伍</th><th>方向</th><th class="l">变动</th></tr></thead><tbody>' +
         plan.moves.map(function (m) {
@@ -2797,7 +2797,7 @@ var UI = (function () {
         return '<div style="margin:4px 0"><span class="dim">' + esc(x.div.name) + '（' + plan.newLists[i].length + ' 队）：</span>' +
           esc(plan.newLists[i].join('、') || '—') + '</div>';
       }).join('');
-    openModal('🏁 结算赛季 · ' + esc(lg.name) + ' · ' + esc(plan.season.name), html, function () {
+    openModal('' + UT.ic('flag') + ' 结算赛季 · ' + esc(lg.name) + ' · ' + esc(plan.season.name), html, function () {
       var sid = lgSettleApply(lg, plan);
       if (!sid) return;
       leagueSid = null; render();
@@ -2825,7 +2825,7 @@ var UI = (function () {
     if (!t || Store.isViewer()) return;
     var lgs = lgAll();
     if (!lgs.length) {
-      toast('还没有联赛：先到「🏟️ 联赛」二级页新建联赛', false);
+      toast('还没有联赛：先到「联赛」二级页新建联赛', false);
       return;
     }
     var cur = t.league || null;
@@ -2838,7 +2838,7 @@ var UI = (function () {
       '<div class="frow"><span class="flabel">赛季</span><span class="fvalue"><select class="sel" id="lgBindSeason"></select></span></div>' +
       '<div class="frow"><span class="flabel">级别</span><span class="fvalue"><select class="sel" id="lgBindDiv"></select></span></div>' +
       (cur ? '<p class="hint">当前归属：' + esc((lgById(cur.lid) || {}).name || '（联赛已删除）') + '</p>' : '');
-    openModal('🏟️ 联赛归属 · ' + esc(t.name), html, function (root) {
+    openModal('' + UT.ic('shield') + ' 联赛归属 · ' + esc(t.name), html, function (root) {
       var lid = (root.querySelector('#lgBindLeague') || {}).value || '';
       if (!lid) { delete t.league; Store.save(); render(); toast('已取消联赛归属'); return; }
       var sid = (root.querySelector('#lgBindSeason') || {}).value || '';
@@ -2962,7 +2962,7 @@ var UI = (function () {
     }
     h2hHtml += '</section>';
     return '<section class="panel"><h2>跨赛事总榜 <span class="dim">' + rows.length + ' 支队伍</span>' +
-      '<button class="btn-mini" data-act="df-csv" style="margin-left:8px;font-weight:400">⬇ 导出 CSV</button></h2>' +
+      '<button class="btn-mini" data-act="df-csv" style="margin-left:8px;font-weight:400">' + UT.ic('arrowDown') + ' 导出 CSV</button></h2>' +
       '<div class="addbar"><input class="inp" id="dfQ" placeholder="筛选队名" value="' + esc(qKw) + '">' +
       '<select class="sel" id="dfSort">' +
       [['wr', '按胜率'], ['matches', '按场次'], ['w', '按胜场'], ['champs', '按冠军数'], ['tours', '按参赛数'], ['best', '按最佳名次'], ['name', '按队名']]
@@ -3034,7 +3034,7 @@ var UI = (function () {
         tgtOpts + '</select><span class="hint-inline">胜者挤占其常规末位门票（总数不变，不改签位来源口径）</span>') +
       row('复活池来源（可跨阶段）', sRows +
         (st.status === 'draft' ? '<button class="btn ghost" data-act="rv-add"' + (doneSt.length ? '' : ' disabled') + '>＋ 添加来源阶段</button> ' : '') +
-        '<button class="btn ghost" data-act="rv-pool">🔄 刷新复活池</button>' +
+        '<button class="btn ghost" data-act="rv-pool">' + UT.ic('refresh') + ' 刷新复活池</button>' +
         '<span class="hint-inline">' + st.teamIds.length + ' 支队伍在池中；跨阶段去重，不影响现有「附加赛阶段」与「LCQ 大阶段」</span>');
   }
 
@@ -3052,7 +3052,7 @@ var UI = (function () {
     var st = castStageOf(t);
     if (!st) {
       return '<header class="topbar"><div class="brand"><button class="brand-home" data-act="nav-tour" data-id="' + t.id + '">' +
-        '<span class="logo">◉</span><span><h1>' + esc(t.name) + '</h1><div class="sub">📺 解说大屏 · 只读</div></span></button></div>' +
+        '<span class="logo">◉</span><span><h1>' + esc(t.name) + '</h1><div class="sub">' + UT.ic('tv') + ' 解说大屏 · 只读</div></span></button></div>' +
         '<div class="topbar-acts"><button class="btn ghost" data-act="nav-tour" data-id="' + t.id + '">← 返回赛事</button></div></header>' +
         '<main class="wrap"><p class="hint">本赛事还没有阶段，请先在赛事页创建阶段。</p></main>';
     }
@@ -3112,7 +3112,7 @@ var UI = (function () {
         '<span class="cast-rs">' + (r.pts || 0) + ' 分 · ' + (r.w || 0) + '胜' + (r.l || 0) + '负' + (r.d ? ' ' + r.d + '平' : '') + '</span></div>';
     }).join('') || '<p class="hint">暂无队伍</p>';
     return '<header class="topbar"><div class="brand"><button class="brand-home" data-act="nav-tour" data-id="' + t.id + '">' +
-      '<span class="logo">◉</span><span><h1>' + esc(t.name) + '</h1><div class="sub">📺 解说 / 导播大屏 · 只读</div></span></button></div>' +
+      '<span class="logo">◉</span><span><h1>' + esc(t.name) + '</h1><div class="sub">' + UT.ic('tv') + ' 解说 / 导播大屏 · 只读</div></span></button></div>' +
       '<div class="topbar-acts"><select class="sel" id="castStageSel">' + stageOpts + '</select>' +
       '<span class="badge ok">' + prog.done + '/' + prog.total + ' 场</span>' +
       '<button class="btn ghost" data-act="nav-tour" data-id="' + t.id + '">← 返回赛事</button></div></header>' +
@@ -3140,7 +3140,7 @@ var UI = (function () {
       '<button class="btn ghost danger" data-act="del-t" data-id="' + t.id + '">删除</button>';
     return '<div class="card tcard">' +
       '<div class="tcard-main" data-act="open-t" data-id="' + t.id + '">' +
-      '<h3>' + esc(t.name) + (arch ? ' <span class="dim">📦</span>' : '') + '</h3>' +
+      '<h3>' + esc(t.name) + (arch ? ' <span class="dim">' + UT.ic('package') + '</span>' : '') + '</h3>' +
       '<div class="meta">' + teams + ' 支队伍 · ' + stages + ' 个阶段' +
       (stages ? '（已完赛 ' + doneStages + '）' : '') +
       (!arch && pendBy && pendBy[t.id] ? ' · <span class="badge run">待录 ' + pendBy[t.id] + ' 场</span>' : '') + '</div>' +
@@ -3160,7 +3160,7 @@ var UI = (function () {
     { key: 'double', name: '双败淘汰（标准单阶段）' },
     { key: 'ladder', name: '分级挑战赛（阶梯挑战）' },
     { key: 'bridge', name: '全员名次排定赛（主干+名次桥）' },
-    { key: 'funnel', name: '🎯 海选漏斗（报名 N 队 → 正赛 T 队）' }
+    { key: 'funnel', name: '' + UT.ic('target') + ' 海选漏斗（报名 N 队 → 正赛 T 队）' }
   ];
   /* 模板构建：结构与来源预配好；队伍后加，all 源由 refreshAllSrcStages 刷新 */
   function buildTemplateTour(nt, key) {
@@ -3269,7 +3269,7 @@ var UI = (function () {
       });
       if (p > 0) { pendBy[t0.id] = p; pendTotal += p; pendTours.push({ id: t0.id, name: t0.name, p: p }); }
     });
-    var pendBar = pendTotal ? '<div class="pendbar">📋 待录分 <b>' + pendTotal + '</b> 场：' +
+    var pendBar = pendTotal ? '<div class="pendbar">' + UT.ic('clipboard') + ' 待录分 <b>' + pendTotal + '</b> 场：' +
       pendTours.map(function (x) {
         return '<span class="team-link" data-act="open-t" data-id="' + x.id + '">' +
           esc(x.name) + '（' + x.p + '）</span>';
@@ -3279,15 +3279,15 @@ var UI = (function () {
 
     if (!cards) {
       if (showArchived) {
-        cards = '<div class="empty"><p>📦 还没有已归档赛事。</p>' +
+        cards = '<div class="empty"><p>' + UT.ic('package') + ' 还没有已归档赛事。</p>' +
           '<div class="empty-btns"><button class="btn" data-act="toggle-archived">← 返回赛事列表</button></div></div>';
       } else if (all.length) {
         cards = '<div class="empty"><p>全部赛事已归档。</p>' +
-          '<div class="empty-btns"><button class="btn" data-act="toggle-archived">📦 查看已归档赛事（' + archN + '）</button>' +
+          '<div class="empty-btns"><button class="btn" data-act="toggle-archived">' + UT.ic('package') + ' 查看已归档赛事（' + archN + '）</button>' +
           '<button class="btn primary" data-act="new-t">＋ 新建赛事</button></div></div>';
       } else {
         cards = '<div class="empty">' +
-          '<p>还没有赛事。创建一个开始吧！</p>' +
+          '<p>还没有赛事，创建一个后开始安排赛程。</p>' +
           '<div class="empty-btns">' +
           '<button class="btn primary" data-act="new-t">＋ 新建赛事</button>' +
           '<button class="btn" data-act="sample">载入示例赛事</button>' +
@@ -3298,17 +3298,17 @@ var UI = (function () {
     /* 首页二级菜单（默认折叠）：📋 待录分汇总 + 🏆 赛季积分榜收进可展开抽屉；
        📦 已归档赛事按钮与总览条并排（V1.0.9.128，归档赛事只在这里进） */
     var ovLabel = pendTotal
-      ? '📋 赛事总览（待录分 ' + pendTotal + ' 场 · 赛季积分）'
-      : '📋 赛事总览（赛季积分）';
+      ? '' + UT.ic('clipboard') + ' 赛事总览（待录分 ' + pendTotal + ' 场 · 赛季积分）'
+      : '' + UT.ic('clipboard') + ' 赛事总览（赛季积分）';
     var ovbar = '<div class="ovbar"><button class="btn ghost" data-act="toggle-overview">' +
       ovLabel + (showOverview ? ' ▴' : ' ▾') + '</button>' +
-      '<button class="btn ghost" data-act="league-open" title="跨赛事升降级联赛（二级页）">🏟️ 联赛</button>' +
-      '<button class="btn ghost" data-act="toggle-archived">📦 已归档赛事（' + archN + '）</button></div>';
+      '<button class="btn ghost" data-act="league-open" title="跨赛事升降级联赛（二级页）">' + UT.ic('shield') + ' 联赛</button>' +
+      '<button class="btn ghost" data-act="toggle-archived">' + UT.ic('package') + ' 已归档赛事（' + archN + '）</button></div>';
     var ovBody = (showOverview && !showArchived)
       ? '<div class="ovbody">' + pendBar + seasonBoard() + '</div>' : '';
     /* 归档视图顶部：标题 + 返回按钮（与 showArchived 并列复位） */
     var archHead = showArchived
-      ? '<div class="ovbar"><h2 style="margin:0">📦 已归档赛事</h2>' +
+      ? '<div class="ovbar"><h2 style="margin:0">' + UT.ic('package') + ' 已归档赛事</h2>' +
         '<button class="btn ghost" data-act="toggle-archived">← 返回赛事列表</button></div>'
       : '';
 
@@ -3316,7 +3316,7 @@ var UI = (function () {
       '<div class="brand"><button class="brand-home" data-act="nav-list" title="回到赛事模拟器首页">' +
       '<span class="logo">◉</span><span><h1>赛事模拟器</h1><div class="sub">本地存储 · 多窗口同步 · 多阶段多赛制</div></span></button></div>' +
       '<div class="topbar-acts">' +
-      '<button class="btn ghost" data-act="app-settings" title="全局设置">⚙ 设置</button>' +
+      '<button class="btn ghost" data-act="app-settings" title="全局设置">' + UT.ic('settings') + ' 设置</button>' +
       '<button class="btn ghost" data-act="nav-about">关于 · 更新日志</button>' +
       '<button class="btn primary" data-act="new-t">＋ 新建赛事</button>' +
       '<button class="btn" data-act="import-open">导入</button>' +
@@ -3350,7 +3350,7 @@ var UI = (function () {
         (tourDone ? '' :
           '<button class="btn-mini" data-act="team-up" data-tid="' + tm.id + '" title="上移"' + (i === 0 ? ' disabled' : '') + '>↑</button>' +
           '<button class="btn-mini" data-act="team-down" data-tid="' + tm.id + '" title="下移"' + (i === t.teams.length - 1 ? ' disabled' : '') + '>↓</button>') +
-        '<button class="btn-mini" data-act="team-entry" data-tid="' + tm.id + '" title="出场阶段（该队首次出场的阶段）">' + (tm.entry ? '⚙*' : '⚙') + '</button>' +
+        '<button class="btn-mini" data-act="team-entry" data-tid="' + tm.id + '" title="出场阶段（该队首次出场的阶段）">' + (tm.entry ? '' + UT.ic('settings') + '*' : '' + UT.ic('settings') + '') + '</button>' +
         '<button class="btn-mini" data-act="team-ren" data-tid="' + tm.id + '">改名</button>' +
         '<button class="btn-mini danger" data-act="team-del" data-tid="' + tm.id + '">✕</button>' +
         '</span></div>';
@@ -3383,7 +3383,7 @@ var UI = (function () {
       var openB = showBlocks[blk.id] !== false;
       var head = '<div class="srow" data-blkid="' + blk.id + '">' +
         '<span class="sidx">' + (ni + 1) + '</span>' +
-        '<span class="stype">📦 大阶段' + (blk.kind === 'lcq' ? ' <span class="badge pi">LCQ</span>' :
+        '<span class="stype">' + UT.ic('package') + ' 大阶段' + (blk.kind === 'lcq' ? ' <span class="badge pi">LCQ</span>' :
           blk.kind === 'playin' ? ' <span class="badge pi">附加赛</span>' : '') + '</span>' +
         '<span class="snm" data-act="block-toggle" data-blkid="' + blk.id + '" title="展开 / 收起子阶段">' +
         esc(blk.name) + (openB ? ' ▲' : ' ▼') + '</span>' +
@@ -3412,20 +3412,20 @@ var UI = (function () {
       '<button class="btn-mini" data-act="tour-rename" data-id="' + t.id + '" title="重命名赛事">✎</button></div>' +
       '<div class="sub">' + t.teams.length + ' 支队伍 · ' + t.stages.length + ' 个阶段 · 更新于 ' + UT.fmtTime(t.updatedAt) + '</div></div></div>' +
       '<div class="topbar-acts">' +
-      (pzSumT > 0 ? '<span class="badge ok" title="各阶段奖金池合计（只读）">💰 总奖金池 ' + fmtMoney(pzSumT) + '</span>' : '') +
+      (pzSumT > 0 ? '<span class="badge ok" title="各阶段奖金池合计（只读）">' + UT.ic('coins') + ' 总奖金池 ' + fmtMoney(pzSumT) + '</span>' : '') +
       (tourMoreAvail(t) ? '<button class="btn ghost" data-act="tour-more" title="更多：战报 / 冠军之路（只读）">⋯ 更多</button>' : '') +
-      '<button class="btn ghost" data-act="tour-theme" title="本赛事独立配色">🎨 配色</button>' +
-      '<button class="btn ghost" data-act="live-share-open" title="只读共享本赛事（局域网 / 跨网络）">📡 共享</button>' +
-      '<button class="btn ghost" data-act="app-settings" title="全局设置">⚙ 设置</button>' +
+      '<button class="btn ghost" data-act="tour-theme" title="本赛事独立配色">' + UT.ic('palette') + ' 配色</button>' +
+      '<button class="btn ghost" data-act="live-share-open" title="只读共享本赛事（局域网 / 跨网络）">' + UT.ic('broadcast') + ' 共享</button>' +
+      '<button class="btn ghost" data-act="app-settings" title="全局设置">' + UT.ic('settings') + ' 设置</button>' +
       '<button class="btn" data-act="export-t" data-id="' + t.id + '">导出本赛事</button>' +
       '<button class="btn ghost danger" data-act="del-t" data-id="' + t.id + '">删除赛事</button>' +
       '</div></header>' +
       '<main class="wrap two-col">' +
       '<section class="panel">' +
       '<h2>队伍 <span class="dim">' + t.teams.length + ' 支</span>' +
-        (!Store.isViewer() && !tourDone ? '<button class="btn-mini" data-act="team-batch-ren-open" style="margin-left:8px;font-weight:400" title="批量改名 / 前后缀 / 关键词替换">🔧 批量改名</button>' : '') + '</h2>' +
+        (!Store.isViewer() && !tourDone ? '<button class="btn-mini" data-act="team-batch-ren-open" style="margin-left:8px;font-weight:400" title="批量改名 / 前后缀 / 关键词替换">' + UT.ic('wrench') + ' 批量改名</button>' : '') + '</h2>' +
       (tourDone
-        ? '<div class="addbar"><span class="dim">🏁 赛事已完赛，队伍名单与种子顺位已锁定，不能添加或调整。</span></div>'
+        ? '<div class="addbar"><span class="dim">' + UT.ic('flag') + ' 赛事已完赛，队伍名单与种子顺位已锁定，不能添加或调整。</span></div>'
         : '<div class="seg">' +
           '<button class="segbtn' + (teamMode === 'single' ? ' on' : '') + '" data-act="team-mode" data-mode="single">单个添加</button>' +
           '<button class="segbtn' + (teamMode === 'bulk' ? ' on' : '') + '" data-act="team-mode" data-mode="bulk">批量粘贴</button>' +
@@ -3444,7 +3444,7 @@ var UI = (function () {
       '<h2>赛程阶段 <span class="dim">' + t.stages.length + ' 个</span></h2>' +
       '<div class="list">' + (stageRows || '<div class="empty sm">还没有阶段。例如：先建「小组赛（循环）」，结束后再建「淘汰赛」。</div>') + '</div>' +
       (t.stages.some(function (x) { return x.kind === 'final'; })
-        ? '<div class="addbar"><span class="dim">🏁 已有最终阶段，赛事结构已封顶，不能再添加阶段。</span></div>'
+        ? '<div class="addbar"><span class="dim">' + UT.ic('flag') + ' 已有最终阶段，赛事结构已封顶，不能再添加阶段。</span></div>'
         : '<div class="addbar"><button class="btn primary" data-act="stage-add">＋ 添加阶段</button></div>') +
       '<p class="hint">阶段之间按顺序晋级：上一阶段结束后，可在下一阶段设置「前 N 名 / 每组前 K 名 / 手动」来源。</p>' +
       '</section>' +
@@ -3481,8 +3481,8 @@ var UI = (function () {
       ((repDone(st).length || (st.status !== 'draft' && (st.matches || []).some(function (m) { return m.status === 'ready'; })) ||
         (typeof LiveShare !== 'undefined' && LiveShare.active()))
         ? '<button class="btn ghost" data-act="stage-more" title="更多：战报 / 体检 / 批量录分 / 竞猜">⋯ 更多</button>' : '') +
-      '<button class="btn ghost" data-act="live-share-open" title="只读共享本赛事（局域网 / 跨网络）">📡 共享</button>' +
-      '<button class="btn ghost" data-act="app-settings" title="全局设置">⚙ 设置</button>' +
+      '<button class="btn ghost" data-act="live-share-open" title="只读共享本赛事（局域网 / 跨网络）">' + UT.ic('broadcast') + ' 共享</button>' +
+      '<button class="btn ghost" data-act="app-settings" title="全局设置">' + UT.ic('settings') + ' 设置</button>' +
       (snapStack.length && snapStack[snapStack.length - 1].tid === t.id && snapStack[snapStack.length - 1].sid === st.id
         ? '<button class="btn ghost" data-act="undo-score" title="回滚本阶段上一笔录分（整阶段赛程恢复）；可撤销最近10笔，连点连撤，栈空即隐藏（还可撤 ' + snapStack.length + ' 笔）">↩ 撤销上一笔</button>' : '') +
       (st.status !== 'draft' ? '<button class="btn ghost danger" data-act="stage-reset">重置赛程</button>' : '') +
@@ -3962,13 +3962,13 @@ var UI = (function () {
          不点按钮 = 现状（Stage.autoGroups 轮转分组）逐字节不变 */
       var seedCode = String((st.config || {}).drawSeed || '');
       var snakeBtn = st.status === 'draft'
-        ? '<button class="btn ghost" data-act="st-groups-snake">🎲 自动分组（种子分层蛇形）</button>'
+        ? '<button class="btn ghost" data-act="st-groups-snake">' + UT.ic('dice') + ' 自动分组（种子分层蛇形）</button>'
         : '';
       var drawSeedRow = st.status === 'draft'
         ? '<div style="margin-top:8px;display:flex;gap:8px;align-items:center;flex-wrap:wrap">' +
           '<span class="dim" style="font-size:12px">随机抽签码（可选）</span>' +
           '<input class="inp" style="width:150px" data-cfg="drawSeed" placeholder="留空=不启用" value="' + esc(seedCode) + '">' +
-          (seedCode ? '<button class="btn ghost" data-act="st-groups-draw">🎲 按抽签码随机抽签</button>' : '') +
+          (seedCode ? '<button class="btn ghost" data-act="st-groups-draw">' + UT.ic('dice') + ' 按抽签码随机抽签</button>' : '') +
           '<span class="hint-inline">填任意字符后按码确定性随机分组，同码同队伍结果可复现；留空保持原方式</span></div>'
         : '';
       groupsHTML = '<div class="subpanel"><h4>小组分配 <span class="dim">' + sizes + '</span></h4>' +
@@ -4009,7 +4009,7 @@ var UI = (function () {
               '<span class="dim">名起轮空</span>'
             : ' <span class="dim">胜者组满编、无轮空</span>') +
           '<span class="hint-inline">当前来源 ' + pvCount0 + ' 队 → 需 ' + pvBye0 +
-          ' 个轮空位；点右上「👁 赛程预览」查看分配</span>');
+          ' 个轮空位；点右上「' + UT.ic('eye') + ' 赛程预览」查看分配</span>');
         /* ---- 轮空来源 / 败者组晋级来源（波次签位，用户规则裁决）：紧挨入场方式行下方 ----
            交叉淘汰赛同样开放（第二段签位/入场消费同一套引擎键 byeTids / lbEntryTids） */
         if (st.src && st.src.mode === 'quota' && Array.isArray(st.src.items) && st.src.items.length) {
@@ -4053,7 +4053,7 @@ var UI = (function () {
         if (!pvErr) {
           previewOrg = buildOrgLabels(t, st, pvTeams);
           previewPV = pv;
-          previewHTML = '<div class="pvpanel"><div class="pv-title">👁 赛程预览 · ' + esc(st.name) +
+          previewHTML = '<div class="pvpanel"><div class="pv-title">' + UT.ic('eye') + ' 赛程预览 · ' + esc(st.name) +
             ' <span class="badge pi">预览 · 不代表正式开赛</span>' +
             '<span class="dim">按当前来源与名次估算（上一阶段未结束时按当前排名），不写入任何数据</span>' +
             quotaPendingNote(t, st) + '</div>' +
@@ -4077,7 +4077,7 @@ var UI = (function () {
       '<section class="panel">' +
       '<h2>阶段设置 ' + statusBadge('draft') +
       (prev && (isElim || st.type === 'ladder' || st.type === 'king') ? ' <button class="btn ghost" data-act="toggle-preview" title="只读预览，不代表正式开赛">' +
-        (showPreview ? '× 关闭预览' : '👁 赛程预览') + '</button>' : '') +
+        (showPreview ? '× 关闭预览' : '' + UT.ic('eye') + ' 赛程预览') + '</button>' : '') +
       '</h2>' +
       row('名称', '<input class="inp" data-fld="name" value="' + esc(st.name) + '" maxlength="30">') +
       row('赛制', typeSel(st.type)) +
@@ -4294,7 +4294,7 @@ var UI = (function () {
     });
     var err1 = null;
     try { Stage.start(t, pv1); } catch (e) { err1 = e; }
-    var title = '<div class="pv-title">👁 赛程预览 · ' + esc(st.name) +
+    var title = '<div class="pv-title">' + UT.ic('eye') + ' 赛程预览 · ' + esc(st.name) +
       ' <span class="badge pi">预览 · 不代表正式开赛</span>' +
       '<span class="dim">阶段一按当前名次估算、阶段二按交叉签位落位，不写入任何数据</span>' +
       quotaPendingNote(t, st) + '</div>';
@@ -5073,13 +5073,13 @@ var UI = (function () {
   /* 最终阶段完成 → 全赛事总排名（前面小组阶段的队伍一并自动排名） */
   function overallPanel(t, st) {
     var rows = FT.overallStandings(t);
-    var medals = ['🥇', '🥈', '🥉'];
+    var medals = ['' + UT.ic('award') + '', '' + UT.ic('award') + '', '' + UT.ic('award') + ''];
     var pzA = st && st.prize ? stagePrizeAwards(t, st) : null;
     var ovKey = st ? st.id : 'overall';
     doneRows[ovKey] = rows.map(function (r) { return r.tid; });
-    return '<div class="plbox overall"><h4>🏁 总排名（含全部阶段）' +
+    return '<div class="plbox overall"><h4>' + UT.ic('flag') + ' 总排名（含全部阶段）' +
       '<button class="btn-mini" data-act="copy-teamnames" data-sid="' + ovKey +
-      '" title="按总排名顺序复制全部队伍名（可选编号/换行/分隔符）">📋 复制队名</button></h4>' +
+      '" title="按总排名顺序复制全部队伍名（可选编号/换行/分隔符）">' + UT.ic('clipboard') + ' 复制队名</button></h4>' +
       '<table class="stand overall"><thead><tr><th>#</th><th>队伍</th><th>总战绩</th><th>来源</th></tr></thead><tbody>' +
       rows.map(function (r) {
         var tm = findTeam(t, r.tid);
@@ -5099,7 +5099,7 @@ var UI = (function () {
   function statsArea(t, st) {
     var done = st.matches.filter(function (m) { return m.status === 'done' && m.sa != null && m.sb != null; });
     var tog = '<div class="statstog"><button class="btn ghost" data-act="toggle-stats">' +
-      (showStats ? '▲ 收起数据统计' : '▼ 📊 数据统计') + '</button></div>';
+      (showStats ? '▲ 收起数据统计' : '▼ ' + UT.ic('chart') + ' 数据统计') + '</button></div>';
     if (!showStats) return tog;
     if (!done.length) return tog + '<div class="standbox"><p class="hint">尚无完赛场次。</p></div>';
     var hist = {}, mapSum = 0, draws = 0;
@@ -5143,7 +5143,7 @@ var UI = (function () {
         '<span class="sval">' + x.v + ' 分</span></div>';
     }).join('');
     var bestTm = bestS.tid ? findTeam(t, bestS.tid) : null;
-    return tog + '<div class="standbox statbox"><h4>📊 数据统计</h4>' +
+    return tog + '<div class="standbox statbox"><h4>' + UT.ic('chart') + ' 数据统计</h4>' +
       '<div class="statgrid">' +
       '<div class="statcell"><div class="statnum">' + done.length + '</div><div class="dim">完赛场次</div></div>' +
       '<div class="statcell"><div class="statnum">' + (mapSum / done.length).toFixed(1) + '</div><div class="dim">场均局数</div></div>' +
@@ -5160,7 +5160,7 @@ var UI = (function () {
   function trendArea(t, st) {
     if (st.type !== 'rr' && st.type !== 'swiss' && st.type !== 'swissko') return '';
     var tog = '<div class="statstog"><button class="btn ghost" data-act="toggle-trend">' +
-      (showTrend ? '▲ 收起名次趋势' : '📈 名次趋势') + '</button></div>';
+      (showTrend ? '▲ 收起名次趋势' : '' + UT.ic('trend') + ' 名次趋势') + '</button></div>';
     if (!showTrend) return tog;
     var maxR = -1;
     st.matches.forEach(function (m) { if (m.status === 'done' && m.round > maxR) maxR = m.round; });
@@ -5223,7 +5223,7 @@ var UI = (function () {
         '<svg viewBox="0 0 ' + W + ' ' + H + '" class="trendsvg" xmlns="http://www.w3.org/2000/svg">' +
         ticks + lines + dots + xlab + '</svg></div>';
     }
-    return tog + '<div class="standbox trendbox"><h4>📈 名次趋势（逐轮）</h4>' + charts +
+    return tog + '<div class="standbox trendbox"><h4>' + UT.ic('trend') + ' 名次趋势（逐轮）</h4>' + charts +
       '<p class="hint">纵轴 = 名次（上小下大），横轴 = 轮次；悬停线条或圆点查看队伍逐轮名次。</p></div>';
   }
 
@@ -5234,8 +5234,8 @@ var UI = (function () {
     if (st.status !== 'active') return '';
     var open = !!(showSim && simData);
     var tog = '<div class="statstog">' +
-      '<button class="btn ghost" data-act="toggle-sim">' + (open ? '▲ 收起模拟结果' : '🎲 模拟打完剩余') + '</button> ' +
-      '<button class="btn ghost" data-act="toggle-prob">' + (showProb ? '▲ 收起概率榜' : '📊 概率榜') + '</button></div>';
+      '<button class="btn ghost" data-act="toggle-sim">' + (open ? '▲ 收起模拟结果' : '' + UT.ic('dice') + ' 模拟打完剩余') + '</button> ' +
+      '<button class="btn ghost" data-act="toggle-prob">' + (showProb ? '▲ 收起概率榜' : '' + UT.ic('chart') + ' 概率榜') + '</button></div>';
     var out = tog;
     if (open) out += simResultPanel(t, st);
     if (showProb) out += probPanel(t, st);
@@ -5250,10 +5250,10 @@ var UI = (function () {
       var tm = findTeam(t, tid); return tm ? tm.name : '—';
     });
     var champTm = simData.champ ? findTeam(t, simData.champ) : null;
-    var head = '<div class="pvpanel simpanel"><div class="pv-title">🎲 What-if 模拟 · ' + esc(st.name) +
+    var head = '<div class="pvpanel simpanel"><div class="pv-title">' + UT.ic('dice') + ' What-if 模拟 · ' + esc(st.name) +
       ' <span class="badge pi">模拟推演 · 不写库</span>' +
       '<span class="dim">剩余赛程已随机打完（本次新打 ' + (simData.played || 0) + ' 场），可反复重掷换剧本</span>' +
-      '<span class="banner-acts"><button class="btn" data-act="sim-reroll">🔁 重掷</button> ' +
+      '<span class="banner-acts"><button class="btn" data-act="sim-reroll">' + UT.ic('refresh') + ' 重掷</button> ' +
       '<button class="btn ghost" data-act="sim-close">× 关闭</button></span></div>' +
       '<div class="hint">本剧本晋级（' + esc((simData.rule && simData.rule.label) || '—') + '）：' +
       esc(qNames.join('、') || '—') + (champTm ? ' · 冠军：' + esc(champTm.name) : '') + '</div>';
@@ -5285,10 +5285,10 @@ var UI = (function () {
       'title="模拟次数 100~10000"> <span class="dim">次</span>';
   }
   function probPanel(t, st) {
-    var title = '<div class="pv-title">📊 蒙特卡洛概率榜 · ' + esc(st.name) + '</div>';
+    var title = '<div class="pv-title">' + UT.ic('chart') + ' 蒙特卡洛概率榜 · ' + esc(st.name) + '</div>';
     if (probData && probData.running) {
       return '<div class="pvpanel simpanel">' + title +
-        '<p class="hint">⏳ 正在模拟 ' + probData.n + ' 次（纯内存推演，通常几百毫秒）…</p></div>';
+        '<p class="hint">' + UT.ic('clock') + ' 正在模拟 ' + probData.n + ' 次（纯内存推演，通常几百毫秒）…</p></div>';
     }
     if (probData && probData.error) {
       return '<div class="pvpanel simpanel">' + title +
@@ -5387,7 +5387,7 @@ var UI = (function () {
       var next = Stage.nextDraft(t, st);
       var idx = t.stages.indexOf(st);
       var hasNext = idx < t.stages.length - 1;
-      doneBanner = '<div class="banner ok">' + (isFinal ? '🏁 赛事已结束（最终阶段）' : '✓ 本阶段已结束') +
+      doneBanner = '<div class="banner ok">' + (isFinal ? '' + UT.ic('flag') + ' 赛事已结束（最终阶段）' : '✓ 本阶段已结束') +
         '<span class="banner-acts">' +
         (next ? '<button class="btn" data-act="fill-next" data-sid="' + next.id + '">将晋级队伍填入「' + esc(next.name) + '」</button>' : '') +
         (hasFinal ? '' : '<button class="btn primary" data-act="stage-next">＋ 创建下一阶段</button>') +
@@ -5402,7 +5402,7 @@ var UI = (function () {
         var rec = FT.teamRecords(st);
         var isElim = st.type === 'single' || st.type === 'double' || st.type === 'triple' || st.type === 'quad' || st.type === 'ladder' || st.type === 'king' ||
           st.type === 'crossover';
-        var medals = ['🥇', '🥈', '🥉'];
+        var medals = ['' + UT.ic('award') + '', '' + UT.ic('award') + '', '' + UT.ic('award') + ''];
         function recTxt(tid) {
           var r = rec[tid] || { w: 0, l: 0, d: 0, pts: 0 };
           if (isElim) return r.w + ' 胜 ' + r.l + ' 负';
@@ -5431,12 +5431,12 @@ var UI = (function () {
           return null;
         };
         doneRows[st.id] = plRows.map(function (rr0) { return rr0.tid; });
-        doneBanner += '<div class="plbox"><h4>最终结果 · 晋级关系优先' + (st.sealed ? ' <span class="badge ok">🔒 已封存</span>' : '') +
+        doneBanner += '<div class="plbox"><h4>最终结果 · 晋级关系优先' + (st.sealed ? ' <span class="badge ok">' + UT.ic('lock') + ' 已封存</span>' : '') +
           '<span style="display:flex;gap:6px;flex:none">' +
           '<button class="btn-mini" data-act="stage-rankdiff" data-sid="' + st.id +
-          '" title="查看入阶段种子与本阶段名次升降">📈 晋级变化</button>' +
+          '" title="查看入阶段种子与本阶段名次升降">' + UT.ic('trend') + ' 晋级变化</button>' +
           '<button class="btn-mini" data-act="copy-teamnames" data-sid="' + st.id +
-          '" title="按当前名次顺序复制全部队伍名（可选编号/换行/分隔符）">📋 复制队名</button></span></h4><ol class="plist">' +
+          '" title="按当前名次顺序复制全部队伍名（可选编号/换行/分隔符）">' + UT.ic('clipboard') + ' 复制队名</button></span></h4><ol class="plist">' +
           plRows.map(function (row, i) {
             var tid = row.tid;
             var tm = findTeam(t, tid);
@@ -5471,9 +5471,9 @@ var UI = (function () {
       ' <span class="dim">' + esc(fmtLabel(st)) + '</span>' +
       (st.kind === 'playin' ? ' <span class="badge pi">附加赛</span>' : '') + '</div>' +
       '<div class="stage-acts">' +
-      '<button class="btn-mini" data-act="toggle-stage-cfg">⚙ 赛程设置</button>' +
+      '<button class="btn-mini" data-act="toggle-stage-cfg">' + UT.ic('settings') + ' 赛程设置</button>' +
       '<button class="btn ghost" data-act="share-open" data-kind="' +
-      (st.type === 'rr' || st.type === 'swiss' || st.type === 'swissko' ? 'stand' : 'bracket') + '" title="选择要分享的内容并导出 PNG">📷 分享 / 导出图片</button>' +
+      (st.type === 'rr' || st.type === 'swiss' || st.type === 'swissko' ? 'stand' : 'bracket') + '" title="选择要分享的内容并导出 PNG">' + UT.ic('camera') + ' 分享 / 导出图片</button>' +
       statusBadge(st.status) + '</div></div>' +
       (showStageCfg ? stageSettingsPanel(t, st) : '') +
       bar + doneBanner + main +
@@ -5545,7 +5545,7 @@ var UI = (function () {
       row('奖金池', '<input class="inp num" data-prize-total type="number" min="0" value="' +
         (st.prize && st.prize.total || 0) + '" placeholder="0=未设置"> 元 ' +
         '<button class="btn-mini" data-act="prize-detail">详细…</button>');
-    return '<div class="subpanel setpanel"><h4>⚙ 局内赛程设置</h4>' + body +
+    return '<div class="subpanel setpanel"><h4>' + UT.ic('settings') + ' 局内赛程设置</h4>' + body +
       '<p class="hint">赛制标注/名称即时生效；开关类（三四名、重赛、总决赛模式）即时增删对应场次，删除已有比分的场次时会先确认。' +
       '排名与积分规则（循环/瑞士）改完立即按新规则重算排行榜；轮空与二败组入组顺序需要点「应用」重建赛程：轮空改动会清空本阶段全部比分，入组顺序只清空二败组及之后（胜者组/一败组比分保留）。</p></div>';
   }
@@ -6089,7 +6089,7 @@ var UI = (function () {
   function repUpsetLine(t, u, prefix) {
     return '· ' + (prefix ? prefix + '：' : '') + repName(t, u.w) + '（' + repSeed(t, u.w) + ' 号种子）' +
       u.sf + ':' + u.sl + ' 击败 ' + repName(t, u.l) + '（' + repSeed(t, u.l) + ' 号种子）' +
-      '——⚠爆冷（种子差 ' + u.gap + ' ≥' + UPSET_GAP + '）';
+      '——' + UT.ic('alert') + '爆冷（种子差 ' + u.gap + ' ≥' + UPSET_GAP + '）';
   }
   /* 交叉淘汰 · 第一阶段分组榜（组内行序；单池 = [单行]）：六档着色 / 战报分桶 / 爆冷指数
      的阶段一名称空间与第一阶段榜同源（crossP1 虚拟子阶段：rr/swiss/swisskoRows） */
@@ -6136,7 +6136,7 @@ var UI = (function () {
     if (!t || !st) return '';
     var done = repDone(st);
     var L = [];
-    L.push('📊 阶段战报 · ' + t.name + ' · ' + st.name + '（' +
+    L.push(' 阶段战报 · ' + t.name + ' · ' + st.name + '（' +
       (st.status === 'done' ? '已结束' : st.status === 'active' ? '进行中' : '未开始') + '）');
     if (!done.length) { L.push('（暂无完赛场次，暂无可播报内容）'); return L.join('\n'); }
     var f = repFocus(done);
@@ -6185,7 +6185,7 @@ var UI = (function () {
   function buildTourReport(t) {
     if (!t) return '';
     var L = [];
-    L.push('🏆 全赛事战报 · ' + t.name);
+    L.push(' 全赛事战报 · ' + t.name);
     var stagesDone = t.stages.filter(function (s) { return s.status === 'done'; });
     var allDone = [];
     t.stages.forEach(function (s) {
@@ -6200,7 +6200,7 @@ var UI = (function () {
     var os = [];
     try { os = FT.overallStandings(t) || []; } catch (e) { os = []; }
     L.push('一、名次（' + (t.stages.length && stagesDone.length === t.stages.length ? '最终名次' : '当前进度') + '）');
-    var medals = ['🥇 冠军', '🥈 亚军', '🥉 季军'];
+    var medals = [' 冠军', ' 亚军', ' 季军'];
     if (os.length) {
       os.slice(0, 3).forEach(function (r, i) {
         L.push('· ' + medals[i] + '：' + repName(t, r.tid) + '（' + r.w + '胜' + r.l + '负' + (r.d ? r.d + '平' : '') + '）');
@@ -6298,7 +6298,7 @@ var UI = (function () {
     } catch (e3) { rank = null; }
     if (rank != null) items.push({
       type: 'node', kind: 'final',
-      text: rank === 1 ? '🏆 夺冠（总排名第 1）' : '最终名次：第 ' + rank + ' 名'
+      text: rank === 1 ? '' + UT.ic('trophy') + ' 夺冠（总排名第 1）' : '最终名次：第 ' + rank + ' 名'
     });
     return { ok: true, name: findTeam(t, tid).name, items: items, rows: rows, rank: rank };
   }
@@ -6334,7 +6334,7 @@ var UI = (function () {
           ' · ' + Math.round((s.json || '').length / 1024) + ' KB</span>' +
           '<button class="btn-mini" data-act="snap-restore" data-si="' + i + '">恢复</button></div>';
       }).join('') + '</div>';
-    openModal('🕒 本地快照留档', body, null, '关闭');
+    openModal('' + UT.ic('clock') + ' 本地快照留档', body, null, '关闭');
   }
 
   /* 赛程进度环（只读，不含预计剩余时间）：只用已完成场次占比 */
@@ -6354,10 +6354,10 @@ var UI = (function () {
       '<div>共 ' + total + ' 场，剩余 ' + Math.max(0, total - done) + ' 场</div>' +
       '<div class="dim">' + esc(st ? st.name : (t ? t.name : '')) + ' · ' + esc((st && Stage.TYPES[st.type]) ? Stage.TYPES[st.type].name : '全赛事') + '</div>' +
       '</div></div>';
-    openModal('🎯 赛程进度环', body, null, '关闭');
+    openModal('' + UT.ic('target') + ' 赛程进度环', body, null, '关闭');
   }
   function openKeysModal() {
-    openModal('⌨ 快捷键说明',
+    openModal('' + UT.ic('keyboard') + ' 快捷键说明',
       '<p class="hint">页面级快捷键与现有快速录分同源：弹窗打开时优先走录分键盘流，不冲突。</p>' +
       '<table class="keytable"><thead><tr><th>按键</th><th>作用</th></tr></thead><tbody>' +
       '<tr><td><kbd>N</kbd></td><td>打开当前阶段下一场可录比赛（与「快速录分」同序，手动触发）</td></tr>' +
@@ -6373,7 +6373,7 @@ var UI = (function () {
     var opts = [['classic', '经典树状', '默认视图，保留完整晋级连线'],
       ['ladder', '横向阶梯', '更紧凑的横向列距与侧边高亮，隐藏连线'],
       ['compact', '紧凑卡片流', '最小卡片与间距，一屏看更多场次']];
-    openModal('🗂 对阵图布局',
+    openModal('' + UT.ic('folder') + ' 对阵图布局',
       '<p class="hint">只改变对阵图排布，不改赛程与比分；默认经典树状。</p>' +
       opts.map(function (o) {
         return '<button class="btn' + (uiPrefs.brLayout === o[0] ? ' primary' : ' ghost') +
@@ -6387,62 +6387,62 @@ var UI = (function () {
     var items = '';
     if (st ? repDone(st).length > 0 : tourMoreAvail(t)) {
       items += '<button class="btn" data-act="rep-open" data-scope="' + (st ? 'stage' : 'tour') +
-        '" style="display:block;width:100%;margin:6px 0">📊 战报（' + esc(st ? st.name : '全赛事') + '）</button>';
+        '" style="display:block;width:100%;margin:6px 0">' + UT.ic('chart') + ' 战报（' + esc(st ? st.name : '全赛事') + '）</button>';
     }
     // 冠军之路：需至少一个已结束阶段（有结束名次/晋级淘汰节点可展示）；战报只需有完赛场次
     if (!st && t.stages.some(function (s) { return s.status === 'done'; })) {
       items += '<button class="btn" data-act="road-open" style="display:block;width:100%;margin:6px 0">' +
-        '🏆 冠军之路（选队伍看晋级路线 · 可导出 PNG）</button>';
+        '' + UT.ic('trophy') + ' 冠军之路（选队伍看晋级路线 · 可导出 PNG）</button>';
     }
     // 赛制体检报告：仅阶段页二级菜单（不在首页露出，避免拥挤）
     if (st && st.status !== 'draft') {
       items += '<button class="btn" data-act="audit-open" style="display:block;width:100%;margin:6px 0">' +
-        '🩺 赛制体检（只读结构核对 · 不改动数据）</button>';
+        '' + UT.ic('stethoscope') + ' 赛制体检（只读结构核对 · 不改动数据）</button>';
       // 批量表格录分：仅阶段页二级菜单，避免主界面录分区拥挤
       if (!Store.isViewer()) {
         var readyN = (st.matches || []).filter(function (m) { return m.status === 'ready'; }).length;
         if (readyN) items += '<button class="btn" data-act="batch-open" style="display:block;width:100%;margin:6px 0">' +
-          '📥 批量表格录分（粘贴多行比分 / CSV）</button>';
+          '' + UT.ic('download') + ' 批量表格录分（粘贴多行比分 / CSV）</button>';
       }
       // 观众竞猜：共享开启时从二级菜单进入，不写赛事数据
       if (typeof LiveShare !== 'undefined' && LiveShare.active()) {
         items += '<button class="btn" data-act="guess-open" style="display:block;width:100%;margin:6px 0">' +
-          '🔮 观众竞猜（只读 · 不改动赛果）</button>';
+          '' + UT.ic('sparkles') + ' 观众竞猜（只读 · 不改动赛果）</button>';
       }
     }
     // 赛事总结海报：赛事页二级菜单
     if (!st && t && (t.teams || []).length) {
       items += '<button class="btn" data-act="poster-open" style="display:block;width:100%;margin:6px 0">' +
-        '🖼 赛事总结海报（一键导出 PNG）</button>';
+        '' + UT.ic('image') + ' 赛事总结海报（一键导出 PNG）</button>';
     }
     if (st && st.status === 'done' && !Store.isViewer()) {
       items += '<button class="btn' + (st.sealed ? ' primary' : '') + '" data-act="stage-seal" style="display:block;width:100%;margin:6px 0">' +
-        (st.sealed ? '🔓 解封阶段（恢复可编辑）' : '🔒 封存阶段（锁定为只读 · 可解封）') + '</button>';
+        (st.sealed ? '' + UT.ic('unlock') + ' 解封阶段（恢复可编辑）' : '' + UT.ic('lock') + ' 封存阶段（锁定为只读 · 可解封）') + '</button>';
     }
     if (st) {
       items += '<button class="btn" data-act="progress-open" style="display:block;width:100%;margin:6px 0">' +
-        '🎯 赛程进度环（只读）</button>';
+        '' + UT.ic('target') + ' 赛程进度环（只读）</button>';
       items += '<button class="btn" data-act="brlayout-open" style="display:block;width:100%;margin:6px 0">' +
-        '🗂 对阵图布局切换</button>';
+        '' + UT.ic('folder') + ' 对阵图布局切换</button>';
     }
     if (t && t.stages.length) {
       items += '<button class="btn" data-act="cast-open" style="display:block;width:100%;margin:6px 0">' +
-        '📺 解说 / 导播大屏（只读 · 新窗口，焦点场次+待录+实时榜）</button>';
+        '' + UT.ic('tv') + ' 解说 / 导播大屏（只读 · 新窗口，焦点场次+待录+实时榜）</button>';
     }
     if (t) {
       items += '<button class="btn" data-act="pack-export" style="display:block;width:100%;margin:6px 0">' +
-        '📦 导出赛制包（阶段结构 + 规则，不含队伍与比分）</button>';
+        '' + UT.ic('package') + ' 导出赛制包（阶段结构 + 规则，不含队伍与比分）</button>';
       if (!Store.isViewer()) {
         items += '<button class="btn" data-act="pack-apply-open" style="display:block;width:100%;margin:6px 0">' +
-          '📥 套用赛制包到本赛事（清空现有赛程）</button>';
+          '' + UT.ic('download') + ' 套用赛制包到本赛事（清空现有赛程）</button>';
       }
     }
     if (!st && t && !Store.isViewer()) {
       items += '<button class="btn" data-act="lg-bind" style="display:block;width:100%;margin:6px 0">' +
-        '🏟️ 联赛归属（把本赛事标记到联赛的赛季与级别）</button>';
+        '' + UT.ic('shield') + ' 联赛归属（把本赛事标记到联赛的赛季与级别）</button>';
     }
-    items += '<button class="btn" data-act="keys-open" style="display:block;width:100%;margin:6px 0">⌨ 快捷键说明</button>' +
-      '<button class="btn" data-act="snaps-open" style="display:block;width:100%;margin:6px 0">🕒 本地快照留档（一键回退）</button>';
+    items += '<button class="btn" data-act="keys-open" style="display:block;width:100%;margin:6px 0">' + UT.ic('keyboard') + ' 快捷键说明</button>' +
+      '<button class="btn" data-act="snaps-open" style="display:block;width:100%;margin:6px 0">' + UT.ic('clock') + ' 本地快照留档（一键回退）</button>';
     if (!items) { toast('暂无可展示的内容', false); return; }
     openModal('⋯ 更多 · ' + esc(st ? st.name : t.name),
       '<p class="hint">扩展工具与只读展示：不改变当前主界面录分与战绩布局。</p>' + items, null, '关闭');
@@ -6450,7 +6450,7 @@ var UI = (function () {
   /* 赛制体检报告（只读结构核对，阶段页「⋯ 更多」入口；不写库、不改赛程） */
   function openStageAudit(t, st) {
     var lines = [], errs = 0, warns = 0;
-    function add(lv, txt) { lines.push((lv === 'err' ? '✕ 异常：' : lv === 'warn' ? '⚠ 提示：' : '✓ 通过：') + txt); if (lv === 'err') errs++; else if (lv === 'warn') warns++; }
+    function add(lv, txt) { lines.push((lv === 'err' ? '✕ 异常：' : lv === 'warn' ? '' + UT.ic('alert') + ' 提示：' : '✓ 通过：') + txt); if (lv === 'err') errs++; else if (lv === 'warn') warns++; }
     var tids = st.teamIds || [], ms = st.matches || [], byId = {};
     ms.forEach(function (m) { byId[m.id] = m; });
     add(tids.length >= 2 ? 'ok' : 'err', '参赛队伍 ' + tids.length + ' 支（至少 2 支）');
@@ -6514,17 +6514,17 @@ var UI = (function () {
     }
     lines.unshift('体检结论：' + (errs ? '发现 ' + errs + ' 项异常' : '结构无异常') +
       (warns ? '，' + warns + ' 项提示' : '') + '。\n');
-    openReportModal('🩺 赛制体检报告 · ' + st.name, lines.join('\n'));
+    openReportModal('' + UT.ic('stethoscope') + ' 赛制体检报告 · ' + st.name, lines.join('\n'));
   }
   function openReportModal(title, txt) {
     if (!txt) { toast('暂无可展示的战报数据', false); return; }
     openModal(title,
       '<div id="repBody" style="white-space:pre-wrap;line-height:1.75;font-size:13px">' + esc(txt) + '</div>' +
-      '<div style="margin-top:10px"><button class="btn" data-act="rep-copy">📋 一键复制（与上方文本一致）</button></div>',
+      '<div style="margin-top:10px"><button class="btn" data-act="rep-copy">' + UT.ic('clipboard') + ' 一键复制（与上方文本一致）</button></div>',
       null, '关闭');
   }
-  function openStageReport(t, st) { openReportModal('📊 战报 · ' + esc(st.name), buildStageReport(t, st)); }
-  function openTourReport(t) { openReportModal('📊 全赛事战报 · ' + esc(t.name), buildTourReport(t)); }
+  function openStageReport(t, st) { openReportModal('' + UT.ic('chart') + ' 战报 · ' + esc(st.name), buildStageReport(t, st)); }
+  function openTourReport(t) { openReportModal('' + UT.ic('chart') + ' 全赛事战报 · ' + esc(t.name), buildTourReport(t)); }
   function openChampionRoad(t, tid) {
     var cands = [];
     t.teams.forEach(function (tm) {
@@ -6546,7 +6546,7 @@ var UI = (function () {
     }).join('');
     var body = '<div style="margin:6px 0 10px">' + btns + '</div>';
     body += '<div id="roadBox" class="standbox" style="max-height:54vh;overflow:auto">';
-    body += '<h4>🏆 ' + esc(rd.name) + ' 的冠军之路</h4>';
+    body += '<h4>' + UT.ic('trophy') + ' ' + esc(rd.name) + ' 的冠军之路</h4>';
     if (!rd.rows) body += '<p class="hint">该队暂无完赛场次。</p>';
     rd.items.forEach(function (it) {
       if (it.type === 'row') {
@@ -6557,7 +6557,7 @@ var UI = (function () {
           (it.bye ? '轮空' : (it.win ? '胜 ✓' : '负 ✗')) + '</span>' +
           '<span style="min-width:54px;font-weight:600">' + (it.bye ? '—' : it.sf + ':' + it.sl) + '</span>' +
           '<span>' + (it.bye ? esc(it.oppName) : '对 ' + esc(it.oppName)) + '</span>' +
-          (it.upset ? ' <span class="badge pi">⚠ 爆冷</span>' : '') + '</div>';
+          (it.upset ? ' <span class="badge pi">' + UT.ic('alert') + ' 爆冷</span>' : '') + '</div>';
       } else {
         var cls = it.kind === 'adv' ? 'badge ok' : it.kind === 'final' ? 'badge run'
           : it.kind === 'out' ? 'badge' : 'badge pi';
@@ -6566,9 +6566,9 @@ var UI = (function () {
       }
     });
     body += '</div>';
-    body += '<div style="margin-top:10px"><button class="btn" data-act="road-png">📷 导出 PNG</button> ' +
+    body += '<div style="margin-top:10px"><button class="btn" data-act="road-png">' + UT.ic('camera') + ' 导出 PNG</button> ' +
       '<span class="dim" style="font-size:12px">本地生成图片（复用对阵图导出通路）</span></div>';
-    openModal('🏆 冠军之路 · ' + esc(t.name), body, null, '关闭');
+    openModal('' + UT.ic('trophy') + ' 冠军之路 · ' + esc(t.name), body, null, '关闭');
   }
 
   /* ---------------- 瑞士轮 · 下一轮配对预览与手动调整（st.swissPlan）----------------
@@ -6632,7 +6632,7 @@ var UI = (function () {
         var gAttr = ' data-g="' + (gid == null ? -1 : gid) + '" data-i="' + i + '"';
         rows += '<div class="mrow st-ready">' +
           '<span class="tn a">' + esc(spName(t, p[0])) + '</span>' +
-          '<span class="score"><span class="vs">' + (lockK[key] ? '🔒' : 'vs') + '</span></span>' +
+          '<span class="score"><span class="vs">' + (lockK[key] ? '' + UT.ic('lock') + '' : 'vs') + '</span></span>' +
           '<span class="tn b">' + esc(spName(t, p[1])) + '</span>' +
           '<span class="mact">' +
           '<button class="btn-mini" data-act="sp-swap"' + gAttr + '>换对手</button>' +
@@ -6651,7 +6651,7 @@ var UI = (function () {
         (ctx.entry ? ' · 已手动调整' : '') + '</span></div>' + rows;
     }
     if (!secs) return '';
-    return '<div class="standbox swissplan"><h4>🔍 下一轮配对预览</h4>' +
+    return '<div class="standbox swissplan"><h4>' + UT.ic('search') + ' 下一轮配对预览</h4>' +
       '<p class="hint">下一轮尚未生成：以下为按当前排名自动配对的预计对阵，可「换对手」（合法候选 = 未交手、每队至多一场）或「锁定」个别场次；' +
       '「恢复自动」撤销单场调整。调整即时保存，正式生成该轮时以调整后的配对为准。</p>' + secs +
       '<div class="mact" style="margin-top:8px">' +
@@ -6684,7 +6684,7 @@ var UI = (function () {
           '" data-i="' + i + '" data-tid="' + c.tid + '"' + (c.why ? ' disabled' : '') + '>' +
           esc(c.name) + (c.why ? '（' + c.why + '）' : '') + '</button>';
       }).join(' ');
-    openModal('🔄 换对手 · 第 ' + (ctx.idx + 1) + ' 轮', body, null, '关闭');
+    openModal('' + UT.ic('refresh') + ' 换对手 · 第 ' + (ctx.idx + 1) + ' 轮', body, null, '关闭');
   }
 
   /* 应用换对手：重校验合法性后写入计划（改写 A 的强制对；被换出的对手回自动池） */
@@ -6787,7 +6787,7 @@ var UI = (function () {
         var cur = isLive(r) ? ' ·<span class="live">进行中</span>' : '';
         return '<button class="segbtn' + on + '" data-act="round-view" data-r="' + r + '">第 ' + (r + 1) + ' 轮' + cur + '</button>';
       }).join('') +
-      '<button class="segbtn" data-act="copy-report" title="复制本轮比分为文本，可直接发群">📋 战报</button>' +
+      '<button class="segbtn" data-act="copy-report" title="复制本轮比分为文本，可直接发群">' + UT.ic('clipboard') + ' 战报</button>' +
       '</div>';
     var gseg = '';
     if (isGroupedStage(st) && st.groups && st.groups.length > 1) {
@@ -8201,8 +8201,8 @@ var UI = (function () {
       '<table class="stand tb"><thead><tr><th>规则</th><th>' + esc(nm(up)) + '</th><th>' + esc(nm(me)) + '</th><th>占优</th></tr></thead>' +
       '<tbody>' + body + '</tbody></table>' +
       (verdict
-        ? '<p class="tbverdict">⚖️ 排序由 <b>' + esc(verdict.label) + '</b> 决定：' + esc(nm(verdict.win)) + ' 该条占优，排在 ' + esc(nm(verdict.lose)) + ' 之前。</p>'
-        : '<p class="tbverdict">⚖️ 所有对比打平 → 按 <b>种子顺位</b> 排定。</p>') +
+        ? '<p class="tbverdict">' + UT.ic('scale') + ' 排序由 <b>' + esc(verdict.label) + '</b> 决定：' + esc(nm(verdict.win)) + ' 该条占优，排在 ' + esc(nm(verdict.lose)) + ' 之前。</p>'
+        : '<p class="tbverdict">' + UT.ic('scale') + ' 所有对比打平 → 按 <b>种子顺位</b> 排定。</p>') +
       '<p class="hint">规则顺序可在下方「调整规则」修改；色块含义见图例。</p></div>';
   }
 
@@ -8397,7 +8397,7 @@ var UI = (function () {
     });
     var needTxt = needParts.length ? needParts.slice(0, 3).join(' · ') : '已达夺冠条件';
     var throneHTML = '<div class="king-throne">' +
-      '<div class="king-throne-top"><span class="king-crown">👑</span>' +
+      '<div class="king-throne-top"><span class="king-crown">' + UT.ic('crown') + '</span>' +
       '<div class="king-throne-name">' + esc(nameOf(throne)) +
       '<span class="king-throne-tag">' + (lbOn ? '当前擂主（胜者组）' : '当前擂主') +
       (prog.reason === 'lbRevive' ? ' · 复活登顶' : '') + '</span></div>' +
@@ -8417,11 +8417,11 @@ var UI = (function () {
       return '<div class="king-step' + (cur ? ' cur' : '') + (m.status === 'done' ? ' done' : '') + '">' +
         '<div class="king-step-no">' + (idx + 1) + '</div>' +
         '<div class="king-step-body">' +
-        (crown && (!lbOn || m.stage !== 'lb') ? '<div class="king-crown-line">👑 ' + esc(nameOf(m.s1.tid)) + ' 登顶擂主</div>' : '') +
+        (crown && (!lbOn || m.stage !== 'lb') ? '<div class="king-crown-line">' + UT.ic('crown') + ' ' + esc(nameOf(m.s1.tid)) + ' 登顶擂主</div>' : '') +
         '<div class="king-step-hd">' +
-        (lbOn && m.stage === 'gf' ? '⚔ 败者组冠军复活挑战'
+        (lbOn && m.stage === 'gf' ? '' + UT.ic('swords') + ' 败者组冠军复活挑战'
           : lbOn && m.stage === 'lb' ? '↳ 败者组 U · 第 ' + (idx + 1) + ' 场'
-            : (cur ? '⚔ 当前挑战' : m.status === 'done' ? '已完成' : '待定')) +
+            : (cur ? '' + UT.ic('swords') + ' 当前挑战' : m.status === 'done' ? '已完成' : '待定')) +
         (idx === ms.length - 1 && prog.done ? ' · 决出名次' : '') + '</div>' +
         mbox(t, st, m) + '</div></div>';
     }).join('');
@@ -8438,7 +8438,7 @@ var UI = (function () {
     try { qi = qualInfo(t, st); } catch (e) { qi = null; }
     var cutN = (qi && qi.cut && qi.cut.mode === 'topN') ? (parseInt(qi.cut.n, 10) || 0) : 0;
     var board = prog.rows.map(function (r) {
-      var medal = ['🥇', '🥈', '🥉'][r.rank - 1] || '';
+      var medal = ['' + UT.ic('award') + '', '' + UT.ic('award') + '', '' + UT.ic('award') + ''][r.rank - 1] || '';
       var tag = r.locked ? '<span class="badge ok">' + esc(r.locked === 'lastAlive' ? '末席' : '已定第' + r.rank + '名') + '</span>'
         : !r.alive ? '<span class="badge run">第 ' + r.elimSeq + ' 位淘汰</span>' : '';
       var pTxt = r.locked ? '名次已锁定' : !r.alive ? '已出局 · 锁定末尾'
@@ -8450,7 +8450,7 @@ var UI = (function () {
       if (cutN > 0 && r.rank === cutN) cls.push('cut-qual');
       return '<tr' + (cls.length ? ' class="' + cls.join(' ') + '"' : '') + '>' +
         '<td>' + medal + (medal ? '' : (r.rank)) + '</td>' +
-        '<td class="l">' + esc(nameOf(r.tid)) + (r.tid === throne ? ' 👑' : '') + ' ' + tag + '</td>' +
+        '<td class="l">' + esc(nameOf(r.tid)) + (r.tid === throne ? ' ' + UT.ic('crown') + '' : '') + ' ' + tag + '</td>' +
         '<td>' + r.wins + '</td><td>' + r.losses + '</td><td>' + r.streak + '</td>' +
         '<td>' + r.mapPts + '</td>' +
         (lbOn ? '<td class="dim">' + esc((prog.groups && prog.groups[r.tid]) || '胜者组') + '</td>' : '') +
@@ -8458,7 +8458,7 @@ var UI = (function () {
     }).join('');
     var gfBanner = (lbOn && prog.phase === 'gf' && prog.lbChamp)
       ? '<div style="margin-top:10px;padding:8px 12px;border-radius:8px;border:1px solid var(--accent);background:color-mix(in srgb,var(--accent) 14%,var(--panel2));font-size:13px;color:var(--accent);font-weight:700">' +
-        '⚔ 败者组冠军 ' + esc(nameOf(prog.lbChamp)) + ' 向擂主 ' + esc(nameOf(throne)) + ' 发起复活挑战（单场定胜负）</div>' : '';
+        '' + UT.ic('swords') + ' 败者组冠军 ' + esc(nameOf(prog.lbChamp)) + ' 向擂主 ' + esc(nameOf(throne)) + ' 发起复活挑战（单场定胜负）</div>' : '';
     var lbQueueHTML = '';
     if (lbOn) {
       var lq = (prog.lbQueue || []).filter(function (tid) {
@@ -8476,14 +8476,14 @@ var UI = (function () {
     return '<div class="king-arena" id="kingArena' + (suffix || '') + '">' +
       throneHTML + gfBanner +
       '<div class="king-cols">' +
-      '<section class="king-left"><h3>⚔ 对战轨迹 <span class="dim">共 ' + ms.length + ' 场 · 擂主恒在顶部</span></h3>' +
+      '<section class="king-left"><h3>' + UT.ic('swords') + ' 对战轨迹 <span class="dim">共 ' + ms.length + ' 场 · 擂主恒在顶部</span></h3>' +
       '<div class="king-trail">' + (trail || '<p class="hint">尚未开赛</p>') + '</div></section>' +
-      '<section class="king-right"><h3>📋 实时战绩榜 <span class="dim">' +
+      '<section class="king-right"><h3>' + UT.ic('clipboard') + ' 实时战绩榜 <span class="dim">' +
       (cutN > 0 ? '前 ' + cutN + ' 名晋级 · ' : '') + '胜场 → 大分 → 小分 · 淘汰锁末尾</span></h3>' +
       '<table class="stand king-board"><thead><tr><th>名次</th><th>队伍</th><th>胜</th><th>负</th><th>连胜</th><th>盘分</th>' +
       (lbOn ? '<th>所在组</th>' : '') + '<th>进度</th></tr></thead>' +
       '<tbody>' + board + '</tbody></table>' +
-      '<h3 style="margin-top:14px">🎯 挑战队列 <span class="dim">' + (lbOn ? '胜者组 · 败者回队尾' : '败者回队尾') + '</span></h3>' +
+      '<h3 style="margin-top:14px">' + UT.ic('target') + ' 挑战队列 <span class="dim">' + (lbOn ? '胜者组 · 败者回队尾' : '败者回队尾') + '</span></h3>' +
       '<div class="king-queue">' + queueHTML + '</div>' + lbQueueHTML + '</section>' +
       '</div></div>';
   }
@@ -8615,7 +8615,7 @@ var UI = (function () {
         '<table class="stand"><thead><tr><th>#</th><th>队伍</th><th>胜</th><th>负</th><th>状态</th></tr></thead>' +
         '<tbody>' + body + '</tbody></table></div>';
     }
-    var head = '<div class="banner">⏳ 回看快照 · 仅统计截至第 ' + (K + 1) + ' 轮的完赛场次' +
+    var head = '<div class="banner">' + UT.ic('clock') + ' 回看快照 · 仅统计截至第 ' + (K + 1) + ' 轮的完赛场次' +
       '<span class="dim">已淘汰队在更早轮次按当时状态显示为存活 · 点「全部」恢复最新</span></div>';
     var tables = isGroupedStage(st) && (st.groups || []).length > 1
       ? (st.groups || []).map(function (g, gi) { return table(letters[gi] + ' 组战绩', g.slice()); }).join('')
@@ -9922,9 +9922,9 @@ var UI = (function () {
             bye: '轮空（蓝）', lb: '败者组（黄绿）' }[rmMk] || '';
           openModal('第 ' + (rmI + 1) + ' 名 · ' + esc(rmTm ? rmTm.name : '—'),
             '<button class="btn" data-act="tb-open" data-tbl="' + rmTbl + '" data-i="' + rmI +
-            '" style="display:block;width:100%;margin:6px 0">⚖ 同分裁决（与上一名逐条对比）</button>' +
+            '" style="display:block;width:100%;margin:6px 0">' + UT.ic('scale') + ' 同分裁决（与上一名逐条对比）</button>' +
             '<button class="btn" data-act="mark-menu" data-tid="' + rmRow.tid +
-            '" style="display:block;width:100%;margin:6px 0">🖊 手动标记' +
+            '" style="display:block;width:100%;margin:6px 0">' + UT.ic('pencil') + ' 手动标记' +
             (rmMkLbl ? '（当前：' + rmMkLbl + '）' : '') + '</button>',
             null, '关闭');
           break;
@@ -9934,7 +9934,7 @@ var UI = (function () {
           var tbI = parseInt(el.getAttribute('data-i'), 10);
           var tbC = standCards[tbTbl];
           if (!tbC || isNaN(tbI) || tbC.rows.length < 2) break;
-          openModal('⚖️ 同分裁决 · ' + esc(tbC.title), tbCardHTML(tbC, tbI), null, '关闭');
+          openModal('' + UT.ic('scale') + ' 同分裁决 · ' + esc(tbC.title), tbCardHTML(tbC, tbI), null, '关闭');
           break;
         }
         case 'mark-menu': { // 手动标记二级菜单（V1.0.6.94；V1.0.9.127 抽为共用 openMarkMenu）
@@ -10283,7 +10283,7 @@ var UI = (function () {
         }
         case 'prize-detail': {
           if (!t || !st) break;
-          openModal('💰 奖金池 · ' + esc(st.name), prizeModalHTML(t, st), function (root) {
+          openModal('' + UT.ic('coins') + ' 奖金池 · ' + esc(st.name), prizeModalHTML(t, st), function (root) {
             var pzList = [];
             root.querySelectorAll('[data-pzplace]').forEach(function (inp) {
               var plc = parseInt(inp.getAttribute('data-pzplace'), 10);
@@ -10450,7 +10450,7 @@ var UI = (function () {
           openModal('重命名阶段',
             '<div class="frow"><span class="flabel">名称</span>' +
             '<input class="inp wide" id="stRename" value="' + esc(rs.name) + '" maxlength="30"></div>' +
-            '<p class="hint">草稿与进行中的阶段都可随时改名（阶段页「⚙ 赛程设置 → 阶段名称」也可改）。</p>',
+            '<p class="hint">草稿与进行中的阶段都可随时改名（阶段页「' + UT.ic('settings') + ' 赛程设置 → 阶段名称」也可改）。</p>',
             function (root) {
               var v = root.querySelector('#stRename').value.trim();
               if (!v) { toast('名称不能为空', false); return false; }
@@ -10694,7 +10694,7 @@ var UI = (function () {
             '<p class="hint">该队首次出场的阶段：之前的阶段完全不参赛（不占签位、不进榜单）。轮空几个阶段 = 把出场阶段设到后面。</p>' +
             teOpts +
             '<button class="btn ghost" data-act="team-card" data-tid="' + teTm.id +
-            '" style="display:block;width:100%;margin:10px 0 0">📊 生涯战绩</button>',
+            '" style="display:block;width:100%;margin:10px 0 0">' + UT.ic('chart') + ' 生涯战绩</button>',
             function (root) {
               var sel = root.querySelector('input[name="entrySel"]:checked');
               var v = sel ? sel.value : '';
@@ -12187,12 +12187,12 @@ var UI = (function () {
         '同一网络下任意设备打开链接即可观看；数据不出本机所在网络。' +
         '跨网络：沿用斗地主同款公共加密中转，链接含共享码，拿到即可观看（房主需在线）。</p>' +
         '<div class="row wrap" style="margin-top:14px">' +
-        '<button class="btn ghost" data-act="live-share-dl">⬇ 下载局域网启动包</button>' +
+        '<button class="btn ghost" data-act="live-share-dl">' + UT.ic('arrowDown') + ' 下载局域网启动包</button>' +
         '<button class="btn primary" data-act="live-share-start">生成共享码并开始</button></div>');
   }
   function openLiveShareModal() {
     if (!CT) return;
-    openModal('📡 共享赛事 · ' + esc(CT.name), shareModalHTML(), null, '完成');
+    openModal('' + UT.ic('broadcast') + ' 共享赛事 · ' + esc(CT.name), shareModalHTML(), null, '完成');
   }
   function startLiveShare(mode) {
     if (!CT || LiveShare.active()) return;
@@ -12226,7 +12226,7 @@ var UI = (function () {
       '<textarea class="inp" id="batchIn" rows="7" style="width:100%;font-family:monospace" placeholder="3:1&#10;2:3&#10;或：苍穹队 3:1 星河队"></textarea>' +
       '<div id="batchPrev" class="hint" style="margin-top:8px;white-space:pre-wrap"></div>' +
       '<details style="margin-top:8px"><summary class="hint">查看当前待录顺序（' + ready.length + ' 场）</summary>' + list + '</details>';
-    openModal('📥 批量表格录分', body, function () {
+    openModal('' + UT.ic('download') + ' 批量表格录分', body, function () {
       var pv = Extras.parseBatchScores($('batchIn').value, ready, nameOf);
       if (!pv.okCount) { toast('没有可录入的有效行', false); return false; }
       var ok = 0, err = '';
@@ -12278,7 +12278,7 @@ var UI = (function () {
       '<div class="frow"><span class="flabel">昵称</span><div class="fvalue"><input class="inp" id="guessName" value="' + esc(myName) + '"></div></div>' +
       '<div class="frow"><span class="flabel">冠军预测</span><div class="fvalue"><select class="sel" id="guessChamp">' + champHtml + '</select></div></div>' +
       picksHtml;
-    openModal('🔮 观众竞猜 · ' + esc(t.name), body, isViewer ? function (bd) {
+    openModal('' + UT.ic('sparkles') + ' 观众竞猜 · ' + esc(t.name), body, isViewer ? function (bd) {
       var picks = {};
       Array.prototype.forEach.call(bd.querySelectorAll('[data-guess]'), function (s) { if (s.value) picks[s.getAttribute('data-guess')] = s.value; });
       var cc = $('guessChamp'); if (cc && cc.value) picks.champion = cc.value;
@@ -12297,7 +12297,7 @@ var UI = (function () {
       '<button class="btn primary" data-act="cmp-run">开始对比</button>' +
       '<pre id="cmpOut" class="hint" style="white-space:pre-wrap;max-height:46vh;overflow:auto;margin-top:10px"></pre>' +
       '<button class="btn ghost" data-act="cmp-copy" style="margin-top:8px">复制对比结果</button>';
-    openModal('⚖ 双档案对比', body, null, '关闭');
+    openModal('' + UT.ic('scale') + ' 双档案对比', body, null, '关闭');
   }
 
   function openPosterModal(t) {
@@ -12305,7 +12305,7 @@ var UI = (function () {
     var ranks = t.teams.map(function (tm) { return { tid: tm.id, name: tm.name, rank: fr[tm.id] || 999 }; })
       .sort(function (a, b) { return a.rank - b.rank; }).slice(0, 3);
     var body = '<div id="posterWrap" style="max-width:100%;overflow:auto">' + Extras.posterHTML(t, { ranks: ranks }) + '</div>';
-    openModal('🖼 赛事总结海报', body, function () {
+    openModal('' + UT.ic('image') + ' 赛事总结海报', body, function () {
       exportPNG($('posterNode'), safeName(t.name) + '-赛事海报.png');
     }, '导出 PNG', 'modal-poster');
   }
