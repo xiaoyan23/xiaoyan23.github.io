@@ -41,7 +41,8 @@
     .card { background-color:rgba(21,26,33,.96); }
     .back { background-color:rgba(21,26,33,.95); }
   }
-  .card h2 { margin:0 0 8px; font-size:20px; font-weight:700; padding-right:84px; }
+  .head { display:flex; align-items:center; flex-wrap:wrap; gap:8px; margin:0 0 8px; }
+  .card h2 { margin:0; font-size:20px; font-weight:700; }
   .card p { margin:0; color:#8b96a5; font-size:14px; line-height:1.6; }
   .card .go { display:inline-block; margin-top:14px; font-size:13px; font-weight:600;
               padding:6px 14px; border-radius:8px; border:1px solid #333b47;
@@ -53,9 +54,8 @@
   .card.zhaolei h2 { color:#f0bf85; }
   .card.zhaolei .go { color:#ffe2c2; border-color:#6b4d2c; background:rgba(42,30,16,.58); }
   a.card.zhaolei:hover { border-color:#a8773f; }
-  .badge { position:absolute; top:16px; right:18px; font-size:12px; font-weight:600;
-           color:#fbbf24; border:1px solid #6b5420; background:rgba(36,29,14,.78);
-           padding:3px 10px; border-radius:999px; white-space:nowrap; }
+  .badge { font-size:12px; font-weight:600; color:#d9b467; padding:2px 0 2px 8px;
+           border-left:1px solid rgba(255,255,255,.16); white-space:nowrap; line-height:1.2; }
   footer { color:#5b6673; font-size:12px; margin-top:8px; }
 </style>
 </head>
@@ -63,14 +63,12 @@
   <h1>XY23 · 工具合集</h1>
   <a class="back" href="../">← 返回项目合集</a>
   <a class="card roulette" href="roulette/">
-    <span class="badge">V0.1.10.9</span>
-    <h2>轮盘</h2>
+    <div class="head"><h2>轮盘</h2><span class="badge">V0.1.10.9</span></div>
     <p>自定义选项与权重，支持多套分组、智能拆分导入、彩带振动和结果复制。</p>
     <span class="go">打开轮盘 →</span>
   </a>
   <a class="card zhaolei" href="zhaolei/">
-    <span class="badge">V0.3.2</span>
-    <h2>赵雷歌曲个人解析</h2>
+    <div class="head"><h2>赵雷歌曲个人解析</h2><span class="badge">V0.3.3.1</span></div>
     <p>按专辑整理赵雷的全部曲目：词曲、编曲、使用乐器，以及逐句对应的个人歌词解析。</p>
     <span class="go">打开解析页 →</span>
   </a>
