@@ -22,7 +22,7 @@ const hex = c => '#' + Number(c).toString(16).padStart(6, '0');
 export function createUi(G) {
   const el = {};
   ['screenStart', 'screenCoin', 'screenXp', 'screenShop', 'hud', 'linkBack', 'topLinks',
-    'btnSettings', 'btnAbout', 'btnCoin', 'btnXp', 'btnSettings2',
+    'btnSettings', 'btnAbout', 'btnGuide', 'btnCoin', 'btnXp', 'btnSettings2',
     'startRecords', 'startMeta', 'coinPillNum', 'slotList', 'coinHubSummary', 'btnCoinStart', 'btnCoinShop', 'btnCoinBack',
     'btnCoinSkill', 'btnCoinStats', 'btnXpSkill', 'btnXpStats',
     'btnCoinCodex', 'btnCoinTheme', 'btnCoinReborn', 'btnXpCodex', 'btnXpTheme',
@@ -65,7 +65,7 @@ export function createUi(G) {
     el.screenCoin.hidden = name !== 'coin';
     el.screenXp.hidden = name !== 'xp';
     el.screenShop.hidden = name !== 'shop';
-    el.linkBack.hidden = name !== 'start';   /* 返回合集只在开始界面出现，进入玩法后右上角只有设置 / 关于 */
+    el.linkBack.hidden = name !== 'start';   /* 返回合集只在开始界面出现，进入玩法后右上角保留说明 / 设置 / 关于 */
     el.hud.hidden = name !== 'hud';
     if (name === 'hud') el.floats.innerHTML = '';
   }
@@ -332,7 +332,13 @@ export function createUi(G) {
   function setSheet(html, type) {
     /* 同一面板内重渲染（技能树选点 / 重置、草灵 / 设施升级、商店页内切换等）保留当前滚动位置；
        关闭弹窗或打开另一个面板时才回到顶部。 */
-    const keepTop = !!type && type === sheetType && !el.sheetMask.hidden ? el.sheet.scrollTop : 0;
+    const prevType = sheetType;
+    const keepTop = !!type && type === prevType && !el.sheetMask.hidden ? el.sheet.scrollTop : 0;
+    if (html && type && type !== prevType && type !== 'levelup' && type !== 'result' && type !== 'secret' && type !== 'confirm' && type !== 'pause') {
+      if (G.audioSfx) G.audioSfx('panelOpen');
+    } else if (!html && prevType && prevType !== 'levelup' && prevType !== 'result' && prevType !== 'secret' && prevType !== 'confirm' && prevType !== 'pause') {
+      if (G.audioSfx) G.audioSfx('panelClose');
+    }
     sheetType = type || null;
     lastSheetHtml = html || '';
     if (!html) { el.sheetMask.hidden = true; el.sheet.innerHTML = ''; return; }
@@ -513,8 +519,8 @@ export function createUi(G) {
       </div>`, 'settings');
   }
 
-  /* ---- 关于页（含 V0.1.1.2 全部新规则说明） ---- */
-  function openAbout() {
+  /* ---- 说明页（玩法、操作、数值与系统说明） ---- */
+  function openGuide() {
     const kinds = KINDS.map(k => `<li><b style="color:${hex(k.color)}">${k.name}</b>：硬度 ${k.toughMin}–${k.toughMax}，收益 ×${k.yieldMul} · ${k.desc}</li>`).join('');
     const props = PROPS.map(p => `<li><b>${p.icon} ${p.name}</b>：${p.desc}</li>`).join('');
     const items = ITEMS.map(it => `<li><b>${it.icon} ${it.name}</b>（草币 ${fmtNum(it.price)} / 星屑 ${fmtNum(it.dust)}）：${it.desc}</li>`).join('');
@@ -543,17 +549,16 @@ export function createUi(G) {
     const achs = ACHIEVEMENTS.map(a => `<li><b>${a.icon} ${a.name}</b>：${a.desc} —— 奖励草币 ${a.coin} / 星屑 ${a.dust}（按所在玩法发放对应货币）</li>`).join('');
     const featIdx = SKILL_FEATURE_AT.join(' / ');
     setSheet(
-      `<div class="sheet-head"><h2>关于</h2><button class="btn ghost" data-act="close-sheet" type="button" aria-label="关闭">${ic('close')}</button></div>
+      `<div class="sheet-head"><h2>${ic('guide')} 说明</h2><button class="btn ghost" data-act="close-sheet" type="button" aria-label="关闭">${ic('close')}</button></div>
       <div class="about-block">
-        <h3>${APP.name} <span class="dim">3D 割草模拟</span></h3>
-        <p>走进草田就会按攻速自动挥动工具割草，草越硬需要越高的割力（同一丛草可以多刀累计）。两种玩法完全独立，进度互相不共用：</p>
+        <h3>玩法与操作 <span class="dim">两种玩法进度互相独立</span></h3>
+        <p>走进草田就会按攻速自动挥动工具割草，草越硬需要越高的割力（同一丛草可以多刀累计）。项目介绍、版本与更新日志见右上角「关于」。</p>
         <ul>
-          <li><b>金币玩法</b>：经营一块草田。割草累计草币，已割比例达到 ${clearPct}% 即自动清空剩余草并按清场结算，额外 +${bonusPct}% 清场奖励；已割 ${radarPct}% 后右下角出现缩略图雷达高亮剩余草丛（草王用红点标出）。在「升级与工具」里解锁 / 强化工具（最高 Lv${TOOL_MAX_LV}）、升级 7 项永久属性、解锁更大的田、购买一次性道具、进「技能树」；带自动存档 + 3 个独立存档槽。</li>
+          <li><b>金币玩法</b>：经营一块草田。割草累计草币，已割比例达到 ${clearPct}% 即自动清空剩余草并按清场结算，额外 +${bonusPct}% 清场奖励；已割 ${radarPct}% 后右下角出现缩略图雷达高亮剩余草丛（草王用红点标出）。在「升级与工具」里解锁 / 强化工具（最高 Lv${TOOL_MAX_LV}）、升级永久属性、解锁更大的田、购买一次性道具、进「技能树」；带自动存档 + 3 个独立存档槽。</li>
           <li><b>经验玩法</b>：限时试炼。割草得经验，升级三选一：普通强化 + 流派专精卡 + 到进化等级时该工具的两张专属进化分支卡（二选一本局锁定）；草丛几秒后复生；结算按得分发「星屑」，在独立经验商店解锁初始工具、强化开局属性、购买一次性道具。经验玩法也接同一套工具技能树，但经验存档记自己的工具等级：初始 Lv1 给 1 点，局内每升 1 级该工具等级 +1（技能点 +1）。</li>
           <li><b>一次性道具</b>：商店买到后存进对应存档的道具栏（默认 3 格，可扩容到 5 格），局内按数字键 1–5 或点 HUD 道具栏使用，用一次消耗一个。</li>
+          <li><b>操作方式</b>：键盘 WASD / 方向键移动、E 主动技能、1–5 使用道具栏、Esc 暂停；触屏左下摇杆移动、右下主动技能键与道具栏；手柄左摇杆移动、A 技能、B/X/Y 道具栏 1/2/3、Start 暂停。</li>
         </ul>
-        <div class="meta"><span>版本 <b>${APP.version}</b></span><span>作者 <b>${APP.author}</b></span></div>
-        <a class="about-link" href="${APP.bilibili}" target="_blank" rel="noopener">联系我（B 站）：${APP.bilibili}</a>
       </div>
       <div class="about-block"><h3>连斩奖励 · 割意 <span class="dim">同一波连续割草不断，连斩越高倍率越高</span></h3><ul>${emb}</ul></div>
       <div class="about-block"><h3>草王 <span class="dim">每块田 1 株 · 大额赏金</span></h3>
@@ -611,6 +616,19 @@ export function createUi(G) {
           <li><b>结算回放与曲线</b>：每局每秒采样草币 / 得分、连斩与割草数，结算绘制折线图与峰值高光并支持重播；统计页展示最近 10 局趋势。</li>
           <li><b>操作与无障碍</b>：左手模式、高对比度、UI 缩放 80% / 100% / 125%、震动强度 0–150%；支持手柄（左摇杆移动、A 技能、B/X/Y 道具栏 1/2/3、Start 暂停）。</li>
         </ul>
+      </div>`, 'guide');
+  }
+
+  /* ---- 关于页：项目介绍、版本、联系我与更新日志 ---- */
+  function openAbout() {
+    setSheet(
+      `<div class="sheet-head"><h2>${ic('info')} 关于</h2><button class="btn ghost" data-act="close-sheet" type="button" aria-label="关闭">${ic('close')}</button></div>
+      <div class="about-block">
+        <h3>${APP.name} <span class="dim">3D 割草模拟 · 越割越快</span></h3>
+        <p>走进草田就会按攻速自动挥动工具割草，草越硬需要越高的割力。金币玩法经营草田，经验玩法限时试炼，两套存档与商店互相独立。</p>
+        <p class="dim">玩法规则、操作方式、道具草、技能树、进化、成就、画质与各版本玩法说明统一收录在右上角「说明」。</p>
+        <div class="meta"><span>版本 <b>${APP.version}</b></span><span>作者 <b>${APP.author}</b></span></div>
+        <a class="about-link" href="${APP.bilibili}" target="_blank" rel="noopener">联系我（B 站）：${APP.bilibili}</a>
       </div>
       <div class="about-block">
         <h3>更新日志 <span class="dim">${APP.version}</span></h3>
@@ -1373,6 +1391,7 @@ export function createUi(G) {
   $('topLinks').addEventListener('click', e => { if (e.target.closest('.glass-btn')) G.audioClick(); });
   el.btnSettings.addEventListener('click', () => openSettings());
   el.btnAbout.addEventListener('click', () => openAbout());
+  if (el.btnGuide) el.btnGuide.addEventListener('click', () => openGuide());
   el.btnCoin.addEventListener('click', () => G.showCoinHub());
   el.btnXp.addEventListener('click', () => G.showXpHub());
   el.btnCoinStart.addEventListener('click', () => G.startCoin());
@@ -1451,7 +1470,7 @@ export function createUi(G) {
       }
     }
     if (e.code === 'Escape') {
-      if (sheetType === 'settings' || sheetType === 'about') closeSheet();
+      if (sheetType === 'settings' || sheetType === 'about' || sheetType === 'guide') closeSheet();
       else if (sheetType === 'skill') G.closeSkillTree();
       else if (sheetType === 'stats') G.closeStats();
       else if (sheetType === 'codex') G.closeCodex();
@@ -1464,7 +1483,7 @@ export function createUi(G) {
 
   return {
     setScreen, refreshStart, refreshCoinHub, refreshXpHub, refreshShop,
-    openSettings, openAbout, openPause, closeSheet, askConfirm,
+    openSettings, openAbout, openGuide, openPause, closeSheet, askConfirm,
     openSkillTree, openStats, openCodex, openThemes,
     openSpirits, openFacilities, openOrders, openWorkshop,
     refreshSpirits, refreshFacilities, refreshOrders,
