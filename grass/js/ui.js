@@ -46,6 +46,8 @@ export function createUi(G) {
   let wsShare = null;     /* 正在展开分享码的地图 id */
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, m => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[m]));
 
+  const ic = (name, cls) => `<svg class="ico${cls ? ' ' + cls : ''}" aria-hidden="true"><use href="#i-${name}"></use></svg>`;
+
   /* ================= 小工具 ================= */
   function toast(msg) {
     if (!msg) return;
@@ -75,11 +77,11 @@ export function createUi(G) {
     const achCount = Math.max((cs.ach || []).length, 0), achXp = (xs.ach || []).length;
     const se = seasonOf(new Date());
   el.startRecords.innerHTML =
-      `<span>🪙 金币玩法 · <b>${fmtNum(cs.coins)}</b> 草币</span>` +
-      `<span>✦ 经验玩法 · <b>${fmtNum(xs.dust)}</b> 星屑</span>` +
+      `<span>${ic('coin')} 金币玩法 · <b>${fmtNum(cs.coins)}</b> 草币</span>` +
+      `<span>${ic('spark')} 经验玩法 · <b>${fmtNum(xs.dust)}</b> 星屑</span>` +
       `<span>${se.icon} ${se.name}季 · ${se.desc}</span>` +
       `<span>最高分 <b>${fmtNum(xs.bestScore)}</b></span>` +
-      `<span>🏆 成就 <b>${achCount}+${achXp}</b>/${ACHIEVEMENTS.length * 2}</span>`;
+      `<span>${ic('crown')} 成就 <b>${achCount}+${achXp}</b>/${ACHIEVEMENTS.length * 2}</span>`;
     const m = findMap(cs.mapId);
     el.startMeta.textContent = `${APP.version} · 金币玩法当前：${m.name} / ${cs.tool ? findTool(cs.tool).name : '小镰刀'}（${slot ? slot.name : '自动存档'}）`;
   }
@@ -94,14 +96,14 @@ export function createUi(G) {
       const sv = s.save;
       const on = s.id === active ? ' on' : '';
       const sum = s.exists
-        ? `<div class="slot-stats"><span>🪙 ${fmtNum(sv.coins)}</span><span>🛠 ${findTool(sv.tool).name}</span><span>🌾 ${fmtMap(sv.mapId)}</span><span>收割 ${sv.harvests} 次</span></div>`
+        ? `<div class="slot-stats"><span>${ic('coin')} ${fmtNum(sv.coins)}</span><span>${ic('tool')} ${findTool(sv.tool).name}</span><span>${ic('sprout')} ${fmtMap(sv.mapId)}</span><span>收割 ${sv.harvests} 次</span></div>`
         : `<div class="slot-stats dim">空槽位 · 选择后从零开始（小镰刀 / 迷你田）</div>`;
       return `<div class="slot-card${on}" data-slot="${s.id}">
         <div class="slot-head"><b>${s.name}</b>${s.auto ? '<span class="tag">自动保存</span>' : ''}${s.id === active ? '<span class="tag eq">当前使用</span>' : ''}</div>
         <div class="slot-desc">${s.desc}</div>
         ${sum}
         <div class="slot-btns">
-          <button class="btn sm${s.id === active ? ' on' : ''}" data-act="pick-slot" data-id="${s.id}" type="button">${s.id === active ? '✓ 使用中' : '选择此存档'}</button>
+          <button class="btn sm${s.id === active ? ' on' : ''}" data-act="pick-slot" data-id="${s.id}" type="button">${s.id === active ? ic('check') + ' 使用中' : '选择此存档'}</button>
           ${s.exists && !s.auto ? `<button class="btn sm danger" data-act="clear-slot" data-id="${s.id}" type="button">清空</button>` : ''}
         </div>
       </div>`;
@@ -116,7 +118,7 @@ export function createUi(G) {
       `<div class="hub-line"><span class="hub-k">当前田地</span><b>${m.name}</b> <span class="dim">${m.desc}${cs.maps[m.id] ? '' : ' · 未解锁'} · 田皮：${findTheme(cs.theme).icon}${findTheme(cs.theme).name}</span></div>` +
       `<div class="hub-line"><span class="hub-k">当前工具</span><b>${t.icon} ${t.name} Lv${cs.tools[t.id] || 1}</b> <span class="dim">技能点 ${spent}/${pts}${sk.ult ? ' · 终极已点亮' : ''} · 割力 ${st.power.toFixed(1)} · 攻速 ${st.rate.toFixed(2)}/秒 · 割幅 ${st.range.toFixed(2)}</span></div>` +
       `<div class="hub-line"><span class="hub-k">已解锁</span><span class="dim">${TOOLS.filter(x => cs.unlocked[x.id]).map(x => x.name).join('、')} ｜ 田地：${MAPS.filter(x => cs.maps[x.id]).map(x => x.name).join('、')}</span></div>` +
-      `<div class="hub-line"><span class="hub-k">田契 / 季节</span><span class="dim">🌾 田契 ×${rb.tickets}/${rb.max}（收益 ×${rb.coinMul.toFixed(1)} · 割力 ×${rb.powerMul.toFixed(1)} · 攻速 ×${rb.rateMul.toFixed(2)}${rb.can ? ' · 可转生' : ''}）｜ ${se.icon}${se.name}季：${se.desc}</span></div>` +
+      `<div class="hub-line"><span class="hub-k">田契 / 季节</span><span class="dim">${ic('sprout')} 田契 ×${rb.tickets}/${rb.max}（收益 ×${rb.coinMul.toFixed(1)} · 割力 ×${rb.powerMul.toFixed(1)} · 攻速 ×${rb.rateMul.toFixed(2)}${rb.can ? ' · 可转生' : ''}）｜ ${se.icon}${se.name}季：${se.desc}</span></div>` +
       `<div class="hub-line"><span class="hub-k">道具栏</span><span class="dim">${barSummary(cs)}</span></div>` +
       metaSummaryLine();
   }
@@ -136,7 +138,7 @@ export function createUi(G) {
     const slots = Math.max(ITEM_BAR_BASE_SLOTS, Math.min(ITEM_BAR_SLOTS, save.barSlots || ITEM_BAR_BASE_SLOTS));
     const parts = [];
     for (let i = 0; i < ITEM_BAR_SLOTS; i++) {
-      if (i >= slots) { parts.push(`${i + 1}格 🔒未解锁`); continue; }
+      if (i >= slots) { parts.push(`${i + 1}格 ${ic('lock')}未解锁`); continue; }
       const it = ITEMS.find(x => x.id === bar[i]);
       parts.push(it ? `${i + 1}格 ${it.icon}${it.name}×${(save.items && save.items[it.id]) || 0}` : `${i + 1}格 空`);
     }
@@ -149,7 +151,7 @@ export function createUi(G) {
     const xs = G.xpSave();
     el.dustPillNum.textContent = fmtNum(xs.dust);
     const seg = (key, items, cur) => `<div class="seg">${items.map(it =>
-      `<button class="btn sm${cur === it.id ? ' on' : ''}" data-act="xp-opt" data-key="${key}" data-id="${it.id}" type="button">${it.name}${it.lock ? ' 🔒' : ''}</button>`).join('')}</div>`;
+      `<button class="btn sm${cur === it.id ? ' on' : ''}" data-act="xp-opt" data-key="${key}" data-id="${it.id}" type="button"${it.lock ? ' data-lock="1"' : ''}>${it.name}${it.lock ? ' ' + ic('lock') : ''}</button>`).join('')}</div>`;
     const dur = XP_DURATIONS.map(d => ({ id: String(d.sec), name: d.name }));
     const diffs = XP_DIFFS.map(d => ({ id: d.id, name: d.name }));
     const maps = MAPS.map(m => ({ id: m.id, name: m.name }));
@@ -161,7 +163,7 @@ export function createUi(G) {
       `<div class="set-group"><div class="set-label">限时 <span class="dim">倒计时归零即结算，没割完的草不额外扣分</span></div>${seg('duration', dur, String(xs.duration))}</div>` +
       `<div class="set-group"><div class="set-label">难度 <span class="dim">${curDiff.desc}</span></div>${seg('diff', diffs, xs.diff)}</div>` +
       `<div class="set-group"><div class="set-label">场地大小 <span class="dim">经验玩法自选田块（无需解锁）</span></div>${seg('mapId', maps, xs.mapId)}</div>` +
-      `<div class="set-group"><div class="set-label">初始工具 <span class="dim">🔒 需先在经验商店用星屑解锁；局内升级三选一到进化等级会出现该工具的两张专属进化分支卡（二选一本局锁定），每次升级本存档里该工具等级 +1（技能点 +1）</span></div>${seg('tool', tools, xs.tool)}</div>` +
+      `<div class="set-group"><div class="set-label">初始工具 <span class="dim">${ic('lock')} 需先在经验商店用星屑解锁；局内升级三选一到进化等级会出现该工具的两张专属进化分支卡（二选一本局锁定），每次升级本存档里该工具等级 +1（技能点 +1）</span></div>${seg('tool', tools, xs.tool)}</div>` +
       `<div class="hub-summary"><div class="hub-line"><span class="hub-k">最高纪录</span><b>${fmtNum(xs.bestScore)} 分</b> <span class="dim">最高等级 Lv${xs.bestLevel} · 最高连斩 ${xs.bestCombo} · 已试炼 ${xs.runs} 次</span></div>` +
       `<div class="hub-line"><span class="hub-k">工具技能树</span><b>${findTool(tid).name} Lv${xs.tools[tid] || 1}</b> <span class="dim">技能点 ${spent}/${pts}（经验存档独立记工具等级与加点）</span></div>` +
       `<div class="hub-line"><span class="hub-k">道具栏</span><span class="dim">${barSummary(xs)}</span></div>` +
@@ -179,7 +181,7 @@ export function createUi(G) {
       ? '用星屑永久强化经验玩法的开局属性、解锁初始工具；与金币玩法互不相通'
       : '用草币买工具 / 强化属性 / 解锁更大的田；都只作用于当前存档';
     el.shopWallet.className = 'coin-pill' + (isXp ? ' blue' : '');
-    el.shopWallet.innerHTML = isXp ? `✦ <b>${fmtNum(xs.dust)}</b> 星屑` : `🪙 <b>${fmtNum(cs.coins)}</b>`;
+    el.shopWallet.innerHTML = isXp ? ic('spark') + ` <b>${fmtNum(xs.dust)}</b> 星屑` : ic('coin') + ` <b>${fmtNum(cs.coins)}</b>`;
     const tabs = isXp ? [['tools', '初始工具'], ['attrs', '属性'], ['items', '道具']] : [['tools', '工具'], ['attrs', '属性'], ['maps', '田地'], ['items', '道具']];
     if (!tabs.some(t => t[0] === shopTab)) shopTab = tabs[0][0];
     el.shopTabs.innerHTML = tabs.map(t => `<button class="btn sm${shopTab === t[0] ? ' on' : ''}" data-tab="${t[0]}" data-act="shop-tab" type="button">${t[1]}</button>`).join('');
@@ -193,9 +195,9 @@ export function createUi(G) {
           const spent = skillSpent(skillTreeOf(xs, t.id)), pts = skillPointsOf(xs, t.id);
           const btn = info.unlocked
             ? `<button class="btn sm${info.can ? '' : ' on'}" data-act="xp-tool" data-id="${t.id}" type="button" ${info.can ? '' : 'disabled'}>${info.label}</button>`
-            : `<button class="btn sm${info.can ? ' primary' : ''}" data-act="xp-tool" data-id="${t.id}" type="button" ${info.can ? '' : 'disabled'}>${info.can ? '解锁' : '✦ ' + fmtNum(info.cost)}</button>`;
+            : `<button class="btn sm${info.can ? ' primary' : ''}" data-act="xp-tool" data-id="${t.id}" type="button" ${info.can ? '' : 'disabled'}>${info.can ? '解锁' : ic('spark') + ' ' + fmtNum(info.cost)}</button>`;
           const skBtn = info.unlocked
-            ? `<button class="btn sm ghost" data-act="open-skill" data-kind="xp" data-id="${t.id}" type="button">🌳 技能树 ${spent}/${pts}</button>` : '';
+            ? `<button class="btn sm ghost" data-act="open-skill" data-kind="xp" data-id="${t.id}" type="button">${ic('tree')} 技能树 ${spent}/${pts}</button>` : '';
           return `<div class="shop-item${info.start ? ' on' : ''}">
             <div class="si-ico">${t.icon}</div>
             <div class="si-main">
@@ -210,14 +212,14 @@ export function createUi(G) {
         html = TOOLS.map(t => {
           const info = toolActionInfo(cs, t.id);
           const mainBtn = !info.unlocked
-            ? `<button class="btn sm${info.can ? ' primary' : ''}" data-act="buy-tool" data-id="${t.id}" type="button" ${info.can ? '' : 'disabled'}>${info.can ? '解锁 🪙 ' + fmtNum(info.cost) : '🪙 ' + fmtNum(info.cost)}</button>`
+            ? `<button class="btn sm${info.can ? ' primary' : ''}" data-act="buy-tool" data-id="${t.id}" type="button" ${info.can ? '' : 'disabled'}>${info.can ? '解锁 ' + ic('coin') + ' ' + fmtNum(info.cost) : ic('coin') + ' ' + fmtNum(info.cost)}</button>`
             : (info.maxed
               ? `<span class="maxed">已满级</span>`
-              : `<button class="btn sm${info.can ? '' : ''}" data-act="buy-tool" data-id="${t.id}" type="button" ${info.can ? '' : 'disabled'}>${info.label} 🪙 ${fmtNum(info.cost)}</button>`);
+              : `<button class="btn sm${info.can ? '' : ''}" data-act="buy-tool" data-id="${t.id}" type="button" ${info.can ? '' : 'disabled'}>${info.label} ${ic('coin')} ${fmtNum(info.cost)}</button>`);
           const eqBtn = info.unlocked && !info.equipped
             ? `<button class="btn sm ghost" data-act="equip-tool" data-id="${t.id}" type="button">装备</button>` : '';
           const skBtn = info.unlocked
-            ? `<button class="btn sm ghost" data-act="open-skill" data-kind="coin" data-id="${t.id}" type="button">🌳 技能树 ${skillSpent(skillTreeOf(cs, t.id))}/${skillPointsOf(cs, t.id)}</button>` : '';
+            ? `<button class="btn sm ghost" data-act="open-skill" data-kind="coin" data-id="${t.id}" type="button">${ic('tree')} 技能树 ${skillSpent(skillTreeOf(cs, t.id))}/${skillPointsOf(cs, t.id)}</button>` : '';
           const lvTxt = info.unlocked ? `Lv${info.lv}/${TOOL_MAX_LV}${info.equipped ? ' · 已装备' : ''}` : '未解锁';
           let stats;
           if (info.unlocked) {
@@ -237,13 +239,13 @@ export function createUi(G) {
             </div>
             <div class="si-btns">${mainBtn}${eqBtn}${skBtn}</div></div>`;
         }).join('');
-        el.shopNote.textContent = '提示：工具最高 Lv52，强化费用每级 ×1.18（Lv1→52 累计约 25,740×基础价）；每升 1 级得 1 个技能点（Lv1 给 1 点），点「🌳 技能树」分配三条路径与特性，三路 51 点满 + Lv52 可用第 52 点点亮终极节点。';
+        el.shopNote.textContent = '提示：工具最高 Lv52，强化费用每级 ×1.18（Lv1→52 累计约 25,740×基础价）；每升 1 级得 1 个技能点（Lv1 给 1 点），点「技能树」分配三条路径与特性，三路 51 点满 + Lv52 可用第 52 点点亮终极节点。';
       }
     } else if (shopTab === 'attrs') {
       const list = isXp ? XP_ATTRS : ATTRS;
       html = list.map(a => {
         const info = attrActionInfo(save, a.id, isXp ? 'xp' : 'coin');
-        const unit = isXp ? '✦' : '🪙';
+        const unit = isXp ? ic('spark') : ic('coin');
         const btn = info.maxed ? `<span class="maxed">已满级</span>`
           : `<button class="btn sm" data-act="buy-attr" data-id="${a.id}" type="button" ${info.can ? '' : 'disabled'}>升级 ${unit} ${fmtNum(info.cost)}</button>`;
         const cur = a.effect(info.lv), nxt = info.maxed ? '' : ` <span class="up">→ ${a.effect(info.lv + 1)}</span>`;
@@ -258,29 +260,29 @@ export function createUi(G) {
       }).join('');
       el.shopNote.textContent = isXp ? '星屑来自经验玩法每次试炼结算（得分 ÷ 25000，向下取整；有得分至少 1 枚）；放弃不计。' : '属性永久生效并保存在当前存档里；「道具草」等级越高，田里出现的道具草越多。';
     } else if (shopTab === 'items') {
-      const unit = isXp ? '✦' : '🪙';
+      const unit = isXp ? ic('spark') : ic('coin');
       const kind = isXp ? 'xp' : 'coin';
       const bar = Array.isArray(save.itemBar) ? save.itemBar : [];
       const slots = Math.max(ITEM_BAR_BASE_SLOTS, Math.min(ITEM_BAR_SLOTS, save.barSlots || ITEM_BAR_BASE_SLOTS));
       const slotButtons = [
         [0, '1'], [1, '2'], [2, '3'], [3, '4'], [4, '5']
-      ].map(([i, n]) => `<button class="btn sm slot-assign" data-act="assign-slot" data-slot="${i}" type="button">${i < slots ? '栏' + n : '🔒栏' + n}</button>`).join('');
+      ].map(([i, n]) => `<button class="btn sm slot-assign" data-act="assign-slot" data-slot="${i}" type="button">${i < slots ? '栏' + n : ic('lock') + '栏' + n}</button>`).join('');
       const barInfo = barSlotActionInfo(save, kind);
       const barBox = `<div class="shop-item bar-upgrade">
-        <div class="si-ico">🎒</div><div class="si-main"><div class="si-name">道具栏扩容 <span class="lv">${slots}/${ITEM_BAR_SLOTS} 格</span></div>
-        <div class="si-desc">默认 3 格；可扩容到 4 / 5 格（第 4 格 20 万 🪙 或 800 ✦；第 5 格 200 万 🪙 或 6,000 ✦）。</div>
+        <div class="si-ico">${ic('grid')}</div><div class="si-main"><div class="si-name">道具栏扩容 <span class="lv">${slots}/${ITEM_BAR_SLOTS} 格</span></div>
+        <div class="si-desc">默认 3 格；可扩容到 4 / 5 格（第 4 格 20 万 ${ic('coin')} 或 800 ${ic('spark')}；第 5 格 200 万 ${ic('coin')} 或 6,000 ${ic('spark')}）。</div>
         <div class="si-stats">${barInfo.max ? '已扩到 5 格' : `下一格：第 ${barInfo.next} 格 · ${fmtNum(barInfo.cost)} ${unit}`}</div></div>
         <div class="si-btns">${barInfo.max ? '<span class="maxed">已满</span>' : `<button class="btn sm${barInfo.can ? ' primary' : ''}" data-act="buy-bar-slot" type="button" ${barInfo.can ? '' : 'disabled'}>扩容 ${unit} ${fmtNum(barInfo.cost)}</button>`}</div></div>
-        <div class="shop-item"><div class="si-ico">📜</div><div class="si-main"><div class="si-name">双倍收益卷轴自动使用 <span class="lv">${save.autoDouble ? '已开启' : '未开启'}</span></div>
+        <div class="shop-item"><div class="si-ico">${ic('orders')}</div><div class="si-main"><div class="si-name">双倍收益卷轴自动使用 <span class="lv">${save.autoDouble ? '已开启' : '未开启'}</span></div>
         <div class="si-desc">开启后，草王现身时若「双倍收益卷轴」在已解锁道具栏内且当前没有双倍收益，会自动消耗 1 张（每局最多触发对应次数）。</div></div>
-        <div class="si-btns"><button class="btn sm${save.autoDouble ? ' on' : ''}" data-act="toggle-autodouble" type="button">${save.autoDouble ? '✓ 已开启' : '开启'}</button></div></div>`;
+        <div class="si-btns"><button class="btn sm${save.autoDouble ? ' on' : ''}" data-act="toggle-autodouble" type="button">${save.autoDouble ? ic('check') + ' 已开启' : '开启'}</button></div></div>`;
       html = ITEMS.map(it => {
         const info = itemActionInfo(save, it.id, kind);
         const buyBtn = `<button class="btn sm${info.can ? ' primary' : ''}" data-act="buy-item" data-id="${it.id}" type="button" ${info.can ? '' : 'disabled'}>购买 ${unit} ${fmtNum(info.price)}</button>`;
         const slotBtns = [0, 1, 2, 3, 4].map(i => {
           const on = bar[i] === it.id;
           const locked = i >= slots;
-          return `<button class="btn sm slot-assign${on ? ' on' : ''}" data-act="assign-item" data-id="${it.id}" data-slot="${i}" type="button" ${locked ? 'disabled' : ''} title="${locked ? '先在下方扩容道具栏' : '把该道具放入 / 取下道具栏第 ' + (i + 1) + ' 格'}">${on ? '✓ ' : ''}${locked ? '🔒' : '栏'}${i + 1}</button>`;
+          return `<button class="btn sm slot-assign${on ? ' on' : ''}" data-act="assign-item" data-id="${it.id}" data-slot="${i}" type="button" ${locked ? 'disabled' : ''} title="${locked ? '先在下方扩容道具栏' : '把该道具放入 / 取下道具栏第 ' + (i + 1) + ' 格'}">${on ? ic('check') + ' ' : ''}${locked ? ic('lock') : '栏'}${i + 1}</button>`;
         }).join('');
         const where = info.barSlot >= 0 ? `道具栏第 ${info.barSlot + 1} 格` : (info.owned > 0 ? '未放入道具栏' : '尚未购买');
         return `<div class="shop-item${info.barSlot >= 0 ? ' on' : ''}">
@@ -300,10 +302,10 @@ export function createUi(G) {
       html = MAPS.map(m => {
         const info = mapActionInfo(cs, m.id);
         const btn = info.current
-          ? `<button class="btn sm on" type="button" disabled>✓ 当前田地</button>`
+          ? `<button class="btn sm on" type="button" disabled>${ic('check')} 当前田地</button>`
           : info.unlocked
             ? `<button class="btn sm" data-act="buy-map" data-id="${m.id}" type="button">设为当前田</button>`
-            : `<button class="btn sm${info.can ? ' primary' : ''}" data-act="buy-map" data-id="${m.id}" type="button" ${info.can ? '' : 'disabled'}>${info.can ? '解锁 🪙 ' + fmtNum(info.cost) : '🪙 ' + fmtNum(info.cost)} 解锁</button>`;
+            : `<button class="btn sm${info.can ? ' primary' : ''}" data-act="buy-map" data-id="${m.id}" type="button" ${info.can ? '' : 'disabled'}>${info.can ? '解锁 ' + ic('coin') + ' ' + fmtNum(info.cost) : ic('coin') + ' ' + fmtNum(info.cost)} 解锁</button>`;
         const est = Math.floor(m.w / 0.5);
         const mb = (cs.bestByMap && cs.bestByMap[m.id]) || null;
         const best = mb ? `<div class="si-desc">最佳：${mb.time > 0 ? '最快 ' + mb.time + 's' : '未清场'} · 最高连斩 ${mb.combo || 0} · 最高草币 ${fmtNum(mb.coins || 0)}</div>` : '';
@@ -350,8 +352,8 @@ export function createUi(G) {
       if (s.maxed) btns = '<span class="maxed">已满级</span>';
       else {
         const canCoin = cs.coins >= s.coin, canDust = xs.dust >= s.dust;
-        btns += `<button class="btn sm${canCoin ? ' primary' : ''}" data-act="spirit-up-coin" data-id="${s.id}" type="button" ${canCoin ? '' : 'disabled'}>花草币 🪙 ${fmtNum(s.coin)}</button>`;
-        if (s.dustUnlocked) btns += `<button class="btn sm${canDust ? ' primary' : ''}" data-act="spirit-up-dust" data-id="${s.id}" type="button" ${canDust ? '' : 'disabled'}>花星屑 ✦ ${fmtNum(s.dust)}</button>`;
+        btns += `<button class="btn sm${canCoin ? ' primary' : ''}" data-act="spirit-up-coin" data-id="${s.id}" type="button" ${canCoin ? '' : 'disabled'}>花草币 ${ic('coin')} ${fmtNum(s.coin)}</button>`;
+        if (s.dustUnlocked) btns += `<button class="btn sm${canDust ? ' primary' : ''}" data-act="spirit-up-dust" data-id="${s.id}" type="button" ${canDust ? '' : 'disabled'}>花星屑 ${ic('spark')} ${fmtNum(s.dust)}</button>`;
         else btns += `<span class="dim">Lv11 起可用星屑喂养</span>`;
       }
       return `<div class="shop-item meta-card"><div class="si-ico">${s.icon}</div><div class="si-main">
@@ -360,8 +362,8 @@ export function createUi(G) {
         <div class="si-desc dim">当前：${s.effect} · 阶段：1~6 幼生 / 7~13 成长（额外能力）/ 14~20 觉醒（再次强化）</div>
       </div><div class="si-btns">${btns}</div></div>`;
     }).join('');
-    setSheet(`<div class="sheet-head"><h2>🐾 草灵伙伴</h2><button class="btn ghost" data-act="close-sheet" type="button">✕</button></div>
-      <div class="hint">金币与经验玩法通用；每系最高 Lv20。Lv1~10 只用草币喂养，Lv11 起可改用星屑（二选一）。当前：🪙 ${fmtNum(cs.coins)} 草币 · ✦ ${fmtNum(xs.dust)} 星屑</div>
+    setSheet(`<div class="sheet-head"><h2>${ic('paw')} 草灵伙伴</h2><button class="btn ghost" data-act="close-sheet" type="button" aria-label="关闭">${ic('close')}</button></div>
+      <div class="hint">金币与经验玩法通用；每系最高 Lv20。Lv1~10 只用草币喂养，Lv11 起可改用星屑（二选一）。当前：${ic('coin')} ${fmtNum(cs.coins)} 草币 · ${ic('spark')} ${fmtNum(xs.dust)} 星屑</div>
       <div class="shop-list">${cards}</div>`, 'spirits');
   }
   function refreshSpirits() { if (sheetType === 'spirits') renderSpirits(); }
@@ -373,15 +375,15 @@ export function createUi(G) {
     const cards = list.map(f => {
       const can = cs.coins >= f.cost;
       const btn = f.maxed ? '<span class="maxed">已满级</span>'
-        : `<button class="btn sm${can ? ' primary' : ''}" data-act="buy-facility" data-id="${f.id}" type="button" ${can ? '' : 'disabled'}>升级 🪙 ${fmtNum(f.cost)}</button>`;
+        : `<button class="btn sm${can ? ' primary' : ''}" data-act="buy-facility" data-id="${f.id}" type="button" ${can ? '' : 'disabled'}>升级 ${ic('coin')} ${fmtNum(f.cost)}</button>`;
       return `<div class="shop-item meta-card"><div class="si-ico">${f.icon}</div><div class="si-main">
         <div class="si-name">${f.name}<span class="lv">Lv${f.lv}/${f.max}</span></div>
         <div class="si-desc">${f.desc}</div>
         <div class="si-desc dim">当前加成：${f.lv > 0 ? facilityEffectText(f.id, f.lv) : '尚未建造'}</div>
       </div><div class="si-btns">${btn}</div></div>`;
     }).join('');
-    setSheet(`<div class="sheet-head"><h2>🏡 田埂设施</h2><button class="btn ghost" data-act="close-sheet" type="button">✕</button></div>
-      <div class="hint">金币玩法专属，10 种设施 × 最高 Lv12（已建 ${total}/${maxTotal} 级）；全部用草币升级，匠人声望每级减价 1%（最高 -10%）。当前：🪙 ${fmtNum(cs.coins)} 草币</div>
+    setSheet(`<div class="sheet-head"><h2>${ic('home')} 田埂设施</h2><button class="btn ghost" data-act="close-sheet" type="button" aria-label="关闭">${ic('close')}</button></div>
+      <div class="hint">金币玩法专属，10 种设施 × 最高 Lv12（已建 ${total}/${maxTotal} 级）；全部用草币升级，匠人声望每级减价 1%（最高 -10%）。当前：${ic('coin')} ${fmtNum(cs.coins)} 草币</div>
       <div class="shop-list">${cards}</div>`, 'facilities');
   }
   function facilityEffectText(id, lv) {
@@ -410,16 +412,16 @@ export function createUi(G) {
       const btn = o.claimed ? '<span class="maxed">已领取</span>'
         : o.done ? `<button class="btn sm primary" data-act="claim-order" data-idx="${o.idx}" type="button">领取奖励</button>`
           : `<span class="dim">${o.progress}/${o.target}</span>`;
-      return `<div class="shop-item meta-card"><div class="si-ico">${npc ? npc.icon : '📜'}</div><div class="si-main">
+      return `<div class="shop-item meta-card"><div class="si-ico">${npc ? npc.icon : ic('orders')}</div><div class="si-main">
         <div class="si-name">${npc ? npc.name : '村民'} · ${esc(o.label)}${o.done && !o.claimed ? '<span class="tag eq">可领取</span>' : ''}</div>
-        <div class="si-desc">进度 ${o.progress}/${o.target} · 奖励 🪙 ${fmtNum(o.rewardCoin)} + ✦ ${fmtNum(o.rewardDust)} + ${o.rep} 声望</div>
+        <div class="si-desc">进度 ${o.progress}/${o.target} · 奖励 ${ic('coin')} ${fmtNum(o.rewardCoin)} + ${ic('spark')} ${fmtNum(o.rewardDust)} + ${o.rep} 声望</div>
         <div class="rep-bar"><i style="width:${pct}%"></i></div>
       </div><div class="si-btns">${btn}</div></div>`;
     }).join('');
-    setSheet(`<div class="sheet-head"><h2>📜 村庄订单与声望</h2><button class="btn ghost" data-act="close-sheet" type="button">✕</button></div>
-      <div class="hint">每周 3 位村民各 1 个订单，按单局最高成绩结算；完成后手动领取。声望每 80 点升 1 级（最高 Lv10），被动加成自动生效。<br>本周 ${info.week} · 当前：🪙 ${fmtNum(cs.coins)} 草币 · ✦ ${fmtNum(xs.dust)} 星屑</div>
+    setSheet(`<div class="sheet-head"><h2>${ic('orders')} 村庄订单与声望</h2><button class="btn ghost" data-act="close-sheet" type="button" aria-label="关闭">${ic('close')}</button></div>
+      <div class="hint">每周 3 位村民各 1 个订单，按单局最高成绩结算；完成后手动领取。声望每 80 点升 1 级（最高 Lv10），被动加成自动生效。<br>本周 ${info.week} · 当前：${ic('coin')} ${fmtNum(cs.coins)} 草币 · ${ic('spark')} ${fmtNum(xs.dust)} 星屑</div>
       <div class="meta-sec">${npcsHtml}</div>
-      <div class="sheet-head sub-head"><h3>本周订单</h3><button class="btn sm${info.canRefresh ? '' : ' on'}" data-act="refresh-orders" type="button" ${info.canRefresh ? '' : 'disabled'}>${info.canRefresh ? '🔄 刷新订单（每日 1 次）' : '今日已刷新'}</button></div>
+      <div class="sheet-head sub-head"><h3>本周订单</h3><button class="btn sm${info.canRefresh ? '' : ' on'}" data-act="refresh-orders" type="button" ${info.canRefresh ? '' : 'disabled'}>${info.canRefresh ? ic('refresh') + ' 刷新订单（每日 1 次）' : '今日已刷新'}</button></div>
       <div class="shop-list">${ordersHtml}</div>`, 'orders');
   }
   function refreshOrders() { if (sheetType === 'orders') renderOrders(); }
@@ -432,19 +434,19 @@ export function createUi(G) {
       const cards = info.maps.map(m => {
         const shareBox = wsShare === m.id
           ? `<textarea id="wsShareOut" class="ws-code" readonly>${esc(G.encodeWorkshop(m.id) || '')}</textarea><div class="si-desc dim">复制上面分享码发给别人，对方在下方粘贴后点「导入分享码」即可</div>` : '';
-        return `<div class="shop-item meta-card"><div class="si-ico">🧱</div><div class="si-main">
+        return `<div class="shop-item meta-card"><div class="si-ico">${ic('grid')}</div><div class="si-main">
           <div class="si-name">${esc(m.name)}<span class="lv">${m.w} 格田 · 草 ${m.grass} 格${m.props ? ' · 道具 ' + m.props : ''}</span></div>
           <div class="si-desc">${m.bestClear ? `最佳清场 ${m.bestClear}s` : '尚未清场'} · 12×12 网格</div>${shareBox}
         </div><div class="si-btns">
-          <button class="btn sm primary" data-act="ws-play" data-id="${m.id}" type="button">▶ 开一局</button>
-          <button class="btn sm" data-act="ws-edit" data-id="${m.id}" type="button">✏ 编辑</button>
-          <button class="btn sm ghost" data-act="ws-share" data-id="${m.id}" type="button">🔗 分享码</button>
+          <button class="btn sm primary" data-act="ws-play" data-id="${m.id}" type="button">${ic('play')} 开一局</button>
+          <button class="btn sm" data-act="ws-edit" data-id="${m.id}" type="button">${ic('edit')} 编辑</button>
+          <button class="btn sm ghost" data-act="ws-share" data-id="${m.id}" type="button">${ic('link')} 分享码</button>
           <button class="btn sm danger" data-act="ws-delete" data-id="${m.id}" type="button">删除</button>
         </div></div>`;
       }).join('');
-      setSheet(`<div class="sheet-head"><h2>🧱 草田工坊</h2><button class="btn ghost" data-act="close-sheet" type="button">✕</button></div>
+      setSheet(`<div class="sheet-head"><h2>${ic('grid')} 草田工坊</h2><button class="btn ghost" data-act="close-sheet" type="button" aria-label="关闭">${ic('close')}</button></div>
         <div class="hint">在 12×12 网格上自选 15 种格子（空地 / 8 种草 / 6 种道具草），可选 24 / 36 / 48 / 62 格田。最多保存 ${info.max} 张图（当前 ${info.maps.length}/${info.max}），用分享码导入导出；开一局沿用金币玩法规则与养成加成。</div>
-        <div class="sheet-btns"><button class="btn primary" data-act="ws-new" type="button" ${info.maps.length >= info.max ? 'disabled' : ''}>＋ 新建地图</button></div>
+        <div class="sheet-btns"><button class="btn primary" data-act="ws-new" type="button" ${info.maps.length >= info.max ? 'disabled' : ''}>${ic('plus')} 新建地图</button></div>
         <div class="ws-import"><textarea id="wsImportInput" class="ws-code" placeholder="粘贴分享码（GR1. 开头）"></textarea><button class="btn sm" data-act="ws-import" type="button">导入分享码</button></div>
         <div class="shop-list">${cards || '<div class="hint">还没有工坊地图，点「新建地图」开始画。</div>'}</div>`, 'workshop');
     } else {
@@ -459,17 +461,17 @@ export function createUi(G) {
       }).join('');
       const grass = e.grid.split('').filter(c => c >= '0' && c <= '7').length;
       const props = e.grid.split('').filter(c => c >= 'a' && c <= 'f').length;
-      setSheet(`<div class="sheet-head"><h2>🧱 草田工坊 · 编辑</h2><button class="btn ghost" data-act="ws-back" type="button">✕</button></div>
+      setSheet(`<div class="sheet-head"><h2>${ic('grid')} 草田工坊 · 编辑</h2><button class="btn ghost" data-act="ws-back" type="button" aria-label="关闭">${ic('close')}</button></div>
         <div class="set-group"><div class="set-label">地图名称</div><input id="wsNameInput" class="ws-name" maxlength="12" value="${esc(e.name)}" placeholder="地图名称（12 字内）"></div>
         <div class="set-group"><div class="set-label">田地尺寸</div><div class="seg">${info.sizes.map(s => `<button class="btn sm${e.w === s.w ? ' on' : ''}" data-act="ws-size" data-w="${s.w}" type="button">${s.name}</button>`).join('')}</div></div>
         <div class="set-group"><div class="set-label">画笔 <span class="dim">先选格子类型，再点下方网格；当前：${info.charName(e.palette)}</span></div><div class="ws-palette">${pal}</div></div>
         <div class="ws-grid">${cells}</div>
         <div class="hint">草地 ${grass} 格 · 道具草 ${props} 格（至少 8 格草才能保存）· 剩余为空地 ${144 - grass - props} 格</div>
         <div class="sheet-btns">
-          <button class="btn primary" data-act="ws-save" type="button">💾 保存</button>
-          <button class="btn" data-act="ws-save-play" type="button">💾 保存并开一局</button>
+          <button class="btn primary" data-act="ws-save" type="button">${ic('save')} 保存</button>
+          <button class="btn" data-act="ws-save-play" type="button">${ic('save')} 保存并开一局</button>
           <button class="btn ghost" data-act="ws-fill" type="button">全填嫩草</button>
-          <button class="btn ghost" data-act="ws-back" type="button">← 返回列表</button>
+          <button class="btn ghost" data-act="ws-back" type="button">${ic('back')} 返回列表</button>
         </div>`, 'workshop');
     }
     if (keepScroll) el.sheet.scrollTop = scroll;
@@ -478,7 +480,7 @@ export function createUi(G) {
   function openSettings() {
     const s = G.settings();
     setSheet(
-      `<div class="sheet-head"><h2>设置</h2><button class="btn ghost" data-act="close-sheet" type="button">✕</button></div>
+      `<div class="sheet-head"><h2>设置</h2><button class="btn ghost" data-act="close-sheet" type="button" aria-label="关闭">${ic('close')}</button></div>
       <div class="set-group">
         <div class="set-row"><span class="set-label">音效</span><button class="switch${s.sfx ? ' on' : ''}" data-act="toggle-sfx" type="button" aria-label="音效开关"></button></div>
         <div class="set-row"><span class="set-label">音量</span><input type="range" min="0" max="100" value="${Math.round(s.volume * 100)}" data-act="volume"></div>
@@ -515,7 +517,7 @@ export function createUi(G) {
   function openAbout() {
     const kinds = KINDS.map(k => `<li><b style="color:${hex(k.color)}">${k.name}</b>：硬度 ${k.toughMin}–${k.toughMax}，收益 ×${k.yieldMul} · ${k.desc}</li>`).join('');
     const props = PROPS.map(p => `<li><b>${p.icon} ${p.name}</b>：${p.desc}</li>`).join('');
-    const items = ITEMS.map(it => `<li><b>${it.icon} ${it.name}</b>（🪙 ${fmtNum(it.price)} / ✦ ${fmtNum(it.dust)}）：${it.desc}</li>`).join('');
+    const items = ITEMS.map(it => `<li><b>${it.icon} ${it.name}</b>（草币 ${fmtNum(it.price)} / 星屑 ${fmtNum(it.dust)}）：${it.desc}</li>`).join('');
     const bonusPct = Math.round(CLEAR_BONUS_RATE * 100), clearPct = Math.round(CLEAR_THRESHOLD * 100), radarPct = Math.round((RADAR_AT || 0) * 100);
     const emb = COMBO_EMBRACE.map(e =>
       `<li><b>连斩 ${e.at} → ${e.icon} ${e.name}</b>：持续 ${e.dur} 秒，移速 ×${e.mods.speedMul}、攻速 ×${e.mods.rateMul}${e.mods.rangeMul ? '、割幅 ×' + e.mods.rangeMul : ''}；断连（连斩清零）立刻结束并归零。</li>`).join('');
@@ -538,15 +540,15 @@ export function createUi(G) {
       }).join('')).join('');
       return `<li><b>${t.icon} ${t.name}</b>：${cells} <span class="about-feat"><b>终极</b> ${sk.ult.icon}${sk.ult.name}</span></li>`;
     }).join('');
-    const achs = ACHIEVEMENTS.map(a => `<li><b>${a.icon} ${a.name}</b>：${a.desc} —— 奖励 🪙 ${a.coin} / ✦ ${a.dust}（按所在玩法发放对应货币）</li>`).join('');
+    const achs = ACHIEVEMENTS.map(a => `<li><b>${a.icon} ${a.name}</b>：${a.desc} —— 奖励草币 ${a.coin} / 星屑 ${a.dust}（按所在玩法发放对应货币）</li>`).join('');
     const featIdx = SKILL_FEATURE_AT.join(' / ');
     setSheet(
-      `<div class="sheet-head"><h2>关于</h2><button class="btn ghost" data-act="close-sheet" type="button">✕</button></div>
+      `<div class="sheet-head"><h2>关于</h2><button class="btn ghost" data-act="close-sheet" type="button" aria-label="关闭">${ic('close')}</button></div>
       <div class="about-block">
         <h3>${APP.name} <span class="dim">3D 割草模拟</span></h3>
         <p>走进草田就会按攻速自动挥动工具割草，草越硬需要越高的割力（同一丛草可以多刀累计）。两种玩法完全独立，进度互相不共用：</p>
         <ul>
-          <li><b>金币玩法</b>：经营一块草田。割草累计草币，已割比例达到 ${clearPct}% 即自动清空剩余草并按清场结算，额外 +${bonusPct}% 清场奖励；已割 ${radarPct}% 后右下角出现缩略图雷达高亮剩余草丛（草王用红点标出）。在「升级与工具」里解锁 / 强化工具（最高 Lv${TOOL_MAX_LV}）、升级 7 项永久属性、解锁更大的田、购买一次性道具、进「🌳 技能树」；带自动存档 + 3 个独立存档槽。</li>
+          <li><b>金币玩法</b>：经营一块草田。割草累计草币，已割比例达到 ${clearPct}% 即自动清空剩余草并按清场结算，额外 +${bonusPct}% 清场奖励；已割 ${radarPct}% 后右下角出现缩略图雷达高亮剩余草丛（草王用红点标出）。在「升级与工具」里解锁 / 强化工具（最高 Lv${TOOL_MAX_LV}）、升级 7 项永久属性、解锁更大的田、购买一次性道具、进「技能树」；带自动存档 + 3 个独立存档槽。</li>
           <li><b>经验玩法</b>：限时试炼。割草得经验，升级三选一：普通强化 + 流派专精卡 + 到进化等级时该工具的两张专属进化分支卡（二选一本局锁定）；草丛几秒后复生；结算按得分发「星屑」，在独立经验商店解锁初始工具、强化开局属性、购买一次性道具。经验玩法也接同一套工具技能树，但经验存档记自己的工具等级：初始 Lv1 给 1 点，局内每升 1 级该工具等级 +1（技能点 +1）。</li>
           <li><b>一次性道具</b>：商店买到后存进对应存档的道具栏（默认 3 格，可扩容到 5 格），局内按数字键 1–5 或点 HUD 道具栏使用，用一次消耗一个。</li>
         </ul>
@@ -591,23 +593,23 @@ export function createUi(G) {
       <div class="about-block"><h3>草的种类 <span class="dim">共 ${KINDS.length} 种普通草 + ${PROPS.length} 种道具草 + 草王</span></h3><ul>${kinds}</ul></div>
       <div class="about-block"><h3>V0.1.3.2 新玩法说明</h3>
         <ul>
-          <li><b>🐾 草灵伙伴</b>：青团 / 火团 / 风团 / 雷团 4 系，每系 3 阶（Lv1–6 幼生、7–13 成长、14–20 觉醒）、最高 Lv20；金币与经验玩法通用。Lv1–10 花草币喂养，Lv11 起可改用星屑；基础喂养价 1600 草币、每级 ×1.38，每级加成与阶段额外加成已调低。</li>
-          <li><b>🏡 田埂设施</b>：磨刀石 / 堆肥坑 / 灌溉渠 / 草料仓 / 石灯 / 运输车 / 风车 / 蜂箱 / 驱鸟幡 / 晒谷场共 10 种，最高 Lv12，用草币升级（基础价 ×4、统一每级 ×1.50），仅金币玩法生效；风车按周期自动吹割前方草带（0.65×割力），匠人声望可降低设施升级花费。</li>
-          <li><b>📜 村庄订单与声望</b>：粮商·老周 / 药师·阿青 / 匠人·老石 3 位村民每周围绕割草、连斩、道具草、草王、清场、技能各发 1 个订单；按单局最高成绩记录进度，完成后手动领取草币、星屑与声望；每日可免费刷新 1 次，声望每 80 点升 1 级（最高 Lv10）。</li>
-          <li><b>🧱 草田工坊</b>：12×12 网格自由摆放空地、8 种草与 6 种道具草，可选 24 / 36 / 48 / 62 格田，至少 8 格草，最多保存 5 张图；支持 GR1. 分享码导入导出，按工坊图开局沿用金币规则并记录最佳清场。</li>
-          <li><b>🌀 草丛秘境奇遇</b>：金币与经验玩法中每局最多出现 1 次传送门（持续 12 秒），进入后开启 30 秒小关（金草狂潮 / 限时清场 / 连斩试炼）；成功后三选一：丰收祝福（本局后续收益 +30%）、一笔草币 / 分数、40 星屑；失败或超时无惩罚。</li>
+          <li><b>草灵伙伴</b>：青团 / 火团 / 风团 / 雷团 4 系，每系 3 阶（Lv1–6 幼生、7–13 成长、14–20 觉醒）、最高 Lv20；金币与经验玩法通用。Lv1–10 花草币喂养，Lv11 起可改用星屑；基础喂养价 1600 草币、每级 ×1.38，每级加成与阶段额外加成已调低。</li>
+          <li><b>田埂设施</b>：磨刀石 / 堆肥坑 / 灌溉渠 / 草料仓 / 石灯 / 运输车 / 风车 / 蜂箱 / 驱鸟幡 / 晒谷场共 10 种，最高 Lv12，用草币升级（基础价 ×4、统一每级 ×1.50），仅金币玩法生效；风车按周期自动吹割前方草带（0.65×割力），匠人声望可降低设施升级花费。</li>
+          <li><b>村庄订单与声望</b>：粮商·老周 / 药师·阿青 / 匠人·老石 3 位村民每周围绕割草、连斩、道具草、草王、清场、技能各发 1 个订单；按单局最高成绩记录进度，完成后手动领取草币、星屑与声望；每日可免费刷新 1 次，声望每 80 点升 1 级（最高 Lv10）。</li>
+          <li><b>草田工坊</b>：12×12 网格自由摆放空地、8 种草与 6 种道具草，可选 24 / 36 / 48 / 62 格田，至少 8 格草，最多保存 5 张图；支持 GR1. 分享码导入导出，按工坊图开局沿用金币规则并记录最佳清场。</li>
+          <li><b>草丛秘境奇遇</b>：金币与经验玩法中每局最多出现 1 次传送门（持续 12 秒），进入后开启 30 秒小关（金草狂潮 / 限时清场 / 连斩试炼）；成功后三选一：丰收祝福（本局后续收益 +30%）、一笔草币 / 分数、40 星屑；失败或超时无惩罚。</li>
         </ul>
       </div>
       <div class="about-block"><h3>V0.1.2.1 新玩法说明</h3>
         <ul>
-          <li><b>🌾 转生田契</b>：任意工具 Lv52 可转生，重置草币进度；每张田契收益 +20%、割力 +10%、攻速 +5%（上限 20 张），首次赠送 10 万草币与「田契金穗」田皮，保留统计 / 成就 / 图鉴 / 外观。</li>
-          <li><b>📖 图鉴收集册</b>：共 ${CODEX_TOTAL} 项（草丛 / 道具草 / 草王词缀 / 一次性道具 / 道具草组合 / 进化分支），金币与经验各自收录，首次收录奖励少量草币或星屑。</li>
-          <li><b>👑 草王词缀</b>：${KING_AFFIXES.map(a => `${a.icon}${a.name}（${a.desc}）`).join('；')}。</li>
-          <li><b>📅 季节与天气</b>：季节每 7 天轮换（春 / 夏 / 秋 / 冬，当前 ${seasonOf(new Date()).icon}${seasonOf(new Date()).name}季：${seasonOf(new Date()).desc}）；局内随机晴 / 雨 / 风 / 雾天气，并显示在 HUD 顶部。</li>
-          <li><b>🎒 道具栏扩容与新道具</b>：道具栏 3 格可扩到 5 格（第 4 / 5 格用草币或星屑解锁）；新增「引力草球」「稻草人」；可开启双倍收益卷轴自动使用（草王现身自动触发）。</li>
-          <li><b>🎨 外观田皮</b>：金币 / 经验各自用草币或星屑购买并切换田皮（黄昏田 / 星空田 / 雪地田 / 首次转生专属田契金穗），改变草田着色与天空底色。</li>
-          <li><b>📈 结算回放与曲线</b>：每局每秒采样草币 / 得分、连斩与割草数，结算绘制折线图与峰值高光并支持重播；统计页展示最近 10 局趋势。</li>
-          <li><b>♿ 操作与无障碍</b>：左手模式、高对比度、UI 缩放 80% / 100% / 125%、震动强度 0–150%；支持手柄（左摇杆移动、A 技能、B/X/Y 道具栏 1/2/3、Start 暂停）。</li>
+          <li><b>转生田契</b>：任意工具 Lv52 可转生，重置草币进度；每张田契收益 +20%、割力 +10%、攻速 +5%（上限 20 张），首次赠送 10 万草币与「田契金穗」田皮，保留统计 / 成就 / 图鉴 / 外观。</li>
+          <li><b>图鉴收集册</b>：共 ${CODEX_TOTAL} 项（草丛 / 道具草 / 草王词缀 / 一次性道具 / 道具草组合 / 进化分支），金币与经验各自收录，首次收录奖励少量草币或星屑。</li>
+          <li><b>草王词缀</b>：${KING_AFFIXES.map(a => `${a.icon}${a.name}（${a.desc}）`).join('；')}。</li>
+          <li><b>季节与天气</b>：季节每 7 天轮换（春 / 夏 / 秋 / 冬，当前 ${seasonOf(new Date()).icon}${seasonOf(new Date()).name}季：${seasonOf(new Date()).desc}）；局内随机晴 / 雨 / 风 / 雾天气，并显示在 HUD 顶部。</li>
+          <li><b>道具栏扩容与新道具</b>：道具栏 3 格可扩到 5 格（第 4 / 5 格用草币或星屑解锁）；新增「引力草球」「稻草人」；可开启双倍收益卷轴自动使用（草王现身自动触发）。</li>
+          <li><b>外观田皮</b>：金币 / 经验各自用草币或星屑购买并切换田皮（黄昏田 / 星空田 / 雪地田 / 首次转生专属田契金穗），改变草田着色与天空底色。</li>
+          <li><b>结算回放与曲线</b>：每局每秒采样草币 / 得分、连斩与割草数，结算绘制折线图与峰值高光并支持重播；统计页展示最近 10 局趋势。</li>
+          <li><b>操作与无障碍</b>：左手模式、高对比度、UI 缩放 80% / 100% / 125%、震动强度 0–150%；支持手柄（左摇杆移动、A 技能、B/X/Y 道具栏 1/2/3、Start 暂停）。</li>
         </ul>
       </div>
       <div class="about-block">
@@ -691,7 +693,7 @@ export function createUi(G) {
         if (!n.feature) {
           const cls = 'sk-node' + (n.lit ? ' lit' : n.can ? ' next' : ' locked');
           return `<button class="${cls}" data-act="skill-light" data-path="${p.id}" data-idx="${n.index}" type="button" ${n.can ? '' : 'disabled'} title="${p.name}第 ${n.index} 个节点：${n.label || p.normal}">` +
-            `<span class="sk-no">${n.index}</span><span class="sk-txt">${n.lit ? '✓ ' : ''}${n.label || p.normal}</span></button>`;
+            `<span class="sk-no">${n.index}</span><span class="sk-txt">${n.lit ? ic('check') + ' ' : ''}${n.label || p.normal}</span></button>`;
         }
         if (n.lit) {
           const ch = n.choices[n.choice - 1];
@@ -706,17 +708,17 @@ export function createUi(G) {
     }).join('');
     const ult = v.ult;
     const ultHtml = `<div class="sk-ult${ult.lit ? ' lit' : ult.can ? ' next' : ' locked'}">` +
-      `<div class="sk-ult-head">👑 终极节点 · ${ult.name}${ult.lit ? ' <em class="sk-act">已点亮</em>' : ''}</div>` +
+      `<div class="sk-ult-head">${ic('crown')} 终极节点 · ${ult.name}${ult.lit ? ' <em class="sk-act">已点亮</em>' : ''}</div>` +
       `<div class="sk-ult-desc">${ult.desc}</div>` +
       `<button class="btn sm ${ult.can ? 'primary' : ''}" data-act="skill-ult" data-path="ult" data-idx="0" type="button" ${ult.can ? '' : 'disabled'}>${ult.lit ? '已点亮' : (ult.can ? '用第 52 点点亮（终极升级）' : (ult.why || '需三路 51 点全满且工具 Lv52'))}</button></div>`;
     const nameTxt = t.ctx === 'xp' ? '经验玩法技能树' : '金币玩法技能树';
     const tool = v.tool;
     setSheet(
-      `<div class="sheet-head"><h2>🌳 ${tool.icon} ${tool.name} 技能树 <span class="dim">${nameTxt}</span></h2><button class="btn ghost" data-act="close-sheet" type="button">✕</button></div>
+      `<div class="sheet-head"><h2>${ic('tree')} ${tool.icon} ${tool.name} 技能树 <span class="dim">${nameTxt}</span></h2><button class="btn ghost" data-act="close-sheet" type="button" aria-label="关闭">${ic('close')}</button></div>
       <div class="sk-top">
         <div class="sk-info"><b>Lv${v.earned}/${v.maxLv}</b><span>技能点 <b>${v.left}</b> 可用 / 已用 ${v.spent} / 共 ${v.earned}</span></div>
         <div class="sk-info dim">Lv1 给 1 点，每升 1 级 +1 点；三路各 ${SKILL_NODES_PER_PATH} 节点（同路线性前置），第 ${SKILL_FEATURE_AT.join('/')} 个为特性节点二选一；三路 51 点全满且 Lv${v.maxLv} 才可用第 ${SKILL_POINTS_MAX} 点点亮终极节点。</div>
-        <button class="btn sm danger" data-act="skill-reset" type="button">↺ 重置技能（免费）</button>
+        <button class="btn sm danger" data-act="skill-reset" type="button">${ic('refresh')} 重置技能（免费）</button>
       </div>
       <div class="sk-paths">${pathHtml}</div>
       ${ultHtml}
@@ -728,10 +730,10 @@ export function createUi(G) {
     const ctx = G.codexCtx ? G.codexCtx() : 'coin';
     const save = ctx === 'xp' ? G.xpSave() : G.coinSave();
     const v = codexView(save);
-    const unit = ctx === 'xp' ? '✦' : '🪙';
+    const unit = ctx === 'xp' ? ic('spark') : ic('coin');
     const catsHtml = v.cats.map(c => `<div class="codex-cat"><div class="about-sub">${c.icon} ${c.name} <span class="dim">${c.list.filter(x => x.done).length}/${c.list.length} · 首次收录 ${unit} ${ctx === 'xp' ? c.dust : fmtNum(c.coin)}</span></div><div class="codex-grid">` +
-      c.list.map(x => `<div class="codex-item${x.done ? ' done' : ''}"><span class="ci-ico">${x.done ? x.icon : '❔'}</span><b>${x.done ? x.name : '未收录'}</b><em>${x.done ? x.desc : '在田里遇到并完成收录'}</em></div>`).join('') + '</div></div>').join('');
-    setSheet(`<div class="sheet-head"><h2>📖 图鉴收集册 <span class="dim">${ctx === 'xp' ? '经验玩法' : '金币玩法'} · ${v.have}/${v.total}</span></h2><button class="btn ghost" data-act="close-sheet" type="button">✕</button></div>
+      c.list.map(x => `<div class="codex-item${x.done ? ' done' : ''}"><span class="ci-ico">${x.done ? x.icon : ic('lock')}</span><b>${x.done ? x.name : '未收录'}</b><em>${x.done ? x.desc : '在田里遇到并完成收录'}</em></div>`).join('') + '</div></div>').join('');
+    setSheet(`<div class="sheet-head"><h2>${ic('book')} 图鉴收集册 <span class="dim">${ctx === 'xp' ? '经验玩法' : '金币玩法'} · ${v.have}/${v.total}</span></h2><button class="btn ghost" data-act="close-sheet" type="button" aria-label="关闭">${ic('close')}</button></div>
       <div class="hint">金币与经验玩法各自记录图鉴；首次收录草丛 / 道具草 / 草王词缀 / 道具 / 组合 / 进化分支会立即奖励少量草币或星屑。</div>
       ${catsHtml}`, 'codex');
   }
@@ -739,17 +741,17 @@ export function createUi(G) {
     const ctx = G.themeCtx ? G.themeCtx() : 'coin';
     const kind = ctx === 'xp' ? 'xp' : 'coin';
     const save = ctx === 'xp' ? G.xpSave() : G.coinSave();
-    const unit = ctx === 'xp' ? '✦' : '🪙';
+    const unit = ctx === 'xp' ? ic('spark') : ic('coin');
     const html = THEMES.map(th => {
       const info = themeActionInfo(save, th.id, kind);
       let btn;
-      if (info.selected) btn = '<button class="btn sm on" type="button" disabled>✓ 使用中</button>';
+      if (info.selected) btn = `<button class="btn sm on" type="button" disabled>${ic('check')} 使用中</button>`;
       else if (info.owned) btn = `<button class="btn sm" data-act="select-theme" data-id="${th.id}" type="button">换上</button>`;
       else if (th.rebirthOnly) btn = '<button class="btn sm" type="button" disabled>首次转生解锁</button>';
       else btn = `<button class="btn sm${info.can ? ' primary' : ''}" data-act="buy-theme" data-id="${th.id}" type="button" ${info.can ? '' : 'disabled'}>购买 ${unit} ${fmtNum(info.price)}</button>`;
       return `<div class="shop-item${info.selected ? ' on' : ''}"><div class="si-ico">${th.icon}</div><div class="si-main"><div class="si-name">${th.name}<span class="lv">${info.owned ? '已拥有' : '未拥有'}</span></div><div class="si-desc">${th.desc}</div><div class="si-stats">${ctx === 'xp' ? '经验玩法' : '金币玩法'}专属生效 · 草田着色与天空底色</div></div><div class="si-btns">${btn}</div></div>`;
     }).join('');
-    setSheet(`<div class="sheet-head"><h2>🎨 外观田皮 <span class="dim">${ctx === 'xp' ? '经验玩法' : '金币玩法'}</span></h2><button class="btn ghost" data-act="close-sheet" type="button">✕</button></div>
+    setSheet(`<div class="sheet-head"><h2>${ic('palette')} 外观田皮 <span class="dim">${ctx === 'xp' ? '经验玩法' : '金币玩法'}</span></h2><button class="btn ghost" data-act="close-sheet" type="button" aria-label="关闭">${ic('close')}</button></div>
       <div class="hint">当前：${findTheme(save.theme).icon} ${findTheme(save.theme).name}。购买并换上后菜单预览与下一局立即生效。</div>${html}
       <div class="sheet-btns"><button class="btn ghost" data-act="close-sheet" type="button">返回</button></div>`, 'themes');
   }
@@ -783,12 +785,12 @@ export function createUi(G) {
       if (isXp) return `<tr><td>${m.name}</td><td>${mb ? (mb.score > 0 ? fmtNum(mb.score) + ' 分' : '—') : '—'}</td><td>${mb ? (mb.combo || 0) : '—'}</td></tr>`;
       return `<tr><td>${m.name}</td><td>${mb && mb.time > 0 ? mb.time + ' 秒' : '—'}</td><td>${mb ? fmtNum(mb.coins || 0) : '—'}</td><td>${mb ? (mb.combo || 0) : '—'}</td></tr>`;
     }).join('');
-    const achHtml = ach.map(a => `<div class="ach-item${a.done ? ' done' : ''}"><span class="ach-ico">${a.icon}</span><div class="ach-main"><b>${a.name}</b>${a.done ? '<span class="record-tag">已达成</span>' : ''}<em>${a.desc}</em></div><span class="ach-reward">${isXp ? '✦ ' + a.dust : '🪙 ' + fmtNum(a.coin)}</span></div>`).join('');
+    const achHtml = ach.map(a => `<div class="ach-item${a.done ? ' done' : ''}"><span class="ach-ico">${a.icon}</span><div class="ach-main"><b>${a.name}</b>${a.done ? '<span class="record-tag">已达成</span>' : ''}<em>${a.desc}</em></div><span class="ach-reward">${isXp ? ic('spark') + ' ' + a.dust : ic('coin') + ' ' + fmtNum(a.coin)}</span></div>`).join('');
     const hist = Array.isArray(save.history) ? save.history.slice(-10).reverse() : [];
     const maxV = Math.max(1, ...hist.map(h => h.v || 0));
     const histHtml = hist.length ? hist.map((h, i) => `<div class="hist-row"><span class="hist-idx">${hist.length - i}</span><span class="hist-bar"><i style="width:${Math.max(3, Math.round((h.v || 0) / maxV * 100))}%"></i></span><b>${fmtNum(h.v || 0)}</b><span class="dim">连斩 ${h.combo || 0} · ${Math.round(h.time || 0)}s · ${h.kind === 'clear' ? '清场' : h.kind === 'timeup' ? '时间到' : '收工'}</span></div>`).join('') : '<div class="dim">还没有对局记录</div>';
     setSheet(
-      `<div class="sheet-head"><h2>📊 统计与成就 <span class="dim">${isXp ? '经验玩法（独立统计）' : '金币玩法（独立统计）'}</span></h2><button class="btn ghost" data-act="close-sheet" type="button">✕</button></div>
+      `<div class="sheet-head"><h2>${ic('chart')} 统计与成就 <span class="dim">${isXp ? '经验玩法（独立统计）' : '金币玩法（独立统计）'}</span></h2><button class="btn ghost" data-act="close-sheet" type="button" aria-label="关闭">${ic('close')}</button></div>
       <div class="stat-grid">${rows.map(r => `<div class="stat-cell"><span>${r[0]}</span><b>${r[1]}</b></div>`).join('')}</div>
       <div class="about-sub">最近 10 局回放曲线（${isXp ? '得分' : '草币'}）</div>
       <div class="hist-list">${histHtml}</div>
@@ -798,7 +800,7 @@ export function createUi(G) {
       <div class="ach-list">${achHtml}</div>`, 'stats');
   }
 
-  /* 结算图：本局草币 / 得分与连斩折线；可点击重播动画 */
+  /* 结算图：本局草币 / 得分与连斩曲线；平滑曲线 + 轻渐变填充 + 仅标注峰值，可重播动画 */
   let chartRaf = 0, chartData = null, chartMode = 'coin';
   function drawResultChart(data, mode, animate) {
     const cv = $('resultChart');
@@ -807,42 +809,100 @@ export function createUi(G) {
     chartData = data; chartMode = mode;
     const ctx = cv.getContext && cv.getContext('2d');
     if (!ctx) return;
-    const W = cv.width, H = cv.height, L = 42, R = 16, T = 16, B = 26;
+    const W = cv.width, H = cv.height, L = 44, R = 20, T = 18, B = 28;
     const maxV = Math.max(1, ...data.map(p => p.v || 0));
     const maxC = Math.max(1, ...data.map(p => p.combo || 0));
     const maxT = Math.max(1, ...data.map(p => p.t || 0));
     const start = performance.now(), dur = animate ? 650 : 0;
+    const mainColor = mode === 'xp' ? '#8dd8f0' : '#f2c65c';
+    const comboColor = '#e69a86';
+    const plotH = H - T - B;
+    const smooth = (points) => {
+      if (points.length < 2) return;
+      ctx.beginPath();
+      ctx.moveTo(points[0].x, points[0].y);
+      for (let i = 1; i < points.length - 1; i++) {
+        const mx = (points[i].x + points[i + 1].x) / 2;
+        const my = (points[i].y + points[i + 1].y) / 2;
+        ctx.quadraticCurveTo(points[i].x, points[i].y, mx, my);
+      }
+      const last = points[points.length - 1];
+      ctx.lineTo(last.x, last.y);
+    };
     function frame(now) {
       const prog = dur ? Math.max(0, Math.min(1, (now - start) / dur)) : 1;
       ctx.clearRect(0, 0, W, H);
-      ctx.fillStyle = 'rgba(8, 20, 15, 0.55)';
+      ctx.fillStyle = '#0b1411';
       ctx.fillRect(0, 0, W, H);
-      ctx.strokeStyle = 'rgba(255,255,255,0.14)'; ctx.lineWidth = 1;
-      for (let i = 0; i <= 3; i++) { const y = T + (H - T - B) * i / 3; ctx.beginPath(); ctx.moveTo(L, y); ctx.lineTo(W - R, y); ctx.stroke(); }
-      ctx.fillStyle = 'rgba(210,235,220,0.7)'; ctx.font = '11px sans-serif';
-      ctx.fillText(fmtNum(maxV), 4, T + 8); ctx.fillText(fmtNum(maxC), W - 34, T + 8);
-      ctx.fillText('0', 4, H - B); ctx.fillText('秒', W - 20, H - 6); ctx.fillText('0s', L, H - 8);
+      /* 仅保留极淡水平虚线参考线，去掉厚重网格框 */
+      ctx.save();
+      ctx.strokeStyle = 'rgba(255,255,255,0.08)';
+      ctx.lineWidth = 1;
+      ctx.setLineDash([2, 5]);
+      for (let i = 0; i <= 3; i++) {
+        const y = Math.round(T + plotH * i / 3) + 0.5;
+        ctx.beginPath(); ctx.moveTo(L, y); ctx.lineTo(W - R, y); ctx.stroke();
+      }
+      ctx.restore();
+      ctx.fillStyle = 'rgba(205,222,210,0.62)';
+      ctx.font = '11px "Inter","MiSans","PingFang SC","Noto Sans SC",sans-serif';
+      ctx.textAlign = 'left';
+      ctx.fillText(fmtNum(maxV), 4, T + 8);
+      ctx.textAlign = 'right';
+      ctx.fillText(fmtNum(maxC), W - 4, T + 8);
+      ctx.textAlign = 'left';
+      ctx.fillText('0', 4, H - B);
+      ctx.fillText('0s', L, H - 8);
+      ctx.textAlign = 'right';
+      ctx.fillText('秒', W - 4, H - 8);
       const n = Math.max(1, Math.floor((data.length - 1) * prog));
-      const px = i => L + (W - L - R) * ((data[i].t || 0) / maxT);
-      const py = v => T + (H - T - B) * (1 - (v || 0) / maxV);
-      const pc = v => T + (H - T - B) * (1 - (v || 0) / maxC);
+      const pts = i => ({
+        x: L + (W - L - R) * ((data[i].t || 0) / maxT),
+        y: T + plotH * (1 - (data[i].v || 0) / maxV)
+      });
+      const cpts = i => ({
+        x: L + (W - L - R) * ((data[i].t || 0) / maxT),
+        y: T + plotH * (1 - (data[i].combo || 0) / maxC)
+      });
       if (prog > 0) {
-        ctx.strokeStyle = mode === 'xp' ? '#7dd3fc' : '#ffd75e'; ctx.lineWidth = 2.2;
-        ctx.beginPath(); ctx.moveTo(px(0), py(data[0].v));
-        for (let i = 1; i <= n; i++) ctx.lineTo(px(i), py(data[i].v));
+        const vseq = [], cseq = [];
+        for (let i = 0; i <= n; i++) { vseq.push(pts(i)); cseq.push(cpts(i)); }
+        /* 主曲线：平滑贝塞尔 + 向下渐淡填充 */
+        const fill = ctx.createLinearGradient(0, T, 0, H - B);
+        fill.addColorStop(0, mode === 'xp' ? 'rgba(141,216,240,0.20)' : 'rgba(242,198,92,0.20)');
+        fill.addColorStop(1, 'rgba(0,0,0,0)');
+        smooth(vseq);
+        ctx.lineTo(vseq[vseq.length - 1].x, H - B);
+        ctx.lineTo(vseq[0].x, H - B);
+        ctx.closePath();
+        ctx.fillStyle = fill;
+        ctx.fill();
+        smooth(vseq);
+        ctx.strokeStyle = mainColor;
+        ctx.lineWidth = 1.8;
         ctx.stroke();
-        ctx.fillStyle = 'rgba(255,215,94,0.13)';
-        ctx.lineTo(px(n), H - B); ctx.lineTo(px(0), H - B); ctx.closePath(); ctx.fill();
-        ctx.strokeStyle = '#ff7a6b'; ctx.lineWidth = 1.4;
-        ctx.beginPath(); ctx.moveTo(px(0), pc(data[0].combo));
-        for (let i = 1; i <= n; i++) ctx.lineTo(px(i), pc(data[i].combo));
+        /* 连斩细线 */
+        smooth(cseq);
+        ctx.strokeStyle = comboColor;
+        ctx.lineWidth = 1.25;
         ctx.stroke();
+        /* 仅标出峰值点，普通点不画大圆点 */
         let pi = 0, ci = 0;
-        for (let i = 0; i <= n; i++) { if ((data[i].v || 0) > (data[pi].v || 0)) pi = i; if ((data[i].combo || 0) > (data[ci].combo || 0)) ci = i; }
-        ctx.fillStyle = '#ffd75e'; ctx.beginPath(); ctx.arc(px(pi), py(data[pi].v), 4, 0, Math.PI * 2); ctx.fill();
-        ctx.fillStyle = '#ff7a6b'; ctx.beginPath(); ctx.arc(px(ci), pc(data[ci].combo), 3.5, 0, Math.PI * 2); ctx.fill();
-        ctx.fillStyle = 'rgba(210,235,220,0.85)'; ctx.font = '11px sans-serif';
-        ctx.fillText('最高 ' + fmtNum(data[pi].v), Math.min(W - 90, px(pi) + 5), Math.max(12, py(data[pi].v) - 5));
+        for (let i = 0; i <= n; i++) {
+          if ((data[i].v || 0) > (data[pi].v || 0)) pi = i;
+          if ((data[i].combo || 0) > (data[ci].combo || 0)) ci = i;
+        }
+        const pv = pts(pi), pc = cpts(ci);
+        ctx.beginPath(); ctx.arc(pv.x, pv.y, 4, 0, Math.PI * 2);
+        ctx.fillStyle = '#101c16'; ctx.fill();
+        ctx.strokeStyle = mainColor; ctx.lineWidth = 1.5; ctx.stroke();
+        ctx.beginPath(); ctx.arc(pc.x, pc.y, 3, 0, Math.PI * 2);
+        ctx.fillStyle = '#101c16'; ctx.fill();
+        ctx.strokeStyle = comboColor; ctx.lineWidth = 1.25; ctx.stroke();
+        ctx.fillStyle = 'rgba(236,243,237,0.88)';
+        ctx.font = '11px "Inter","MiSans","PingFang SC","Noto Sans SC",sans-serif';
+        ctx.textAlign = 'left';
+        ctx.fillText('峰值 ' + fmtNum(data[pi].v), Math.min(W - 96, pv.x + 8), Math.max(14, pv.y - 7));
       }
       if (prog < 1) chartRaf = requestAnimationFrame(frame); else chartRaf = 0;
     }
@@ -855,10 +915,10 @@ export function createUi(G) {
       if ((r.timeline[i].v || 0) > (r.timeline[pi].v || 0)) pi = i;
       if ((r.timeline[i].combo || 0) > (r.timeline[ci].combo || 0)) ci = i;
     }
-    return `<div class="res-chart"><div class="res-chart-head"><b>📈 本局回放曲线</b><span class="dim">黄线：草币/得分 · 红线：连斩</span></div>
+    return `<div class="res-chart"><div class="res-chart-head"><b>${ic('chart')} 本局回放曲线</b><span class="dim">主曲线：草币 / 得分 · 细线：连斩</span></div>
       <canvas id="resultChart" width="640" height="170"></canvas>
-      <div class="res-chart-hi"><span>峰值 ${fmtNum(r.timeline[pi].v)} @ ${r.timeline[pi].t}s</span><span>最高连斩 ${r.timeline[ci].combo} @ ${r.timeline[ci].t}s</span><span>👑 草王 ${r.kings || 0} 只</span><span>割草 ${fmtNum(r.cuts)} 丛</span></div>
-      <button class="btn sm ghost" data-act="replay-chart" type="button">▶ 重播本局曲线</button></div>`;
+      <div class="res-chart-hi"><span>峰值 ${fmtNum(r.timeline[pi].v)} @ ${r.timeline[pi].t}s</span><span>最高连斩 ${r.timeline[ci].combo} @ ${r.timeline[ci].t}s</span><span>${ic('crown')} 草王 ${r.kings || 0} 只</span><span>割草 ${fmtNum(r.cuts)} 丛</span></div>
+      <button class="btn sm ghost" data-act="replay-chart" type="button">${ic('play')} 重播本局曲线</button></div>`;
   }
 
   function showLevelUp(list, level) {
@@ -869,7 +929,7 @@ export function createUi(G) {
       return `<button class="lvup-card${cls}" data-act="choose" data-idx="${i}" type="button">
         <span class="lv-key">${i + 1}</span><span class="lv-ico">${c.icon}</span><b>${c.name}${badge}</b><em>${c.desc}</em></button>`;
     }).join('');
-    setSheet(`<div class="lvup-head"><h2>升级！Lv${level}</h2><div class="sub">三选一 · 点击卡片或按 1 / 2 / 3${choices.some(c => c.evo) ? ' · 本局出现两张专属进化分支卡（二选一后本局锁定）' : ''}</div></div><div class="lvup-cards">${cards}</div>`, 'levelup');
+    setSheet(`<div class="lvup-head"><h2>升级 · Lv${level}</h2><div class="sub">三选一 · 点击卡片或按 1 / 2 / 3${choices.some(c => c.evo) ? ' · 本局出现两张专属进化分支卡（二选一后本局锁定）' : ''}</div></div><div class="lvup-cards">${cards}</div>`, 'levelup');
   }
 
   /* V0.1.3 草丛秘境：30 秒小关成功后的三选一奖励 */
@@ -878,14 +938,14 @@ export function createUi(G) {
     const cards = secretChoices.map((c, i) =>
       `<button class="lvup-card spec" data-act="choose-secret" data-idx="${i}" type="button">
         <span class="lv-key">${i + 1}</span><span class="lv-ico">${c.icon}</span><b>${c.name}</b><em>${c.desc}</em></button>`).join('');
-    setSheet(`<div class="lvup-head"><h2>🌀 秘境奖励 · 三选一</h2><div class="sub">${info ? `${info.icon || '🌀'} ${info.name} 完成！` : '挑战成功！'}选择 1 项奖励，点击卡片或按 1 / 2 / 3</div></div><div class="lvup-cards">${cards}</div>`, 'secret');
+    setSheet(`<div class="lvup-head"><h2>${ic('portal')} 秘境奖励 · 三选一</h2><div class="sub">${info ? `${info.icon || ic('portal')} ${info.name} 完成` : '挑战成功'}，选择 1 项奖励，点击卡片或按 1 / 2 / 3</div></div><div class="lvup-cards">${cards}</div>`, 'secret');
   }
 
   function achBlock(newAch, isXp) {
     if (!newAch || !newAch.length) return '';
-    const unit = isXp ? '✦' : '🪙';
+    const unit = isXp ? ic('spark') : ic('coin');
     const sum = newAch.reduce((s, a) => s + a.reward, 0);
-    return `<div class="new-ach"><div class="na-head">🏆 达成新成就 ×${newAch.length} <span class="dim">额外奖励 ${unit} ${fmtNum(sum)}</span></div>` +
+    return `<div class="new-ach"><div class="na-head">${ic('crown')} 达成新成就 ×${newAch.length} <span class="dim">额外奖励 ${unit} ${fmtNum(sum)}</span></div>` +
       newAch.map(a => `<div class="na-item"><span>${a.icon}</span><b>${a.name}</b><em>${a.desc}</em><i>+${unit} ${fmtNum(a.reward)}</i></div>`).join('') + '</div>';
   }
 
@@ -895,7 +955,7 @@ export function createUi(G) {
       const slot = COIN_SLOTS.find(s => s.id === G.activeSlot());
       const pct = Math.round((r.bonusRate !== undefined ? r.bonusRate : CLEAR_BONUS_RATE) * 100);
       const reason = r.reason === 'clear'
-        ? (r.autoCleared > 0 ? `已割达 ${Math.round(CLEAR_THRESHOLD * 100)}%，自动清掉剩余 ${fmtNum(r.autoCleared)} 丛！额外获得 +${pct}% 清场奖励` : `整块田清场！额外获得 +${pct}% 清场奖励`)
+        ? (r.autoCleared > 0 ? `已割达 ${Math.round(CLEAR_THRESHOLD * 100)}%，自动清掉剩余 ${fmtNum(r.autoCleared)} 丛，额外获得 +${pct}% 清场奖励` : `整块田清场，额外获得 +${pct}% 清场奖励`)
         : '提前收工 · 没有清场奖励';
       const sub = r.bonus > 0 ? `${reason}（+${fmtNum(r.bonus)}）` : reason;
       const rec = r.rec || {};
@@ -914,12 +974,12 @@ export function createUi(G) {
           <div class="res-cell"><span>挥割次数</span><b>${fmtNum(r.swings)}</b></div>
           <div class="res-cell"><span>道具草 / 道具</span><b>${r.props || 0} / ${r.itemsUsed || 0}</b></div>
           <div class="res-cell"><span>用时</span><b>${r.time.toFixed(1)}s ${fastTxt}</b></div>
-          <div class="res-cell"><span>👑 草王击杀</span><b>${r.kings || 0}${r.bossReward ? ' <span class="dim">+' + fmtNum(r.bossReward) + '</span>' : ''}</b></div>
-          <div class="res-cell"><span>⚡ 组合 / 主动技能</span><b>${r.combos || 0} / ${r.skillsUsed || 0}</b></div>
+          <div class="res-cell"><span>${ic('crown')} 草王击杀</span><b>${r.kings || 0}${r.bossReward ? ' <span class="dim">+' + fmtNum(r.bossReward) + '</span>' : ''}</b></div>
+          <div class="res-cell"><span>${ic('bolt')} 组合 / 主动技能</span><b>${r.combos || 0} / ${r.skillsUsed || 0}</b></div>
         </div>
         ${resultChartHtml(r)}
         ${achBlock(r.newAch, false)}
-        <div class="hub-line"><span class="hub-k">🪙 草币余额</span><b>${fmtNum(r.coins)}</b> <span class="dim">已保存到「${slot ? slot.name : '自动存档'}」${r.newAch && r.newAch.length ? '（含成就奖励）' : ''}</span></div>
+        <div class="hub-line"><span class="hub-k">${ic('coin')} 草币余额</span><b>${fmtNum(r.coins)}</b> <span class="dim">已保存到「${slot ? slot.name : '自动存档'}」${r.newAch && r.newAch.length ? '（含成就奖励）' : ''}</span></div>
         <div class="sheet-btns">
           <button class="btn primary" data-act="result-retry" type="button">再开一局</button>
           <button class="btn" data-act="result-shop" type="button">去升级</button>
@@ -949,12 +1009,12 @@ export function createUi(G) {
           <div class="res-cell gold"><span>获得星屑</span><b>+${fmtNum(r.dust)}</b></div>
           <div class="res-cell"><span>割断草丛</span><b>${fmtNum(r.cuts)}</b></div>
           <div class="res-cell"><span>道具草 / 组合</span><b>${r.props || 0} / ${r.combos || 0}</b></div>
-          <div class="res-cell"><span>👑 草王击杀</span><b>${r.kings || 0}</b></div>
-          <div class="res-cell"><span>⚡ 主动技能释放</span><b>${r.skillsUsed || 0}</b></div>
+          <div class="res-cell"><span>${ic('crown')} 草王击杀</span><b>${r.kings || 0}</b></div>
+          <div class="res-cell"><span>${ic('bolt')} 主动技能释放</span><b>${r.skillsUsed || 0}</b></div>
         </div>
         ${resultChartHtml(r)}
         ${achBlock(r.newAch, true)}
-        <div class="hub-line"><span class="hub-k">✦ 星屑余额</span><b>${fmtNum(r.dustTotal)}</b> <span class="dim">可在「经验商店」解锁初始工具、强化开局属性（与金币玩法无关）${r.newAch && r.newAch.length ? '；含成就奖励星屑' : ''}</span></div>
+        <div class="hub-line"><span class="hub-k">${ic('spark')} 星屑余额</span><b>${fmtNum(r.dustTotal)}</b> <span class="dim">可在「经验商店」解锁初始工具、强化开局属性（与金币玩法无关）${r.newAch && r.newAch.length ? '；含成就奖励星屑' : ''}</span></div>
         <div class="sheet-btns">
           <button class="btn primary" data-act="result-retry" type="button">再来一局</button>
           <button class="btn" data-act="result-shop" type="button">去经验商店</button>
@@ -991,7 +1051,7 @@ export function createUi(G) {
     const S = G.game.state;
     const isXp = S.mode === 'xp';
     setSheet(
-      `<div class="sheet-head"><h2>已暂停</h2><button class="btn ghost" data-act="close-sheet" type="button">✕</button></div>
+      `<div class="sheet-head"><h2>已暂停</h2><button class="btn ghost" data-act="close-sheet" type="button" aria-label="关闭">${ic('close')}</button></div>
       <div class="hint">游戏时间与移动都已冻结。${isXp ? '经验玩法倒计时已停住。' : '金币玩法没有倒计时，慢慢来。'}</div>
       <div class="sheet-btns">
         <button class="btn primary" data-act="resume" type="button">继续游戏</button>
@@ -1009,7 +1069,7 @@ export function createUi(G) {
       : '走进草丛自动挥割 · 道具栏 1~5 · 主动技能按 E 或点右下技能键 · 已割 80% 会刷出带词缀的草王';
     el.runHint.hidden = false;
     el.runHint.style.animation = 'none'; void el.runHint.offsetWidth; el.runHint.style.animation = '';
-    el.btnEnd.textContent = isXp ? '✓ 放弃' : '✓ 收工';
+    el.btnEnd.innerHTML = ic('check') + (isXp ? ' 放弃' : ' 收工');
   }
 
   function updateHud() {
@@ -1210,7 +1270,7 @@ export function createUi(G) {
       case 'skill-pick': G.lightSkill(t.dataset.path, Number(t.dataset.idx), Number(t.dataset.choice)); break;
       case 'skill-ult': G.lightSkill('ult', 0); break;
       case 'xp-opt':
-        if (t.dataset.key === 'tool' && t.textContent.includes('🔒')) {
+        if (t.dataset.key === 'tool' && t.dataset.lock === '1') {
           toast('这把工具还没在经验商店解锁，先用星屑解锁它');
           return;
         }
