@@ -31,9 +31,268 @@
     var y = Math.floor((rest - m) / 12);
     return { y: y, m: m, w: w };
   }
-  // 现实参考见底：2027 年 1 月第 1 周起
+  // 现实参考见底：2027 年 1 月第 1 周起（可被数据包的 horizon 往后推）
   var HORIZON_IDX = calIdx({ y: 27, m: 1, w: 1 });
-  function isHorizon(c) { return calIdx(c) >= HORIZON_IDX; }
+
+  // ---------- 数据包叠加层（友商 / 芯片 / 规则 / 终点；来自存档 world.pack） ----------
+  var EXTRA = { competitors: [], chipsBuy: [], chipsSelf: [], rules: [], horizonIdx: null, horizonLabel: '', name: '', version: '' };
+  function syncPack(state) {
+    EXTRA.competitors = []; EXTRA.chipsBuy = []; EXTRA.chipsSelf = []; EXTRA.rules = [];
+    EXTRA.horizonIdx = null; EXTRA.horizonLabel = ''; EXTRA.name = ''; EXTRA.version = '';
+    var p = state && state.world && state.world.pack;
+    if (!p || typeof p !== 'object') return EXTRA;
+    (p.competitors || []).forEach(function (c) {
+      if (c && c.name && Number(c.price) > 0) EXTRA.competitors.push({ name: String(c.name), price: Number(c.price), chip: String(c.chip || '未知芯片'), pct: Number(c.pct) || 0, tag: String(c.tag || '数据包') });
+    });
+    (p.chipsBuy || []).forEach(function (c) { if (c && c[0] && Number(c[1]) > 0) EXTRA.chipsBuy.push([String(c[0]), Number(c[1])]); });
+    (p.chipsSelf || []).forEach(function (c) { if (c && c[0] && Number(c[1]) > 0) EXTRA.chipsSelf.push([String(c[0]), Number(c[1])]); });
+    (p.rules || []).forEach(function (r) { if (String(r == null ? '' : r).trim()) EXTRA.rules.push(String(r).trim()); });
+    if (p.horizonLabel) { var hc = labelToCal(p.horizonLabel); if (hc) { EXTRA.horizonIdx = calIdx(hc); EXTRA.horizonLabel = p.horizonLabel; } }
+    EXTRA.name = String(p.name || ''); EXTRA.version = String(p.version || '');
+    return EXTRA;
+  }
+  function getExtras() { return EXTRA; }
+  function allComps() { return ARCH.COMPETITORS.concat(EXTRA.competitors); }
+  function allChipsSelf() { return ARCH.CHIPS_SELF.concat(EXTRA.chipsSelf); }
+  function allChipsBuy() { return ARCH.CHIPS_BUY.concat(EXTRA.chipsBuy); }
+  function horizonIdx() { return EXTRA.horizonIdx != null ? EXTRA.horizonIdx : HORIZON_IDX; }
+  function horizonLabel() { return calLabel(idxToCal(horizonIdx())); }
+  function isHorizon(c) { return calIdx(c) >= horizonIdx(); }
+
+  function packTemplate(state) {
+    syncPack(state);
+    var w = (state && state.world) || defaultWorld();
+    return {
+      schema: 'zhiwei-community-pack/1',
+      name: EXTRA.name || '我的数据包',
+      version: EXTRA.version || '1.0',
+      updatedAt: new Date().toISOString().slice(0, 10),
+      horizon: EXTRA.horizonLabel || horizonLabel(),
+      competitors: EXTRA.competitors.slice(),
+      chipsBuy: EXTRA.chipsBuy.slice(),
+      chipsSelf: EXTRA.chipsSelf.slice(),
+      rules: EXTRA.rules.slice(),
+      world: { company: w.company, brands: w.brands, levels: w.levels, anchorName: w.anchorName, anchorPct: w.anchorPct },
+      examples: {
+        competitors: [{ name: '示例友商 A1', price: 1999, chip: '示例芯片', pct: 150, tag: '性能' }],
+        chipsBuy: [['示例外购芯片', 120]],
+        chipsSelf: [['示例知芯', 500]],
+        rules: ['在这里写一条自定义规则，导入后会追加到档案的规则列表'],
+        horizon: '把 horizon 改成更晚的日期（如 28年1月第1周）可把友商参考终点往后推；早于 2027年1月第1周 会被拒绝；world 仅作当前设定记录，导入不改当前世界'
+      }
+    };
+  }
+  function validatePack(obj) {
+    var errors = [];
+    if (!obj || typeof obj !== 'object' || Array.isArray(obj)) return { ok: false, errors: ['不是有效的 JSON 对象'] };
+    if (obj.schema && String(obj.schema).indexOf('zhiwei-community-pack') !== 0) errors.push('schema 不认识：' + obj.schema);
+    var out = { name: String(obj.name || '数据包').slice(0, 40), version: String(obj.version || '1.0').slice(0, 16), competitors: [], chipsBuy: [], chipsSelf: [], rules: [], horizonLabel: '' };
+    if (obj.competitors != null) {
+      if (!Array.isArray(obj.competitors)) errors.push('competitors 必须是数组');
+      else obj.competitors.forEach(function (c, i) {
+        if (!c || typeof c !== 'object') { errors.push('competitors[' + i + '] 不是对象'); return; }
+        var nm = String(c.name || '').trim();
+        if (!nm) { errors.push('competitors[' + i + '] 缺少 name'); return; }
+        var pr = Number(c.price), pc = Number(c.pct);
+        if (!(pr > 0)) { errors.push('competitors[' + i + ']（' + nm + '）price 必须大于 0'); return; }
+        if (!(pc > 0)) { errors.push('competitors[' + i + ']（' + nm + '）pct 必须大于 0'); return; }
+        out.competitors.push({ name: nm, price: round(pr), chip: String(c.chip || '未知芯片').trim(), pct: pc, tag: String(c.tag || '数据包').trim() });
+      });
+    }
+    function pairs(arr, label) {
+      var res = [];
+      if (arr == null) return res;
+      if (!Array.isArray(arr)) { errors.push(label + ' 必须是数组'); return res; }
+      arr.forEach(function (c, i) {
+        if (!Array.isArray(c) || !c[0] || !(Number(c[1]) > 0)) { errors.push(label + '[' + i + '] 需为 [名称, 百分比]'); return; }
+        res.push([String(c[0]).trim(), Number(c[1])]);
+      });
+      return res;
+    }
+    out.chipsBuy = pairs(obj.chipsBuy, 'chipsBuy');
+    out.chipsSelf = pairs(obj.chipsSelf, 'chipsSelf');
+    if (obj.rules != null) {
+      if (!Array.isArray(obj.rules)) errors.push('rules 必须是字符串数组');
+      else obj.rules.forEach(function (r) { var s = String(r == null ? '' : r).trim(); if (s) out.rules.push(s.slice(0, 200)); });
+    }
+    if (obj.horizon != null && String(obj.horizon).trim()) {
+      var hc = labelToCal(String(obj.horizon).trim());
+      if (!hc || hc.w < 1 || hc.w > WEEKS_PER_MONTH || hc.m < 1 || hc.m > 12) errors.push('horizon 格式应为 "28年1月第1周" 这类日期');
+      else if (calIdx(hc) < HORIZON_IDX) errors.push('horizon 不能早于 2027年1月第1周');
+      else out.horizonLabel = String(obj.horizon).trim();
+    }
+    if (errors.length) return { ok: false, errors: errors.slice(0, 6), totalErrors: errors.length };
+    return { ok: true, errors: [], pack: out };
+  }
+  function importPack(state, obj) {
+    var v = validatePack(obj);
+    if (!v.ok) return v;
+    var p = state.world.pack || { name: '', version: '', competitors: [], chipsBuy: [], chipsSelf: [], rules: [], horizonLabel: '' };
+    p.competitors = p.competitors || []; p.chipsBuy = p.chipsBuy || []; p.chipsSelf = p.chipsSelf || []; p.rules = p.rules || [];
+    var np = v.pack, added = { competitors: 0, chipsBuy: 0, chipsSelf: 0, rules: 0, updated: 0 };
+    if (np.name) p.name = np.name;
+    if (np.version) p.version = np.version;
+    np.competitors.forEach(function (c) {
+      var i = -1; for (var k = 0; k < p.competitors.length; k++) if (p.competitors[k].name === c.name) { i = k; break; }
+      if (i >= 0) { p.competitors[i] = c; added.updated++; } else { p.competitors.push(c); added.competitors++; }
+    });
+    function mergePairs(list, items) {
+      items.forEach(function (c) {
+        var i = -1; for (var k = 0; k < list.length; k++) if (list[k][0] === c[0]) { i = k; break; }
+        if (i >= 0) { list[i] = c; added.updated++; } else { list.push(c); }
+      });
+      return list;
+    }
+    var b0 = p.chipsBuy.length, s0 = p.chipsSelf.length;
+    p.chipsBuy = mergePairs(p.chipsBuy, np.chipsBuy);
+    p.chipsSelf = mergePairs(p.chipsSelf, np.chipsSelf);
+    added.chipsBuy = p.chipsBuy.length - b0; added.chipsSelf = p.chipsSelf.length - s0;
+    np.rules.forEach(function (r) { if (p.rules.indexOf(r) < 0) { p.rules.push(r); added.rules++; } });
+    if (np.horizonLabel) p.horizonLabel = np.horizonLabel;
+    state.world.pack = p;
+    syncPack(state);
+    added.horizon = p.horizonLabel || '';
+    added.name = p.name;
+    added.horizonLabel = horizonLabel();
+    return { ok: true, added: added };
+  }
+  function clearPack(state) { if (state && state.world) state.world.pack = null; syncPack(state); }
+
+  // ---------- 友商反制与竞争压力（可在存档开关 world.rivalOn，默认开） ----------
+  var RIVAL_BANDS = [
+    { id: 'b1', name: '千元', lo: 900, hi: 1500 },
+    { id: 'b2', name: '两千', lo: 1500, hi: 3000 },
+    { id: 'b3', name: '三四千', lo: 3000, hi: 5000 },
+    { id: 'b4', name: '高端', lo: 5000, hi: 12000 }
+  ];
+  var RIVAL_FAMILIES = ['星驰', '岚图', '极昼', '青禾', '北辰', '云栖', '远山', '长夜'];
+  var RIVAL_TIERS = ['A1', 'A2', 'N1', 'N2', 'X1', 'X2', 'S1', 'S2', 'GT', 'Pro', 'Max', 'SE'];
+  function prng(str) {
+    var h = 2166136261;
+    for (var i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 16777619); }
+    var a = h >>> 0;
+    return function () {
+      a |= 0; a = (a + 0x6D2B79F5) | 0;
+      var t = Math.imul(a ^ (a >>> 15), 1 | a);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+  function bandOf(price) {
+    for (var i = 0; i < RIVAL_BANDS.length; i++) if (price >= RIVAL_BANDS[i].lo && price < RIVAL_BANDS[i].hi) return RIVAL_BANDS[i];
+    return price < 900 ? RIVAL_BANDS[0] : RIVAL_BANDS[3];
+  }
+  function nearestChipName(pct) {
+    var best = '外购平台', bd = 1e15;
+    allChipsBuy().forEach(function (c) { var d = Math.abs(c[1] - pct); if (d < bd) { bd = d; best = c[0]; } });
+    return best;
+  }
+  function rivalPctFor(price, R) {
+    if (price < 1500) return round(100 + R() * 50);
+    if (price < 3000) return round(140 + R() * 70);
+    if (price < 5000) return round(190 + R() * 70);
+    return round(220 + R() * 80);
+  }
+  function makeRival(band, R, list) {
+    var fam = RIVAL_FAMILIES[Math.floor(R() * RIVAL_FAMILIES.length) % RIVAL_FAMILIES.length];
+    var tier = RIVAL_TIERS[Math.floor(R() * RIVAL_TIERS.length) % RIVAL_TIERS.length];
+    var name = fam + ' ' + tier;
+    var used = {}; (list || []).forEach(function (r) { used[r.name] = 1; });
+    if (used[name]) name = fam + ' ' + tier + ' ' + (Math.floor(R() * 9) + 2);
+    var top = Math.min(band.hi, band.lo + 4500);
+    var price = round((band.lo + R() * (top - band.lo)) / 100) * 100 - 1;
+    if (price < band.lo) price += 100;
+    var pct = rivalPctFor(price, R);
+    return { name: name, price: price, basePrice: price, chip: nearestChipName(pct), pct: pct, tag: band.name + '走量' };
+  }
+  function ensureRivals(state) {
+    if (Array.isArray(state.rivals) && state.rivals.length) return state.rivals;
+    var list = [], seq = 0;
+    var comps = allComps();
+    RIVAL_BANDS.forEach(function (b) {
+      var inBand = comps.filter(function (c) { return c.price >= b.lo && c.price < b.hi; })
+        .sort(function (x, y) { return (y.pct / y.price) - (x.pct / x.price); });
+      var take = inBand.slice(0, 3);
+      if (take.length < 3) {
+        var R0 = prng('rivalseed|' + state.round + '|' + b.id);
+        var guard = 0;
+        while (take.length < 3 && guard < 12) { guard++; take.push(makeRival(b, R0, list.concat(take))); }
+      }
+      take.forEach(function (c) {
+        seq++;
+        list.push({ id: 'rv' + seq, name: c.name, price: Number(c.price), basePrice: Number(c.price), chip: c.chip, pct: Number(c.pct), tag: c.tag || '友商', band: b.id, promoWeeks: 0 });
+      });
+    });
+    state.rivals = list;
+    state.rivalSeq = list.length;
+    return list;
+  }
+  function rivalPower(r) { return (Number(r.pct) || 0) / Math.max(Number(r.price) || 1, 1) * (r.promoWeeks > 0 ? 1.06 : 1); }
+  function pressureFactor(state, m) {
+    if (state && state.world && state.world.rivalOn === false) return 1;
+    var rivals = (state && state.rivals) || [];
+    if (!rivals.length) return 1;
+    var p = Number(m.price) || 0; if (p <= 0) return 1;
+    var ours = (Number(m.chipPct) || 70) / p;
+    var stronger = 0, weaker = 0;
+    rivals.forEach(function (r) {
+      if (Math.abs(r.price - p) > p * 0.35) return;
+      var rp = rivalPower(r);
+      if (rp > ours * 1.05) stronger++;
+      else if (rp < ours * 0.95) weaker++;
+    });
+    return clamp(1 - 0.09 * stronger + 0.04 * Math.min(weaker, 3), 0.55, 1.15);
+  }
+  function money(p) { return '¥' + Number(p).toLocaleString('en-US'); }
+  function attachRivalTargets(state, moves) {
+    var onSale = (state.models || []).filter(function (m) { return m.status === 'on_sale'; });
+    moves.forEach(function (mv) {
+      var best = null, bd = 1e15;
+      onSale.forEach(function (m) { var d = Math.abs((Number(m.price) || 0) - mv.price); if (d <= mv.price * 0.35 && d < bd) { bd = d; best = m; } });
+      mv.targetModelId = best ? best.id : null;
+      mv.targetName = best ? best.name : '';
+      mv.suggestedCut = mv.type === 'launch' ? 6 : 5;
+    });
+    return moves;
+  }
+  function rivalStep(state, cur) {
+    var rivals = ensureRivals(state);
+    var R = prng('rivalstep|' + state.round + '|' + cur + '|' + (state.world ? state.world.company : ''));
+    var moves = [];
+    var maxRivals = 16;
+    rivals.forEach(function (r) {
+      var roll = R(), ev = R();
+      if (r.promoWeeks > 0) r.promoWeeks--;
+      if (roll < 0.26) {
+        var cut = 0.05 + Math.floor(ev * 4) * 0.01;
+        var np = Math.max(699, round(r.price * (1 - cut) / 10) * 10 - 1);
+        if (np >= r.price) np = Math.max(699, r.price - 100);
+        var pctCut = Math.round((1 - np / r.price) * 100);
+        r.price = np;
+        moves.push({ type: 'cut', rivalName: r.name, rivalId: r.id, price: r.price, pctCut: pctCut, text: '「' + r.name + '」官方直降 ' + pctCut + '%，到手 ' + money(r.price) + '（' + r.chip + ' ' + r.pct + '%）' });
+      } else if (roll < 0.50) {
+        r.promoWeeks = 1;
+        moves.push({ type: 'promo', rivalName: r.name, rivalId: r.id, price: r.price, text: '「' + r.name + '」开启限时促销：以旧换新加赠 + 12 期免息，' + money(r.price) + ' 档继续走量' });
+      } else if (roll < 0.66 && rivals.length < maxRivals) {
+        var band = bandOf(r.price);
+        var cnt = rivals.filter(function (x) { return x.band === band.id; }).length;
+        if (cnt < 5) {
+          var tpl = makeRival(band, R, rivals);
+          state.rivalSeq = (state.rivalSeq || 0) + 1;
+          var nr = { id: 'rv' + state.rivalSeq, name: tpl.name, price: tpl.price, basePrice: tpl.price, chip: tpl.chip, pct: tpl.pct, tag: tpl.tag, band: band.id, promoWeeks: 0 };
+          rivals.push(nr);
+          moves.push({ type: 'launch', rivalName: nr.name, rivalId: nr.id, price: nr.price, text: '友商发布「' + nr.name + '」（' + money(nr.price) + '，' + nr.chip + ' ' + nr.pct + '%，' + nr.tag + '），卡位' + band.name + '档' });
+        }
+      }
+    });
+    if (!moves.length && rivals.length) {
+      var r2 = rivals[state.round % rivals.length];
+      r2.promoWeeks = 1;
+      moves.push({ type: 'promo', rivalName: r2.name, rivalId: r2.id, price: r2.price, text: '「' + r2.name + '」开启限时促销：以旧换新加赠 + 12 期免息，' + money(r2.price) + ' 档继续走量' });
+    }
+    attachRivalTargets(state, moves);
+    return moves.slice(0, 5);
+  }
 
   // ---------- 工具 ----------
   function uid(state, prefix) { state.seq = (state.seq || 0) + 1; return (prefix || 'id') + '_' + state.seq; }
@@ -51,13 +310,17 @@
       anchorName: '骁龙870',
       anchorPct: 100,
       start: { y: 24, m: 4, w: 1 },
-      rulesOn: true
+      rulesOn: true,
+      rivalOn: true,
+      rules: [],
+      customChips: { self: [], buy: [] },
+      pack: null
     };
   }
 
   function newState(world) {
     var w = world || defaultWorld();
-    return {
+    var s = {
       v: 1,
       inited: true,
       world: w,
@@ -68,14 +331,19 @@
       preheats: [],
       pending: [],
       reports: [],
+      rivals: [],
+      rivalSeq: 0,
+      rivalMoves: [],
       updatedAt: Date.now()
     };
+    syncPack(s);
+    return s;
   }
 
   // ---------- 友商 / 性价比 ----------
   function compsFor(model, limit) {
     var P = Number(model.price) || 0;
-    var list = ARCH.COMPETITORS.slice();
+    var list = allComps();
     var band = list.filter(function (c) { return c.price >= P * 0.55 && c.price <= P * 1.5; });
     if (band.length < 6) {
       band = list.slice().sort(function (a, b) { return Math.abs(a.price - P) - Math.abs(b.price - P); }).slice(0, 8);
@@ -219,12 +487,16 @@
   function settle(state) {
     if (!root.ZW_TEXT) require('./text.js');
     var T = root.ZW_TEXT;
+    syncPack(state);
+    var rivalOn = !(state.world && state.world.rivalOn === false);
+    if (rivalOn) ensureRivals(state);
     var cur = calIdx(state.cal);
     var curLabel = calLabel(state.cal);
     var report = {
       round: state.round + 1, label: curLabel, nextLabel: calLabel(nextCal(state.cal)),
       isHorizon: isHorizon(state.cal),
       actions: [], reviews: [], reactions: [], preheatArea: [], market: [], rivals: [], supply: [],
+      rivalMoves: [], rivalOn: rivalOn,
       secretary: [], submissions: [], clearance: [], removed: [], directions: [],
       stats: null
     };
@@ -242,7 +514,7 @@
         m.status = 'on_sale';
         m.releaseIdx = cur; m.releaseLabel = curLabel;
         m.firstSaleUntilIdx = cur + 2;
-        m.weekSales = 0; m.lastWeekSales = firstSaleUnits(m);
+        m.weekSales = 0; m.lastWeekSales = Math.max(1, round(firstSaleUnits(m) * (rivalOn ? pressureFactor(state, m) : 1)));
         m.cumulative = m.lastWeekSales;
         m.discIdx = null; m.clearIdx = null;
         m.firstSale = m.lastWeekSales;
@@ -291,10 +563,20 @@
       if (m.status !== 'on_sale') { m.weekSales = 0; return; }
       if (launchedIds[m.id]) { m.weekSales = m.lastWeekSales; return; }
       var w = weeklyBase(m);
+      if (rivalOn) w = Math.max(1, round(w * pressureFactor(state, m)));
       m.weekSales = w;
       m.lastWeekSales = w;
       m.cumulative = Math.round((Number(m.cumulative) || 0) + w);
     });
+
+    // 3.5) 友商反制（可在存档里关掉，关掉后不模拟动作与压力）
+    if (rivalOn) {
+      report.rivalMoves = rivalStep(state, cur);
+      state.rivalMoves = report.rivalMoves.slice();
+    } else {
+      report.rivalMoves = [];
+      state.rivalMoves = [];
+    }
 
     // 4) 预热区、市场反馈、清库倒计时
     report.preheatArea = state.preheats.map(function (p) {
@@ -343,19 +625,23 @@
   }
 
   // ---------- 导出 Markdown ----------
+  function reviewKindPrefix(kind) {
+    return kind === '对比友商' ? '【对比友商】' : (kind === 'AI 补评' ? '【AI 补评】' : '');
+  }
   function reviewBlockMd(r) {
     var L = [];
     L.push('### ' + r.name + '（' + r.priceText + '）');
-    r.items.forEach(function (it) { L.push('- ' + (it.kind === '对比友商' ? '【对比友商】' : '') + '@' + it.handle + '：' + it.text); });
+    r.items.forEach(function (it) { L.push('- ' + reviewKindPrefix(it.kind) + '@' + it.handle + '：' + it.text); });
     return L.join('\n');
   }
 
   function reportToMarkdown(state, rep) {
     var L = [];
     var world = state.world || defaultWorld();
+    var ai = rep.ai || null;
     L.push('# 知未社区 · 第 ' + rep.round + ' 期运营战报（' + rep.label + '）');
     L.push('');
-    L.push('> 品牌：' + world.brands.map(function (b) { return b.name; }).join(' / ') + ' ｜ 本地引擎生成（离线保底版）');
+    L.push('> 品牌：' + world.brands.map(function (b) { return b.name; }).join(' / ') + ' ｜ ' + (ai ? ('本地引擎 + AI 增强（' + (ai.model || 'AI') + '）') : '本地引擎生成（离线保底版）'));
     L.push('');
     if (rep.actions.length) {
       L.push('## 官方口径');
@@ -364,11 +650,19 @@
     }
     if (rep.reviews.length) {
       L.push('## 新品评价区');
-      rep.reviews.forEach(function (r) { L.push(reviewBlockMd(r)); L.push(''); });
+      rep.reviews.forEach(function (r) {
+        var extra = ai && ai.reviews && ai.reviews[r.name];
+        if (extra && extra.length) {
+          var items = r.items.concat(extra.map(function (x) { return { kind: 'AI 补评', handle: x.handle, text: x.text }; }));
+          L.push(reviewBlockMd({ name: r.name, priceText: r.priceText, items: items }));
+        } else L.push(reviewBlockMd(r));
+        L.push('');
+      });
     }
-    if (rep.reactions.length) {
+    var reactions = (ai && ai.reactions && ai.reactions.length) ? ai.reactions : rep.reactions;
+    if (reactions.length) {
       L.push('## 粉丝反响');
-      rep.reactions.forEach(function (g) {
+      reactions.forEach(function (g) {
         L.push('**' + g.title + '**');
         g.items.forEach(function (it) { L.push('- @' + it.handle + '：' + it.text); });
         L.push('');
@@ -388,11 +682,20 @@
     else L.push('- 近 6 周期暂无上市机型');
     L.push('');
     L.push('## 友商动态 + 供应链');
-    rep.rivals.forEach(function (x) { L.push('- ' + x); });
+    var rivalLines = (ai && ai.rivals && ai.rivals.length) ? ai.rivals : rep.rivals;
+    rivalLines.forEach(function (x) { L.push('- ' + x); });
     rep.supply.forEach(function (x) { L.push('- ' + x); });
     L.push('');
+    L.push('## 友商反制');
+    if (rep.rivalOn === false) L.push('- 友商反制开关已关闭：本周不模拟友商动作与竞争压力');
+    else if (rep.rivalMoves && rep.rivalMoves.length) rep.rivalMoves.forEach(function (mv) {
+      L.push('- ' + mv.text + (mv.targetName ? ' ｜ 同价位在售：' + mv.targetName + '（可跟降 ' + mv.suggestedCut + '% 回应）' : ' ｜ 同价位暂无在售机型'));
+    });
+    else L.push('- 本周友商没有明显动作');
+    L.push('');
     L.push('## 秘书评估');
-    rep.secretary.forEach(function (x) { L.push('- ' + x); });
+    var sec = (ai && ai.secretary && ai.secretary.length) ? ai.secretary : rep.secretary;
+    sec.forEach(function (x) { L.push('- ' + x); });
     L.push('');
     L.push('## 下轮粉丝投稿');
     rep.submissions.forEach(function (s) {
@@ -420,6 +723,10 @@
     clamp: clamp, round: round, pad2: pad2, mean: mean,
     calIdx: calIdx, calLabel: calLabel, nextCal: nextCal, labelToCal: labelToCal, idxToCal: idxToCal,
     isHorizon: isHorizon, HORIZON_IDX: HORIZON_IDX,
+    horizonIdx: horizonIdx, horizonLabel: horizonLabel, syncPack: syncPack, getExtras: getExtras,
+    allComps: allComps, allChipsSelf: allChipsSelf, allChipsBuy: allChipsBuy,
+    packTemplate: packTemplate, validatePack: validatePack, importPack: importPack, clearPack: clearPack,
+    ensureRivals: ensureRivals, pressureFactor: pressureFactor, rivalStep: rivalStep, attachRivalTargets: attachRivalTargets, RIVAL_BANDS: RIVAL_BANDS,
     uid: uid, chipShort: chipShort, priceText: priceText, fmtWan: fmtWan,
     defaultWorld: defaultWorld, newState: newState,
     compsFor: compsFor, avgCompPct: avgCompPct, valueScore: valueScore,
