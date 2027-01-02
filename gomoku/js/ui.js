@@ -38,7 +38,7 @@ var UI = (function () {
   /* 单色线性图标（1.5px 线宽，随文字颜色）；统一替代界面装饰性 Emoji */
   function ico(name) {
     var paths = {
-      settings: '<circle cx="8" cy="8" r="2.2"/><path d="M8 1.8v1.4M8 12.8v1.4M1.8 8h1.4M12.8 8h1.4M3.6 3.6l1 1M11.4 11.4l1 1M12.4 3.6l-1 1M4.6 11.4l-1 1"/>',
+      settings: '<path d="M3 4h5M11 4h2M3 8h1M7 8h6M3 12h5M11 12h2"/><circle cx="9.5" cy="4" r="1.5"/><circle cx="5.5" cy="8" r="1.5"/><circle cx="9.5" cy="12" r="1.5"/>',
       info: '<circle cx="8" cy="8" r="6"/><path d="M8 7.2v4M8 4.9h.01"/>',
       play: '<path d="M4.6 3.2 12 8l-7.4 4.8V3.2Z"/>',
       trophy: '<path d="M5 2.5h6v3.2a3 3 0 0 1-6 0V2.5Z"/><path d="M5 4H3v1.1a2 2 0 0 0 2 2M11 4h2v1.1a2 2 0 0 1-2 2M8 8.7v2.7M5.6 13.5h4.8"/>',
@@ -351,7 +351,7 @@ var UI = (function () {
     var mSize = multiSizeNow();
     var mIsElim = (mSize === 4 || mSize === 6);
 
-    return topbar('五子棋', '小严23 · 人机 / 双人 / 多人 · V0.3.1.8',
+    return topbar('五子棋', '小严23 · 人机 / 双人 / 多人 · V0.3.1.9',
       '<button class="btn ghost" data-nav="settings">' + ico('settings') + '设置</button>' +
       '<button class="btn ghost" data-nav="about">' + ico('info') + '关于</button>', false) +
       '<div class="wrap narrow">' +
@@ -458,7 +458,15 @@ var UI = (function () {
   /* ---------------- 关于页 ---------------- */
   var CHANGELOG = [
     {
-      v: 'V0.3.1.8', date: '2027-01-01', cur: true, items: [
+      v: 'V0.3.1.9', date: '2027-01-02', cur: true, items: [
+        '界面图标统一为 1.5px 单色线性 SVG 图标，清理结果标题与界面文案中的装饰性 Emoji 和感叹号',
+        '字体栈改为现代无衬线字体，统计、计时、棋谱、排行榜等数字统一使用等宽数字',
+        '按 8px 栅格梳理面板、按钮、卡片间距与圆角层级，弱化彩色描边，保留 6 套主题与柔光玻璃',
+        '移动端对局操作按钮改为两列排布，长文案不再挤压；公开页面文案保持简洁'
+      ]
+    },
+    {
+      v: 'V0.3.1.8', date: '2027-01-01', items: [
         '顶栏进一步去边界化：取消底部横线与投影，柔光玻璃层向下多延伸约 14px 做渐隐过渡',
         '背景透明度与背景模糊继续自上而下衰减到零，顶栏底部与页面背景 / 对局画面几乎无缝融合',
         '渐变与按键适配仍自动跟随 6 套界面配色主题；不支持背景模糊的旧浏览器保留不透明顶栏回退'
@@ -576,14 +584,14 @@ var UI = (function () {
       '可以单机挑战三档 AI，也可以和身边的朋友同屏双人对弈，或 3 / 4 人轮流、淘汰对战。' +
       '纯本地运行、不联网、数据只存浏览器——不上传任何数据。</p>' +
       '<div class="row wrap mt" style="gap:16px">' +
-      '<span class="hint">版本 <b class="gold-t">V0.3.1.8</b></span>' +
+      '<span class="hint">版本 <b class="gold-t">V0.3.1.9</b></span>' +
       '<span class="hint">作者 ID：<b class="about-id">小严23</b></span>' +
       '<span class="hint">类型：单机 / 同屏双人 / 多人对战 · 纯本地存档</span>' +
       '</div></section>' +
       '<section class="panel"><h2>联系我</h2>' +
       '<a class="about-link" href="https://b23.tv/B35VmGK" target="_blank" rel="noopener">【小严23的个人空间-哔哩哔哩】 https://b23.tv/B35VmGK</a>' +
       '</section>' +
-      '<section class="panel"><h2>更新日志 <span class="dim">当前版本 V0.3.1.8（0.x 为公测阶段）</span></h2>' +
+      '<section class="panel"><h2>更新日志 <span class="dim">当前版本 V0.3.1.9（0.x 为公测阶段）</span></h2>' +
       '<div class="log">' + log + '</div></section>' +
       '<footer class="foot"><a class="foot-link" href="#/">← 回到开始菜单</a>' +
       ' · <a class="foot-link" href="../games/">← 返回小游戏列表</a></footer>' +
@@ -887,7 +895,7 @@ var UI = (function () {
       for (var k = 0; k < 6; k++) {
         var bnm = (names[k] || '').trim() || ('玩家 ' + (k + 1));
         bbtns += '<button type="button" class="btn bye-btn' + (chosen.indexOf(k) >= 0 ? ' on' : '') +
-          '" data-act="lobby-bye" data-idx="' + k + '">' + (chosen.indexOf(k) >= 0 ? '⭕ ' : '') + esc(bnm) + '</button>';
+          '" data-act="lobby-bye" data-idx="' + k + '">' + esc(bnm) + '</button>';
       }
       byeHTML = '<div class="bye-pick"><div class="bye-title">选择 2 支轮空队 <span class="dim">（点选 / 取消；其余 4 队随机抽签打首轮）</span></div>' +
         '<div class="bye-grid" id="byeGrid">' + bbtns + '</div>' +
@@ -937,12 +945,12 @@ var UI = (function () {
       byeHTML +
       '<div class="multi-preview" id="lobbyPreview">' + lobbyPreviewHTML() + '</div>' +
       '<div class="row wrap mt">' +
-      '<button class="btn primary big" data-act="multi-start">▶ 开始对战</button>' +
+      '<button class="btn primary big" data-act="multi-start">' + ico('play') + '开始对战</button>' +
       '<button class="btn ghost" data-nav="">返回首页</button>' +
       '</div>' +
       '<div class="hint mt">每场结束后提示下一场；全部结束后自动生成本届排行榜，并保存到「多人排行」记录。</div>' +
       '</section>' +
-      '<footer class="foot"><a class="foot-link" href="#/multi-rank">🏆 查看多人排行记录</a> · ' +
+      '<footer class="foot"><a class="foot-link" href="#/multi-rank">查看多人排行记录</a> · ' +
       '<a class="foot-link" href="#/">← 回到开始菜单</a></footer>' +
       '</div>';
   }
@@ -1113,7 +1121,7 @@ var UI = (function () {
           '<p class="muted">' + resTxt + '（' + esc(reason) + ' · ' + G.moves.length + ' 手 · 本局用时 ' + fmtDur(gameElapsed) + '）</p>' +
           '<p class="muted">三局两胜大比分：<b>' + esc(names[m.a]) + ' ' + wA + ' : ' + wB + ' ' + esc(names[m.b]) + '</b></p>' +
           '<p class="muted">下一局交换黑白：<b>' + esc(names[m.b]) + '</b>（⚫ 先手） vs <b>' + esc(names[m.a]) + '</b>（⚪ 后手）</p>', [
-            { label: '开始第 ' + (gno + 1) + ' 局 ▶', cls: 'primary', fn: function () { startCurrentMultiMatch(true, false); } }
+            { label: '开始第 ' + (gno + 1) + ' 局', cls: 'primary', fn: function () { startCurrentMultiMatch(true, false); } }
           ]);
         multiSave();
         return;
@@ -1128,7 +1136,7 @@ var UI = (function () {
       /* 淘汰赛（4 人 / 6 人，含胜者组 / 败者组 / 季军赛 / 5~6 名战）：和棋必须换色加赛，直到分出胜负 */
       if (isDraw && (multi.size === 4 || multi.size === 6)) {
         drawTone();
-        showModal('🤝 和棋 · 需要加赛',
+        showModal('和棋 · 需要加赛',
           '<p class="muted">' + esc(m.label) + '：' + esc(names[m.a]) + '（⚫ 黑） vs ' + esc(names[m.b]) +
           '（⚪ 白）和棋。淘汰赛必须分出胜负，将交换黑白再赛一场。</p>', [
             { label: '交换黑白，开始加赛', cls: 'primary', fn: function () { startCurrentMultiMatch(true, false); } }
@@ -1217,8 +1225,8 @@ var UI = (function () {
       '<p class="muted">下一场 · ' + esc(nextM.label) + nextFmt + '：<b>' + esc(names[nextM.a]) + '</b>（⚫ 黑先手） vs <b>' +
       esc(names[nextM.b]) + '</b>（⚪ 白后手）</p>';
     if (!isBo3Final) { if (winnerIdx >= 0) winJingle(); else drawTone(); }
-    showModal('✅ ' + esc(m.label) + '结束', body, [
-      { label: '进入下一场 ▶', cls: 'primary', fn: function () { multi.cur = nextIdx; multiSave(); startCurrentMultiMatch(false, false); } }
+    showModal(esc(m.label) + '结束', body, [
+      { label: '进入下一场', cls: 'primary', fn: function () { multi.cur = nextIdx; multiSave(); startCurrentMultiMatch(false, false); } }
     ]);
     multiSave();
   }
@@ -1351,7 +1359,7 @@ var UI = (function () {
 
   function rankingHTML(ranking, size) {
     return '<div class="rank-list">' + ranking.map(function (r) {
-      var medal = r.rank === 1 ? '🥇' : r.rank === 2 ? '🥈' : r.rank === 3 ? '🥉' : (r.rank === 4 ? '第四名' : (r.rank === 5 ? '第五名' : (r.rank === 6 ? '第六名' : ('第 ' + r.rank + ' 名'))));
+      var medal = (r.rank === 4 ? '第四名' : (r.rank === 5 ? '第五名' : (r.rank === 6 ? '第六名' : ('第 ' + r.rank + ' 名'))));
       var detail;
       if (size === 3) {
         detail = (r.pts || 0) + ' 分 · ' + (r.w || 0) + ' 胜 ' + (r.d || 0) + ' 平 ' + (r.l || 0) + ' 负' +
@@ -1419,11 +1427,11 @@ var UI = (function () {
             ? '排名规则：决赛胜者冠军、负者亚军；季军赛胜者季军、负者第四名；三局两胜先赢两局者夺冠。'
             : '排名规则：决赛胜者冠军、负者亚军；未开季军赛，半决赛两位负者并列第 3 名；三局两胜先赢两局者夺冠。'))
         : '排名规则：决赛胜者冠军、负者亚军；季军战胜者季军、负者第四名（未开季军战则并列第 3）；5~6 名战胜者第五名、负者第六名（未开则并列第 5）；三局两胜先赢两局者夺冠。');
-    showModal('🏆 本届排行榜',
+    showModal('本届排行榜',
       '<p class="muted">' + fmtName + ' · ' + dateText(rec.time) + '</p>' + rankingHTML(ranking, multi.size) +
       '<div class="hint mt">' + ruleTxt + ' 本届记录已保存到「多人排行」。</div>', [
         { label: '查看多人排行记录', cls: 'primary', fn: function () { nav('multi-rank'); } },
-        { label: '🔍 复盘终局', cls: 'ghost', fn: function () { if (lastRecordId) nav('replay/' + lastRecordId); } },
+        { label: '复盘终局', cls: 'ghost', fn: function () { if (lastRecordId) nav('replay/' + lastRecordId); } },
         { label: '返回首页', cls: 'ghost', fn: function () { nav(''); } }
       ]);
   }
@@ -1482,13 +1490,13 @@ var UI = (function () {
       var hall = multiHallList();
       var tab = multiRankTab === 'events' ? 'events' : 'hall';
       var tabs = '<div class="seg rank-tabs">' +
-        '<button class="btn' + (tab === 'hall' ? ' on' : '') + '" data-mtab="hall">🏅 名人堂总榜（' + hall.length + '）</button>' +
-        '<button class="btn' + (tab === 'events' ? ' on' : '') + '" data-mtab="events">📜 历届记录（' + list.length + '）</button>' +
+        '<button class="btn' + (tab === 'hall' ? ' on' : '') + '" data-mtab="hall">' + ico('award') + '名人堂总榜（' + hall.length + '）</button>' +
+        '<button class="btn' + (tab === 'events' ? ' on' : '') + '" data-mtab="events">' + ico('history') + '历届记录（' + list.length + '）</button>' +
         '</div>';
       var content;
       if (tab === 'hall') {
         content = hall.map(function (a, i) {
-          var medal = i === 0 ? '🥇' : i === 1 ? '🥈' : i === 2 ? '🥉' : ('第 ' + (i + 1) + ' 名');
+          var medal = '第 ' + (i + 1) + ' 名';
           return '<div class="rank-row hall-row' + (i === 0 ? ' top' : '') + '">' +
             '<span class="rank-no"><span class="rk-medal">' + medal + '</span></span>' +
             '<span class="rank-name">' + esc(a.name) + '</span>' +
@@ -1558,7 +1566,7 @@ var UI = (function () {
       else if (G.overBy === 'timeout') turnTxt = (isMulti ? (multiNameOf(G, G.timeoutBy) + ' ') : (G.timeoutBy === 1 ? '黑棋' : '白棋')) + '超时判负';
       else turnTxt = (isMulti ? (multiNameOf(G, G.winner) + ' ') : (G.winner === 1 ? '黑棋' : '白棋')) + '五连胜出';
     } else if (G.mode === 'ai' && G.turn === G.aiColor) {
-      turnTxt = '🤔 AI 思考中…（' + (G.aiColor === 1 ? '执黑' : '执白') + '）';
+      turnTxt = 'AI 思考中…（' + (G.aiColor === 1 ? '执黑' : '执白') + '）';
     } else if (G.mode === 'ai') {
       turnTxt = '轮到你落子（' + (G.playerColor === 1 ? '⚫ 执黑' : '⚪ 执白') + '）';
     } else if (isMulti && multi) {
@@ -1588,8 +1596,8 @@ var UI = (function () {
     var S = App.S;
 
     var acts =
-      '<button class="btn ghost" data-nav="settings">⚙</button>' +
-      '<button class="btn ghost" data-nav="about">ⓘ</button>';
+      '<button class="btn ghost" data-nav="settings" aria-label="设置" title="设置">' + ico('settings') + '</button>' +
+      '<button class="btn ghost" data-nav="about" aria-label="关于" title="关于">' + ico('info') + '</button>';
 
     var moves = G.moves.map(function (m, i) {
       var last = i === G.moves.length - 1;
@@ -1610,7 +1618,7 @@ var UI = (function () {
     var bar = '<div class="actionbar">' +
       '<div class="act-btns">' +
       '<button class="btn" data-act="undo"' + (canUndo ? '' : ' disabled') + '>悔棋</button>' +
-      '<button class="btn" data-act="hint"' + (canHint ? '' : ' disabled') + '>💡 提示' + (hintUnlimited ? '（不限）' : (hintLeft > 0 ? '（' + hintLeft + '）' : '')) + '</button>' +
+      '<button class="btn" data-act="hint"' + (canHint ? '' : ' disabled') + '>' + ico('bulb') + '提示' + (hintUnlimited ? '（不限）' : (hintLeft > 0 ? '（' + hintLeft + '）' : '')) + '</button>' +
       '<button class="btn" data-act="restart">' + (isMulti ? '重开本场' : '重新开始') + '</button>' +
       '<button class="btn danger" data-act="resign"' + (G.phase === 'playing' ? '' : ' disabled') + '>认输</button>' +
       '</div>' +
@@ -2052,13 +2060,13 @@ var UI = (function () {
 
     var title, body;
     if (G.overBy === 'draw') {
-      title = '🤝 和棋';
+      title = '和棋';
     } else if (G.puzzle) {
-      title = G.winner === G.playerColor ? '🎉 残局通过！' : '😵 残局失败';
+      title = G.winner === G.playerColor ? '残局通过' : '残局失败';
     } else if (G.mode === 'ai') {
-      title = G.winner === G.playerColor ? '🎉 你赢了！' : '😵 你输了';
+      title = G.winner === G.playerColor ? '你赢了' : '你输了';
     } else {
-      title = G.winner === 1 ? '⚫ 黑棋获胜！' : '⚪ 白棋获胜！';
+      title = G.winner === 1 ? '⚫ 黑棋获胜' : '⚪ 白棋获胜';
     }
 
     var reason = G.overBy === 'resign' ? '（认输结束）'
@@ -2079,7 +2087,7 @@ var UI = (function () {
 
     showModal(title, body, [
       { label: G.puzzle ? '再试一次' : '再来一局', cls: 'primary', fn: restartGame },
-      { label: '🔍 复盘', cls: 'ghost', fn: function () { if (lastRecordId) nav('replay/' + lastRecordId); } },
+      { label: '复盘', cls: 'ghost', fn: function () { if (lastRecordId) nav('replay/' + lastRecordId); } },
       { label: '回首页', cls: 'ghost', fn: function () { nav(''); } }
     ]);
   }
@@ -2250,12 +2258,12 @@ var UI = (function () {
       ? '<div class="share-qr" id="shareQRBox">' + svg + '</div>' +
         '<div class="hint" style="text-align:center">用手机相机或微信「扫一扫」打开同一局棋谱</div>'
       : '<div class="hint">链接较长，二维码生成失败；请直接复制下方链接分享。</div>';
-    showModal('📱 分享棋谱二维码',
+    showModal('分享棋谱二维码',
       '<p class="muted">纯本地生成，不联网、不上传；对方打开链接即可逐步回放这局棋谱（不会写入对方的最近棋谱）。</p>' +
       box +
       '<input type="text" id="shareLinkInput" class="share-link" readonly value="' + esc(link) + '" aria-label="棋谱分享链接">' +
       '<div class="hint mt">链接较长时可点选中输入框手动复制。</div>', [
-        { label: '📋 复制链接', cls: 'primary', fn: function () { copyText(link); } },
+        { label: '复制链接', cls: 'primary', fn: function () { copyText(link); } },
         { label: '关闭', cls: 'ghost' }
       ]);
   }
@@ -2533,16 +2541,16 @@ var UI = (function () {
       '<div class="rv-board-col">' +
       '<div class="rv-wrap" id="replayWrap"><canvas id="replayBoard"></canvas></div>' +
       '<div class="rv-controls">' +
-      '<button class="btn" data-act="replay-first"' + (k <= 0 ? ' disabled' : '') + '>⏮ 开局</button>' +
-      '<button class="btn" data-act="replay-prev"' + (k <= 0 ? ' disabled' : '') + '>◀ 上一步</button>' +
-      '<button class="btn" data-act="replay-next"' + (k >= total ? ' disabled' : '') + '>下一步 ▶</button>' +
-      '<button class="btn" data-act="replay-last"' + (k >= total ? ' disabled' : '') + '>终局 ⏭</button>' +
+      '<button class="btn" data-act="replay-first"' + (k <= 0 ? ' disabled' : '') + '>开局</button>' +
+      '<button class="btn" data-act="replay-prev"' + (k <= 0 ? ' disabled' : '') + '>上一步</button>' +
+      '<button class="btn" data-act="replay-next"' + (k >= total ? ' disabled' : '') + '>下一步</button>' +
+      '<button class="btn" data-act="replay-last"' + (k >= total ? ' disabled' : '') + '>终局</button>' +
       '</div>' +
       curHTML +
       '<div class="row wrap mt" style="gap:8px">' +
       '<button class="btn ghost" data-nav="">← 首页</button>' +
-      '<button class="btn" data-act="share-copy">🔗 复制分享链接</button>' +
-      '<button class="btn" data-act="share-qr">📱 分享二维码</button>' +
+      '<button class="btn" data-act="share-copy">' + ico('link') + '复制分享链接</button>' +
+      '<button class="btn" data-act="share-qr">' + ico('qr') + '分享二维码</button>' +
       '</div>' +
       (g.shared ? '<div class="hint mt">来自分享的棋谱 · 可直接查看与转发，不会写入你的「最近棋谱」。</div>' : '') +
       '</div>' +
