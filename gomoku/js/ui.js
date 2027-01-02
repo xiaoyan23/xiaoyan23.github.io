@@ -529,7 +529,7 @@ var UI = (function () {
     var mSize = multiSizeNow();
     var mIsElim = (mSize === 4 || mSize === 6 || mSize === 8);
 
-    return topbar('五子棋', '小严23 · 人机 / 双人 / 多人 · V0.3.1.9',
+    return topbar('五子棋', '小严23 · 人机 / 双人 / 多人 · V0.4.1.1',
       '<button class="btn ghost" data-nav="settings">' + ico('settings') + '设置</button>' +
       '<button class="btn ghost" data-nav="about">' + ico('info') + '关于</button>', false) +
       '<div class="wrap narrow">' +
@@ -726,7 +726,20 @@ var UI = (function () {
   /* ---------------- 关于页 ---------------- */
   var CHANGELOG = [
     {
-      v: 'V0.3.1.9', date: '2027-01-02', cur: true, items: [
+      v: 'V0.4.1.1', date: '2027-01-03', cur: true, items: [
+        '新增每日残局挑战：每天一个经典残局，记录连续完成天数与累计通过次数',
+        '新增残局工坊：自由摆放黑白棋子、命名保存为本地残局，可反复练习或删除',
+        '回放页升级：自动播放与 0.5× / 1× / 2× 倍速，综合评分、胜率曲线、一键跳到关键失误，并支持导出文本棋谱',
+        '对局计时新增每步限时：可选每步 10 / 20 / 30 秒，最后 5 秒读秒，超时判负',
+        '多人对战新增 8 人单败淘汰：四分之一决赛 4 场 → 半决赛 → 季军赛 → 决赛，支持决赛三局两胜，并记录每场用时',
+        '多人报名新增常用玩家、上届名单与一键复赛，6 人赛保留上届轮空选择',
+        '最近棋谱支持收藏（不被新棋谱挤掉）、删除、导入与导出（JSON / 文本棋谱）',
+        '战绩统计增强：AI 难度胜率、人机先后手胜率、连胜与近期趋势，并可生成 PNG 战绩卡',
+        '交互与无障碍优化：模式卡与开关改为真实按钮并带选中状态，补全读屏标注，支持 U / H / Esc 与回放方向键快捷键，适配减弱动效'
+      ]
+    },
+    {
+      v: 'V0.3.1.9', date: '2027-01-02', items: [
         '界面图标统一为 1.5px 单色线性 SVG 图标，清理结果标题与界面文案中的装饰性 Emoji 和感叹号',
         '字体栈改为现代无衬线字体，统计、计时、棋谱、排行榜等数字统一使用等宽数字',
         '按 8px 栅格梳理面板、按钮、卡片间距与圆角层级，弱化彩色描边，保留 6 套主题与柔光玻璃',
@@ -852,14 +865,14 @@ var UI = (function () {
       '可以单机挑战三档 AI，也可以和身边的朋友同屏双人对弈，或 3 / 4 人轮流、淘汰对战。' +
       '纯本地运行、不联网、数据只存浏览器——不上传任何数据。</p>' +
       '<div class="row wrap mt" style="gap:16px">' +
-      '<span class="hint">版本 <b class="gold-t">V0.3.1.9</b></span>' +
+      '<span class="hint">版本 <b class="gold-t">V0.4.1.1</b></span>' +
       '<span class="hint">作者 ID：<b class="about-id">小严23</b></span>' +
       '<span class="hint">类型：单机 / 同屏双人 / 多人对战 · 纯本地存档</span>' +
       '</div></section>' +
       '<section class="panel"><h2>联系我</h2>' +
       '<a class="about-link" href="https://b23.tv/B35VmGK" target="_blank" rel="noopener">【小严23的个人空间-哔哩哔哩】 https://b23.tv/B35VmGK</a>' +
       '</section>' +
-      '<section class="panel"><h2>更新日志 <span class="dim">当前版本 V0.3.1.9（0.x 为公测阶段）</span></h2>' +
+      '<section class="panel"><h2>更新日志 <span class="dim">当前版本 V0.4.1.1（0.x 为公测阶段）</span></h2>' +
       '<div class="log">' + log + '</div></section>' +
       '<footer class="foot"><a class="foot-link" href="#/">← 回到开始菜单</a>' +
       ' · <a class="foot-link" href="../games/">← 返回小游戏列表</a></footer>' +
