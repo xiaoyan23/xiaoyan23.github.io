@@ -108,7 +108,9 @@ var Extras = (function () {
   }
 
   /* ---------------- 3. 观众竞猜统计 ---------------- */
-  function guessStats(matches, guesses) {
+  function guessStats(matches, guesses, opts) {
+    opts = opts || {};
+    var championTid = opts.championTid || null; // 已结束最终阶段的冠军（命中冠军预测加 5 分）
     var counts = {}, champ = {}, valid = [];
     (guesses || []).forEach(function (g) {
       if (!g || !g.picks) return;
@@ -132,9 +134,11 @@ var Extras = (function () {
         var w = m.sa > m.sb ? m.s1.tid : m.s2.tid;
         if (g.picks[m.id] === w) c++;
       });
-      return { name: g.name || '匿名观众', correct: c, total: total };
-    }).sort(function (a, b) { return b.correct - a.correct || b.total - a.total; });
-    return { counts: counts, champ: champ, total: valid.length, hits: hits };
+      var champHit = !!(championTid && g.picks.champion === championTid);
+      var points = c + (champHit ? 5 : 0);
+      return { id: g.id || '', name: g.name || '匿名观众', correct: c, total: total, champPick: g.picks.champion || null, champHit: champHit, points: points };
+    }).sort(function (a, b) { return b.points - a.points || b.correct - a.correct || b.total - a.total; });
+    return { counts: counts, champ: champ, total: valid.length, hits: hits, championTid: championTid, championResolved: !!championTid };
   }
 
   /* ---------------- 4. 双档案对比 ---------------- */
@@ -224,8 +228,241 @@ var Extras = (function () {
       '<div><span>版本</span><b>Beta V1.1.9.41</b></div></div></div>';
   }
 
+  /* ---------- 战报 / 解说稿工厂（纯本地模板，不联网；V1.1.20.x） ----------
+     opts: { scope: 'tour' | stageId, style: 'news' | 'cast' | 'brief' | 'chat' } → Markdown 文本 */
+  function scriptFactory(t, opts) {
+    if (!t) return '';
+    opts = opts || {};
+    var style = opts.style || 'news';
+    var scope = opts.scope || 'tour';
+    var stages = t.stages || [];
+    var sel = null;
+    if (scope !== 'tour') stages.forEach(function (s) { if (s.id === scope) sel = s; });
+    var use = sel ? [sel] : stages;
+    var nm = {};
+    (t.teams || []).forEach(function (tm, i) { nm[tm.id] = { name: tm.name, seed: i + 1 }; });
+    function tn(id) { return (nm[id] && nm[id].name) || '待定'; }
+    function seed(id) { return (nm[id] && nm[id].seed) || 0; }
+    function stTxt(s) { return s.status === 'done' ? '已结束' : (s.status === 'active' ? '进行中' : '草稿'); }
+    function tyName(s) { try { return Stage.typeName(s.type); } catch (e) { return s.type || '赛制'; } }
+
+    var totM = 0, totDone = 0, totReady = 0, totPend = 0, nextM = null;
+    var sInfos = [], highlights = [], upsets = [], closeOnes = [];
+    use.forEach(function (s) {
+      var ms = s.matches || [];
+      var done = ms.filter(function (m) { return m.status === 'done'; });
+      var ready = ms.filter(function (m) { return m.status === 'ready'; });
+      var pend = ms.filter(function (m) { return m.status === 'pending'; });
+      var pg = FT.progress(s);
+      totM += ms.length; totDone += pg.done; totReady += ready.length; totPend += pend.length;
+      if (!nextM && ready.length) nextM = { s: s, m: ready[0] };
+      var places = [];
+      try { if (s.status === 'done') places = FT.placements(s).map(tn); } catch (e) { places = []; }
+      sInfos.push({ s: s, pg: pg, done: done.length, ready: ready.length, pend: pend.length, total: ms.length, places: places });
+      done.forEach(function (m) {
+        if (!m.t1 || !m.t2) return;
+        var a = tn(m.t1), b = tn(m.t2), sa = m.sa == null ? 0 : m.sa, sb = m.sb == null ? 0 : m.sb;
+        var hi = Math.max(sa, sb), lo = Math.min(sa, sb), gap = Math.abs(sa - sb);
+        var line = a + ' ' + sa + ':' + sb + ' ' + b;
+        if (gap >= 2 && lo <= 1) { if (highlights.length < 3) highlights.push({ s: s, txt: line }); }
+        if (gap <= 1 && hi >= 2) { if (closeOnes.length < 3) closeOnes.push({ s: s, txt: line }); }
+        var win = sa > sb ? m.t1 : m.t2, lose = sa > sb ? m.t2 : m.t1;
+        if (sa !== sb && seed(win) && seed(lose) && seed(win) - seed(lose) >= 3 && upsets.length < 3) {
+          upsets.push({ s: s, txt: a + ' ' + sa + ':' + sb + ' ' + b + '（' + seed(win) + '号种子淘汰 ' + seed(lose) + '号种子）' });
+        }
+      });
+    });
+    var overall = [];
+    try { overall = FT.overallStandings(t) || []; } catch (e) { overall = []; }
+    var topAll = overall.slice(0, 4).map(function (r, i) { return { rank: r.rank || (i + 1), name: tn(r.tid) }; });
+    var champ = topAll.length ? topAll[0] : null;
+    var doneStages = stages.filter(function (s) { return s.status === 'done'; }).length;
+    var scopeTitle = sel ? (t.name + ' · ' + sel.name) : t.name;
+    var pct = totM ? Math.round(totDone * 100 / totM) : 0;
+
+    var L = [];
+    if (style === 'cast') {
+      L.push('# ' + scopeTitle + ' · 解说口播稿');
+      L.push('');
+      L.push('各位观众，欢迎来到' + t.name + '。' + (sel ? '今天聚焦「' + sel.name + '」' : '本站共设 ' + stages.length + ' 个阶段'));
+      L.push('参赛队伍 ' + (t.teams || []).length + ' 支，' + (sel ? tyName(sel) + '，当前状态：' + stTxt(sel) : '目前已完成 ' + doneStages + ' / ' + stages.length + ' 个阶段') + '，赛程进度 ' + totDone + ' / ' + totM + ' 场。');
+      L.push('');
+      if (champ) L.push('目前领跑的是 **' + champ.name + '**，紧随其后的是 ' + (topAll.slice(1).map(function (x) { return x.name; }).join('、') || '—') + '。');
+      sInfos.forEach(function (si) {
+        L.push('');
+        L.push('## ' + si.s.name + '（' + tyName(si.s) + ' · ' + stTxt(si.s) + '）');
+        L.push('这一阶段已经打了 ' + si.done + ' / ' + si.total + ' 场，' + (si.places.length
+          ? '最终名次前三位是：' + si.places.slice(0, 3).join('、') + '。'
+          : '还有 ' + si.ready + ' 场待录、' + si.pend + ' 场待定。'));
+        if (si.places.length > 3) L.push('第 4 名及以后：' + si.places.slice(3, 8).join('、') + (si.places.length > 8 ? ' 等' : '') + '。');
+      });
+      if (highlights.length) { L.push(''); L.push('## 名场面'); highlights.forEach(function (h) { L.push('- ' + h.txt); }); }
+      if (upsets.length) { L.push(''); L.push('冷门提醒：' + upsets.map(function (u) { return u.txt; }).join('；') + '。'); }
+      if (nextM) {
+        L.push('');
+        L.push('## 接下来看什么');
+        L.push('下一场待录：' + nextM.s.name + ' 第 ' + (nextM.m.round + 1) + ' 轮，' + tn(nextM.m.t1) + ' 对阵 ' + tn(nextM.m.t2) + '。');
+      }
+      if (totReady === 0) { L.push(''); L.push('当前没有待录场次，记得留意后续轮次的生成。'); }
+      return L.join('\n');
+    }
+    if (style === 'brief') {
+      L.push('# ' + scopeTitle + ' · 数据简报');
+      L.push('');
+      L.push('- 赛事规模：' + (t.teams || []).length + ' 支队伍 / ' + stages.length + ' 个阶段（已结束 ' + doneStages + ' 个）');
+      L.push('- 赛程进度：' + totDone + ' / ' + totM + ' 场（' + pct + '%）；待录 ' + totReady + ' 场；待定 ' + totPend + ' 场');
+      if (topAll.length) L.push('- 总排名前四：' + topAll.map(function (x) { return '#' + x.rank + ' ' + x.name; }).join(' · '));
+      sInfos.forEach(function (si) {
+        L.push('- [' + si.s.name + '] ' + tyName(si.s) + ' · ' + stTxt(si.s) + ' · ' + si.done + '/' + si.total + ' 场' +
+          (si.places.length ? ' · 前三：' + si.places.slice(0, 3).join(' / ') : ''));
+      });
+      if (highlights.length) L.push('- 悬殊场次：' + highlights.map(function (h) { return h.txt; }).join('；'));
+      if (closeOnes.length) L.push('- 胶着场次：' + closeOnes.map(function (h) { return h.txt; }).join('；'));
+      if (upsets.length) L.push('- 种子爆冷：' + upsets.map(function (h) { return h.txt; }).join('；'));
+      if (nextM) L.push('- 下一场：' + nextM.s.name + ' · ' + tn(nextM.m.t1) + ' vs ' + tn(nextM.m.t2));
+      return L.join('\n');
+    }
+    if (style === 'chat') {
+      L.push('【' + scopeTitle + ' · 赛况速报】');
+      L.push('进度 ' + totDone + '/' + totM + ' 场' + (totReady ? '，待录 ' + totReady + ' 场' : '，暂无待录'));
+      if (champ) L.push('当前第一：' + champ.name + '；前四：' + topAll.map(function (x) { return x.name; }).join('、'));
+      sInfos.forEach(function (si) {
+        if (si.places.length) L.push(si.s.name + ' 已结束：' + si.places.slice(0, 3).map(function (n, i) { return ['冠军', '亚军', '季军'][i] + ' ' + n; }).join('，'));
+        else L.push(si.s.name + ' 进行中：' + si.done + '/' + si.total + ' 场');
+      });
+      if (highlights.length) L.push('比分亮点：' + highlights.slice(0, 2).map(function (h) { return h.txt; }).join(' / '));
+      if (nextM) L.push('下一场：' + tn(nextM.m.t1) + ' vs ' + tn(nextM.m.t2));
+      return L.join('\n');
+    }
+    // news（默认）：官方通稿
+    L.push('# ' + scopeTitle + (sel ? ' 阶段战报' : ' 赛事战报'));
+    L.push('');
+    L.push('## 赛事概况');
+    L.push(t.name + ' 共 ' + (t.teams || []).length + ' 支队伍参赛，设 ' + stages.length + ' 个阶段，' +
+      '截至发稿时已完成 ' + totDone + ' / ' + totM + ' 场比赛（' + pct + '%），' + (totReady ? '尚有 ' + totReady + ' 场待录。' : '已无待录场次。'));
+    if (topAll.length) {
+      L.push('当前总排名前四为：' + topAll.map(function (x) { return '第 ' + x.rank + ' 名 ' + x.name; }).join('、') + '。');
+    }
+    L.push('');
+    L.push('## 各阶段进展');
+    sInfos.forEach(function (si) {
+      L.push('### ' + si.s.name + '（' + tyName(si.s) + ' · ' + stTxt(si.s) + '）');
+      L.push('- 赛程：' + si.done + ' / ' + si.total + ' 场已完赛' + (si.ready ? '，' + si.ready + ' 场待录' : '') + (si.pend ? '，' + si.pend + ' 场待定' : ''));
+      if (si.places.length) {
+        L.push('- 名次：' + si.places.slice(0, 3).map(function (n, i) { return '第 ' + (i + 1) + ' 名 ' + n; }).join('，') +
+          (si.places.length > 3 ? '；第 4~' + Math.min(8, si.places.length) + ' 名：' + si.places.slice(3, 8).join('、') : ''));
+      }
+    });
+    if (highlights.length || closeOnes.length || upsets.length) {
+      L.push('');
+      L.push('## 关键场次');
+      highlights.forEach(function (h) { L.push('- 悬殊比分：' + h.txt + '（' + h.s.name + '）'); });
+      closeOnes.forEach(function (h) { L.push('- 胶着对决：' + h.txt + '（' + h.s.name + '）'); });
+      upsets.forEach(function (h) { L.push('- 爆冷：' + h.txt + '（' + h.s.name + '）'); });
+    }
+    L.push('');
+    L.push('## 后续看点');
+    if (nextM) {
+      L.push('下一场待录场次为 ' + nextM.s.name + ' 第 ' + (nextM.m.round + 1) + ' 轮，' + tn(nextM.m.t1) + ' 对阵 ' + tn(nextM.m.t2) + '。' +
+        (totReady > 1 ? '另有 ' + (totReady - 1) + ' 场待录。' : ''));
+    } else if (totPend) {
+      L.push('当前有 ' + totPend + ' 场对阵等待前置结果确定。');
+    } else if (totM && totDone >= totM) {
+      L.push('本范围全部场次已结束，名次与数据已封存。');
+    } else {
+      L.push('暂无待录场次，后续进展请留意赛程页面。');
+    }
+    return L.join('\n');
+  }
+
+  /* ---------- 赛制实验室（纯内存蒙特卡洛：同一队伍数下对比候选赛制） ----------
+     formats: ['single','double','rr','swiss','bridge']，trials 次随机模拟。
+     随机模型：种子越靠前越强，单场强队胜率 = 0.5 + 0.6*(种子差/(N-1))（上限 ~0.85）；非淘汰赛 15% 平局。
+     指标：平均场次 / 平均推进波次 / 平均每队打场 / 热门（种子靠前者）胜率 / 爆冷率 / 头号种子夺冠率 / 前4种子夺冠率。 */
+  function formatLab(n, trials, formats) {
+    n = Math.max(4, Math.min(32, parseInt(n, 10) || 8));
+    trials = Math.max(10, Math.min(500, parseInt(trials, 10) || 100));
+    var FMTS = {
+      single: { name: '单败淘汰', type: 'single', bo: 3, config: { groups: 1 } },
+      double: { name: '双败淘汰', type: 'double', bo: 3, config: { groups: 1 } },
+      rr: { name: '单循环', type: 'rr', bo: 3, config: { groups: 1 } },
+      swiss: { name: '瑞士轮', type: 'swiss', bo: 3, config: { groups: 1, rounds: Math.max(3, Math.min(7, Math.ceil(Math.log(n) / Math.log(2)))) } },
+      bridge: { name: '全员名次排定', type: 'bridge', bo: 3, config: { groups: 1, bridgeMain: 'single' } }
+    };
+    var keys = (formats && formats.length ? formats : ['single', 'double', 'rr', 'swiss', 'bridge']).filter(function (k) { return FMTS[k]; });
+    var out = [];
+    keys.forEach(function (key) {
+      var fmt = FMTS[key];
+      var agg = { key: key, name: fmt.name, matches: 0, waves: 0, decisive: 0, favWin: 0, top1: 0, top4: 0, ok: 0 };
+      for (var tr = 0; tr < trials; tr++) {
+        var teams = [];
+        for (var i = 0; i < n; i++) teams.push({ id: 'sim' + (i + 1), name: '种子' + (i + 1), seed: i + 1 });
+        var tSim = { id: 'lab', name: 'lab', teams: teams, stages: [] };
+        var st = Stage.create(tSim, { name: 'lab', type: fmt.type, kind: 'final', src: { mode: 'all' }, bo: fmt.bo,
+          config: Object.assign({}, fmt.config) });
+        try { Stage.start(tSim, st); } catch (e) { continue; }
+        var guard = 0, waves = 0;
+        while (guard++ < 600) {
+          var ready = st.matches.filter(function (m) { return m.status === 'ready'; });
+          if (!ready.length) break;
+          waves++;
+          ready.forEach(function (m) {
+            if (!m.t1 || !m.t2) return;
+            var i1 = parseInt(String(m.t1).replace('sim', ''), 10) || 1;
+            var i2 = parseInt(String(m.t2).replace('sim', ''), 10) || 1;
+            var p1 = 0.5 + 0.6 * (i2 - i1) / Math.max(1, n - 1);
+            p1 = Math.max(0.15, Math.min(0.85, p1));
+            var isElim = st.type === 'single' || st.type === 'double' || st.type === 'triple' || st.type === 'quad' || st.type === 'bridge';
+            if (!isElim && Math.random() < 0.15) {
+              m.sa = 1; m.sb = 1; m.status = 'done'; return;
+            }
+            var firstWins = Math.random() < p1;
+            m.sa = firstWins ? 3 : Math.floor(Math.random() * 2);
+            m.sb = firstWins ? Math.floor(Math.random() * 2) : 3;
+            m.status = 'done';
+            if (m.sa === m.sb) { m.sa = 3; m.sb = 2; } // 保底分胜负（避免淘汰赛平局）
+            agg.decisive++;
+            var fav = i1 < i2 ? 1 : 2;
+            var winSide = m.sa > m.sb ? 1 : 2;
+            if (winSide === fav) agg.favWin++;
+          });
+          FT.resolve(st.matches, st);
+          Stage.afterChange(st);
+        }
+        var played = st.matches.filter(function (m) { return m.status === 'done'; }).length;
+        agg.matches += played;
+        agg.waves += waves;
+        var pl = null;
+        try { pl = FT.placements(st); } catch (e) { pl = null; }
+        var champ = pl && pl.length ? pl[0] : null;
+        if (champ) {
+          var idx = parseInt(String(champ).replace('sim', ''), 10);
+          if (idx >= 1 && idx <= n) {
+            agg.ok++;
+            if (idx === 1) agg.top1++;
+            if (idx <= 4) agg.top4++;
+          }
+        }
+      }
+      var doneN = Math.max(1, agg.ok);
+      out.push({
+        key: key, name: fmt.name,
+        matches: Math.round(10 * agg.matches / doneN) / 10,
+        perTeam: Math.round(100 * agg.matches / doneN / n) / 100,
+        waves: Math.round(10 * agg.waves / doneN) / 10,
+        favRate: agg.decisive ? Math.round(1000 * agg.favWin / agg.decisive) / 10 : 0,
+        upsetRate: agg.decisive ? Math.round(1000 * (agg.decisive - agg.favWin) / agg.decisive) / 10 : 0,
+        top1Rate: Math.round(1000 * agg.top1 / doneN) / 10,
+        top4Rate: Math.round(1000 * agg.top4 / doneN) / 10,
+        trials: doneN
+      });
+    });
+    return { n: n, trials: trials, rows: out };
+  }
+
   return {
     parseBatchScores: parseBatchScores, hashSeed: hashSeed, mulberry32: mulberry32, drawGroups: drawGroups,
-    guessStats: guessStats, diffArchives: diffArchives, posterHTML: posterHTML
+    guessStats: guessStats, diffArchives: diffArchives, posterHTML: posterHTML, scriptFactory: scriptFactory,
+    formatLab: formatLab
   };
 })();
