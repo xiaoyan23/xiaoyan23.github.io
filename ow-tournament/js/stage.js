@@ -2342,6 +2342,7 @@ var Stage = (function () {
     if (!(rounds >= 1)) return null;
     var isWins = FT.rankByOf(st) === 'wins';
     var chain = FT.chainOf(st);
+    var oppMode = FT.oppModeOf(st);
     var winPts = num(cfg.winPts, 1), drawPts = FT.drawPtsOf(st);
     var byePts = num(cfg.byePts, winPts);
     var mp = FT.mapPtsOf(st);
@@ -2356,7 +2357,7 @@ var Stage = (function () {
     var gainMax = cumulative
       ? Math.max(winPts, drawPts, byePts) + bo * Math.max(mp.win, mp.draw)
       : Math.max(winAdd, drawAdd, byePts);
-    var key = 'swiss:' + through + '|' + gTids.join(',') + '|' + rows.map(function (r) {
+    var key = 'swiss:' + oppMode + ':' + chain.join(',') + ':' + through + '|' + gTids.join(',') + '|' + rows.map(function (r) {
       return r.tid + ':' + (isWins ? r.w : r.pts) + ':' + r.played + ':' + r.seed;
     }).join(',');
     if (lkEnumCache) { var hit = lkEnumCache.get(st); if (hit && hit.key === key) return hit.val; }
@@ -2378,13 +2379,15 @@ var Stage = (function () {
       if (k === 'opp') {
         var opps = r.opps;
         if (!opps) return UNCERT;
-        var lo = 0, hi = 0;
+        /* 对手分各口径均为对手积分的单调非减函数 → 逐对手取积分区间端点后代入即得紧包络 */
+        var loV = [], hiV = [];
         for (var j = 0; j < opps.length; j++) {
           var o = rowOf[opps[j]];
           if (!o) return UNCERT;
-          var br = baseR(o); lo += br[0]; hi += br[1];
+          var oPts = o.pts || 0, oRem = remOf[o.tid] || 0;
+          loV.push(oPts); hiV.push(oPts + oRem * gainMax);
         }
-        return [lo, hi];
+        return [FT.oppScore(loV, oppMode), FT.oppScore(hiV, oppMode)];
       }
       if (k === 'manual') {
         var mo = st.manualOrder || null;
@@ -2520,6 +2523,7 @@ var Stage = (function () {
     var R = Math.max(1, needW + needL - 1); // swisskoRounds 同源（胜+负−1）
     var isWins = FT.rankByOf(st) === 'wins';
     var chain = FT.chainOf(st);
+    var oppModeK = FT.oppModeOf(st);
     var winPts = num(cfg.winPts, 1), drawPts = FT.drawPtsOf(st);
     var byePts = num(cfg.byePts, winPts);
     var mp = FT.mapPtsOf(st);
@@ -2558,7 +2562,7 @@ var Stage = (function () {
     /* 指纹必须含 through 与同分键字段（pts/mw/ml/rfor/ragainst）：轮次视图切换、
        同胜负改盘分（md/rd 变、w/l 不变）都要失效缓存，否则部分录入/改分期
        serving 旧锁定（问题B③：蓝回退/区带错判的通道之一）。 */
-    var key = 'swissko:' + through + ':' + gTids.join(',') + '|' + rows.map(function (r) {
+    var key = 'swissko:' + oppModeK + ':' + chain.join(',') + ':' + through + ':' + gTids.join(',') + '|' + rows.map(function (r) {
       return r.tid + ':' + (isWins ? r.w : r.pts) + ':' + r.l + ':' + r.played + ':' + r.seed + ':' + remOf[r.tid] +
         ':' + (r.pts || 0) + ':' + (r.mw || 0) + ':' + (r.ml || 0) + ':' + (r.rfor || 0) + ':' + (r.ragainst || 0);
     }).join(',');
@@ -2585,13 +2589,14 @@ var Stage = (function () {
       if (k === 'opp') {
         var opps = r.opps;
         if (!opps) return UNCERT;
-        var lo = 0, hi = 0;
+        var loV = [], hiV = [];
         for (var j = 0; j < opps.length; j++) {
           var o = rowOf[opps[j]];
           if (!o) return UNCERT;
-          var br = baseR(o); lo += br[0]; hi += br[1];
+          var oPts = o.pts || 0, oRem = remOf[o.tid] || 0;
+          loV.push(oPts); hiV.push(oPts + oRem * gainMax);
         }
-        return [lo, hi];
+        return [FT.oppScore(loV, oppModeK), FT.oppScore(hiV, oppModeK)];
       }
       if (k === 'manual') {
         var mo = st.manualOrder || null;
