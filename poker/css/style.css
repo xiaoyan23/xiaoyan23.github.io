@@ -744,3 +744,93 @@ body[data-theme="slate"] {
   .hist-row .hist-info { flex: 1 1 100%; order: 3; }
   .hist-row .hist-delta { margin-left: auto; }
 }
+
+/* ============ de-ai-ui 精修：字体栈 / 8px 栅格 / 描边降噪 / 线性图标 / 图表 ============ */
+:root {
+  --sans: "Inter", "SF Pro Text", "MiSans", "HarmonyOS Sans SC", "PingFang SC", "Noto Sans SC", "Microsoft YaHei UI", "Microsoft YaHei", system-ui, -apple-system, sans-serif;
+  --mono: ui-monospace, "SF Mono", "JetBrains Mono", "Cascadia Mono", Consolas, monospace;
+}
+body {
+  font-family: var(--sans);
+  font-variant-numeric: tabular-nums;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+button, input, select, textarea { font-family: inherit; }
+
+/* 1.5px 单色线性图标 */
+.ico { width: 16px; height: 16px; flex: none; display: inline-block; vertical-align: -3px; }
+.btn, .btn-mini { display: inline-flex; align-items: center; justify-content: center; gap: 4px; }
+.btn .ico { margin-right: 2px; }
+.btn-mini .ico { width: 14px; height: 14px; vertical-align: 0; margin-right: 0; }
+.topbar .btn .ico { opacity: .88; }
+
+/* 栅格与圆角收敛（8px 步进） */
+.btn { padding: 8px 16px; }
+.btn.big { padding: 12px 24px; }
+.btn-mini { padding: 4px 8px; border-radius: 6px; }
+.topbar .btn { padding: 8px 16px; }
+.panel { padding: 16px; margin-bottom: 16px; }
+.panel h2 { margin-bottom: 12px; }
+.actionbar { padding: 12px 16px; }
+.act-btns .btn { padding: 12px 16px; }
+.mode-card { padding: 12px; border-width: 1px; border-radius: 12px; }
+.stat { padding: 12px 8px; border-radius: 12px; }
+.theme-btn { padding: 8px 12px; border-width: 1px; border-radius: 10px; }
+.modal { padding: 20px 24px; border-radius: 16px; }
+.modal h3 { margin-bottom: 12px; }
+.modal-btns { gap: 8px; margin-top: 16px; }
+.replay-hole { border-radius: 8px; padding: 4px 8px; }
+.hist-row { border-radius: 8px; padding: 8px; }
+.struct-row input { border-radius: 8px; }
+.ach-card { border-radius: 12px; padding: 8px 12px; }
+.pcard.empty { border-width: 1px; }
+.toast { padding: 8px 16px; }
+.seat .seat-tag { padding: 4px 8px; }
+.field > label b, .odds-table td.n, .stat .v, .pot-chip, .rb-amt { font-variant-numeric: tabular-nums; }
+
+/* 降噪：去掉多余的彩色描边、发光与多色渐变 */
+.menu-hero .logo-big {
+  background: none; -webkit-background-clip: border-box; background-clip: border-box;
+  color: var(--gold); font-size: 34px; font-weight: 600; letter-spacing: 6px;
+}
+.menu-hero h1 { font-weight: 600; letter-spacing: 2px; }
+.brand h1 { font-weight: 600; letter-spacing: .5px; }
+.logbox .lt, .res-title, .replay-street { letter-spacing: .5px; }
+.mode-card:nth-child(1) .mname, .mode-card:nth-child(2) .mname, .mode-card:nth-child(3) .mname { color: var(--text); }
+.mode-card.on .mname { color: var(--gold); }
+.stat:nth-child(1) .v, .stat:nth-child(2) .v, .stat:nth-child(3) .v, .stat:nth-child(4) .v, .stat:nth-child(5) .v { color: var(--text); }
+.stat .v.good-t { color: var(--green); }
+.stat .v.red-t { color: var(--red); }
+.btn.primary { box-shadow: inset 0 1px 0 rgba(255, 255, 255, .18); }
+.switch.on { box-shadow: none; }
+.theme-btn.on { box-shadow: inset 0 1px 0 var(--glass-hi); }
+.pot-chip { box-shadow: inset 0 1px 0 var(--glass-hi); }
+.modal { box-shadow: inset 0 1px 0 var(--glass-hi), 0 24px 64px -24px rgba(0, 0, 0, .62); }
+.ach-card.got { box-shadow: inset 0 1px 0 var(--glass-hi); }
+.sstyle.tight, .sstyle.loose, .sstyle.caller, .sstyle.tricky { border-color: var(--line-2); }
+
+/* 成就墙线性图标 */
+.ach-card .ach-ic { width: 24px; height: 24px; display: inline-flex; align-items: center; justify-content: center; color: var(--dim); filter: none; background: none; }
+.ach-card .ach-ic .ico { width: 18px; height: 18px; }
+.ach-card.got .ach-ic { color: var(--gold); filter: none; }
+
+/* 图表：4px 圆角柱 + 负值 45° 斜纹 */
+.bar-chart { height: 96px; gap: 4px; padding: 8px 4px 0; }
+.bar-chart i { border-radius: 4px 4px 0 0; max-width: 12px; }
+.bar-chart i.up { background: var(--green); }
+.bar-chart i.down { background: repeating-linear-gradient(45deg, rgba(217, 107, 98, .9) 0 3px, rgba(217, 107, 98, .42) 3px 6px); }
+
+/* 键盘焦点可见 */
+.btn:focus-visible, .btn-mini:focus-visible, .theme-btn:focus-visible, .mode-card:focus-visible,
+.hist-row:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible, .switch:focus-visible {
+  outline: 2px solid var(--gold); outline-offset: 2px;
+}
+
+@media (max-width: 900px) {
+  .topbar .btn { padding: 6px 12px; }
+  .topbar { padding: 10px 12px; }
+  .stat { padding: 8px 6px; }
+  .modal { padding: 16px; }
+  .bar-chart { height: 84px; }
+}
