@@ -9,7 +9,11 @@ var UI = (function () {
   var resizeTimer = null;
   var hintPoint = null;        /* 提示推荐点 {x,y} */
   var replay = null;           /* 棋谱回放状态 {game, idx, analysis} */
+  var replayTimer = null;      /* 回放自动播放定时器 */
+  var replaySpeed = 1;         /* 回放速度：0.5 | 1 | 2 */
+  var replayPlaying = false;   /* 回放是否正在自动播放 */
   var lastRecordId = null;     /* 最近一局存入历史棋谱的 id */
+  var workshopDraft = null;    /* 残局工坊编辑草稿 {name, turn, brush, stones:{key:color}} */
 
   /* 多人对战 / 对局计时状态 */
   var multi = null;            /* 进行中或刚结束的一届多人赛 {id,time,size,names,matches,cur,stage,finalBo} */
@@ -126,6 +130,7 @@ var UI = (function () {
     if (h === 'game') return 'game';
     if (h === 'multi') return 'multi';
     if (h === 'multi-rank') return 'multi-rank';
+    if (h === 'workshop') return 'workshop';
     if (/^replay\//.test(h)) return 'replay';
     if (/^share\//.test(h)) return 'replay';
     return 'menu';
@@ -145,11 +150,13 @@ var UI = (function () {
       stopClock();
       hover = null;
     }
+    if (v !== 'replay') stopReplayPlayback();
     if (v === 'menu') app.innerHTML = viewMenu();
     else if (v === 'settings') app.innerHTML = viewSettings();
     else if (v === 'about') app.innerHTML = viewAbout();
     else if (v === 'multi') app.innerHTML = viewMultiLobby();
     else if (v === 'multi-rank') app.innerHTML = viewMultiRank();
+    else if (v === 'workshop') app.innerHTML = viewWorkshop();
     else if (v === 'replay') { stopAI(); hover = null; hintPoint = null; app.innerHTML = viewReplay(); }
     else app.innerHTML = viewGame();
     afterRender(v);
@@ -199,15 +206,17 @@ var UI = (function () {
   }
   function seg(key, opts, cur, disabled) {
     return opts.map(function (o) {
-      return '<button class="btn' + (cur === o[0] ? ' on' : '') + '"' +
-        (disabled ? ' disabled' : '') +
+      var on = cur === o[0];
+      return '<button type="button" class="btn' + (on ? ' on' : '') + '"' +
+        (disabled ? ' disabled' : '') + ' aria-pressed="' + (on ? 'true' : 'false') + '"' +
         ' data-seg="' + key + '" data-val="' + o[0] + '">' + o[1] + '</button>';
     }).join('');
   }
   function switchRow(key, title, desc, on) {
     return '<div class="switch-row"><div><div class="sr-t">' + title + '</div>' +
       '<div class="sr-d">' + desc + '</div></div>' +
-      '<div class="switch' + (on ? ' on' : '') + '" data-toggle="' + key + '"></div></div>';
+      '<button type="button" class="switch' + (on ? ' on' : '') + '" role="switch" aria-label="' + title + '"' +
+      ' aria-checked="' + (on ? 'true' : 'false') + '" data-toggle="' + key + '"></button></div>';
   }
 
   var DIFF_NAMES = { easy: '轻松', normal: '普通', hard: '老手' };
@@ -230,7 +239,7 @@ var UI = (function () {
     var cur = App.S.theme || 'amber';
     return '<div class="theme-grid">' + THEMES.map(function (t) {
       var on = cur === t[0];
-      return '<button type="button" class="theme-card' + (on ? ' on' : '') + '" data-seg="theme" data-val="' + t[0] + '">' +
+      return '<button type="button" class="theme-card' + (on ? ' on' : '') + '" data-seg="theme" data-val="' + t[0] + '" aria-pressed="' + (on ? 'true' : 'false') + '">' +
         '<span class="sw" style="background:linear-gradient(90deg,' + t[2] + ' 0 33%,' + t[3] + ' 33% 67%,' + t[4] + ' 67% 100%)"></span>' +
         '<span class="tn">' + t[1] + '</span>' + (on ? '<span class="tk">' + ico('check') + '</span>' : '') + '</button>';
     }).join('') + '</div>';
@@ -240,6 +249,144 @@ var UI = (function () {
       var v = getComputedStyle(document.documentElement).getPropertyValue(name).trim();
       return v || fb;
     } catch (e) { return fb; }
+  }
+
+  /* 统计详情：AI 难度 / 先后手 / 连胜 / 最近趋势 */
+  function statsDetailHTML(st) {
+    st = st || {};
+    var ad = st.aiDiff || {};
+    var col = st.color || {};
+    var streak = st.streak || { win: 0, best: 0 };
+    var recent = Array.isArray(st.recent) ? st.recent : [];
+    function rate(w, g) { return g > 0 ? Math.round(w / g * 100) + '%' : '—'; }
+    var diffCards = [['easy', '轻松'], ['normal', '普通'], ['hard', '老手']].map(function (d) {
+      var b = ad[d[0]] || { g: 0, w: 0, d: 0 };
+      return '<div class="stat"><div class="v">' + rate(b.w || 0, b.g || 0) + '</div>' +
+        '<div class="k">' + d[1] + ' · ' + fmt(b.g || 0) + ' 局 ' + fmt(b.w || 0) + ' 胜 ' + fmt(b.d || 0) + ' 和</div></div>';
+    }).join('');
+    var colorCards = [['black', '执黑'], ['white', '执白']].map(function (c) {
+      var b = col[c[0]] || { g: 0, w: 0 };
+      return '<div class="stat"><div class="v">' + rate(b.w || 0, b.g || 0) + '</div>' +
+        '<div class="k">' + c[1] + ' · ' + fmt(b.g || 0) + ' 局 ' + fmt(b.w || 0) + ' 胜</div></div>';
+    }).join('');
+    var bars = recent.slice(-14).map(function (x, i) {
+      var cls = x === 'w' ? 'w' : (x === 'l' ? 'l' : 'd');
+      var label = x === 'w' ? '胜' : (x === 'l' ? '负' : '和');
+      return '<span class="trend-dot ' + cls + '" title="第 ' + (i + 1) + ' 局 · ' + label + '" aria-label="' + label + '"></span>';
+    }).join('');
+    return '<div class="stats-detail">' +
+      '<h3 class="pz-sub">AI 难度胜率</h3><div class="stat-grid stat-grid-3">' + diffCards + '</div>' +
+      '<h3 class="pz-sub">人机先后手胜率</h3><div class="stat-grid stat-grid-2">' + colorCards + '</div>' +
+      '<h3 class="pz-sub">连胜与最近趋势</h3>' +
+      '<div class="streak-row"><span>当前连胜 <b>' + fmt(streak.win || 0) + '</b> 局</span>' +
+      '<span>最佳连胜 <b>' + fmt(streak.best || 0) + '</b> 局</span>' +
+      '<span>每日挑战连续 <b>' + fmt((App.daily && App.daily.streak) || 0) + '</b> 天</span></div>' +
+      (bars ? '<div class="trend-bars" aria-label="最近人机对局趋势">' + bars + '</div>' : '<div class="hint">还没有人机对局趋势数据。</div>') +
+      '</div>';
+  }
+
+  /* 纯本地 Canvas 生成 PNG 战绩卡并下载 */
+  function drawStatsCard() {
+    try {
+      var st = App.stats || {};
+      var cv = document.createElement('canvas');
+      cv.width = 720; cv.height = 920;
+      var ctx = cv.getContext && cv.getContext('2d');
+      if (!ctx) { toast('当前环境不支持导出图片'); return; }
+      var bg = cssv('--bg', '#0e1116'), panel = cssv('--panel', '#151a21');
+      var text = cssv('--text', '#e6edf3'), dim = cssv('--dim', '#8b96a5');
+      var gold = cssv('--gold', '#e0a458'), line = cssv('--line', '#262c35');
+      ctx.fillStyle = bg; ctx.fillRect(0, 0, 720, 920);
+      var g = ctx.createLinearGradient(0, 0, 720, 920);
+      g.addColorStop(0, 'rgba(255,255,255,0.04)');
+      g.addColorStop(0.5, 'rgba(255,255,255,0)');
+      ctx.fillStyle = g; ctx.fillRect(0, 0, 720, 920);
+      ctx.fillStyle = gold; ctx.fillRect(52, 54, 56, 4);
+      ctx.fillStyle = text; ctx.font = '600 34px "PingFang SC","Microsoft YaHei",sans-serif';
+      ctx.fillText('五子棋 · 战绩卡', 52, 112);
+      ctx.fillStyle = dim; ctx.font = '16px "PingFang SC","Microsoft YaHei",sans-serif';
+      ctx.fillText('小严23 · 纯本地战绩统计', 52, 144);
+      var aiTotal = (st.wins || 0) + (st.losses || 0) + (st.draws || 0);
+      var wr = aiTotal ? Math.round((st.wins || 0) / aiTotal * 100) : 0;
+      ctx.fillStyle = panel; ctx.strokeStyle = line; ctx.lineWidth = 1;
+      roundRect(ctx, 52, 180, 616, 176, 18); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = gold; ctx.font = '600 64px "PingFang SC","Microsoft YaHei",sans-serif';
+      ctx.fillText(aiTotal ? (wr + '%') : '—', 82, 278);
+      ctx.fillStyle = text; ctx.font = '18px "PingFang SC","Microsoft YaHei",sans-serif';
+      ctx.fillText('人机胜率', 84, 314);
+      ctx.fillStyle = dim; ctx.font = '16px "PingFang SC","Microsoft YaHei",sans-serif';
+      ctx.fillText('总对局 ' + fmt(st.games || 0) + ' · AI 胜 ' + fmt(st.wins || 0) + ' · 负 ' + fmt(st.losses || 0) + ' · 和 ' + fmt(st.draws || 0), 270, 252);
+      ctx.fillText('双人 ' + fmt(st.pvp || 0) + ' 局 · 多人 ' + fmt(st.multi || 0) + ' 局 · 最佳连胜 ' + fmt((st.streak && st.streak.best) || 0) + ' 局', 270, 286);
+
+      var ad = st.aiDiff || {};
+      var col = st.color || {};
+      ctx.fillStyle = text; ctx.font = '600 20px "PingFang SC","Microsoft YaHei",sans-serif';
+      ctx.fillText('AI 难度', 52, 410);
+      ctx.fillText('先后手', 384, 410);
+      var diffs = [['easy', '轻松'], ['normal', '普通'], ['hard', '老手']];
+      diffs.forEach(function (d, i) {
+        var b = ad[d[0]] || { g: 0, w: 0, d: 0 };
+        var y = 450 + i * 58;
+        ctx.fillStyle = panel; ctx.strokeStyle = line; roundRect(ctx, 52, y - 30, 300, 46, 12); ctx.fill(); ctx.stroke();
+        ctx.fillStyle = text; ctx.font = '16px "PingFang SC","Microsoft YaHei",sans-serif';
+        ctx.fillText(d[1], 70, y);
+        ctx.fillStyle = dim; ctx.font = '14px "PingFang SC","Microsoft YaHei",sans-serif';
+        ctx.fillText(fmt(b.g || 0) + ' 局 · ' + fmt(b.w || 0) + ' 胜', 142, y);
+        ctx.fillStyle = gold; ctx.font = '16px "PingFang SC","Microsoft YaHei",sans-serif';
+        ctx.fillText((b.g ? Math.round(b.w / b.g * 100) + '%' : '—'), 280, y);
+      });
+      [['black', '执黑'], ['white', '执白']].forEach(function (c, i) {
+        var b = col[c[0]] || { g: 0, w: 0 };
+        var y = 450 + i * 58;
+        ctx.fillStyle = panel; ctx.strokeStyle = line; roundRect(ctx, 384, y - 30, 284, 46, 12); ctx.fill(); ctx.stroke();
+        ctx.fillStyle = text; ctx.font = '16px "PingFang SC","Microsoft YaHei",sans-serif';
+        ctx.fillText(c[1], 402, y);
+        ctx.fillStyle = dim; ctx.font = '14px "PingFang SC","Microsoft YaHei",sans-serif';
+        ctx.fillText(fmt(b.g || 0) + ' 局 · ' + fmt(b.w || 0) + ' 胜', 470, y);
+        ctx.fillStyle = gold; ctx.font = '16px "PingFang SC","Microsoft YaHei",sans-serif';
+        ctx.fillText((b.g ? Math.round(b.w / b.g * 100) + '%' : '—'), 608, y);
+      });
+
+      ctx.fillStyle = text; ctx.font = '600 20px "PingFang SC","Microsoft YaHei",sans-serif';
+      ctx.fillText('最近趋势', 52, 678);
+      var recent = (Array.isArray(st.recent) ? st.recent : []).slice(-14);
+      if (recent.length) {
+        recent.forEach(function (x, i) {
+          var bx = 60 + i * 42;
+          var hgt = x === 'w' ? 46 : (x === 'l' ? 28 : 18);
+          ctx.fillStyle = x === 'w' ? gold : (x === 'l' ? '#8b96a5' : '#5a6470');
+          roundRect(ctx, bx, 760 - hgt, 24, hgt, 6); ctx.fill();
+          ctx.fillStyle = dim; ctx.font = '13px "PingFang SC","Microsoft YaHei",sans-serif';
+          ctx.fillText(x === 'w' ? '胜' : (x === 'l' ? '负' : '和'), bx + 4, 786);
+        });
+      } else {
+        ctx.fillStyle = dim; ctx.font = '16px "PingFang SC","Microsoft YaHei",sans-serif';
+        ctx.fillText('还没有人机对局记录', 60, 748);
+      }
+      ctx.fillStyle = line; ctx.fillRect(52, 830, 616, 1);
+      var now = new Date();
+      ctx.fillStyle = dim; ctx.font = '14px "PingFang SC","Microsoft YaHei",sans-serif';
+      ctx.fillText('生成于 ' + now.getFullYear() + '-' + pad2(now.getMonth() + 1) + '-' + pad2(now.getDate()) + ' · 数据仅保存在本机浏览器', 52, 866);
+      var url = cv.toDataURL('image/png');
+      var a = document.createElement('a');
+      a.href = url;
+      a.download = 'gomoku-stats-' + now.getFullYear() + pad2(now.getMonth() + 1) + pad2(now.getDate()) + '.png';
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      toast('战绩卡 PNG 已生成');
+    } catch (e) {
+      toast('生成失败：' + (e && e.message ? e.message : '当前环境不支持'));
+    }
+  }
+  function roundRect(ctx, x, y, w, h, r) {
+    ctx.beginPath();
+    ctx.moveTo(x + r, y);
+    ctx.arcTo(x + w, y, x + w, y + h, r);
+    ctx.arcTo(x + w, y + h, x, y + h, r);
+    ctx.arcTo(x, y + h, x, y, r);
+    ctx.arcTo(x, y, x + w, y, r);
+    ctx.closePath();
   }
 
   /* ---------------- 残局练习（经典局面；玩家执黑先行） ---------------- */
@@ -267,7 +414,23 @@ var UI = (function () {
   ];
   function findPuzzle(id) {
     for (var i = 0; i < PUZZLES.length; i++) if (PUZZLES[i].id === id) return PUZZLES[i];
+    var m = /^daily-(\d{4}-\d{2}-\d{2})$/.exec(String(id || ''));
+    if (m) {
+      var info = dailyPuzzleInfo(m[1]);
+      return {
+        id: 'daily-' + m[1], name: info.name, level: '每日', desc: info.base.desc,
+        difficulty: info.base.difficulty, turn: info.base.turn, stones: info.base.stones, daily: true
+      };
+    }
+    if (App.findCustomPuzzle) return App.findCustomPuzzle(id);
     return null;
+  }
+  function dailyPuzzleInfo(key) {
+    key = key || App.todayKey();
+    var h = 0;
+    for (var i = 0; i < key.length; i++) h = (h * 31 + key.charCodeAt(i)) % 997;
+    var base = PUZZLES[h % PUZZLES.length];
+    return { id: 'daily-' + key, date: key, name: '每日残局 · ' + base.name, base: base };
   }
 
   /* ---------------- 复盘：失误手标注（AI 启发式逐手评价） ---------------- */
@@ -298,7 +461,7 @@ var UI = (function () {
         if (fiveAt(b, cands[j], mover)) winPts.push(cands[j]);
         if (fiveAt(b, cands[j], opp)) oppWinPts.push(cands[j]);
       }
-      var tag = 'ok', best = null;
+      var tag = 'ok', best = null, loss = 0;
       var score = function (c) { return AI.pointScore(b, c.x, c.y, mover) + 0.9 * AI.pointScore(b, c.x, c.y, opp); };
       if (winPts.length) {
         if (has(winPts, m)) tag = 'win';
@@ -308,15 +471,29 @@ var UI = (function () {
       } else {
         var bestS = -Infinity, bc = m;
         for (var k = 0; k < cands.length; k++) { var s = score(cands[k]); if (s > bestS) { bestS = s; bc = cands[k]; } }
-        var loss = bestS - score(m);
+        loss = bestS - score(m);
         if ((bc.x === m.x && bc.y === m.y) || loss <= 600) tag = 'good';
         else if (loss <= 3000) tag = 'ok';
         else if (loss <= 15000) tag = 'doubt';
         else tag = 'bad';
         if (tag === 'doubt' || tag === 'bad') best = { x: bc.x, y: bc.y };
       }
-      out.push({ tag: tag, best: best });
+      var quality;
+      if (tag === 'win') quality = 100;
+      else if (tag === 'misswin') quality = 22;
+      else if (tag === 'missdef') quality = 12;
+      else if (tag === 'good') quality = Math.max(86, 100 - Math.max(0, loss) / 100);
+      else if (tag === 'ok') quality = Math.max(66, 86 - Math.max(0, loss - 600) / 200);
+      else if (tag === 'doubt') quality = Math.max(38, 65 - Math.max(0, loss - 3000) / 100);
+      else quality = Math.max(8, 35 - Math.max(0, loss - 15000) / 500);
       b[m.y * N + m.x] = mover;
+      var winrate;
+      if (tag === 'win') winrate = mover === 1 ? 100 : 0;
+      else {
+        var ev = (typeof AI.evaluate === 'function') ? AI.evaluate(b, 1) : 0;
+        winrate = Math.round(Math.max(5, Math.min(95, 50 + 50 * Math.tanh(ev / 12000))));
+      }
+      out.push({ tag: tag, best: best, quality: Math.round(quality), winrate: winrate });
     }
     return out;
   }
@@ -327,12 +504,13 @@ var UI = (function () {
     var modeDefs = [
       ['ai', '人机对战', '你执一方对战本地 AI：三档难度，可选执黑先手 / 执白后手 / 随机。'],
       ['pvp', '双人对战', '本地双人热座对弈：同一块屏幕轮流落子，清楚标示当前执子方。'],
-      ['multi', '多人对战', '3 人轮流对战 / 4 人随机淘汰（含季军赛、决赛可三局两胜）：先给每位玩家填名字，赛后生成排行榜并累计名人堂总榜。']
+      ['multi', '多人对战', '3 人轮流对战 / 4、6、8 人淘汰赛（含季军赛、决赛可三局两胜）：先给每位玩家填名字，赛后生成排行榜并累计名人堂总榜。']
     ];
     var modeCards = modeDefs.map(function (m) {
-      return '<div class="mode-card' + (S.mode === m[0] ? ' on' : '') + '" data-mode="' + m[0] + '">' +
-        '<div class="mname">' + m[1] + '</div>' +
-        '<div class="mdesc">' + m[2] + '</div></div>';
+      var on = S.mode === m[0];
+      return '<button type="button" class="mode-card' + (on ? ' on' : '') + '" data-mode="' + m[0] + '" aria-pressed="' + (on ? 'true' : 'false') + '">' +
+        '<span class="mname">' + m[1] + '</span>' +
+        '<span class="mdesc">' + m[2] + '</span></button>';
     }).join('');
 
     var st = App.stats;
@@ -349,7 +527,7 @@ var UI = (function () {
     var isMulti = S.mode === 'multi';
     var isAi = S.mode === 'ai';
     var mSize = multiSizeNow();
-    var mIsElim = (mSize === 4 || mSize === 6);
+    var mIsElim = (mSize === 4 || mSize === 6 || mSize === 8);
 
     return topbar('五子棋', '小严23 · 人机 / 双人 / 多人 · V0.3.1.9',
       '<button class="btn ghost" data-nav="settings">' + ico('settings') + '设置</button>' +
@@ -366,12 +544,14 @@ var UI = (function () {
       (isMulti
         ? '<div class="form-grid">' +
           field('参与人数',
-            '<div class="seg">' + seg('multiSize', [[3, '3 人 · 轮流对战'], [4, '4 人 · 随机淘汰'], [6, '6 人 · 轮空淘汰']], mSize) + '</div>',
+            '<div class="seg">' + seg('multiSize', [[3, '3 人 · 轮流对战'], [4, '4 人 · 随机淘汰'], [6, '6 人 · 轮空淘汰'], [8, '8 人 · 淘汰赛']], mSize) + '</div>',
             mSize === 3 ? '3 人轮流：1 打 2 → 2 打 3 → 1 打 3，每人各执黑先手一次'
-              : (mSize === 4 ? '4 人随机抽签：两两半决赛 → 季军赛 → 决赛' : '6 人轮空淘汰：报名时自定义 2 支轮空队，其余 4 队随机打首轮')) +
+              : (mSize === 4 ? '4 人随机抽签：两两半决赛 → 季军赛 → 决赛'
+                : (mSize === 8 ? '8 人单败淘汰：四分之一决赛 4 场 → 半决赛 2 场 → 季军赛 → 决赛'
+                  : '6 人轮空淘汰：报名时自定义 2 支轮空队，其余 4 队随机打首轮'))) +
           field('淘汰赛决赛赛制',
             '<div class="seg">' + seg('multiFinal', [['bo1', '一场定胜负'], ['bo3', '三局两胜']], S.multiFinal, !mIsElim) + '</div>',
-            mIsElim ? '三局两胜先赢两局夺冠，每局交换黑白' : '仅 4 / 6 人淘汰赛生效（已置灰）') +
+            mIsElim ? '三局两胜先赢两局夺冠，每局交换黑白' : '仅 4 / 6 / 8 人淘汰赛生效（已置灰）') +
           field('提示次数',
             '<div class="seg">' + seg('hintLimit', [['-1', '无限制'], ['3', '3 次'], ['5', '5 次'], ['10', '10 次']], String(S.hintLimit)) + '</div>',
             '对局中「提示」每局可用次数，默认无限制，开赛前可自选') +
@@ -395,6 +575,7 @@ var UI = (function () {
       '<button class="btn primary big" data-act="start-game">' + ico('play') + (isMulti ? '设置名字，开始对战' : '开始游戏') + '</button></div>' +
       '</section>' +
 
+      dailyPanel() +
       puzzlePanel() +
 
       '<section class="panel"><h2>我的战绩 <span class="dim">（本地存档）</span></h2>' + stats +
@@ -422,6 +603,21 @@ var UI = (function () {
       ico('play') + '继续对局（' + esc(modeName) + ' · 第 ' + (G.moves.length + 1) + ' 手）</button>';
   }
 
+  /* 每日残局挑战入口 */
+  function dailyPanel() {
+    var info = dailyPuzzleInfo();
+    var done = App.isDailyDone(info.date);
+    var dl = App.daily || { streak: 0, best: 0, total: 0 };
+    return '<section class="panel daily-panel"><h2>每日残局挑战 <span class="dim">（每天 0 点自动轮换一道）</span></h2>' +
+      '<div class="daily-card">' +
+      '<div class="daily-info"><b>' + esc(info.name) + '</b>' +
+      '<span class="chip' + (done ? ' turn' : '') + '">' + (done ? '今日已完成' : '今日未完成') + '</span>' +
+      '<div class="hint">' + esc(info.base.desc) + '</div>' +
+      '<div class="hint">连续挑战 ' + fmt(dl.streak || 0) + ' 天 · 最佳 ' + fmt(dl.best || 0) + ' 天 · 累计完成 ' + fmt(dl.total || 0) + ' 次</div></div>' +
+      '<button class="btn ' + (done ? '' : 'primary') + '" data-act="start-daily">' + (done ? '再练一次' : '开始今日挑战') + '</button>' +
+      '</div></section>';
+  }
+
   /* 残局练习入口 */
   function puzzlePanel() {
     var cards = PUZZLES.map(function (p) {
@@ -430,29 +626,101 @@ var UI = (function () {
         '<div class="pz-desc">' + esc(p.desc) + '</div>' +
         '<button class="btn" data-act="start-puzzle" data-id="' + p.id + '">开始练习</button></div>';
     }).join('');
+    var customs = (App.customPuzzles || []).map(function (p) {
+      return '<div class="puzzle-card custom">' +
+        '<div class="pz-head"><b>' + esc(p.name) + '</b><span class="chip">自定义</span></div>' +
+        '<div class="pz-desc">残局工坊 · ' + esc(p.desc) + ' · ' + p.stones.length + ' 颗预置子</div>' +
+        '<div class="row wrap" style="gap:8px">' +
+        '<button class="btn" data-act="start-puzzle" data-id="' + esc(p.id) + '">开始练习</button>' +
+        '<button class="btn ghost" data-act="del-custom-puzzle" data-id="' + esc(p.id) + '">删除</button></div></div>';
+    }).join('');
     return '<section class="panel"><h2>残局练习 <span class="dim">（3 个经典残局 · 你执黑先行）</span></h2>' +
       '<div class="puzzle-grid">' + cards + '</div>' +
+      (customs ? '<h3 class="pz-sub">我的残局</h3><div class="puzzle-grid">' + customs + '</div>' : '') +
+      '<div class="row wrap mt"><button class="btn" data-nav="workshop">进入残局工坊</button>' +
+      '<span class="hint" style="align-self:center">自己摆放黑白子，保存为本地残局反复练习</span></div>' +
       '<div class="hint mt">从预置局面直接开始，对面是普通难度 AI；练手不计入战绩，但会存进最近棋谱可复盘。</div></section>';
   }
 
-  /* 最近棋谱（回放 + 失误手复盘） */
+  /* ---------------- 残局工坊（本地自定义残局） ---------------- */
+  function workshopInit() {
+    if (!workshopDraft) workshopDraft = { name: '', turn: 1, brush: 1, stones: {} };
+    return workshopDraft;
+  }
+  function viewWorkshop() {
+    var d = workshopInit();
+    var cells = '';
+    for (var y = 0; y < N; y++) {
+      for (var x = 0; x < N; x++) {
+        var key = y * 15 + x, c = d.stones[key] || 0;
+        cells += '<button type="button" class="ws-cell" data-act="ws-cell" data-x="' + x + '" data-y="' + y + '"' +
+          ' aria-label="' + coordLabel({ x: x, y: y }) + (c === 1 ? ' 黑子' : (c === 2 ? ' 白子' : ' 空')) + '">' +
+          (c ? '<span class="ws-stone ' + (c === 1 ? 'b' : 'w') + '"></span>' : '') + '</button>';
+      }
+    }
+    var count = Object.keys(d.stones).length;
+    var list = (App.customPuzzles || []).map(function (p) {
+      return '<div class="hist-row">' +
+        '<div class="hist-info"><b>' + esc(p.name) + '</b><span class="dim">' + esc(p.desc) + ' · ' + p.stones.length + ' 颗预置子</span></div>' +
+        '<div class="hist-actions"><button class="btn" data-act="start-puzzle" data-id="' + esc(p.id) + '">开始练习</button>' +
+        '<button class="btn ghost" data-act="del-custom-puzzle" data-id="' + esc(p.id) + '">删除</button></div></div>';
+    }).join('');
+    return topbar('残局工坊', '自己摆放黑白子 · 保存为本地残局', '', true) +
+      '<div class="wrap narrow">' +
+      '<section class="panel"><h2>摆放棋子</h2>' +
+      '<div class="field"><label>残局名称</label>' +
+      '<input type="text" maxlength="20" data-ws-name value="' + esc(d.name) + '" placeholder="例如：双三杀"></div>' +
+      '<div class="form-grid mt">' +
+      field('先手', '<div class="seg">' +
+        '<button type="button" class="btn' + (d.turn === 1 ? ' on' : '') + '" aria-pressed="' + (d.turn === 1 ? 'true' : 'false') + '" data-act="ws-turn" data-val="1">黑先</button>' +
+        '<button type="button" class="btn' + (d.turn === 2 ? ' on' : '') + '" aria-pressed="' + (d.turn === 2 ? 'true' : 'false') + '" data-act="ws-turn" data-val="2">白先</button>' +
+        '</div>', '决定进入练习后轮流落子的先后顺序') +
+      field('画笔', '<div class="seg">' +
+        '<button type="button" class="btn' + (d.brush === 1 ? ' on' : '') + '" aria-pressed="' + (d.brush === 1 ? 'true' : 'false') + '" data-act="ws-brush" data-val="1">黑子</button>' +
+        '<button type="button" class="btn' + (d.brush === 2 ? ' on' : '') + '" aria-pressed="' + (d.brush === 2 ? 'true' : 'false') + '" data-act="ws-brush" data-val="2">白子</button>' +
+        '<button type="button" class="btn' + (d.brush === 0 ? ' on' : '') + '" aria-pressed="' + (d.brush === 0 ? 'true' : 'false') + '" data-act="ws-brush" data-val="0">橡皮</button>' +
+        '</div>', '点棋盘格子按当前画笔落子或擦除') +
+      '</div>' +
+      '<div class="ws-board" role="group" aria-label="残局编辑器棋盘">' + cells + '</div>' +
+      '<div class="hint">当前已摆放 <b>' + count + '</b> 颗棋子 · 点击格子落子，橡皮擦除；至少摆 1 颗才能保存。</div>' +
+      '<div class="row wrap mt">' +
+      '<button class="btn primary" data-act="ws-save">保存残局</button>' +
+      '<button class="btn ghost" data-act="ws-clear">清空棋盘</button>' +
+      '<button class="btn ghost" data-nav="">返回首页</button>' +
+      '</div></section>' +
+      '<section class="panel"><h2>我的残局 <span class="dim">（本机保存 ' + (App.customPuzzles || []).length + ' 个）</span></h2>' +
+      (list || '<div class="hint">还没有保存的残局。摆好棋子并命名保存，会出现在首页残局练习里。</div>') +
+      '</section>' +
+      '<footer class="foot"><a class="foot-link" href="#/">← 回到开始菜单</a></footer>' +
+      '</div>';
+  }
+
+  /* 最近棋谱（回放 + 失误手复盘 + 收藏 / 删除 / 导入导出） */
   function recentPanel() {
     var H = App.history || [];
-    if (!H.length) {
-      return '<section class="panel"><h2>最近棋谱</h2>' +
-        '<div class="hint">还没有完成的对局。下完一局后，可在这里回放并查看 AI 标出的失误手。</div></section>';
-    }
-    var rows = H.slice(0, 5).map(function (g) {
+    var rows = H.map(function (g) {
       var res = g.overBy === 'draw' ? '和棋' : ((g.winner === 1 ? '⚫ 黑胜' : '⚪ 白胜') + (g.overBy === 'resign' ? '（认输）' : (g.overBy === 'timeout' ? '（超时）' : '')));
       var kind = g.puzzle ? '残局' : (g.mode === 'pvp' ? '双人对战' : (g.mode === 'multi' ? '多人对战' : ('人机 · ' + (DIFF_NAMES[g.difficulty] || '普通'))));
       var d = new Date(g.ts);
       var tm = d.getFullYear() + '-' + pad2(d.getMonth() + 1) + '-' + pad2(d.getDate()) + ' ' + pad2(d.getHours()) + ':' + pad2(d.getMinutes());
-      return '<div class="hist-row">' +
-        '<div class="hist-info"><b>' + res + '</b>' +
+      return '<div class="hist-row' + (g.fav ? ' fav' : '') + '">' +
+        '<div class="hist-info"><b>' + res + (g.fav ? ' <span class="chip fav-chip">已收藏</span>' : '') + '</b>' +
         '<span class="dim">' + kind + ' · ' + g.moves.length + ' 手 · ' + tm + '</span></div>' +
-        '<button class="btn" data-nav="replay/' + g.id + '">回放 / 复盘</button></div>';
+        '<div class="hist-actions">' +
+        '<button class="btn" data-nav="replay/' + g.id + '">回放 / 复盘</button>' +
+        '<button class="btn ghost" data-act="hist-fav" data-id="' + g.id + '" aria-pressed="' + (g.fav ? 'true' : 'false') + '">' + (g.fav ? '已收藏' : '收藏') + '</button>' +
+        '<button class="btn ghost" data-act="hist-del" data-id="' + g.id + '">删除</button>' +
+        '</div></div>';
     }).join('');
-    return '<section class="panel"><h2>最近棋谱 <span class="dim">（本机保存最近 ' + H.length + ' 局 · 点开可逐步回看与复盘）</span></h2>' + rows + '</section>';
+    return '<section class="panel"><h2>最近棋谱 <span class="dim">（本机保存 ' + H.length + ' 局 · 收藏不会被新棋谱挤掉）</span></h2>' +
+      '<div class="row wrap hist-tools">' +
+      '<button class="btn ghost" data-act="hist-export">导出 JSON</button>' +
+      '<button class="btn ghost" data-act="hist-import-pick">导入棋谱</button>' +
+      '<input type="file" id="histImportFile" class="hidden-file" accept=".json,.txt,application/json,text/plain" aria-label="选择棋谱文件">' +
+      '<span class="hint" style="align-self:center">支持导出的 JSON 或文本棋谱（着法坐标，如 H8 I9 …）</span>' +
+      '</div>' +
+      (rows || '<div class="hint">还没有完成的对局。下完一局后，可在这里回放并查看 AI 标出的失误手。</div>') +
+      '</section>';
   }
 
   /* ---------------- 关于页 ---------------- */
@@ -604,7 +872,7 @@ var UI = (function () {
     var isPvp = S.mode === 'pvp';
     var isAi = S.mode === 'ai';
     var mSize = multiSizeNow();
-    var mIsElim = (mSize === 4 || mSize === 6);
+    var mIsElim = (mSize === 4 || mSize === 6 || mSize === 8);
     return topbar('设置', '所有选项即时保存到本机', '', true) +
       '<div class="wrap narrow">' +
 
@@ -626,11 +894,11 @@ var UI = (function () {
       field('默认模式', '<div class="seg">' + seg('mode', [['ai', '人机对战'], ['pvp', '双人对战'], ['multi', '多人对战']], S.mode) + '</div>',
         '打开开始菜单时预选的模式') +
       field('多人人数',
-        '<div class="seg">' + seg('multiSize', [[3, '3 人 · 轮流'], [4, '4 人 · 淘汰'], [6, '6 人 · 轮空']], mSize) + '</div>',
-        '多人对战参与人数：3 人轮流 / 4 人随机淘汰 / 6 人轮空淘汰') +
+        '<div class="seg">' + seg('multiSize', [[3, '3 人 · 轮流'], [4, '4 人 · 淘汰'], [6, '6 人 · 轮空'], [8, '8 人 · 淘汰']], mSize) + '</div>',
+        '多人对战参与人数：3 人轮流 / 4 人随机淘汰 / 6 人轮空淘汰 / 8 人单败淘汰') +
       field('淘汰赛决赛赛制',
         '<div class="seg">' + seg('multiFinal', [['bo1', '一场定胜负'], ['bo3', '三局两胜']], S.multiFinal, !mIsElim) + '</div>',
-        mIsElim ? '三局两胜先赢两局夺冠，每局交换黑白' : '仅 4 / 6 人淘汰赛生效（已置灰）') +
+        mIsElim ? '三局两胜先赢两局夺冠，每局交换黑白' : '仅 4 / 6 / 8 人淘汰赛生效（已置灰）') +
       field('提示次数',
         '<div class="seg">' + seg('hintLimit', [['-1', '无限制'], ['3', '3 次'], ['5', '5 次'], ['10', '10 次']], String(S.hintLimit)) + '</div>',
         '对局中「提示」每局可用次数，默认无限制') +
@@ -651,12 +919,20 @@ var UI = (function () {
       switchRow('showPreview', '落子预览', '轮到你时鼠标悬停显示半透明棋子', S.showPreview) +
       '</section>' +
 
-      '<section class="panel"><h2>对局计时 <span class="dim">（可选 · 包干制）</span></h2>' +
-      switchRow('clockOn', '启用对局计时', '人机 / 双人 / 多人对战都生效：每方时限用完即超时判负（残局练习不计时）', S.clockOn) +
+      '<section class="panel"><h2>对局计时 <span class="dim">（可选 · 包干制 / 每步限时）</span></h2>' +
+      switchRow('clockOn', '启用对局计时', '人机 / 双人 / 多人对战都生效：超时判负（残局练习不计时）', S.clockOn) +
       '<div class="form-grid mt">' +
-      field('每方时限',
-        '<div class="seg">' + seg('clockMin', [[5, '5 分钟'], [10, '10 分钟'], [15, '15 分钟']], Number(S.clockMin)) + '</div>',
-        S.clockOn ? '当前：每方 ' + Number(S.clockMin) + ' 分钟包干，超时判负' : '先打开上面的「启用对局计时」') +
+      field('计时方式',
+        '<div class="seg">' + seg('clockMode', [['total', '包干制'], ['move', '每步限时']], S.clockMode) + '</div>',
+        S.clockOn ? (S.clockMode === 'move' ? '每步限时：每手重新计时，读秒结束超时判负' : '包干制：每方总时限用完即超时判负') : '先打开上面的「启用对局计时」') +
+      (S.clockMode === 'move'
+        ? field('每步时限',
+          '<div class="seg">' + seg('moveSec', [[10, '10 秒'], [20, '20 秒'], [30, '30 秒']], Number(S.moveSec)) + '</div>',
+          '当前：每步 ' + Number(S.moveSec) + ' 秒，最后 5 秒读秒') +
+          field('提示', '<div class="hint">走一手后自动切到对方并重新开始计时；读秒结束即超时判负。</div>', '')
+        : field('每方时限',
+          '<div class="seg">' + seg('clockMin', [[5, '5 分钟'], [10, '10 分钟'], [15, '15 分钟']], Number(S.clockMin)) + '</div>',
+          S.clockOn ? '当前：每方 ' + Number(S.clockMin) + ' 分钟包干，超时判负' : '先打开上面的「启用对局计时」')) +
       '</div>' +
       '<div class="hint mt">计时从开局起对当前行棋方走秒；打开弹窗或切到后台时暂停扣时，回来继续。</div>' +
       '</section>' +
@@ -667,10 +943,12 @@ var UI = (function () {
       stat(fmt(st.losses), 'AI 负') + stat(fmt(st.draws), '和棋') +
       stat(fmt(st.pvp), '双人对局') + stat(fmt(st.multi || 0), '多人对局') +
       '</div>' +
+      statsDetailHTML(st) +
       '<div class="row wrap mt">' +
       '<button class="btn danger" data-act="clear-stats">清空战绩</button>' +
       '<button class="btn" data-act="reset-settings">恢复默认设置</button>' +
       '<button class="btn ghost" data-act="export-stats">导出战绩（复制）</button>' +
+      '<button class="btn" data-act="stats-card">生成战绩卡（PNG）</button>' +
       '</div></section>' +
 
       '<footer class="foot"><a class="foot-link" href="#/">← 回到开始菜单</a>' +
@@ -697,15 +975,31 @@ var UI = (function () {
     return d.getFullYear() + '-' + pad2(d.getMonth() + 1) + '-' + pad2(d.getDate()) + ' ' + pad2(d.getHours()) + ':' + pad2(d.getMinutes());
   }
   function clockFullMs() {
+    if (App.S.clockMode === 'move') {
+      var s = Number(App.S.moveSec);
+      if ([10, 20, 30].indexOf(s) < 0) s = 20;
+      return s * 1000;
+    }
     var m = Number(App.S.clockMin);
     if ([5, 10, 15].indexOf(m) < 0) m = 10;
     return m * 60000;
   }
+  function clockLowMs() { return App.S.clockMode === 'move' ? 5000 : 30000; }
   function clockEnsure() {
     var G = Engine.state();
     if (!App.S.clockOn || !G || G.puzzle || G.phase !== 'playing') { clock = null; return null; }
-    if (clock && clock.G === G) return clock;
-    clock = { G: G, b: clockFullMs(), w: clockFullMs(), last: nowMs() };
+    var moveMode = App.S.clockMode === 'move';
+    if (clock && clock.G === G) {
+      if (clock.mode !== App.S.clockMode) {
+        clock.mode = App.S.clockMode; clock.b = clockFullMs(); clock.w = clockFullMs();
+        clock.turn = G.turn; clock.last = nowMs();
+      } else if (moveMode && clock.turn !== G.turn) {
+        /* 每步限时：轮到新的一方时重置本步读秒 */
+        clock.turn = G.turn; clock.b = clockFullMs(); clock.w = clockFullMs(); clock.last = nowMs();
+      }
+      return clock;
+    }
+    clock = { G: G, b: clockFullMs(), w: clockFullMs(), last: nowMs(), turn: G.turn, mode: App.S.clockMode };
     return clock;
   }
   function updateClockDom() {
@@ -718,8 +1012,15 @@ var UI = (function () {
     wv.textContent = fmtClock(c.w);
     eb.classList.toggle('active', G.phase === 'playing' && G.turn === 1);
     ew.classList.toggle('active', G.phase === 'playing' && G.turn === 2);
-    eb.classList.toggle('low', c.b <= 30000);
-    ew.classList.toggle('low', c.w <= 30000);
+    var low = clockLowMs();
+    eb.classList.toggle('low', c.b <= low && G.turn === 1);
+    ew.classList.toggle('low', c.w <= low && G.turn === 2);
+    var tag = $('clockModeTag');
+    if (tag) {
+      tag.textContent = App.S.clockMode === 'move'
+        ? ('每步 ' + Number(App.S.moveSec) + ' 秒' + ((G.turn === 1 ? c.b : c.w) <= 5000 ? ' · 读秒' : ''))
+        : ('包干 ' + Number(App.S.clockMin) + ' 分钟');
+    }
   }
   function stopClock() {
     if (clockTimer) { clearInterval(clockTimer); clockTimer = null; }
@@ -763,7 +1064,7 @@ var UI = (function () {
 
   function multiSizeNow() {
     var n = Number(App.S.multiSize);
-    return n === 6 ? 6 : (n === 4 ? 4 : 3);
+    return (n === 8 || n === 6 || n === 4) ? n : 3;
   }
 
   /* ---------------- 多人对战（3 人轮流 / 4 人 / 6 人淘汰） ---------------- */
@@ -799,7 +1100,7 @@ var UI = (function () {
 
   function lobbyArr() {
     var size = multiSizeNow();
-    if (!lobbyNames) lobbyNames = ['', '', '', '', '', ''];
+    if (!lobbyNames) lobbyNames = ['', '', '', '', '', '', '', ''];
     while (lobbyNames.length < size) lobbyNames.push('');
     return lobbyNames;
   }
@@ -830,6 +1131,16 @@ var UI = (function () {
         '<div class="hint mt">共 5 场（基础 3 场 + 加赛 2 场），被随机选中的队伍下 4 场、另两队各下 3 场；胜 2 分 / 和 1 分 / 负 0 分，同分依次看胜场与相互胜负（两回合合计），仍相同则并列。</div></div>';
     }
     var isBo3 = App.S.multiFinal === 'bo3';
+    if (size === 8) {
+      return '<div class="multi-sched">' +
+        '<div><span class="ms-no">四分之一决赛</span> 8 队随机抽签，两两对阵（4 场，胜者进半决赛）</div>' +
+        '<div><span class="ms-no">半决赛</span> 四分之一决赛 4 位胜者两两对阵（2 场，胜者进决赛）</div>' +
+        (App.S.multiThird
+          ? '<div><span class="ms-no">季军赛</span> 半决赛两位负者对决，决出第 3、4 名</div>'
+          : '<div><span class="ms-no">季军赛</span> 不进行（半决赛两位负者并列第 3 名）</div>') +
+        '<div><span class="ms-no">决赛</span> 半决赛两位胜者对决（' + (isBo3 ? '三局两胜，先赢两局夺冠' : '一场定胜负') + '）</div>' +
+        '<div class="hint mt">淘汰赛和棋则交换黑白加赛，直到分出胜负；四分之一决赛负者并列第 5 名。</div></div>';
+    }
     if (size === 6) {
       var chosen = lobbyByeList(6);
       var rest = [];
@@ -895,18 +1206,32 @@ var UI = (function () {
       for (var k = 0; k < 6; k++) {
         var bnm = (names[k] || '').trim() || ('玩家 ' + (k + 1));
         bbtns += '<button type="button" class="btn bye-btn' + (chosen.indexOf(k) >= 0 ? ' on' : '') +
-          '" data-act="lobby-bye" data-idx="' + k + '">' + esc(bnm) + '</button>';
+          '" data-act="lobby-bye" data-idx="' + k + '" aria-pressed="' + (chosen.indexOf(k) >= 0 ? 'true' : 'false') + '">' + esc(bnm) + '</button>';
       }
       byeHTML = '<div class="bye-pick"><div class="bye-title">选择 2 支轮空队 <span class="dim">（点选 / 取消；其余 4 队随机抽签打首轮）</span></div>' +
         '<div class="bye-grid" id="byeGrid">' + bbtns + '</div>' +
         '<div class="hint mt" id="byeHint">已选 ' + chosen.length + ' / 2' +
         (chosen.length ? '：' + chosen.map(function (x) { return esc((names[x] || '').trim() || ('玩家 ' + (x + 1))); }).join('、') : '') + '</div></div>';
     }
+    var recent = App.recentPlayers || [];
+    var lastN = (App.lastMulti && App.lastMulti.names) || [];
+    var recentHTML = '';
+    if (recent.length || lastN.length) {
+      recentHTML = '<div class="recent-players mt">' +
+        (recent.length ? '<div class="hint">常用玩家（点击填入第一个空位）</div><div class="recent-chips">' +
+          recent.map(function (nm) {
+            return '<button type="button" class="btn ghost chip-btn" data-act="lobby-fill-name" data-name="' + esc(nm) + '">' + esc(nm) + '</button>';
+          }).join('') + '</div>' : '') +
+        (lastN.length ? '<div class="row wrap mt"><span class="hint">上届名单：' + esc(lastN.join('、')) + '</span>' +
+          '<button class="btn ghost" data-act="lobby-use-last">填入上届名单</button>' +
+          '<button class="btn" data-act="lobby-rematch">一键复赛</button></div>' : '') +
+        '</div>';
+    }
     return topbar('多人对战', '先填好每位玩家的名字 · 再开始对战', '', true) +
       '<div class="wrap narrow">' +
       '<section class="panel"><h2>选择人数</h2>' +
-      '<div class="seg">' + seg('multiSize', [[3, '3 人 · 轮流对战'], [4, '4 人 · 随机淘汰'], [6, '6 人 · 轮空淘汰']], size) + '</div>' +
-      ((size === 4 || size === 6)
+      '<div class="seg">' + seg('multiSize', [[3, '3 人 · 轮流对战'], [4, '4 人 · 随机淘汰'], [6, '6 人 · 轮空淘汰'], [8, '8 人 · 淘汰赛']], size) + '</div>' +
+      ((size === 4 || size === 6 || size === 8)
         ? '<div class="row wrap mt"><span class="hint">' + (size === 4 && App.S.multiDouble ? '总决赛赛制' : '决赛赛制') + '</span><div class="seg">' +
           seg('multiFinal', [['bo1', '一场定胜负'], ['bo3', '三局两胜']], App.S.multiFinal) + '</div>' +
           '<span class="hint">' + (size === 4 && App.S.multiDouble
@@ -931,6 +1256,11 @@ var UI = (function () {
           switchRow('multiFifth', '5~6 名战', '首轮两位负者再打一场，决出第 5 / 6 名（关闭则并列第 5 名）', App.S.multiFifth) +
           '</div>'
         : '') +
+      (size === 8
+        ? '<div class="mt">' +
+          switchRow('multiThird', '季军赛', '半决赛两位负者再打一场，决出第 3 / 4 名（关闭则并列第 3 名）', App.S.multiThird) +
+          '</div>'
+        : '') +
       '<div class="hint mt">' + (size === 3
         ? (App.S.multiLoop
           ? '3 人轮流 + 双循环：基础 3 场每人各执黑一次，再加赛 2 场（随机 1 队与另两队各再战一场），共 5 场。'
@@ -939,9 +1269,12 @@ var UI = (function () {
           ? (App.S.multiDouble
             ? '4 人双败淘汰：胜者组半决赛 2 场 → 败者组首轮 → 胜者组决赛 → 败者组决赛 → 总决赛；两败才淘汰。'
             : '4 人随机抽签：两两半决赛 → ' + (App.S.multiThird ? '季军赛 → ' : '') + '决赛；淘汰赛和棋换色加赛。')
-          : '6 人轮空淘汰：自定义 2 支轮空队，其余 4 队随机打首轮 → 胜者与轮空队打半决赛 → 决赛；可选季军战与 5~6 名战。')) + '</div></section>' +
+          : (size === 8
+            ? '8 人单败淘汰：四分之一决赛 4 场 → 半决赛 2 场 → ' + (App.S.multiThird ? '季军赛 → ' : '') + '决赛；可选决赛三局两胜，和棋换色加赛。'
+            : '6 人轮空淘汰：自定义 2 支轮空队，其余 4 队随机打首轮 → 胜者与轮空队打半决赛 → 决赛；可选季军战与 5~6 名战。'))) + '</div></section>' +
       '<section class="panel"><h2>玩家名字 <span class="dim">（每人填一个，不能重名）</span></h2>' +
-      '<div class="name-grid' + (size === 4 ? ' four' : '') + '">' + inputs + '</div>' +
+      '<div class="name-grid' + (size === 4 ? ' four' : (size === 8 ? ' eight' : '')) + '">' + inputs + '</div>' +
+      recentHTML +
       byeHTML +
       '<div class="multi-preview" id="lobbyPreview">' + lobbyPreviewHTML() + '</div>' +
       '<div class="row wrap mt">' +
@@ -1021,6 +1354,19 @@ var UI = (function () {
         if (App.S.multiThird) s.matches.push(mk('季军赛', null, null, 1, 'third'));
         s.matches.push(mk('决赛', null, null, s.finalBo, 'final'));
       }
+    } else if (size === 8) {
+      /* 8 人单败淘汰：8 队随机抽签打四分之一决赛 4 场 → 半决赛 2 场 → 可选季军赛 → 决赛（可选三局两胜） */
+      var order8 = shuffle([0, 1, 2, 3, 4, 5, 6, 7]);
+      s.matches = [
+        mk('四分之一决赛 1', order8[0], order8[1], 1, 'qf'),
+        mk('四分之一决赛 2', order8[2], order8[3], 1, 'qf'),
+        mk('四分之一决赛 3', order8[4], order8[5], 1, 'qf'),
+        mk('四分之一决赛 4', order8[6], order8[7], 1, 'qf'),
+        mk('半决赛 1', null, null, 1, 'sf'),
+        mk('半决赛 2', null, null, 1, 'sf')
+      ];
+      if (App.S.multiThird) s.matches.push(mk('季军赛', null, null, 1, 'third'));
+      s.matches.push(mk('决赛', null, null, s.finalBo, 'final'));
     } else {
       /* 6 人轮空淘汰：自定义 2 支轮空队；其余 4 队随机两两打首轮；首轮胜者随机对阵 2 支轮空队打半决赛 */
       var byeArr = shuffle((byes || []).slice(0, 2));
@@ -1062,6 +1408,7 @@ var UI = (function () {
       if (byes.length !== 2) { toast('请先选择 2 支轮空队（其余 4 队随机抽签打首轮）'); return; }
     }
     multi = buildMultiSession(names, byes);
+    App.rememberMulti(names, byes || []);
     lobbyNames = null;
     lobbyByes = [];
     startCurrentMultiMatch(false, true);
@@ -1100,13 +1447,13 @@ var UI = (function () {
     var reason = G.overBy === 'timeout' ? '超时判负'
       : G.overBy === 'resign' ? '认输'
       : G.overBy === 'draw' ? '棋盘下满和棋' : '连成五子';
-    var isBo3Final = ((multi.size === 4 || multi.size === 6) && m.bo === 3);
+    var isBo3Final = ((multi.size === 4 || multi.size === 6 || multi.size === 8) && m.bo === 3);
 
     m.elapsed = (m.elapsed || 0) + gameElapsed;
     m.moves = (m.moves || 0) + G.moves.length;
     m.reason = reason;
 
-    /* 三局两胜（4 / 6 人赛的决赛 / 双败总决赛与重置赛）：先赢两局者赢下该轮；每局交换黑白；和棋不计大比分但计为已进行的局 */
+    /* 三局两胜（4 / 6 / 8 人赛的决赛 / 双败总决赛与重置赛）：先赢两局者赢下该轮；每局交换黑白；和棋不计大比分但计为已进行的局 */
     if (isBo3Final) {
       m.gameResults = m.gameResults || [];
       m.gameResults.push({ winner: winnerIdx, moves: G.moves.length, elapsed: gameElapsed, gameId: lastRecordId || '' });
@@ -1133,8 +1480,8 @@ var UI = (function () {
       m.draw = false;
       winJingle();
     } else {
-      /* 淘汰赛（4 人 / 6 人，含胜者组 / 败者组 / 季军赛 / 5~6 名战）：和棋必须换色加赛，直到分出胜负 */
-      if (isDraw && (multi.size === 4 || multi.size === 6)) {
+      /* 淘汰赛（4 人 / 6 人 / 8 人，含胜者组 / 败者组 / 季军赛 / 5~6 名战）：和棋必须换色加赛，直到分出胜负 */
+      if (isDraw && (multi.size === 4 || multi.size === 6 || multi.size === 8)) {
         drawTone();
         showModal('和棋 · 需要加赛',
           '<p class="muted">' + esc(m.label) + '：' + esc(names[m.a]) + '（⚫ 黑） vs ' + esc(names[m.b]) +
@@ -1181,6 +1528,24 @@ var UI = (function () {
         var th4 = byType('third')[0], fin4 = byType('final')[0];
         if (th4 && !th4.played && (th4.a === null || th4.a === undefined)) { th4.a = sfs4[0].loser; th4.b = sfs4[1].loser; }
         if (fin4 && (fin4.a === null || fin4.a === undefined)) { fin4.a = sfs4[0].winner; fin4.b = sfs4[1].winner; fin4.bo = multi.finalBo; }
+      }
+    }
+
+    /* 8 人单败淘汰：四分之一决赛 4 场打完后，4 位胜者填进半决赛；两场半决赛打完后，胜者进决赛、负者进季军赛 */
+    if (multi.size === 8) {
+      var qfs = byType('qf');
+      if (qfs.length === 4 && qfs[0].played && qfs[1].played && qfs[2].played && qfs[3].played) {
+        var sfs8 = byType('sf');
+        if (sfs8[0] && sfs8[1] && (sfs8[0].a === null || sfs8[0].a === undefined)) {
+          sfs8[0].a = qfs[0].winner; sfs8[0].b = qfs[1].winner;
+          sfs8[1].a = qfs[2].winner; sfs8[1].b = qfs[3].winner;
+        }
+      }
+      var sfs8b = byType('sf');
+      if (sfs8b.length === 2 && sfs8b[0].played && sfs8b[1].played) {
+        var fin8 = byType('final')[0], th8 = byType('third')[0];
+        if (fin8 && (fin8.a === null || fin8.a === undefined)) { fin8.a = sfs8b[0].winner; fin8.b = sfs8b[1].winner; fin8.bo = multi.finalBo; }
+        if (th8 && (th8.a === null || th8.a === undefined)) { th8.a = sfs8b[0].loser; th8.b = sfs8b[1].loser; }
       }
     }
 
@@ -1319,6 +1684,33 @@ var UI = (function () {
           rows.push(row4(sfsM[1].loser, 3, '并列第 3 名'));
         }
       }
+    } else if (multi.size === 8) {
+      /* 8 人单败淘汰：决赛定冠亚；季军赛定 3/4 名（关闭则并列第 3）；四分之一决赛负者并列第 5 名 */
+      var byTypeR8 = function (tp) { return multi.matches.filter(function (x) { return x.type === tp; }); };
+      var finM8 = byTypeR8('final')[0], thM8 = byTypeR8('third')[0];
+      var sfs8R = byTypeR8('sf'), qfs8R = byTypeR8('qf');
+      var wins8 = {}, played8 = {};
+      multi.matches.forEach(function (m) {
+        if (!m.played) return;
+        if (m.a !== null && m.a !== undefined) played8[m.a] = (played8[m.a] || 0) + 1;
+        if (m.b !== null && m.b !== undefined) played8[m.b] = (played8[m.b] || 0) + 1;
+        if (m.winner !== undefined && m.winner >= 0) wins8[m.winner] = (wins8[m.winner] || 0) + 1;
+      });
+      var row8 = function (idx, rank, note) {
+        return { idx: idx, name: names[idx], rank: rank, note: note, w: wins8[idx] || 0, played: played8[idx] || 0 };
+      };
+      rows.push(row8(finM8.winner, 1, '冠军'));
+      rows.push(row8(finM8.loser, 2, '亚军'));
+      if (thM8 && thM8.played) {
+        rows.push(row8(thM8.winner, 3, '季军'));
+        rows.push(row8(thM8.loser, 4, '第四名'));
+      } else {
+        rows.push(row8(sfs8R[0].loser, 3, '并列第 3 名'));
+        rows.push(row8(sfs8R[1].loser, 3, '并列第 3 名'));
+      }
+      qfs8R.forEach(function (q) {
+        rows.push(row8(q.loser, 5, '并列第 5 名'));
+      });
     } else {
       /* 6 人轮空淘汰：决赛定冠亚；季军战定 3/4 名（关闭则并列第 3）；5~6 名战定 5/6 名（关闭则并列第 5） */
       var byTypeR = function (tp) { return multi.matches.filter(function (x) { return x.type === tp; }); };
@@ -1415,7 +1807,9 @@ var UI = (function () {
         ? (multi.double
           ? ('4 人双败淘汰 · 总决赛' + (multi.finalBo === 3 ? '三局两胜' : '一场定胜负') + ' · 重置赛' + (multi.reset ? '开' : '关'))
           : ('4 人随机淘汰' + (multi.thirdOn ? '' : '（无季军赛）') + ' · 决赛' + (multi.finalBo === 3 ? '三局两胜' : '一场定胜负')))
-        : ('6 人轮空淘汰 · 季军战' + (multi.thirdOn ? '开' : '关') + ' / 5~6 名战' + (multi.fifthOn ? '开' : '关') + ' · 决赛' + (multi.finalBo === 3 ? '三局两胜' : '一场定胜负')));
+        : (multi.size === 8
+          ? ('8 人单败淘汰' + (multi.thirdOn ? '' : '（无季军赛）') + ' · 决赛' + (multi.finalBo === 3 ? '三局两胜' : '一场定胜负'))
+          : ('6 人轮空淘汰 · 季军战' + (multi.thirdOn ? '开' : '关') + ' / 5~6 名战' + (multi.fifthOn ? '开' : '关') + ' · 决赛' + (multi.finalBo === 3 ? '三局两胜' : '一场定胜负'))));
     var ruleTxt = multi.size === 3
       ? ('排名规则：积分（胜 2 / 平 1 / 负 0）→ 胜场 → 相互胜负' + (multi.loop ? '（两回合合计）' : '') + '；仍相同则并列。')
       : (multi.size === 4
@@ -1426,7 +1820,11 @@ var UI = (function () {
           : (multi.thirdOn
             ? '排名规则：决赛胜者冠军、负者亚军；季军赛胜者季军、负者第四名；三局两胜先赢两局者夺冠。'
             : '排名规则：决赛胜者冠军、负者亚军；未开季军赛，半决赛两位负者并列第 3 名；三局两胜先赢两局者夺冠。'))
-        : '排名规则：决赛胜者冠军、负者亚军；季军战胜者季军、负者第四名（未开季军战则并列第 3）；5~6 名战胜者第五名、负者第六名（未开则并列第 5）；三局两胜先赢两局者夺冠。');
+        : (multi.size === 8
+          ? (multi.thirdOn
+            ? '排名规则：决赛胜者冠军、负者亚军；季军赛胜者季军、负者第四名；四分之一决赛负者并列第 5 名；三局两胜先赢两局者夺冠。'
+            : '排名规则：决赛胜者冠军、负者亚军；未开季军赛，半决赛两位负者并列第 3 名；四分之一决赛负者并列第 5 名；三局两胜先赢两局者夺冠。')
+          : '排名规则：决赛胜者冠军、负者亚军；季军战胜者季军、负者第四名（未开季军战则并列第 3）；5~6 名战胜者第五名、负者第六名（未开则并列第 5）；三局两胜先赢两局者夺冠。'));
     showModal('本届排行榜',
       '<p class="muted">' + fmtName + ' · ' + dateText(rec.time) + '</p>' + rankingHTML(ranking, multi.size) +
       '<div class="hint mt">' + ruleTxt + ' 本届记录已保存到「多人排行」。</div>', [
@@ -1490,8 +1888,8 @@ var UI = (function () {
       var hall = multiHallList();
       var tab = multiRankTab === 'events' ? 'events' : 'hall';
       var tabs = '<div class="seg rank-tabs">' +
-        '<button class="btn' + (tab === 'hall' ? ' on' : '') + '" data-mtab="hall">' + ico('award') + '名人堂总榜（' + hall.length + '）</button>' +
-        '<button class="btn' + (tab === 'events' ? ' on' : '') + '" data-mtab="events">' + ico('history') + '历届记录（' + list.length + '）</button>' +
+        '<button type="button" class="btn' + (tab === 'hall' ? ' on' : '') + '" data-mtab="hall" aria-pressed="' + (tab === 'hall' ? 'true' : 'false') + '">' + ico('award') + '名人堂总榜（' + hall.length + '）</button>' +
+        '<button type="button" class="btn' + (tab === 'events' ? ' on' : '') + '" data-mtab="events" aria-pressed="' + (tab === 'events' ? 'true' : 'false') + '">' + ico('history') + '历届记录（' + list.length + '）</button>' +
         '</div>';
       var content;
       if (tab === 'hall') {
@@ -1520,7 +1918,8 @@ var UI = (function () {
           }).join('');
           var modeLabel = rec.size === 3
               ? ('3 人轮流对战' + (rec.loop ? ' · 双循环' : ''))
-              : (rec.size === 4 ? ('4 人' + (rec.double ? '双败淘汰' : '随机淘汰')) : '6 人轮空淘汰');
+              : (rec.size === 4 ? ('4 人' + (rec.double ? '双败淘汰' : '随机淘汰'))
+                : (rec.size === 8 ? ('8 人单败淘汰' + (rec.thirdOn === false ? '（无季军赛）' : '')) : '6 人轮空淘汰'));
             return '<div class="multi-rec">' +
             '<div class="hist-top"><b>' + (idx === 0 ? '最新一届 · ' : '') +
             modeLabel + (rec.size >= 4 && rec.finalBo === 3 ? (rec.double ? ' · 总决赛三局两胜' : ' · 决赛三局两胜') : '') +
@@ -1551,8 +1950,9 @@ var UI = (function () {
     if (G.puzzle) chips.push('残局 · ' + G.puzzle.name);
     else if (G.mode === 'pvp') chips.push('双人对战');
     else if (isMulti) {
-      chips.push('多人对战 · ' + (multi && multi.size === 6 ? '6 人轮空淘汰'
-        : (multi && multi.size === 4 ? (multi.double ? '4 人双败淘汰' : '4 人淘汰') : ('3 人轮流' + (multi && multi.loop ? ' · 双循环' : '')))));
+      chips.push('多人对战 · ' + (multi && multi.size === 8 ? ('8 人单败淘汰' + (multi.thirdOn ? '' : ' · 无季军赛'))
+        : (multi && multi.size === 6 ? '6 人轮空淘汰'
+          : (multi && multi.size === 4 ? (multi.double ? '4 人双败淘汰' : '4 人淘汰') : ('3 人轮流' + (multi && multi.loop ? ' · 双循环' : ''))))));
       var mm = multiMatch();
       if (mm) chips.push(mm.label);
     } else chips.push('人机 · ' + (DIFF_NAMES[G.difficulty] || '普通'));
@@ -1580,14 +1980,18 @@ var UI = (function () {
       '<span class="chip turn">' + esc(turnTxt) + '</span></div>';
   }
 
-  /* 对局计时条（设置里开启「对局计时」且非残局时显示） */
+  /* 对局计时条（设置里开启「对局计时」且非残局时显示；支持包干制与每步限时） */
   function clockHTML(G, ck) {
     if (!App.S.clockOn || G.puzzle || G.phase !== 'playing' || !ck) return '';
     var bName = G.mode === 'multi' && multi ? (' · ' + esc(multiNameOf(G, 1))) : ' · 黑棋';
     var wName = G.mode === 'multi' && multi ? (' · ' + esc(multiNameOf(G, 2))) : ' · 白棋';
+    var modeTxt = App.S.clockMode === 'move'
+      ? ('每步 ' + Number(App.S.moveSec) + ' 秒' + ((G.turn === 1 ? ck.b : ck.w) <= 5000 ? ' · 读秒' : ''))
+      : ('包干 ' + Number(App.S.clockMin) + ' 分钟');
     return '<div class="clock-bar" id="clockBar">' +
       '<span class="clock-item' + (G.turn === 1 ? ' active' : '') + '" id="clockB">⚫ ' + bName + ' <b id="clockBVal">' + fmtClock(ck.b) + '</b></span>' +
       '<span class="clock-item' + (G.turn === 2 ? ' active' : '') + '" id="clockW">⚪ ' + wName + ' <b id="clockWVal">' + fmtClock(ck.w) + '</b></span>' +
+      '<span class="clock-mode-tag" id="clockModeTag">' + modeTxt + '</span>' +
       '</div>';
   }
 
@@ -1626,23 +2030,26 @@ var UI = (function () {
       (G.mode === 'pvp' || G.mode === 'multi'
         ? (G.mode === 'multi' ? '多人模式：悔棋撤回一手、提示按当前行棋方推荐' : '双人模式：悔棋撤回一手')
         : '人机模式：悔棋一次撤回两手（回到你的回合）') +
-      ' · 棋盘 15×15，连成五子即胜</div></div>';
+      ' · 快捷键 U 悔棋 / H 提示 · 棋盘 15×15，连成五子即胜</div></div>';
 
     var subTxt;
-    if (isMulti) subTxt = '多人对战 · ' + (multi.size === 6 ? '6 人轮空淘汰'
-      : (multi.size === 4 ? (multi.double ? '4 人双败淘汰' : '4 人淘汰') : ('3 人轮流' + (multi.loop ? ' · 双循环' : '')))) +
+    if (isMulti) subTxt = '多人对战 · ' + (multi.size === 8 ? ('8 人单败淘汰' + (multi.thirdOn ? '' : ' · 无季军赛'))
+      : (multi.size === 6 ? '6 人轮空淘汰'
+        : (multi.size === 4 ? (multi.double ? '4 人双败淘汰' : '4 人淘汰') : ('3 人轮流' + (multi.loop ? ' · 双循环' : ''))))) +
       (mm ? ' · ' + mm.label : '') + ' · 手数 ' + G.moves.length;
     else subTxt = (G.mode === 'pvp' ? '双人对战' : '人机 · ' + (DIFF_NAMES[G.difficulty] || '普通')) + ' · 手数 ' + G.moves.length;
 
     var infoRows;
     if (isMulti) {
-      var stM = multi.size === 4
-        ? (multi.double
-          ? ('4 人双败淘汰 · 总决赛' + (multi.finalBo === 3 ? '三局两胜' : '一场定胜负') + (multi.reset ? ' · 重置赛开' : ' · 重置赛关'))
-          : ('4 人随机淘汰' + (multi.thirdOn ? '' : ' · 无季军赛') + (multi.finalBo === 3 ? ' · 决赛三局两胜' : ' · 决赛一场定胜负')))
-        : (multi.size === 6
-          ? ('6 人轮空淘汰 · 决赛' + (multi.finalBo === 3 ? '三局两胜' : '一场定胜负'))
-          : ('3 人轮流对战' + (multi.loop ? ' · 双循环' : '')));
+      var stM = multi.size === 8
+        ? ('8 人单败淘汰' + (multi.thirdOn ? '' : ' · 无季军赛') + ' · 决赛' + (multi.finalBo === 3 ? '三局两胜' : '一场定胜负'))
+        : (multi.size === 4
+          ? (multi.double
+            ? ('4 人双败淘汰 · 总决赛' + (multi.finalBo === 3 ? '三局两胜' : '一场定胜负') + (multi.reset ? ' · 重置赛开' : ' · 重置赛关'))
+            : ('4 人随机淘汰' + (multi.thirdOn ? '' : ' · 无季军赛') + (multi.finalBo === 3 ? ' · 决赛三局两胜' : ' · 决赛一场定胜负')))
+          : (multi.size === 6
+            ? ('6 人轮空淘汰 · 决赛' + (multi.finalBo === 3 ? '三局两胜' : '一场定胜负'))
+            : ('3 人轮流对战' + (multi.loop ? ' · 双循环' : ''))));
       infoRows =
         '<div class="irow"><span>模式</span><b>' + stM + '</b></div>' +
         '<div class="irow"><span>赛程</span><b>第 ' + (multi.cur + 1) + ' / ' + multi.matches.length + ' 场' + (mm ? ' · ' + esc(mm.label) : '') + '</b></div>' +
@@ -1665,7 +2072,7 @@ var UI = (function () {
       '<div class="board-col">' +
       statusHTML(G) +
       clockHTML(G, clockCk) +
-      '<div class="board-wrap" id="boardWrap"><canvas id="board"></canvas></div>' +
+      '<div class="board-wrap" id="boardWrap"><canvas id="board" role="img" aria-label="五子棋棋盘，15×15 路"></canvas></div>' +
       bar +
       '</div>' +
       '<div class="side-col">' +
@@ -2036,6 +2443,11 @@ var UI = (function () {
         else loseTone();
       } else winJingle();
     }
+    var dailyRes = null;
+    if (G.puzzle && /^daily-\d{4}-\d{2}-\d{2}$/.test(String(G.puzzle.id || '')) && G.winner === G.playerColor) {
+      var dm = /^daily-(\d{4}-\d{2}-\d{2})$/.exec(String(G.puzzle.id));
+      if (dm) dailyRes = App.completeDaily(dm[1]);
+    }
     /* 棋谱入历史（供回放 / 复盘）；多人赛附带场次与玩家信息 */
     var multiMeta = null;
     if (G.mode === 'multi' && multi && multi.matches && multi.matches[multi.cur]) {
@@ -2080,7 +2492,8 @@ var UI = (function () {
       '</div>' +
       '<p class="hint mt">' + reason +
       (G.puzzle
-        ? '，残局练习不计入战绩；可点「复盘」看 AI 对每一手的评价。'
+        ? '，残局练习不计入战绩；可点「复盘」看 AI 对每一手的评价。' +
+          (dailyRes ? ' 每日挑战已完成：连续 ' + dailyRes.streak + ' 天，累计 ' + dailyRes.total + ' 次。' : '')
         : (G.mode === 'ai'
           ? (G.winner === G.playerColor ? '，本局战绩 +1 胜。' : (G.winner === 0 ? '，记一次和棋。' : '，记一次负。'))
           : (G.mode === 'multi' ? '，多人对局已计入统计。' : '，双人对局已计入统计。'))) + '</p>';
@@ -2228,13 +2641,13 @@ var UI = (function () {
   function shareLinkOf(g) {
     return location.href.split('#')[0] + '#/share/' + encodeShare(g);
   }
-  function copyText(txt) {
+  function copyText(txt, okMsg) {
     if (!txt) return;
-    function done() { toast('分享链接已复制'); }
+    function done() { toast(okMsg || '分享链接已复制'); }
     function fail() {
-      var inp = $('shareLinkInput');
+      var inp = $('shareLinkInput') || $('histExportText') || $('replayTextArea');
       if (inp && inp.select) { try { inp.select(); } catch (e) {} }
-      toast('复制失败，请手动复制链接');
+      toast('复制失败，请手动复制内容');
     }
     try {
       if (navigator.clipboard && navigator.clipboard.writeText) {
@@ -2249,6 +2662,21 @@ var UI = (function () {
     try { ta.select(); ok = !!(document.execCommand && document.execCommand('copy')); } catch (e) { ok = false; }
     document.body.removeChild(ta);
     if (ok) done(); else fail();
+  }
+  function downloadTextFile(name, text, mime) {
+    try {
+      var blob = new Blob([text], { type: mime || 'text/plain;charset=utf-8' });
+      var url = URL.createObjectURL(blob);
+      var a = document.createElement('a');
+      a.href = url; a.download = name;
+      document.body.appendChild(a); a.click(); document.body.removeChild(a);
+      setTimeout(function () { try { URL.revokeObjectURL(url); } catch (e) {} }, 1000);
+      toast('已开始下载 ' + name);
+      return true;
+    } catch (e) {
+      toast('当前环境不支持直接下载，请用复制');
+      return false;
+    }
   }
   function openShareQR(g) {
     var link = shareLinkOf(g);
@@ -2467,6 +2895,56 @@ var UI = (function () {
       '<path d="' + d + '" fill="#000000"/></svg>';
   }
 
+  function stopReplayPlayback() {
+    if (replayTimer) { clearInterval(replayTimer); replayTimer = null; }
+    replayPlaying = false;
+  }
+  function scheduleReplayTimer() {
+    if (replayTimer) { clearInterval(replayTimer); replayTimer = null; }
+    replayTimer = setInterval(function () {
+      if (!replay || currentView() !== 'replay') { stopReplayPlayback(); return; }
+      var total = replay.game.moves.length;
+      if (replay.idx >= total) { stopReplayPlayback(); render(); return; }
+      replay.idx++;
+      render();
+    }, Math.round(900 / replaySpeed));
+  }
+  function toggleReplayPlay() {
+    if (!replay) return;
+    if (replayPlaying) {
+      stopReplayPlayback();
+      render();
+      return;
+    }
+    if (replay.idx >= replay.game.moves.length) replay.idx = 0;
+    replayPlaying = true;
+    scheduleReplayTimer();
+    render();
+  }
+  function winrateSvg(r, k) {
+    var total = r.game.moves.length, an = r.analysis || [];
+    if (!total || an.length < total) return '';
+    var W = 300, H = 80, PX = 8, PY = 8;
+    var pts = an.map(function (a, i) {
+      var x = total > 1 ? PX + (i / (total - 1)) * (W - 2 * PX) : W / 2;
+      var y = H - PY - (Math.max(0, Math.min(100, a.winrate || 0)) / 100) * (H - 2 * PY);
+      return x.toFixed(1) + ',' + y.toFixed(1);
+    }).join(' ');
+    var cx = W / 2, cy = H / 2;
+    if (k > 0) {
+      var a0 = an[k - 1] || { winrate: 50 };
+      cx = total > 1 ? PX + ((k - 1) / (total - 1)) * (W - 2 * PX) : W / 2;
+      cy = H - PY - (Math.max(0, Math.min(100, a0.winrate || 0)) / 100) * (H - 2 * PY);
+    }
+    return '<div class="wr-box">' +
+      '<div class="wr-head"><span>黑棋胜率曲线</span><span class="dim">' + (k > 0 && an[k - 1] ? '第 ' + k + ' 手 · 黑胜率 ' + an[k - 1].winrate + '%' : '共 ' + total + ' 手') + '</span></div>' +
+      '<svg class="wr-chart" viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="黑棋胜率曲线">' +
+      '<line x1="' + PX + '" y1="' + (H / 2) + '" x2="' + (W - PX) + '" y2="' + (H / 2) + '" class="wr-mid"/>' +
+      '<polyline points="' + pts + '" class="wr-line"/>' +
+      (k > 0 ? '<circle cx="' + cx.toFixed(1) + '" cy="' + cy.toFixed(1) + '" r="3.2" class="wr-dot"/>' : '') +
+      '</svg></div>';
+  }
+
   function resolveReplay() {
     var h = (location.hash || '').replace(/^#\/?/, '');
     var sm = /^share\/(.+)$/.exec(h);
@@ -2476,6 +2954,7 @@ var UI = (function () {
       if (replay && replay.shareToken === payload) return replay;
       var sg = decodeShare(payload);
       if (!sg) return null;
+      stopReplayPlayback();
       replay = { game: sg, idx: sg.moves.length, analysis: analyzeGame(sg), shareToken: payload, shared: true };
       return replay;
     }
@@ -2485,6 +2964,7 @@ var UI = (function () {
     if (replay && replay.game && replay.game.id === id) return replay;
     var g = App.findHistory(id);
     if (!g) return null;
+    stopReplayPlayback();
     replay = { game: g, idx: g.moves.length, analysis: analyzeGame(g) };
     return replay;
   }
@@ -2492,6 +2972,7 @@ var UI = (function () {
   function viewReplay() {
     var r = resolveReplay();
     if (!r) {
+      stopReplayPlayback();
       var isShareErr = (location.hash || '').indexOf('#/share/') === 0 || (location.hash || '').indexOf('#share/') === 0;
       return topbar('棋谱回放', isShareErr ? '分享链接无效' : '未找到这局棋谱', '', true) +
         '<div class="wrap narrow"><section class="panel"><h2>' + (isShareErr ? '分享链接无效' : '棋谱不存在') + '</h2>' +
@@ -2504,11 +2985,14 @@ var UI = (function () {
     var res = g.overBy === 'draw' ? '和棋' : ((g.winner === 1 ? '⚫ 黑胜' : '⚪ 白胜') + (g.overBy === 'resign' ? '（认输）' : (g.overBy === 'timeout' ? '（超时）' : '')));
     var kind = g.puzzle ? '残局' : (g.mode === 'pvp' ? '双人对战' : (g.mode === 'multi' ? '多人对战' : ('人机 · ' + (DIFF_NAMES[g.difficulty] || '普通'))));
 
-    var doubtN = 0, badN = 0;
-    (r.analysis || []).forEach(function (a) {
+    var doubtN = 0, badN = 0, ratingSum = 0, keyMoves = [];
+    (r.analysis || []).forEach(function (a, i) {
       if (a.tag === 'doubt') doubtN++;
       else if (a.tag === 'bad' || a.tag === 'misswin' || a.tag === 'missdef') badN++;
+      if (typeof a.quality === 'number') ratingSum += a.quality;
+      if (a.tag === 'bad' || a.tag === 'misswin' || a.tag === 'missdef') keyMoves.push(i + 1);
     });
+    var rating = total && r.analysis && r.analysis.length ? Math.round(ratingSum / r.analysis.length) : null;
 
     var curHTML;
     if (!mv) {
@@ -2519,6 +3003,7 @@ var UI = (function () {
       curHTML = '<div class="rv-analysis">' +
         '<span class="tag ' + ti[1] + '">' + ti[0] + '</span>' +
         '<span>第 ' + k + ' / ' + total + ' 手 · ' + (mv.c === 1 ? '黑' : '白') + ' ' + coordLabel(mv) + '</span>' +
+        (an && typeof an.winrate === 'number' ? '<span class="dim">黑胜率 ' + an.winrate + '%</span>' : '') +
         (showBest ? '<span class="dim">AI 推荐：<b class="gold-t">' + coordLabel(an.best) + '</b>（盘中虚线圈）</span>' : '') +
         '</div>';
     }
@@ -2546,11 +3031,28 @@ var UI = (function () {
       '<button class="btn" data-act="replay-next"' + (k >= total ? ' disabled' : '') + '>下一步</button>' +
       '<button class="btn" data-act="replay-last"' + (k >= total ? ' disabled' : '') + '>终局</button>' +
       '</div>' +
+      '<div class="rv-auto">' +
+      '<button class="btn ' + (replayPlaying ? '' : 'primary') + '" data-act="replay-play"' + (total ? '' : ' disabled') + '>' + (replayPlaying ? '暂停' : '自动播放') + '</button>' +
+      '<span class="hint">速度</span>' +
+      '<div class="seg">' +
+      [0.5, 1, 2].map(function (sp) {
+        return '<button type="button" class="btn' + (replaySpeed === sp ? ' on' : '') + '" aria-pressed="' + (replaySpeed === sp ? 'true' : 'false') + '" data-act="replay-speed" data-speed="' + sp + '">' + sp + '×</button>';
+      }).join('') +
+      '</div>' +
+      '<span class="hint">' + (replayPlaying ? '播放中 · 空格键暂停' : '支持 0.5× / 1× / 2× 速度') + '</span>' +
+      '</div>' +
+      '<div class="hint">键盘 ← / → 逐手切换，Home / End 跳到开局 / 终局，空格键播放 / 暂停</div>' +
+      winrateSvg(r, k) +
+      '<div class="rv-summary">' +
+      '<div class="rv-score"><span class="dim">复盘评分</span><b>' + (rating === null ? '—' : rating) + '</b><span class="dim">/ 100</span></div>' +
+      '<button class="btn ghost" data-act="replay-key"' + (keyMoves.length ? '' : ' disabled') + '>跳到关键失误' + (keyMoves.length ? '（' + keyMoves.length + '）' : '') + '</button>' +
+      '</div>' +
       curHTML +
       '<div class="row wrap mt" style="gap:8px">' +
       '<button class="btn ghost" data-nav="">← 首页</button>' +
       '<button class="btn" data-act="share-copy">' + ico('link') + '复制分享链接</button>' +
       '<button class="btn" data-act="share-qr">' + ico('qr') + '分享二维码</button>' +
+      '<button class="btn ghost" data-act="replay-text">导出文本棋谱</button>' +
       '</div>' +
       (g.shared ? '<div class="hint mt">来自分享的棋谱 · 可直接查看与转发，不会写入你的「最近棋谱」。</div>' : '') +
       '</div>' +
@@ -2604,7 +3106,7 @@ var UI = (function () {
   /* ---------------- 交互分发 ---------------- */
   function handleClick(e) {
     var navEl = e.target.closest('[data-nav]');
-    if (navEl) { nav(navEl.getAttribute('data-nav')); return; }
+    if (navEl) { stopReplayPlayback(); nav(navEl.getAttribute('data-nav')); return; }
 
     var segEl = e.target.closest('[data-seg]');
     if (segEl) {
@@ -2616,11 +3118,17 @@ var UI = (function () {
         if (val > 0 && App.S.mode === 'ai') App.S.playerColor = 'black';   /* 让子固定执黑 */
       } else if (key === 'multiSize') {
         var ms = Number(val);
-        App.S.multiSize = (ms === 6 || ms === 4) ? ms : 3;
+        App.S.multiSize = (ms === 8 || ms === 6 || ms === 4) ? ms : 3;
         lobbyNames = null;
         lobbyByes = [];
       } else if (key === 'clockMin') {
         App.S.clockMin = ([5, 10, 15].indexOf(Number(val)) >= 0) ? Number(val) : 10;
+        clock = null;
+      } else if (key === 'clockMode') {
+        App.S.clockMode = val === 'move' ? 'move' : 'total';
+        clock = null;
+      } else if (key === 'moveSec') {
+        App.S.moveSec = ([10, 20, 30].indexOf(Number(val)) >= 0) ? Number(val) : 20;
         clock = null;
       } else if (key === 'hintLimit') {
         App.S.hintLimit = ([-1, 3, 5, 10].indexOf(Number(val)) >= 0) ? Number(val) : -1;
@@ -2728,6 +3236,171 @@ var UI = (function () {
       case 'start-puzzle':
         startPuzzle(actEl.getAttribute('data-id'));
         break;
+      case 'start-daily':
+        startPuzzle('daily-' + App.todayKey());
+        break;
+      case 'del-custom-puzzle': {
+        var dpId = actEl.getAttribute('data-id');
+        showModal('删除自定义残局', '<p class="muted">确定删除这个本地自定义残局吗？</p>', [
+          { label: '删除', cls: 'danger', fn: function () { App.deleteCustomPuzzle(dpId); toast('残局已删除'); render(); } },
+          { label: '取消', cls: 'ghost', fn: function () {} }
+        ]);
+        break;
+      }
+      case 'ws-turn': {
+        var wt = Number(actEl.getAttribute('data-val'));
+        workshopInit().turn = wt === 2 ? 2 : 1;
+        render();
+        break;
+      }
+      case 'ws-brush': {
+        var wb = Number(actEl.getAttribute('data-val'));
+        workshopInit().brush = (wb === 1 || wb === 2) ? wb : 0;
+        render();
+        break;
+      }
+      case 'ws-cell': {
+        var wd = workshopInit();
+        var wx = Number(actEl.getAttribute('data-x')), wy = Number(actEl.getAttribute('data-y'));
+        if (!(wx >= 0 && wx < N && wy >= 0 && wy < N)) break;
+        var wkey = wy * 15 + wx;
+        if (wd.brush === 0) delete wd.stones[wkey];
+        else wd.stones[wkey] = wd.brush;
+        render();
+        break;
+      }
+      case 'ws-clear':
+        workshopInit().stones = {};
+        toast('棋盘已清空');
+        render();
+        break;
+      case 'ws-save': {
+        var wsd = workshopInit();
+        var wname = String(wsd.name || '').trim();
+        var wstones = Object.keys(wsd.stones).map(function (k) {
+          return { x: Number(k) % 15, y: Math.floor(Number(k) / 15), c: wsd.stones[k] };
+        });
+        if (!wstones.length) { toast('至少摆放 1 颗棋子才能保存'); break; }
+        if (!wname) { toast('请先填写残局名称'); break; }
+        var saved = App.addCustomPuzzle({ name: wname, turn: wsd.turn, stones: wstones });
+        if (!saved) { toast('保存失败：残局内容无效'); break; }
+        workshopDraft = null;
+        toast('残局已保存：' + saved.name);
+        render();
+        break;
+      }
+      case 'lobby-fill-name': {
+        var fnm = actEl.getAttribute('data-name') || '';
+        var arrF = lobbyArr(), slot = -1;
+        for (var fi = 0; fi < multiSizeNow(); fi++) {
+          if (!String(arrF[fi] || '').trim()) { slot = fi; break; }
+        }
+        if (slot < 0) { toast('名单已填满，可修改输入框或清空后再点'); break; }
+        arrF[slot] = fnm;
+        beep(600, 0.05, 'square', 0.03);
+        render();
+        break;
+      }
+      case 'lobby-use-last': {
+        var lastUse = (App.lastMulti && App.lastMulti.names) || [];
+        if (lastUse.length !== multiSizeNow()) {
+          toast('上届是 ' + (lastUse.length || '未知') + ' 人，请先把人数切到 ' + lastUse.length + ' 人');
+          break;
+        }
+        lobbyNames = lastUse.slice();
+        if (multiSizeNow() === 6 && App.lastMulti.byes && App.lastMulti.byes.length === 2) lobbyByes = App.lastMulti.byes.slice();
+        toast('已填入上届名单');
+        render();
+        break;
+      }
+      case 'lobby-rematch': {
+        var lastRm = (App.lastMulti && App.lastMulti.names) || [];
+        if (lastRm.length !== multiSizeNow()) {
+          toast('上届是 ' + (lastRm.length || '未知') + ' 人，请先把人数切到 ' + lastRm.length + ' 人');
+          break;
+        }
+        lobbyNames = lastRm.slice();
+        if (multiSizeNow() === 6) {
+          var lby = (App.lastMulti && App.lastMulti.byes) || [];
+          lobbyByes = (lby.length === 2) ? lby.slice() : [];
+          if (lobbyByes.length !== 2) { toast('已填入上届名单，请先选择 2 支轮空队'); render(); break; }
+        } else {
+          lobbyByes = [];
+        }
+        startMultiFromLobby();
+        break;
+      }
+      case 'hist-fav': {
+        var fid = actEl.getAttribute('data-id');
+        var favNow = App.toggleFav(fid);
+        toast(favNow ? '已收藏，不会被新棋谱挤掉' : '已取消收藏');
+        render();
+        break;
+      }
+      case 'hist-del': {
+        var did = actEl.getAttribute('data-id');
+        showModal('删除棋谱', '<p class="muted">确定删除这条本地棋谱吗？删除后不可恢复。</p>', [
+          { label: '删除', cls: 'danger', fn: function () { App.deleteHistory(did); toast('棋谱已删除'); render(); } },
+          { label: '取消', cls: 'ghost', fn: function () {} }
+        ]);
+        break;
+      }
+      case 'hist-export': {
+        var expJson = App.exportHistory();
+        showModal('导出棋谱 JSON',
+          '<p class="muted">共 ' + App.history.length + ' 局本地棋谱（含收藏与预置子），可复制或下载保存。</p>' +
+          '<textarea id="histExportText" class="share-link hist-export-box" rows="8" readonly aria-label="导出棋谱 JSON">' + esc(expJson) + '</textarea>', [
+            { label: '复制全部', cls: 'primary', fn: function () { copyText(expJson, '棋谱 JSON 已复制'); } },
+            { label: '下载 .json', cls: '', fn: function () { downloadTextFile('gomoku-history-' + App.todayKey() + '.json', expJson, 'application/json;charset=utf-8'); } },
+            { label: '关闭', cls: 'ghost', fn: function () {} }
+          ]);
+        break;
+      }
+      case 'hist-import-pick': {
+        var fiEl = $('histImportFile');
+        if (fiEl && fiEl.click) fiEl.click();
+        break;
+      }
+      case 'replay-play':
+        toggleReplayPlay();
+        break;
+      case 'replay-speed': {
+        var sp = Number(actEl.getAttribute('data-speed'));
+        replaySpeed = (sp === 0.5 || sp === 2) ? sp : 1;
+        if (replayPlaying) scheduleReplayTimer();
+        render();
+        break;
+      }
+      case 'replay-key': {
+        if (!replay || !replay.analysis) break;
+        var keys = [];
+        replay.analysis.forEach(function (a, i) {
+          if (a.tag === 'bad' || a.tag === 'misswin' || a.tag === 'missdef') keys.push(i + 1);
+        });
+        if (!keys.length) replay.analysis.forEach(function (a, i) { if (a.tag === 'doubt') keys.push(i + 1); });
+        if (!keys.length) { toast('这局没有明显关键失误'); break; }
+        var nk = keys[0];
+        for (var ki = 0; ki < keys.length; ki++) { if (keys[ki] > replay.idx) { nk = keys[ki]; break; } }
+        stopReplayPlayback();
+        replay.idx = nk;
+        toast('已跳到关键失误：第 ' + nk + ' 手');
+        render();
+        break;
+      }
+      case 'replay-text': {
+        var rtx = resolveReplay();
+        if (rtx && rtx.game) {
+          var tx = App.exportHistoryText(rtx.game);
+          showModal('文本棋谱',
+            '<p class="muted">可复制或保存为纯文本；导入时支持同样的坐标格式。</p>' +
+            '<textarea id="replayTextArea" class="share-link hist-export-box" rows="8" readonly aria-label="文本棋谱">' + esc(tx) + '</textarea>', [
+              { label: '复制文本', cls: 'primary', fn: function () { copyText(tx, '文本棋谱已复制'); } },
+              { label: '下载 .txt', cls: '', fn: function () { downloadTextFile('gomoku-record-' + App.todayKey() + '.txt', tx, 'text/plain;charset=utf-8'); } },
+              { label: '关闭', cls: 'ghost', fn: function () {} }
+            ]);
+        }
+        break;
+      }
       case 'share-copy': {
         var rsc = resolveReplay();
         if (rsc && rsc.game) copyText(shareLinkOf(rsc.game));
@@ -2739,18 +3412,23 @@ var UI = (function () {
         break;
       }
       case 'replay-first':
+        stopReplayPlayback();
         if (replay) { replay.idx = 0; render(); }
         break;
       case 'replay-prev':
+        stopReplayPlayback();
         if (replay && replay.idx > 0) { replay.idx--; render(); }
         break;
       case 'replay-next':
+        stopReplayPlayback();
         if (replay && replay.idx < replay.game.moves.length) { replay.idx++; render(); }
         break;
       case 'replay-last':
+        stopReplayPlayback();
         if (replay) { replay.idx = replay.game.moves.length; render(); }
         break;
       case 'replay-goto': {
+        stopReplayPlayback();
         if (replay) {
           var gi = Number(actEl.getAttribute('data-idx'));
           if (gi >= 0 && gi <= replay.game.moves.length) { replay.idx = gi; render(); }
@@ -2820,11 +3498,19 @@ var UI = (function () {
         } catch (err) { toast('复制失败：' + err.message); }
         break;
       }
+      case 'stats-card':
+        drawStatsCard();
+        break;
     }
   }
 
   function handleInput(e) {
     if (!e.target.closest) return;
+    var wsN = e.target.closest('[data-ws-name]');
+    if (wsN) {
+      workshopInit().name = wsN.value;
+      return;
+    }
     var lb = e.target.closest('[data-lobby-name]');
     if (lb) {
       var li = Number(lb.getAttribute('data-lobby-name'));
@@ -2851,6 +3537,25 @@ var UI = (function () {
     }
   }
 
+  function handleChange(e) {
+    if (!e.target || e.target.id !== 'histImportFile') return;
+    var f = e.target.files && e.target.files[0];
+    if (!f) return;
+    var fr = new FileReader();
+    fr.onload = function () {
+      var res = App.importHistory(String(fr.result || ''));
+      if (res.ok) {
+        toast('导入完成：新增 ' + res.added + ' 局' + (res.skipped ? ('，跳过 ' + res.skipped + ' 局') : ''));
+        if (res.added) render();
+      } else {
+        toast('导入失败：' + (res.error || '格式无效'));
+      }
+    };
+    fr.onerror = function () { toast('读取文件失败'); };
+    try { fr.readAsText(f); } catch (err) { toast('读取文件失败'); }
+    e.target.value = '';
+  }
+
   function handleKey(e) {
     var tag = (e.target && e.target.tagName) || '';
     if (tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA') return;
@@ -2859,6 +3564,32 @@ var UI = (function () {
         var primary = $('modalBtns').querySelector('button.primary') ||
                       $('modalBtns').querySelector('button.danger');
         if (primary) { primary.click(); e.preventDefault(); }
+      } else if (e.key === 'Escape') {
+        var cancel = $('modalBtns').querySelector('button.ghost');
+        if (cancel) cancel.click(); else closeModal();
+        e.preventDefault();
+      }
+      return;
+    }
+    if (currentView() === 'replay') {
+      if (!replay) { stopReplayPlayback(); return; }
+      if (e.key === ' ') {
+        toggleReplayPlay();
+        e.preventDefault();
+      } else if (e.key === 'ArrowLeft') {
+        stopReplayPlayback();
+        if (replay.idx > 0) { replay.idx--; render(); }
+        e.preventDefault();
+      } else if (e.key === 'ArrowRight') {
+        stopReplayPlayback();
+        if (replay.idx < replay.game.moves.length) { replay.idx++; render(); }
+        e.preventDefault();
+      } else if (e.key === 'Home') {
+        stopReplayPlayback();
+        replay.idx = 0; render(); e.preventDefault();
+      } else if (e.key === 'End') {
+        stopReplayPlayback();
+        replay.idx = replay.game.moves.length; render(); e.preventDefault();
       }
       return;
     }
@@ -2868,6 +3599,9 @@ var UI = (function () {
     var k = e.key.toLowerCase();
     if (k === 'u') { /* 悔棋快捷键 */
       if (Engine.undo()) { hover = null; hintPoint = null; App.persistGame(); beep(360, 0.07, 'triangle', 0.04); render(); toast('已悔棋'); }
+    } else if (k === 'h') { /* 提示快捷键 */
+      var hb = document.querySelector('[data-act="hint"]');
+      if (hb && !hb.disabled) { hb.click(); e.preventDefault(); }
     }
   }
 
@@ -2885,6 +3619,7 @@ var UI = (function () {
   function bind() {
     document.addEventListener('click', handleClick);
     document.addEventListener('input', handleInput);
+    document.addEventListener('change', handleChange);
     document.addEventListener('keydown', handleKey);
     window.addEventListener('resize', onResize);
   }
