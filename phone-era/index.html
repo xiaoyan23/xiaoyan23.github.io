@@ -123,6 +123,70 @@
         </label>
       </div>
 
+      <div class="field full">
+        <label class="row" style="gap:10px;align-items:flex-start;cursor:pointer;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--panel-2)">
+          <input id="inputSandbox" type="checkbox" style="margin-top:3px">
+          <span>
+            <b>自定义沙盒参数</b>
+            <span class="hint" style="display:block">默认关闭。开启后可调整对手强度、事件频率、市场波动、需求波动、研发速度与成长倍率；沙盒局存档带标记，不进入标准名人堂。</span>
+          </span>
+        </label>
+      </div>
+      <div id="sandboxPanel" class="field full" hidden>
+        <div class="field">
+          <span class="field-label">对手攻势强度</span>
+          <select id="sbRival">
+            <option value="mild">温和（×0.7）</option>
+            <option value="std" selected>标准（×1）</option>
+            <option value="fierce">激进（×1.35）</option>
+          </select>
+        </div>
+        <div class="field">
+          <span class="field-label">随机事件频率</span>
+          <select id="sbEvent">
+            <option value="low">少</option>
+            <option value="std" selected>标准</option>
+            <option value="high">多</option>
+          </select>
+        </div>
+        <div class="field">
+          <span class="field-label">市场波动频率</span>
+          <select id="sbShock">
+            <option value="low">少</option>
+            <option value="std" selected>标准</option>
+            <option value="high">多</option>
+          </select>
+        </div>
+        <div class="field">
+          <span class="field-label">需求波动</span>
+          <select id="sbDemand">
+            <option value="calm">平稳</option>
+            <option value="normal" selected>标准</option>
+            <option value="wild">刺激</option>
+          </select>
+        </div>
+        <div class="field">
+          <span class="field-label">研发速度</span>
+          <select id="sbRd">
+            <option value="0.6">×0.6（更慢）</option>
+            <option value="0.8">×0.8</option>
+            <option value="1" selected>×1（标准）</option>
+            <option value="1.2">×1.2</option>
+            <option value="1.5">×1.5（更快）</option>
+          </select>
+        </div>
+        <div class="field">
+          <span class="field-label">成长倍率</span>
+          <select id="sbGrowth">
+            <option value="0.6">×0.6</option>
+            <option value="0.8">×0.8</option>
+            <option value="1" selected>×1（标准）</option>
+            <option value="1.2">×1.2</option>
+            <option value="1.5">×1.5</option>
+          </select>
+        </div>
+      </div>
+
       <button id="btnStart" class="btn primary big start-go">开始 2010 年</button>
       <p class="start-note">覆盖 2010—2027。存档保存在本机浏览器里，可导出为文件或存档码。</p>
     </div>
