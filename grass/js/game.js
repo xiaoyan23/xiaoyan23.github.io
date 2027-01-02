@@ -493,7 +493,8 @@ export function createGame(env) {
     const cdEff = a.cd * ((r.perks && r.perks.skillCdMul) || 1);
     r.skillCd = cdEff; r.skillCdMax = cdEff; r.skillsUsed = (r.skillsUsed || 0) + 1;
     env.fx.floatText(p.x, 1.9, p.z, `${sk.icon} ${sk.name}！`, 'skill');
-    env.audio.skill && env.audio.skill();
+    if (env.audio.skillCast) env.audio.skillCast(a.type);
+    else if (env.audio.skill) env.audio.skill();
     return { ok: true, msg: `${sk.name} 释放！`, skill: sk.id };
   }
 
@@ -522,45 +523,40 @@ export function createGame(env) {
       env.fx.flashRing(p.x + dx / l * t.len * 0.45, p.z + dz / l * t.len * 0.45, t.width * 0.7, item.color, 0.5);
       env.fx.burst(p.x + dx / l * t.len * 0.45, p.z + dz / l * t.len * 0.45, 20, 20);
       env.fx.floatText(p.x, 1.7, p.z, '✴️ 强力镰光！', 'buff');
-      env.audio.crit();
       applyHarvest(res, { allowCrit: false });
     } else if (id === 'double') {
       r.buffs.double = Math.max(r.buffs.double || 0, ITEM_TUNE.double.dur);
       env.fx.flashRing(p.x, p.z, 2.2, item.color, 0.6);
       env.fx.floatText(p.x, 1.7, p.z, '📜 双倍收益！', 'buff');
-      env.audio.buff();
     } else if (id === 'whirl') {
       const t = ITEM_TUNE.whirl;
       r.whirl = { x: p.x, z: p.z, left: t.dur, timer: 0.05 };
       env.fx.flashRing(p.x, p.z, t.radius, item.color, 0.55);
       env.fx.floatText(p.x, 1.7, p.z, '🌀 旋风清场！', 'buff');
-      env.audio.buff();
     } else if (id === 'mower') {
       const l = Math.hypot(dir.x, dir.z) || 1;
       const t = ITEM_TUNE.mower;
       r.mower = { x: p.x, z: p.z, dx: dir.x / l, dz: dir.z / l, left: t.dur, timer: 0.02 };
       env.fx.flashRing(p.x, p.z, t.radius, item.color, 0.55);
       env.fx.floatText(p.x, 1.7, p.z, '🚜 小型割草机出发！', 'buff');
-      env.audio.buff();
     } else if (id === 'drone') {
       const t = ITEM_TUNE.drone;
       r.drone = { ang: env.player.group ? env.player.group.rotation.y : 0, left: t.dur, timer: 0.05 };
       env.fx.flashRing(p.x, p.z, 2.2, item.color, 0.55);
       env.fx.floatText(p.x, 1.7, p.z, '🛸 自动无人机就位！', 'buff');
-      env.audio.buff();
     } else if (id === 'grav') {
       const t = ITEM_TUNE.grav;
       r.grav = { x: p.x, z: p.z, left: t.dur, timer: 0.05 };
       env.fx.flashRing(p.x, p.z, t.radius, item.color, 0.6);
       env.fx.floatText(p.x, 1.7, p.z, '🔮 引力草球展开！', 'buff');
-      env.audio.buff();
     } else if (id === 'scarecrow') {
       const t = ITEM_TUNE.scarecrow;
       r.scare = { x: p.x, z: p.z, left: t.dur, timer: 0.1 };
       env.fx.flashRing(p.x, p.z, t.radius, item.color, 0.55);
       env.fx.floatText(p.x, 1.7, p.z, '🪄 稻草人开始自动收割！', 'buff');
-      env.audio.buff();
     }
+    if (env.audio.item) env.audio.item(id);
+    else if (env.audio.buff) env.audio.buff();
     if (env.unlockCodex) env.unlockCodex('items', id, S.mode, item.name);
     checkCombos();
     if (S.mode === 'xp') { if (env.persistXp) env.persistXp(); } else if (env.persistCoin) env.persistCoin();
@@ -614,6 +610,7 @@ export function createGame(env) {
     f.setFog(weather.fogNear, weather.fogFar, 0x0c1512);
     if (f.setWind) f.setWind(weather.windMul || 1);
     env.audio.setCombo && env.audio.setCombo(0);
+    if (env.audio.startRun) env.audio.startRun(mode);
   }
 
   function addXp(amount) {
@@ -659,7 +656,8 @@ export function createGame(env) {
         env.fx.flashRing(pd.x, pd.z, 2.2, def.color, 0.65);
         env.fx.burst(pd.x, pd.z, 10, 3);
         env.fx.floatText(pd.x, 1.35, pd.z, `${def.icon} ${def.name}！${label}`, 'buff');
-        env.audio.buff();
+        if (env.audio.prop) env.audio.prop(def.buff);
+        else env.audio.buff();
         if (env.unlockCodex) env.unlockCodex('props', def.id, S.mode, def.name);
       }
     }
@@ -693,6 +691,7 @@ export function createGame(env) {
           env.fx.floatText(p.x, 2.0, p.z, `${e.icon} ${e.name}！` + (k >= 2 ? '移速↑ 攻速↑ 割幅↑' : '移速↑ 攻速↑'), 'embrace');
         }
         r.comboMark = embIdx;
+        if (env.audio.embrace) env.audio.embrace(embIdx);
       }
       env.audio.setCombo && env.audio.setCombo(r.combo);
       env.audio.cut && env.audio.cut(res.cut.length);
@@ -745,7 +744,8 @@ export function createGame(env) {
         env.fx.burst(b.x, b.z, 40, 102, 2.0);
         env.fx.sparkle(b.x, b.z, 0xff4d6d, 32, 1.8);
         env.fx.floatText(b.x, 2.5, b.z, `👑 ${affix ? affix.name + '草王' : '草王'}倒下！+${fmtNum(reward)} 掉出 ${drop.length} 个道具草`, 'boss');
-        env.audio.clear && env.audio.clear();
+        if (env.audio.bossDown) env.audio.bossDown();
+        else env.audio.clear && env.audio.clear();
       } else {
         env.fx.burst(b.x, b.z, 10, 102, 1.2);
         env.fx.floatText(b.x, 2.3, b.z, `👑 草王 ${Math.max(1, Math.ceil(b.hp / b.maxHp * 100))}%`, 'boss');
@@ -809,6 +809,7 @@ export function createGame(env) {
     }
     env.fx.burst(p.x, p.z, 12, 3, 1.1);
     env.fx.floatText(p.x, 1.75, p.z, '🌀 ' + (label || '连携斩') + '！', 'buff');
+    if (env.audio.pulse) env.audio.pulse();
     applyHarvest(res, { allowCrit: true });
   }
 
@@ -940,7 +941,8 @@ export function createGame(env) {
     env.fx.burst(b.x, b.z, 28, 102, 1.6);
     env.fx.sparkle(b.x, b.z, 0xff4d6d, 20, 1.5);
     env.fx.floatText(b.x, 2.6, b.z, `👑 ${affix.name}草王现身！${affix.desc}`, 'boss');
-    env.audio.boss && env.audio.boss();
+    if (env.audio.bossSpawn) env.audio.bossSpawn();
+    else env.audio.boss && env.audio.boss();
   }
 
   /* ---------- V0.1.3 草丛秘境奇遇 ---------- */
@@ -962,7 +964,8 @@ export function createGame(env) {
     env.fx.flashRing(x, z, 1.3, 0xa78bfa, 0.6);
     env.fx.sparkle(x, z, 0xa78bfa, 20, 1.4);
     env.fx.floatText(x, 2.0, z, '🌀 秘境传送门开启！12 秒内靠近进入', 'boss');
-    env.audio.chain && env.audio.chain();
+    if (env.audio.secretPortal) env.audio.secretPortal();
+    else env.audio.chain && env.audio.chain();
     return true;
   }
   function enterSecret(forceType) {
@@ -976,7 +979,8 @@ export function createGame(env) {
     env.fx.flashRing(p.x, p.z, 2.6, 0xa78bfa, 0.65);
     env.fx.sparkle(p.x, p.z, 0xa78bfa, 26, 1.5);
     env.fx.floatText(p.x, 2.2, p.z, `🌀 秘境·${def.name}：${def.time} 秒内 ${def.id === 'combo' ? '连斩达到 ' + need : '割 ' + need + ' 丛'}`, 'boss');
-    env.audio.levelUp && env.audio.levelUp();
+    if (env.audio.secretEnter) env.audio.secretEnter();
+    else env.audio.levelUp && env.audio.levelUp();
     return r.secret;
   }
   function openSecretReward() {
@@ -1056,7 +1060,8 @@ export function createGame(env) {
       if (sec.left <= 0) {
         r.secret = null;
         env.fx.floatText(p.x, 1.9, p.z, '⌛ 秘境挑战超时（不扣原局收益）', 'lvup');
-        env.audio.comboBreak && env.audio.comboBreak();
+        if (env.audio.secretFail) env.audio.secretFail();
+        else env.audio.comboBreak && env.audio.comboBreak();
       }
     }
   }
@@ -1110,7 +1115,9 @@ export function createGame(env) {
     }
     /* 连斩「割意」与技能增益倒计时 / 冷却 */
     if (r.embrace) { r.embrace.left -= dt; if (r.embrace.left <= 0) r.embrace = null; }
+    const cdBefore = r.skillCd;
     if (r.skillCd > 0) r.skillCd = Math.max(0, r.skillCd - dt);
+    if (cdBefore > 0 && r.skillCd <= 0 && ((S.stats && S.stats.active) || r.active) && env.audio.skillReady) env.audio.skillReady();
     for (let i = (r.skillBuffs ? r.skillBuffs.length : 0) - 1; i >= 0; i--) {
       r.skillBuffs[i].left -= dt;
       if (r.skillBuffs[i].left <= 0) r.skillBuffs.splice(i, 1);
@@ -1174,6 +1181,7 @@ export function createGame(env) {
         env.fx.flashRing(p.x + fxD * wlen * 0.4, p.z + fzD * wlen * 0.4, 2.2, 0x86efac, 0.45);
         env.fx.burst(p.x + fxD * wlen * 0.4, p.z + fzD * wlen * 0.4, 16, 3, 1.2);
         env.fx.floatText(p.x, 1.9, p.z, '🌬️ 风车吹割！', 'buff');
+        if (env.audio.windmill) env.audio.windmill();
         applyHarvest(res, { allowCrit: false });
       }
     }
