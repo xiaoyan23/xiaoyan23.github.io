@@ -1264,8 +1264,12 @@ var Stage = (function () {
         FT.resolve(allM, null);
       } else {
         st.groups = null;
-        var sl = buildSlots(t, st);
-        if (sl) gcfg.slots = sl;
+        var csl = seatCustomSlots(st); // 开赛前自定义对阵排位优先（含把轮空给任意队）
+        if (csl) gcfg.slots = csl;
+        else {
+          var sl = buildSlots(t, st);
+          if (sl) gcfg.slots = sl;
+        }
         st.matches = genFn(st.teamIds, gcfg).matches;
       }
     } else {
@@ -1287,6 +1291,22 @@ var Stage = (function () {
     st.status = 'active';
     if (FT.stageDone(st)) st.status = 'done';
     return true;
+  }
+
+  /* 自定义对阵排位（st.seatOrder）：长度 = pow2(队数) 的签位数组（队伍 id 或 null 轮空），
+     必须恰好包含本阶段全部队伍各一次；不合法/未设置返回 null（回退标准/轮空逻辑） */
+  function seatCustomSlots(st) {
+    if (!st || !Array.isArray(st.seatOrder) || !Array.isArray(st.teamIds)) return null;
+    var n = st.teamIds.length, size = FT.pow2(n);
+    if (!n || st.seatOrder.length !== size) return null;
+    var seen = {}, cnt = 0;
+    for (var i = 0; i < size; i++) {
+      var x = st.seatOrder[i];
+      if (x == null) continue;
+      if (seen[x] || st.teamIds.indexOf(x) < 0) return null;
+      seen[x] = 1; cnt++;
+    }
+    return cnt === n ? st.seatOrder.slice() : null;
   }
 
   /* 轮空槽位：自动 = 标准签位（种子靠前者轮空）；手动 = 指定队伍换入轮空位；
@@ -2810,7 +2830,7 @@ var Stage = (function () {
     createBlock: createBlock, removeBlock: removeBlock, removeStageData: removeStageData,
     splitInto: splitInto, blockSrcTeams: blockSrcTeams, startBlock: startBlock, blockDone: blockDone,
     collectEliminated: collectEliminated, computeQuota: computeQuota, quotaEntries: quotaEntries,
-    buildSlots: buildSlots, byeTargetsOf: byeTargetsOf, byeInfo: byeInfo,
+    buildSlots: buildSlots, byeTargetsOf: byeTargetsOf, byeInfo: byeInfo, seatCustomSlots: seatCustomSlots,
     regenerate: regenerate, rebuildLb2: rebuildLb2, setExact: setExact,
     setThirdPlace: setThirdPlace, setGrandReset: setGrandReset, setGfMode: setGfMode,
     recomputeStatus: recomputeStatus,
