@@ -8089,6 +8089,15 @@ var UI = (function () {
         if (src.status !== 'skipped') {
           if (s.ft === 'seriesW') return '败组决赛胜者';
           if (s.ft === 'a' || s.ft === 'b') return '待定';
+          /* 败者组来源编号（V1.1.42）：胜者组来源（WB→败者组、WB→总决赛/季军赛等跨支架）
+             按比赛编号标注「N的败者 / N的胜者」，明确是谁打下来的位置；
+             败者组内并行推进/合并（含败者组决赛→总决赛）不加编号，沿用轮次名
+             （编号关闭或该场无编号时回退旧文案） */
+          if (src.stage === 'wb' && m.stage !== 'wb' && stageNoOn(st)) {
+            var srcNoMap = stageNoMap(st);
+            var srcNo = srcNoMap ? srcNoMap[src.id] : null;
+            if (srcNo != null) return srcNo + (s.ft === 'w' ? '的胜者' : '的败者');
+          }
           return (s.ft === 'w' ? '胜者' : '负者') + '·' + shortLabel(st, src);
         }
       }
@@ -10191,7 +10200,7 @@ var UI = (function () {
         var sdName = sideDisp(st, m, which); // 高亮队伍（V1.1.42）
         var sdHl = (sd && sd.tid && hlHasTid(sd.tid)) || hlHasName(sdName);
         return '<div class="mh' + (seat ? ' bye-seat' : ' dim') + (sdHl ? ' hl' : '') + '"><span class="tn">' +
-          esc(sdName) +
+          esc(sdName) + '</span>' +
           (seat || wbye ? '<span class="byetag">轮空</span>' : '') + '</div>';
       }
       inner = pendHalf(ord[0]) + pendHalf(ord[1]);
