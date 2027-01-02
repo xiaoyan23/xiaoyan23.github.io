@@ -8,14 +8,16 @@
   var albumMap = {};
   D.albums.forEach(function (a) { albumMap[a.id] = a; });
 
-  var TYPE_LABEL = { studio: '录音室专辑', concert: '演唱会专辑', live: '现场专辑', singles: '单曲合集', preview: '版式预览' };
+  var TYPE_LABEL = { studio: '录音室专辑', concert: '演唱会专辑', live: '现场专辑', singles: '单曲合集', early: '早期合集', preview: '版式预览' };
   var GROUP_ORDER = [
     { key: 'studio', label: '录音室专辑' },
+    { key: 'early', label: '早期歌曲', hint: '早期创作与未正式发行录音' },
     { key: 'live', label: '现场专辑', hint: '1 张演唱会专辑 + 3 张现场' },
     { key: 'singles', label: '单曲与散作' }
   ];
   var SHORT = {
     'zxl': '赵小雷', 'jmc': '吉姆餐厅', 'wfcz': '无法长大', 'sqj': '署前街少年',
+    'early': '早期歌曲',
     'mysignal': '没有信号 LIVE', 'dsfs18': '专场 2018', 'dsfs19': '专场 2019',
     'jx-live': '家乡 live', 'singles': '单曲合集'
   };
