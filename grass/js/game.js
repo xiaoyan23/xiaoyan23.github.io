@@ -1170,7 +1170,7 @@ export function createGame(env) {
         const yaw = env.player.group ? env.player.group.rotation.y : 0;
         const fxD = Math.sin(yaw), fzD = Math.cos(yaw);
         const wlen = Math.min(f.half * 0.9, 9), wwid = 2.2;
-        const res = f.harvestRect(p.x, p.z, fxD, fzD, wlen, wwid, st.power * 0.95);
+        const res = f.harvestRect(p.x, p.z, fxD, fzD, wlen, wwid, st.power * 0.65);
         env.fx.flashRing(p.x + fxD * wlen * 0.4, p.z + fzD * wlen * 0.4, 2.2, 0x86efac, 0.45);
         env.fx.burst(p.x + fxD * wlen * 0.4, p.z + fzD * wlen * 0.4, 16, 3, 1.2);
         env.fx.floatText(p.x, 1.9, p.z, '🌬️ 风车吹割！', 'buff');
