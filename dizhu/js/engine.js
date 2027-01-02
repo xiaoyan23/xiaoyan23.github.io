@@ -58,7 +58,7 @@ var Engine = (function () {
     return clone({
       v: g.v, ts: g.ts, mode: g.mode, endgame: g.endgame || null, count: g.count, fourMode: g.fourMode, startTeam: g.startTeam, startSeat: g.startSeat, names: g.names,
       arena: g.arena || null, seatPlayer: g.seatPlayer || null, benchPlayer: g.benchPlayer,
-      aiLevel: g.aiLevel, rule: g.rule, tingType: g.tingType, twoRule: g.twoRule, ting: g.ting, opts: g.opts,
+      aiLevel: g.aiLevel, aiCount: g.aiCount !== false, rule: g.rule, tingType: g.tingType, twoRule: g.twoRule, ting: g.ting, opts: g.opts,
       hands: g.hands, bottom: g.bottom, bottomCount: g.bottomCount,
       phase: g.phase, bid: g.bid, landlord: g.landlord, turn: g.turn, last: g.last, passes: g.passes,
       shown: g.shown, mult: g.mult, base: g.base, landPlays: g.landPlays, farmPlays: g.farmPlays, teamPlays: g.teamPlays || [0, 0],
@@ -793,6 +793,7 @@ var Engine = (function () {
 
     G = {
       v: 1, ts: Date.now(), mode: mode, count: count, fourMode: fourMode, startTeam: startTeam, startSeat: startSeat, names: names, aiLevel: opts.aiLevel || 'normal',
+      aiCount: opts.aiCount !== false, hintLevel: opts.hintLevel === 'strong' ? 'strong' : 'normal',
       rule: rule, tingType: tingType, twoRule: twoRule, ting: ting, opts: ruleOpts,
       match: matchInput, arena: arenaInput, seatPlayer: seatPlayer, benchPlayer: benchPlayer,
       hands: hands, bottom: bottom, bottomCount: bottomCount,
