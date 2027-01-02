@@ -4,7 +4,7 @@ import {
   APP, MAPS, GRASS_SIZES, KINDS, PROPS, TOOLS, ATTRS, XP_ATTRS, XP_DURATIONS, XP_DIFFS,
   COMBO_STEP, ITEMS, ITEM_BAR_SLOTS, ITEM_BAR_BASE_SLOTS, CLEAR_BONUS_RATE, CLEAR_THRESHOLD, RADAR_AT,
   COMBO_EMBRACE, COMBOS, KING, KING_AFFIXES, BOSS_RESPAWN_XP, EVOLUTIONS, XP_SPECS, ACHIEVEMENTS,
-  TOOL_MAX_LV, SKILL_PATHS, SKILL_NODES_PER_PATH, SKILL_FEATURE_AT, SKILL_POINTS_MAX, TOOL_SKILLS,
+  TOOL_MAX_LV, TOOL_LV, SKILL_PATHS, SKILL_NODES_PER_PATH, SKILL_FEATURE_AT, SKILL_POINTS_MAX, TOOL_SKILLS,
   skillPointsOf, skillSpent, skillTreeOf,
   findGrass, findMap, findTool, findXpDiff, findTheme, THEMES, REBIRTH, CODEX_CATS, CODEX_TOTAL,
   seasonOf, findSeason, findWeather, rebirthOf
@@ -323,17 +323,20 @@ export function createUi(G) {
   function calcPreview(save) {
     const tool = findTool(save.tool);
     const lv = Math.max(1, save.tools[tool.id] || 1) - 1;
-    return { p: tool.power * (1 + 0.12 * lv), r: tool.rate * (1 + 0.05 * lv), rg: tool.range * (1 + 0.03 * lv) };
+    return { p: tool.power * (1 + TOOL_LV.power * lv), r: tool.rate * (1 + TOOL_LV.rate * lv), rg: tool.range * (1 + TOOL_LV.range * lv) };
   }
 
   /* ================= 弹窗 ================= */
   function setSheet(html, type) {
+    /* 同一面板内重渲染（技能树选点 / 重置、草灵 / 设施升级、商店页内切换等）保留当前滚动位置；
+       关闭弹窗或打开另一个面板时才回到顶部。 */
+    const keepTop = !!type && type === sheetType && !el.sheetMask.hidden ? el.sheet.scrollTop : 0;
     sheetType = type || null;
     lastSheetHtml = html || '';
     if (!html) { el.sheetMask.hidden = true; el.sheet.innerHTML = ''; return; }
     el.sheetMask.hidden = false;
     el.sheet.innerHTML = html;
-    el.sheet.scrollTop = 0;
+    el.sheet.scrollTop = keepTop;
   }
   function closeSheet() { confirmInfo = null; setSheet(null, null); }
 
@@ -563,7 +566,7 @@ export function createUi(G) {
           <li><b>特性节点</b>：每条路第 ${featIdx} 个节点为特性节点，二选一（选定后该位置锁定，重置可重选）；每路 4 个、每把工具 12 个特性选择（5 把工具 60 组 / 120 个特性），每把工具特性池独立，含主动与被动。</li>
           <li><b>主动技能</b>：选到主动特性后，HUD 右下出现技能按钮，键盘 <b>E</b> 或触屏点击释放，有冷却；每把工具至少 1 组「双主动二选一」。被动特性提供常驻割力 / 攻速 / 割幅 / 移速 / 收益 / 暴击 / 道具草时长等加成。</li>
           <li><b>终极节点</b>：三路 51 点全部点满且工具 Lv${TOOL_MAX_LV} 后，才能用第 ${SKILL_POINTS_MAX} 个点（不占前面路径点）点亮三路合并的终极节点，是该工具提升最大的最终升级（割力 / 攻速 / 割幅 / 暴击 / 收益全面提升）。</li>
-          <li><b>强化费用</b>：Lv→Lv+1 费用 = 基础价 × 1.18^(Lv-1)（Lv1→2 = 1×基础价 120，Lv2→3 ≈ 1.18× ≈ 142，…，Lv51→52 = 基础价 × 1.18^50）；Lv1→52 累计约 <b>25,740×基础价</b>（小镰刀约 309 万、镰刀约 1,236 万、长柄约 4,633 万、双刃约 1.34 亿、割草机约 3.35 亿草币）。</li>
+          <li><b>强化费用</b>：Lv→Lv+1 费用 = 基础价 × 1.18^(Lv-1)（Lv1→2 = 1×基础价 360，Lv2→3 ≈ 1.18× ≈ 425，…，Lv51→52 = 基础价 × 1.18^50）；Lv1→52 累计约 <b>25,740×基础价</b>（小镰刀约 927 万、镰刀约 3,707 万、长柄约 1.39 亿、双刃约 4.02 亿、割草机约 10.04 亿草币）。每级成长：割力 +6%、攻速 +2.5%、割幅 +1.2%（相比旧版明显放缓）。</li>
           <li><b>经验玩法</b>：同一技能树；经验存档记自己的工具等级，初始 Lv1 有 1 点，局内每升 1 级该工具等级 +1（技能点 +1）。</li>
         </ul>
         <div class="about-sub">各工具特性池（${featIdx} 级位置二选一）：</div>
@@ -588,8 +591,8 @@ export function createUi(G) {
       <div class="about-block"><h3>草的种类 <span class="dim">共 ${KINDS.length} 种普通草 + ${PROPS.length} 种道具草 + 草王</span></h3><ul>${kinds}</ul></div>
       <div class="about-block"><h3>V0.1.3.2 新玩法说明</h3>
         <ul>
-          <li><b>🐾 草灵伙伴</b>：青团 / 火团 / 风团 / 雷团 4 系，每系 3 阶（Lv1–6 幼生、7–13 成长、14–20 觉醒）、最高 Lv20；金币与经验玩法通用。Lv1–10 花草币喂养，Lv11 起可改用星屑。</li>
-          <li><b>🏡 田埂设施</b>：磨刀石 / 堆肥坑 / 灌溉渠 / 草料仓 / 石灯 / 运输车 / 风车 / 蜂箱 / 驱鸟幡 / 晒谷场共 10 种，最高 Lv12，用草币升级，仅金币玩法生效；风车按周期自动吹割前方草带，匠人声望可降低设施升级花费。</li>
+          <li><b>🐾 草灵伙伴</b>：青团 / 火团 / 风团 / 雷团 4 系，每系 3 阶（Lv1–6 幼生、7–13 成长、14–20 觉醒）、最高 Lv20；金币与经验玩法通用。Lv1–10 花草币喂养，Lv11 起可改用星屑；基础喂养价 1600 草币、每级 ×1.38，每级加成与阶段额外加成已调低。</li>
+          <li><b>🏡 田埂设施</b>：磨刀石 / 堆肥坑 / 灌溉渠 / 草料仓 / 石灯 / 运输车 / 风车 / 蜂箱 / 驱鸟幡 / 晒谷场共 10 种，最高 Lv12，用草币升级（基础价 ×2.5、统一每级 ×1.50），仅金币玩法生效；风车按周期自动吹割前方草带（0.65×割力），匠人声望可降低设施升级花费。</li>
           <li><b>📜 村庄订单与声望</b>：粮商·老周 / 药师·阿青 / 匠人·老石 3 位村民每周围绕割草、连斩、道具草、草王、清场、技能各发 1 个订单；按单局最高成绩记录进度，完成后手动领取草币、星屑与声望；每日可免费刷新 1 次，声望每 80 点升 1 级（最高 Lv10）。</li>
           <li><b>🧱 草田工坊</b>：12×12 网格自由摆放空地、8 种草与 6 种道具草，可选 24 / 36 / 48 / 62 格田，至少 8 格草，最多保存 5 张图；支持 GR1. 分享码导入导出，按工坊图开局沿用金币规则并记录最佳清场。</li>
           <li><b>🌀 草丛秘境奇遇</b>：金币与经验玩法中每局最多出现 1 次传送门（持续 12 秒），进入后开启 30 秒小关（金草狂潮 / 限时清场 / 连斩试炼）；成功后三选一：丰收祝福（本局后续收益 +30%）、一笔草币 / 分数、40 星屑；失败或超时无惩罚。</li>
