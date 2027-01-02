@@ -21,6 +21,36 @@ var UI = (function () {
   function fmt(n) { return Number(n).toLocaleString('zh-CN'); }
   function $(id) { return document.getElementById(id); }
 
+  /* 1.5px 单色线性图标（描边随 currentColor） */
+  var ICONS = {
+    cards: '<rect x="3" y="7" width="12" height="13" rx="2"/><path d="M8 4h11a2 2 0 0 1 2 2v11"/>',
+    sliders: '<path d="M4 7h8"/><path d="M16 7h4"/><circle cx="14" cy="7" r="2"/><path d="M4 17h4"/><path d="M12 17h8"/><circle cx="10" cy="17" r="2"/>',
+    info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v6"/><path d="M12 7.5v.01"/>',
+    play: '<path d="M8 5.5v13l10-6.5z"/>',
+    chart: '<path d="M4 20h16"/><path d="M7.5 17v-5"/><path d="M12 17V8"/><path d="M16.5 17V4.5"/>',
+    clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7.5V12l3 2"/>',
+    scale: '<path d="M12 4v16"/><path d="M7 20h10"/><path d="M5 7h14"/><path d="M5 7l-2.5 5.5a3 3 0 0 0 5 0z"/><path d="M19 7l-2.5 5.5a3 3 0 0 0 5 0z"/>',
+    x: '<path d="M6 6l12 12"/><path d="M18 6L6 18"/>',
+    flag: '<path d="M6 21V4"/><path d="M6 5h11l-2 3.5L17 12H6"/>',
+    flame: '<path d="M12 3c.8 2.6 4 4.2 4 8a4 4 0 0 1-8 0c0-1.5.6-2.6 1.5-3.6.5 1 1 1.4 1.5 1.6C11 7.4 11 5 12 3z"/><path d="M8 17a4 4 0 0 0 8 0"/>',
+    crown: '<path d="M4 8l4 3 4-6 4 6 4-3-2 11H6z"/>',
+    sparkle: '<path d="M11 4l1.5 4L17 9.5 12.5 11 11 15 9.5 11 5 9.5 9.5 8z"/><path d="M18 15l.7 1.8 1.8.7-1.8.7L18 20l-.7-1.8-1.8-.7 1.8-.7z"/>',
+    diamond: '<path d="M12 3l5 6-5 12L7 9z"/><path d="M7 9h10"/>',
+    layers: '<path d="M12 3l9 5-9 5-9-5z"/><path d="M3 13l9 5 9-5"/>',
+    bolt: '<path d="M13 3L5 13h6l-1 8 8-10h-6z"/>',
+    coins: '<circle cx="9" cy="9" r="6"/><path d="M15.5 8.5a6 6 0 1 1-6 8"/>',
+    trend: '<path d="M4 17l6-6 4 4 6-8"/><path d="M16 7h4v4"/>',
+    medal: '<circle cx="12" cy="15" r="5"/><path d="M9 3l3 5 3-5"/>',
+    trophy: '<path d="M8 4h8v5a4 4 0 0 1-8 0z"/><path d="M8 5H5a3 3 0 0 0 3 4"/><path d="M16 5h3a3 3 0 0 1-3 4"/><path d="M12 13v4"/><path d="M8.5 20h7"/>',
+    target: '<circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3.5"/><circle cx="12" cy="12" r=".5"/>',
+    compass: '<circle cx="12" cy="12" r="9"/><path d="M15.5 8.5l-2 5-5 2 2-5z"/>'
+  };
+  function ico(name, cls) {
+    var p = ICONS[name];
+    if (!p) return '';
+    return '<svg class="ico' + (cls ? ' ' + cls : '') + '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + p + '</svg>';
+  }
+
   var toastTimer = null;
   function toast(msg) {
     var t = $('toast');
@@ -198,9 +228,9 @@ var UI = (function () {
     var sngNote = S.mode === 'cash' ? '仅锦标赛 / Sit & Go 生效' : '本赛制生效';
 
     return topbar('德州扑克', '小严23 · 单机 AI 对战 · ' + App.VERSION,
-      '<button class="btn ghost" data-nav="odds">🂠 牌型概率</button>' +
-      '<button class="btn ghost" data-nav="settings">⚙ 设置</button>' +
-      '<button class="btn ghost" data-nav="about">ⓘ 关于</button>', false) +
+      '<button class="btn ghost" data-nav="odds">' + ico('cards') + '牌型概率</button>' +
+      '<button class="btn ghost" data-nav="settings">' + ico('sliders') + '设置</button>' +
+      '<button class="btn ghost" data-nav="about">' + ico('info') + '关于</button>', false) +
       '<div class="wrap narrow">' +
       '<div class="menu-hero"><div class="logo-big">♠ ♥ ♦ ♣</div>' +
       '<h1>德州扑克</h1><div class="sub">纯本地运行 · 不联网 · 数据只存在你的浏览器里</div></div>' +
@@ -241,13 +271,13 @@ var UI = (function () {
       '</div>' +
       '<div class="mt">' +
       (resumeBtn()) +
-      '<button class="btn primary big" data-act="start-game">▶ 开始游戏</button></div>' +
+      '<button class="btn primary big" data-act="start-game">' + ico('play') + '开始游戏</button></div>' +
       '</section>' +
 
       '<section class="panel"><h2>我的战绩 <span class="dim">（本地存档）</span></h2>' + stats +
       '<div class="row wrap mt">' +
-      '<a class="btn" href="#/stats">📊 数据统计 · 成就</a>' +
-      '<a class="btn" href="#/history">🕘 牌局历史</a>' +
+      '<a class="btn" href="#/stats">' + ico('chart') + '数据统计 · 成就</a>' +
+      '<a class="btn" href="#/history">' + ico('clock') + '牌局历史</a>' +
       '</div></section>' +
 
       '<footer class="foot">数据仅保存在本机浏览器 localStorage，不会上传。' +
@@ -262,8 +292,8 @@ var UI = (function () {
     var G = Engine.state();
     if (!G || (G.phase !== 'betting' && G.phase !== 'handover')) return '';
     var modeName = MODES[G.mode] ? MODES[G.mode].name : '现金桌';
-    return '<button class="btn good big" data-act="resume-game" style="margin-right:10px">' +
-      '▶ 继续牌局（' + modeName + ' · 第 ' + G.handNo + ' 手）</button>';
+    return '<button class="btn good big" data-act="resume-game" style="margin-right:8px">' +
+      ico('play') + '继续牌局（' + modeName + ' · 第 ' + G.handNo + ' 手）</button>';
   }
   function field(label, control, hint) {
     return '<div class="field"><label>' + label + '</label>' + control +
@@ -306,8 +336,8 @@ var UI = (function () {
       : oddsTab === 'omaha' ? '奥马哈 2+3 实测 · 500 万手蒙特卡洛' : '7 张成手牌实测 · 2000 万手蒙特卡洛';
 
     return topbar('牌型概率', subTitle,
-      '<button class="btn ghost" data-nav="settings">⚙ 设置</button>' +
-      '<button class="btn ghost" data-nav="about">ⓘ 关于</button>', true) +
+      '<button class="btn ghost" data-nav="settings">' + ico('sliders') + '设置</button>' +
+      '<button class="btn ghost" data-nav="about">' + ico('info') + '关于</button>', true) +
       '<div class="wrap narrow">' +
       '<section class="panel"><h2>各牌型出现概率 ' + tabSeg + '</h2>' +
       '<table class="odds-table"><thead><tr><th>牌型</th><th>概率</th><th>频率</th></tr></thead>' +
@@ -328,7 +358,7 @@ var UI = (function () {
             '② 起手看连张与同花色，成顺成花的概率比德州高得多；' +
             '③ 但「第二好的牌」经常输很多——奥马哈更适合谨慎的底池控制。</p></section>') +
       '<section class="panel"><h2>实时胜率</h2>' +
-      '<p class="muted">对局中打开「胜率」开关（牌桌右上角 ⚖），会用蒙特卡洛实时估算你当前手牌对阵剩余对手的胜率——这就是牌型概率在实战里的用法。</p></section>' +
+      '<p class="muted">对局中打开「胜率」开关（牌桌右上角的「胜率」按钮），会用蒙特卡洛实时估算你当前手牌对阵剩余对手的胜率——这就是牌型概率在实战里的用法。</p></section>' +
       '<footer class="foot"><a class="foot-link" href="#/about">关于与更新日志</a></footer>' +
       '</div>';
   }
@@ -336,7 +366,15 @@ var UI = (function () {
   /* ---------------- 关于页 ---------------- */
   var CHANGELOG = [
     {
-      v: 'V0.2.16.1', date: '2027-01-01', cur: true, items: [
+      v: 'V0.2.16.2', date: '2027-01-02', cur: true, items: [
+        '界面规范优化：统一现代无衬线字体栈与等宽数字，间距与圆角按 8px 栅格收敛，补充键盘焦点可见样式',
+        '界面装饰 Emoji 全部替换为 1.5px 单色线性图标（顶栏、按钮、等待条、提示、手牌日志、结算标题、成就墙 13 项），提示文案去掉感叹号；牌面花色与牌桌标识保留',
+        '视觉降噪：去除按钮、开关、主题项、底池、弹窗与成就卡的装饰性发光和彩色描边，菜单牌面标题改为单色金色，数据卡片数值统一为中性色',
+        '数据统计盈亏柱状图精细化：4px 圆角柱、正值纯色、负值 45° 斜纹；总目录首页同步去彩色描边、统一字重与间距'
+      ]
+    },
+    {
+      v: 'V0.2.16.1', date: '2027-01-01', items: [
         '新增玩法「5 张奥马哈」：5 张底牌取恰好 2 张 + 5 张公共牌取 3 张（100 种组合取最大）；牌型概率页新增 5 张奥马哈实测数据（500 万手蒙特卡洛）与要点说明，自定义牌型概率同步支持',
         '新增「牌局历史」页面：保存最近 30 手牌的底牌、公共牌、底池与盈亏，点任意一行可打开完整行动复盘',
         '新增「数据统计」页面：入池率 VPIP、翻前加注率 PFR、翻后激进度 AF、摊牌率 WTSD、BB/100，最近 40 手盈亏柱状走势，按赛制 / 玩法分项统计',
@@ -472,7 +510,7 @@ var UI = (function () {
       [['standard', '标准'], ['turbo', '快速'], ['slow', '慢速']].map(function (p) {
         return '<button class="btn' + (S.structName === p[0] ? ' on' : '') + '" data-act="struct-preset" data-val="' + p[0] + '">' + p[1] + '预设</button>';
       }).join('') +
-      '<button class="btn" data-act="struct-add">＋ 添加一级</button>' +
+      '<button class="btn" data-act="struct-add">添加一级</button>' +
       '<button class="btn ghost" data-act="struct-reset">恢复标准</button>' +
       '</div>' +
       '<div class="struct-table">' + structRows(S) + '</div>' +
@@ -517,8 +555,8 @@ var UI = (function () {
       '<p class="hint mt">最大赢池：' + fmt(st.bestPot) + ' · 成就 ' + App.achCount() + '/' + App.ACH_DEFS.length +
       ' · 存档含全部自定义设置、本地战绩、牌局历史与成就</p>' +
       '<div class="row wrap mt">' +
-      '<a class="btn" href="#/stats">📊 数据统计 · 成就</a>' +
-      '<a class="btn" href="#/history">🕘 牌局历史</a>' +
+      '<a class="btn" href="#/stats">' + ico('chart') + '数据统计 · 成就</a>' +
+      '<a class="btn" href="#/history">' + ico('clock') + '牌局历史</a>' +
       '<button class="btn primary" data-act="export-save">导出存档（下载）</button>' +
       '<button class="btn" data-act="import-save">导入存档</button>' +
       '<button class="btn ghost" data-act="copy-save">复制存档文本</button>' +
@@ -557,7 +595,7 @@ var UI = (function () {
           '<input type="number" min="1" step="1" value="' + L.sb + '" data-struct="' + i + ':sb">' +
           '<input type="number" min="1" step="1" value="' + L.bb + '" data-struct="' + i + ':bb">' +
           '<input type="number" min="0" step="1" value="' + L.ante + '" data-struct="' + i + ':ante">' +
-          '<button class="btn-mini" data-act="struct-del" data-idx="' + i + '" title="删除这一级">✕</button>' +
+          '<button class="btn-mini" data-act="struct-del" data-idx="' + i + '" title="删除这一级">' + ico('x') + '</button>' +
           '</div>';
       }).join('');
   }
@@ -608,14 +646,14 @@ var UI = (function () {
     var achs = App.ACH_DEFS.map(function (d) {
       var iso = App.ach.got[d.id];
       return '<div class="ach-card' + (iso ? ' got' : '') + '">' +
-        '<span class="ach-ic">' + d.icon + '</span>' +
+        '<span class="ach-ic">' + ico(d.icon) + '</span>' +
         '<div class="ach-tx"><div class="ach-n">' + d.name + '</div><div class="ach-d">' + d.desc + '</div>' +
         '<div class="ach-s">' + (iso ? '已解锁 · ' + App.stampOf(iso) : '未解锁') + '</div></div></div>';
     }).join('');
 
     return topbar('数据统计', '本地战绩 · 成就 ' + App.achCount() + '/' + App.ACH_DEFS.length,
-      '<button class="btn ghost" data-nav="history">🕘 历史</button>' +
-      '<button class="btn ghost" data-nav="settings">⚙ 设置</button>', true) +
+      '<button class="btn ghost" data-nav="history">' + ico('clock') + '历史</button>' +
+      '<button class="btn ghost" data-nav="settings">' + ico('sliders') + '设置</button>', true) +
       '<div class="wrap narrow">' +
       '<section class="panel"><h2>核心数据</h2>' + core + '</section>' +
       '<section class="panel"><h2>最近 ' + rec.length + ' 手盈亏走势 <span class="dim">（每根柱 = 1 手的筹码增减，绿盈红亏）</span></h2>' + chart + '</section>' +
@@ -643,8 +681,8 @@ var UI = (function () {
     }).join('') : '<p class="muted">还没有牌局记录。打一手牌后，这里会保存最近 30 手的底牌、公共牌、底池与盈亏，点开任意一行可看完整复盘。</p>';
 
     return topbar('牌局历史', '最近 ' + App.history.length + ' / 30 手 · 点一行看复盘',
-      '<button class="btn ghost" data-nav="stats">📊 数据</button>' +
-      '<button class="btn ghost" data-nav="settings">⚙ 设置</button>', true) +
+      '<button class="btn ghost" data-nav="stats">' + ico('chart') + '数据</button>' +
+      '<button class="btn ghost" data-nav="settings">' + ico('sliders') + '设置</button>', true) +
       '<div class="wrap narrow">' +
       '<section class="panel"><h2>最近的手牌</h2><div class="hist-list">' + rows + '</div>' +
       (H.length ? '<div class="row wrap mt"><button class="btn danger" data-act="hist-clear">清空牌局历史</button></div>' : '') +
@@ -686,7 +724,7 @@ var UI = (function () {
     }
 
     var tag;
-    if (p.out) tag = '<span class="sname">❌ ' + esc(p.name) + '</span><span class="schips">' +
+    if (p.out) tag = '<span class="sname">' + esc(p.name) + '</span><span class="schips">' +
       (p.place ? '第 ' + p.place + ' 名' : '已离桌') + '</span>';
     else tag = '<span class="sname">' + esc(p.name) + '</span>' +
       '<span class="schips">' + fmt(p.chips) + '</span>';
@@ -722,9 +760,9 @@ var UI = (function () {
       ' · 难度 ' + ({ easy: '轻松', normal: '普通', hard: '老手' }[S.difficulty] || '普通');
 
     var acts =
-      '<button class="btn-mini' + (S.showEquity ? ' on' : '') + '" data-act="toggle-equity" title="实时胜率">⚖ 胜率</button>' +
-      '<button class="btn ghost" data-nav="settings">⚙</button>' +
-      '<button class="btn ghost" data-nav="about">ⓘ</button>' +
+      '<button class="btn-mini' + (S.showEquity ? ' on' : '') + '" data-act="toggle-equity" title="实时胜率">' + ico('scale') + '胜率</button>' +
+      '<button class="btn ghost" data-nav="settings" title="设置" aria-label="设置">' + ico('sliders') + '</button>' +
+      '<button class="btn ghost" data-nav="about" title="关于" aria-label="关于">' + ico('info') + '</button>' +
       '<button class="btn ghost danger" data-act="leave">离开牌桌</button>';
 
     /* 中央 */
@@ -756,7 +794,7 @@ var UI = (function () {
     } else if (info && info.isHero) {
       bar = heroBar(info);
     } else if (info) {
-      bar = '<div class="actionbar waiting">⏳ 等待 <b>&nbsp;' + esc(info.name) + '&nbsp;</b> 行动…</div>';
+      bar = '<div class="actionbar waiting">等待 <b>&nbsp;' + esc(info.name) + '&nbsp;</b> 行动…</div>';
     } else {
       bar = '<div class="actionbar waiting">发牌中…</div>';
     }
@@ -884,7 +922,7 @@ var UI = (function () {
     else if (e.type === 'street') { beep(700, 0.07, 'triangle', 0.03); updateEquity(true); }
     else if (e.type === 'hand-start') { beep(880, 0.06, 'square', 0.02); }
     else if (e.type === 'action') { playActionSound(e.data); }
-    else if (e.type === 'level') { toast('⬆ 升盲！'); beep(980, 0.14, 'square', 0.04); }
+    else if (e.type === 'level') { toast('升盲'); beep(980, 0.14, 'square', 0.04); }
     else if (e.type === 'hand-result') {
       var gotA = App.onHandResult(e.G) || [];
       showHandResult();
@@ -896,8 +934,8 @@ var UI = (function () {
   /* 新解锁成就提示 */
   function notifyAch(list) {
     if (!list || !list.length) return;
-    var names = list.map(function (d) { return d.icon + ' ' + d.name; }).join('、');
-    toast('🏅 解锁成就：' + names);
+    var names = list.map(function (d) { return d.name; }).join('、');
+    toast('解锁成就：' + names);
     beep(880, 0.1, 'triangle', 0.05);
     setTimeout(function () { beep(1175, 0.16, 'triangle', 0.05); }, 110);
   }
@@ -933,7 +971,7 @@ var UI = (function () {
       beep(620, 0.07, 'square', 0.03);
       setTimeout(function () { beep(780, 0.06, 'triangle', 0.025); }, 55);
     }
-    if (a.allIn) { toast('🔥 ' + a.name + ' 全下！'); beep(520, 0.12, 'sawtooth', 0.035); }
+    if (a.allIn) { toast(a.name + ' 全下'); beep(520, 0.12, 'sawtooth', 0.035); }
   }
 
   function animatePotAndBets(G) {
@@ -1041,7 +1079,7 @@ var UI = (function () {
 
     showModal('第 ' + R.handNo + ' 手 · 底池 ' + fmt(R.pot), body, [
       { label: '复盘', cls: 'ghost', fn: function () { showHandReplay(G); } },
-      { label: '继续 ▶', cls: 'primary', fn: function () { clearAuto(); Engine.nextHand(); } }
+      { label: '继续', cls: 'primary', fn: function () { clearAuto(); Engine.nextHand(); } }
     ]);
     armAutoNext();
   }
@@ -1083,7 +1121,7 @@ var UI = (function () {
     }
     showModal('第 ' + R.handNo + ' 手 · 行动复盘', html, [
       { label: '返回结算', cls: 'primary', fn: showHandResult },
-      { label: '继续 ▶', cls: 'good', fn: function () { clearAuto(); Engine.nextHand(); } }
+      { label: '继续', cls: 'good', fn: function () { clearAuto(); Engine.nextHand(); } }
     ]);
   }
 
@@ -1111,14 +1149,14 @@ var UI = (function () {
     var gotG = App.record(summary) || [];
     var body, title;
     if (summary.mode === 'cash') {
-      title = summary.profit >= 0 ? '💵 现金桌结算（盈利）' : '📉 现金桌结算';
+      title = summary.profit >= 0 ? '现金桌结算 · 盈利' : '现金桌结算 · 亏损';
       body = '<div class="stat-grid" style="grid-template-columns:repeat(3,1fr)">' +
         stat(fmt(summary.stack), '起始筹码') +
         stat(fmt(summary.chips), '结束筹码') +
         stat((summary.profit >= 0 ? '+' : '') + fmt(summary.profit), '盈亏', summary.profit >= 0 ? 'good-t' : 'red-t') +
         '</div><p class="hint mt">共进行 ' + summary.hands + ' 手' + (summary.left ? '（提前离桌）' : '') + '。</p>';
     } else {
-      title = summary.place === 1 ? '🏆 你赢得冠军！' : '🏁 你获得第 ' + summary.place + ' 名';
+      title = summary.place === 1 ? '你赢得冠军' : '你获得第 ' + summary.place + ' 名';
       var rows = (summary.standings || []).map(function (s) {
         return '<tr' + (s.isHero ? ' style="color:var(--gold)"' : '') + '>' +
           '<td>' + s.place + '</td><td>' + esc(s.name) + '</td>' +
