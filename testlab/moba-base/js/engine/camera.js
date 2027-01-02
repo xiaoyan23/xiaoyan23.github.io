@@ -1,4 +1,4 @@
-/* MOBA 斜俯视固定相机 + 屏幕↔地面换算 + 相机操控（跟随 / 平移 / 缩放）。
+/* MOBA 斜俯视固定相机 + 屏幕↔地面换算 + 相机操控（跟随 / 平移 / 缩放 / 自由镜头）。
    视角锁定不旋转：俯角 pitch 固定，只动观察点与距离。 */
 import * as THREE from 'three';
 
@@ -19,7 +19,8 @@ export function createMobaCamera(aspect) {
     offset: new THREE.Vector3(0, 0, 0), /* 手动平移偏移 */
     cur: new THREE.Vector3(0, 0, 0),    /* 最终观察点 */
     distance: CAMERA_PRESET.distance,
-    pitch: THREE.MathUtils.degToRad(CAMERA_PRESET.pitchDeg)
+    pitch: THREE.MathUtils.degToRad(CAMERA_PRESET.pitchDeg),
+    mode: 'follow'                      /* follow：平滑跟随英雄；free：自由镜头（小地图/手动） */
   };
   applyRig(cam);
   return cam;
@@ -55,6 +56,24 @@ export function followTo(cam, x, z, alpha) {
   r.base.x += (x - r.base.x) * alpha;
   r.base.z += (z - r.base.z) * alpha;
   applyRig(cam);
+}
+
+/* 自由镜头：直接看向世界某点（小地图点击 / 拖拽） */
+export function focusWorld(cam, x, z) {
+  const r = cam.rig, h = CAMERA_PRESET.mapHalf;
+  r.mode = 'free';
+  r.base.x = clamp(x, -h, h);
+  r.base.z = clamp(z, -h, h);
+  r.offset.set(0, 0, 0);
+  applyRig(cam);
+  return { x: r.cur.x, z: r.cur.z };
+}
+
+/* 切回跟随英雄 / 自由镜头；回中时清掉手动偏移 */
+export function setCameraMode(cam, mode) {
+  const r = cam.rig;
+  if (mode === 'free') { r.mode = 'free'; r.offset.set(0, 0, 0); applyRig(cam); return 'free'; }
+  r.mode = 'follow'; r.offset.set(0, 0, 0); applyRig(cam); return 'follow';
 }
 
 const _ray = new THREE.Raycaster();
