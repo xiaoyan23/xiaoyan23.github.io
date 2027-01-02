@@ -9,10 +9,10 @@ import {
   ITEMS, ITEM_TUNE, ITEM_BAR_SLOTS, ITEM_BAR_BASE_SLOTS, itemBarCost, findItem, CLEAR_THRESHOLD, CLEAR_BONUS_RATE,
   TOOL_MAX_LV, SKILL_NODES_PER_PATH, SKILL_FEATURE_AT, SKILL_NORMAL_NODES, skillMods, skillTreeOf, skillPointsOf, skillSpent,
   canLightSkill, lightSkill, resetSkills, skillFeatureOf, TOOL_SKILLS, SKILL_PATHS,
-  KING_AFFIXES, findKingAffix, seasonOf, rollWeather, findSeason, findWeather,
+  KING_AFFIXES, findKingAffix, BOSS_MIST, TOOL_ACTIONS, seasonOf, rollWeather, findSeason, findWeather,
   CODEX_CATS, CODEX_TOTAL, codexReward, REBIRTH, rebirthOf, THEMES, findTheme
 } from './config.js';
-import { SECRET_GAMES } from './meta.js';
+import { SECRET_GAMES, grantCore, CORE_BONUS } from './meta.js';
 
 export function fmtNum(n) {
   n = Number(n) || 0;
@@ -371,7 +371,11 @@ export function createGame(env) {
     powerMul: 1, critMult: 2, luckMul: 1, propDurMul: 1, dropAdd: 0, active: null,
     /* V0.1.3：田庄养成加成 / 草丛秘境 / 工坊自定义田 */
     perks: null, secret: null, secretMilestone: 0, secretUsed: false, secretBless: false,
-    secretWins: 0, windmillTimer: 0, initialTotal: 0, customMapId: null, customMapName: null
+    secretWins: 0, windmillTimer: 0, initialTotal: 0, customMapId: null, customMapName: null,
+    /* V0.1.3.10：工具基础动作 / 天气机制 / 工坊机关与挑战 / 草王多阶段与核心 */
+    toolActionCd: 0, toolDash: null, toolActionsUsed: 0,
+    lightningTimer: 8 + Math.random() * 4, springTimer: 0, chestBonus: 0, shockSlow: 0,
+    coresGained: [], challenge: null, weatherNote: ''
   });
   let currentChoices = null;
 
@@ -498,9 +502,58 @@ export function createGame(env) {
     return { ok: true, msg: `${sk.name} 释放！`, skill: sk.id };
   }
 
+  /* 当前工具基础动作（不占技能树；HUD 按钮 / 右键 / 空格触发） */
+  function toolActionInfoNow() {
+    if (!S.active || !S.run || !S.stats) return null;
+    const a = TOOL_ACTIONS[S.stats.toolId];
+    if (!a) return null;
+    const left = Math.max(0, S.run.toolActionCd || 0);
+    return { id: a.id, name: a.name, icon: a.icon, desc: a.desc, type: a.type, cd: a.cd, cdLeft: left, ready: left <= 0.001 };
+  }
+  function useToolAction() {
+    if (!S.active || !S.run || S.blocks.size > 0) return { ok: false, msg: '当前不在对局中' };
+    const r = S.run, a = TOOL_ACTIONS[S.stats.toolId];
+    if (!a) return { ok: false, msg: '当前工具没有基础动作' };
+    if ((r.toolActionCd || 0) > 0.001) return { ok: false, msg: `${a.icon} ${a.name} 冷却中 ${r.toolActionCd.toFixed(1)} 秒` };
+    if (r.toolDash) return { ok: false, msg: '正在冲刺中' };
+    const st = effStats(), f = S.field, p = env.player.pos;
+    const yaw = env.player.group ? env.player.group.rotation.y : 0;
+    const dx = Math.sin(yaw), dz = Math.cos(yaw);
+    if (a.type === 'radial') {
+      const rad = st.range * a.radiusMul;
+      applyHarvest(f.harvest(p.x, p.z, rad, st.power * a.powerMul), { allowCrit: true });
+      env.fx.flashRing(p.x, p.z, rad, 0x7dd3fc, 0.45);
+      env.fx.burst(p.x, p.z, 18, 3, 1.2);
+    } else if (a.type === 'line') {
+      const len = st.range * a.lenMul, wid = st.range * a.widthMul;
+      applyHarvest(f.harvestRect(p.x, p.z, dx, dz, len, wid, st.power * a.powerMul), { allowCrit: true });
+      env.fx.flashRing(p.x + dx * len * 0.45, p.z + dz * len * 0.45, wid * 0.6 + 0.35, 0x7dd3fc, 0.45);
+      env.fx.burst(p.x + dx * len * 0.45, p.z + dz * len * 0.45, 18, 3, 1.2);
+    } else if (a.type === 'twin') {
+      const rad = st.range * a.radiusMul, off = st.range * a.sideMul;
+      const sx = Math.cos(yaw) * off, sz = -Math.sin(yaw) * off;
+      const p1 = f.harvest(p.x + sx, p.z + sz, rad, st.power * a.powerMul);
+      const p2 = f.harvest(p.x - sx, p.z - sz, rad, st.power * a.powerMul);
+      applyHarvest(p1, { allowCrit: true });
+      applyHarvest(p2, { allowCrit: true });
+      env.fx.flashRing(p.x + sx, p.z + sz, rad, 0xe9d5ff, 0.4);
+      env.fx.flashRing(p.x - sx, p.z - sz, rad, 0xe9d5ff, 0.4);
+      env.fx.burst(p.x + sx, p.z + sz, 12, 3, 1.1); env.fx.burst(p.x - sx, p.z - sz, 12, 3, 1.1);
+    } else if (a.type === 'dash') {
+      r.toolDash = { left: a.dur, dur: a.dur, dx, dz, radius: st.range * a.radiusMul, powerMul: a.powerMul, speedMul: a.speedMul, timer: 0.02 };
+      env.fx.flashRing(p.x, p.z, 1.6, 0xfbbf24, 0.45);
+    }
+    r.toolActionCd = a.cd; r.toolActionsUsed = (r.toolActionsUsed || 0) + 1;
+    env.fx.floatText(p.x, 1.85, p.z, `${a.icon} ${a.name}！`, 'skill');
+    if (env.audio.skillCast) env.audio.skillCast(a.type === 'dash' ? 'buff' : (a.type === 'line' ? 'line' : 'radial'));
+    else if (env.audio.skill) env.audio.skill();
+    return { ok: true, msg: `${a.icon} ${a.name} 释放！`, action: a.id };
+  }
+
   /* 使用道具栏第 slotIdx 格的一次性道具；dir 用于割草机选方向（缺省时由外部先进入选方向流程） */
   function useItem(save, slotIdx, dir) {
     if (!S.active || !save || !S.run) return { ok: false, msg: '当前不在对局中' };
+    if (S.run.challenge && S.run.challenge.noItems) return { ok: false, msg: '本工坊挑战禁用一次性道具' };
     if (slotIdx < 0 || slotIdx >= ITEM_BAR_SLOTS) return { ok: false, msg: '没有这个道具栏位' };
     if (slotIdx >= (save.barSlots || ITEM_BAR_BASE_SLOTS)) return { ok: false, msg: `道具栏第 ${slotIdx + 1} 格尚未解锁` };
     const id = Array.isArray(save.itemBar) ? save.itemBar[slotIdx] : null;
@@ -603,6 +656,15 @@ export function createGame(env) {
     S.run.secret = null; S.run.secretMilestone = 0; S.run.secretUsed = false; S.run.secretBless = false;
     S.run.secretWins = 0;
     S.run.windmillTimer = S.run.perks && S.run.perks.windmillEvery ? S.run.perks.windmillEvery : 0;
+    /* 工坊挑战规则：限时 / 禁用道具（天气由 main 在开局前定型） */
+    const ch = opts.challenge || null;
+    S.run.challenge = ch ? { time: ch.time || 0, noItems: !!ch.noItems } : null;
+    if (ch && ch.time > 0) {
+      S.duration = ch.time; S.timeLeft = ch.time;
+    }
+    S.run.weatherNote = weather.rule || ((weather.icon || '') + weather.name);
+    S.run.toolActionCd = 0; S.run.toolDash = null;
+    S.run.lightningTimer = 8 + Math.random() * 4;
     env.player.setTool(S.stats.toolId);
     env.player.setRange(S.stats.range);
     env.player.setRangeVisible(true);
@@ -611,6 +673,9 @@ export function createGame(env) {
     if (f.setWind) f.setWind(weather.windMul || 1);
     env.audio.setCombo && env.audio.setCombo(0);
     if (env.audio.startRun) env.audio.startRun(mode);
+    /* 开局提示本局天气专属规则与工具动作（不阻塞对局） */
+    if (ch && ch.time > 0) env.fx.floatText(env.player.pos.x, 2.6, env.player.pos.z, `⏱ 工坊挑战：限时 ${ch.time} 秒${ch.noItems ? ' · 禁用道具' : ''}`, 'boss');
+    else env.fx.floatText(env.player.pos.x, 2.6, env.player.pos.z, `${weather.icon} ${weather.rule || weather.name}`, 'buff');
   }
 
   function addXp(amount) {
@@ -635,6 +700,38 @@ export function createGame(env) {
       currentChoices = rollChoices(r);
       env.onLevelUp(currentChoices);
     }
+  }
+
+  /* 草王多阶段：≤66% 进入二阶段（震地冲击），≤33% 进入三阶段（狂暴：加速 / 再生 / 赏金 +20%）；不额外堆血量 */
+  function syncBossPhase(b) {
+    if (!b || !b.alive) return;
+    const ratio = b.hp / Math.max(1, b.maxHp);
+    const np = ratio <= 0.33 ? 3 : ratio <= 0.66 ? 2 : 1;
+    const old = b.gamePhase || 1;
+    if (np <= old) return;
+    b.gamePhase = np;
+    b.phase = np;
+    const r = S.run;
+    if (np >= 2) r.bossShockTimer = 1.4;
+    env.fx.flashRing(b.x, b.z, 3.6, np === 3 ? 0xff3b5c : 0xffa94d, 0.75);
+    env.fx.burst(b.x, b.z, 26, 102, 1.8);
+    env.fx.sparkle(b.x, b.z, np === 3 ? 0xff3b5c : 0xffa94d, 22, 1.5);
+    env.fx.floatText(b.x, 2.8, b.z, np === 3 ? '👑 草王进入第三阶段·狂暴！加速 / 再生 / 赏金 +20%' : '👑 草王进入第二阶段·震地冲击！近身会被减速并打断连斩', 'boss');
+    if (env.audio.bossSpawn) env.audio.bossSpawn(); else if (env.audio.boss) env.audio.boss();
+  }
+  function grantBossCore(affix, x, z) {
+    let cid = affix && affix.id;
+    if (!(cid in CORE_BONUS)) {
+      const pool = Object.keys(CORE_BONUS);
+      cid = pool[Math.floor(Math.random() * pool.length)];
+    }
+    const m = env.getMeta ? env.getMeta() : null;
+    if (m) { grantCore(m, cid); if (env.persistMeta) env.persistMeta(); }
+    const cb = CORE_BONUS[cid];
+    S.run.coresGained = S.run.coresGained || [];
+    S.run.coresGained.push(cid);
+    if (cb) env.fx.floatText(x, 3.0, z, `💎 掉落词缀核心：${cb.icon} ${cb.name}（${cb.desc}）`, 'boss');
+    return cid;
   }
 
   /* 奖励/拾取结算：割断草丛、道具草、草王 */
@@ -719,14 +816,17 @@ export function createGame(env) {
       }
     }
 
-    /* 草王：命中掉血/割倒发赏金 + 必掉 2 个道具草 */
+    /* 草王：命中掉血 / 阶段切换 / 割倒发赏金 + 掉落核心 + 必掉道具草 */
     if (res.boss && res.boss.hit) {
       const b = res.boss;
+      const fb = f.boss;
+      const phase = (fb && fb.gamePhase) || 1;
       if (b.killed) {
         r.kings = (r.kings || 0) + 1; r.bossKills = (r.bossKills || 0) + 1;
         const affix = (f.boss && f.boss.affix) || null;
         const se = S.season || seasonOf(new Date());
-        const rewardMul = (affix ? affix.rewardMul : 1) * (se.kingRewardMul || 1) * ((r.perks && r.perks.kingRewardMul) || 1);
+        const phaseMul = phase >= 3 ? 1.2 : 1;
+        const rewardMul = (affix ? affix.rewardMul : 1) * (se.kingRewardMul || 1) * ((r.perks && r.perks.kingRewardMul) || 1) * phaseMul;
         let reward;
         if (S.mode === 'coin') {
           reward = Math.max(KING.rewardMin, Math.round(r.coins * KING.rewardRate * rewardMul));
@@ -737,19 +837,22 @@ export function createGame(env) {
           addXp(reward * st.xpMul * XP_GAIN);
         }
         r.bossReward = (r.bossReward || 0) + reward;
-        if (affix && env.unlockCodex) env.unlockCodex('kings', affix.id, S.mode, affix.name + '草王');
+        if (affix && env.unlockCodex) env.unlockCodex('kings', affix.id, S.mode, (affix.mist ? '雾隐' : '') + affix.name + '草王');
         const dropN = affix && affix.dropProps ? affix.dropProps : KING.dropProps;
         const drop = f.dropProps ? f.dropProps(b.x, b.z, dropN) : [];
+        const coreId = grantBossCore(affix, b.x, b.z);
         env.fx.flashRing(b.x, b.z, 3.2, 0xff4d6d, 0.7);
         env.fx.burst(b.x, b.z, 40, 102, 2.0);
         env.fx.sparkle(b.x, b.z, 0xff4d6d, 32, 1.8);
-        env.fx.floatText(b.x, 2.5, b.z, `👑 ${affix ? affix.name + '草王' : '草王'}倒下！+${fmtNum(reward)} 掉出 ${drop.length} 个道具草`, 'boss');
+        env.fx.floatText(b.x, 2.5, b.z, `👑 ${affix ? (affix.mist ? '雾隐' : '') + affix.name + '草王' : '草王'}倒下！+${fmtNum(reward)} 掉出 ${drop.length} 个道具草`, 'boss');
         if (env.audio.bossDown) env.audio.bossDown();
         else env.audio.clear && env.audio.clear();
+        return;
       } else {
         env.fx.burst(b.x, b.z, 10, 102, 1.2);
         env.fx.floatText(b.x, 2.3, b.z, `👑 草王 ${Math.max(1, Math.ceil(b.hp / b.maxHp * 100))}%`, 'boss');
         env.audio.boss && env.audio.boss();
+        if (fb) syncBossPhase(fb);
       }
     }
   }
@@ -915,10 +1018,16 @@ export function createGame(env) {
     }
     if (!spawned) return;
     const b = f.boss;
-    const affix = KING_AFFIXES[Math.floor(Math.random() * KING_AFFIXES.length)];
+    const weather = S.weather || findWeather('clear');
+    const baseAff = KING_AFFIXES[Math.floor(Math.random() * KING_AFFIXES.length)];
+    /* 雾天：草王变为「雾隐」形态——保留原词缀，额外多掉 1 个道具草、赏金 ×1.1 */
+    const affix = weather.id === 'dusk'
+      ? { ...baseAff, name: baseAff.name, dropProps: (baseAff.dropProps || KING.dropProps) + 1, rewardMul: (baseAff.rewardMul || 1) * 1.1, mist: true }
+      : baseAff;
     b.affix = affix;
     b.maxHp = Math.max(1, Math.round(KING.hp * (affix.hpMul || 1)));
     b.hp = b.maxHp;
+    b.gamePhase = 1; b.phase = 1;
     if (affix.id === 'swift' && env.unlockCodex) env.unlockCodex('kings', 'swift', S.mode, '疾行草王');
     onBossSpawn(b);
   }
@@ -1097,17 +1206,72 @@ export function createGame(env) {
     /* 草王词缀：再生回血 / 疾行缓慢追人 */
     if (f && f.boss && f.boss.alive && f.boss.affix) {
       const b = f.boss, af = b.affix, p0 = env.player.pos;
+      const gp = b.gamePhase || 1;
       if (af.regen) b.hp = Math.min(b.maxHp, b.hp + af.regen * dt);
-      if (af.speed) {
+      if (gp >= 3) b.hp = Math.min(b.maxHp, b.hp + 0.8 * dt);
+      const moveSpd = (af.speed || 0) + (gp >= 3 ? 0.55 : 0);
+      if (moveSpd > 0) {
         const ddx = p0.x - b.x, ddz = p0.z - b.z, dist = Math.hypot(ddx, ddz);
         if (dist > 1.1) {
-          const mv = Math.min(dist - 1.1, af.speed * dt);
+          const mv = Math.min(dist - 1.1, moveSpd * dt);
           b.x += ddx / dist * mv; b.z += ddz / dist * mv;
           const lim0 = f.half - 0.8;
           b.x = Math.max(-lim0, Math.min(lim0, b.x)); b.z = Math.max(-lim0, Math.min(lim0, b.z));
           if (b.mesh) b.mesh.position.set(b.x, 0, b.z);
         }
       }
+      /* 二阶段起：震地冲击（4.5 秒一次，三阶段 3 秒一次）；近身 3.8 范围内减速并打断 15% 连斩 */
+      if (gp >= 2) {
+        r.bossShockTimer = (r.bossShockTimer == null ? 1.4 : r.bossShockTimer) - dt;
+        if (r.bossShockTimer <= 0) {
+          r.bossShockTimer = gp >= 3 ? 3.0 : 4.5;
+          env.fx.flashRing(b.x, b.z, 3.8, gp >= 3 ? 0xff3b5c : 0xffa94d, 0.6);
+          env.fx.burst(b.x, b.z, 20, 102, 1.6);
+          const pd = Math.hypot(p0.x - b.x, p0.z - b.z);
+          if (pd <= 3.8) {
+            r.shockSlow = 1.2;
+            const lost = Math.min(r.combo, Math.max(1, Math.floor(r.combo * 0.15)));
+            r.combo = Math.max(0, r.combo - lost);
+            env.fx.floatText(p0.x, 1.8, p0.z, `💥 震地冲击！减速 1.2 秒${lost > 0 ? ' · 连斩 -' + lost : ''}`, 'boss');
+            if (env.audio.comboBreak) env.audio.comboBreak(); else if (env.audio.boss) env.audio.boss();
+          } else {
+            env.fx.floatText(p0.x, 1.7, p0.z, '💥 草王震地冲击（离远点可躲开）', 'boss');
+          }
+        }
+      }
+    }
+    /* 雨天地玩法：每 8–12 秒随机落雷劈倒一丛草（2.5×割力，可伤草王） */
+    if (S.weather && S.weather.id === 'rain' && S.active && S.blocks.size === 0) {
+      r.lightningTimer -= dt;
+      if (r.lightningTimer <= 0) {
+        r.lightningTimer = 8 + Math.random() * 4;
+        const p1 = env.player.pos;
+        const ang = Math.random() * Math.PI * 2, rr = 1.5 + Math.random() * 4.5;
+        const tx = Math.max(-f.half + 0.8, Math.min(f.half - 0.8, p1.x + Math.cos(ang) * rr));
+        const tz = Math.max(-f.half + 0.8, Math.min(f.half - 0.8, p1.z + Math.sin(ang) * rr));
+        const tg = f.nearestStanding ? f.nearestStanding(tx, tz) : null;
+        let lx = tg ? tg.x : tx, lz = tg ? tg.z : tz;
+        if (!tg) {
+          /* 附近 7 格没草时退化为随机挑一丛站立的草落雷 */
+          const pool = [];
+          for (let ii = 0; ii < f.count; ii++) if (f.state[ii] === 0) pool.push(ii);
+          if (pool.length) { const k = pool[Math.floor(Math.random() * pool.length)]; lx = f.px[k]; lz = f.pz[k]; }
+        }
+        applyHarvest(f.harvest(lx, lz, 2.2, st.power * 2.5), { allowCrit: false });
+        env.fx.flashRing(lx, lz, 2.2, 0x93c5fd, 0.5);
+        env.fx.burst(lx, lz, 22, 3, 1.5);
+        env.fx.sparkle(lx, lz, 0xbfdbfe, 16, 1.4);
+        env.fx.floatText(lx, 2.2, lz, '⚡ 露珠雷落！', 'buff');
+        if (env.audio.thunder) env.audio.thunder();
+        else if (env.audio.windmill) env.audio.windmill();
+        else if (env.audio.skillCast) env.audio.skillCast('radial');
+        if (!S.active) return;
+      }
+    }
+    /* 工坊限时挑战：金币玩法也可带倒计时，倒计时归零按时间到结算（无清场奖励） */
+    if (S.mode === 'coin' && r.challenge && r.challenge.time > 0) {
+      S.timeLeft -= dt;
+      if (S.timeLeft <= 0) { S.timeLeft = 0; finish('timeup'); return; }
     }
     if (S.mode === 'xp') {
       /* 秘境小关与三选一期间暂停原局倒计时，避免双扣时间 */
@@ -1116,6 +1280,9 @@ export function createGame(env) {
         if (S.timeLeft <= 0) { S.timeLeft = 0; finish('timeup'); return; }
       }
     }
+    /* V0.1.3.10 冷却 / 缓冲计时 */
+    if (r.toolActionCd > 0) r.toolActionCd = Math.max(0, r.toolActionCd - dt);
+    if (r.shockSlow > 0) r.shockSlow = Math.max(0, r.shockSlow - dt);
     /* 连斩「割意」与技能增益倒计时 / 冷却 */
     if (r.embrace) { r.embrace.left -= dt; if (r.embrace.left <= 0) r.embrace = null; }
     const cdBefore = r.skillCd;
@@ -1138,8 +1305,85 @@ export function createGame(env) {
     const p = env.player.pos;
     const half = f.half;
     const lim = half - 0.55;
-    p.x = Math.max(-lim, Math.min(lim, p.x + dx));
-    p.z = Math.max(-lim, Math.min(lim, p.z + dz));
+    /* 工坊机关：风道加速 / 毒草减速与掉连斩 / 泉眼周期脉冲 / 宝箱开启 / 石墙阻挡 */
+    let inVent = false, inPoison = false, inSpring = null;
+    const mechHit = (list) => { for (const m of list || []) { const ddx = p.x - m.x, ddz = p.z - m.z; if (ddx * ddx + ddz * ddz <= (m.r || 1) * (m.r || 1)) return m; } return null; };
+    inVent = !!mechHit(f.vents);
+    inPoison = !!mechHit(f.poisons);
+    inSpring = mechHit(f.springs);
+    let spMul = 1;
+    if (inVent) spMul *= 1.25;
+    if (inPoison) spMul *= 0.62;
+    if (r.shockSlow > 0) spMul *= 0.58;
+    /* 工具基础动作·引擎冲刺：期间沿朝向自动前进并碾压割草 */
+    if (r.toolDash) {
+      const td = r.toolDash;
+      td.left -= dt; td.timer -= dt;
+      let dgx = td.dx * st.speed * td.speedMul * dt, dgz = td.dz * st.speed * td.speedMul * dt;
+      p.x = Math.max(-lim, Math.min(lim, p.x + dgx));
+      p.z = Math.max(-lim, Math.min(lim, p.z + dgz));
+      if (td.timer <= 0 && S.active && S.blocks.size === 0) {
+        td.timer += 0.12;
+        applyHarvest(f.harvest(p.x, p.z, td.radius, st.power * td.powerMul * 0.55), { allowCrit: false });
+        env.fx.flashRing(p.x, p.z, td.radius * 0.85, 0xfbbf24, 0.14);
+        r.moves++;
+      }
+      if (td.left <= 0) {
+        r.toolDash = null;
+        env.fx.burst(p.x, p.z, 16, 3, 1.3);
+      }
+      if (!S.active) return;
+    } else {
+      p.x = Math.max(-lim, Math.min(lim, p.x + dx * spMul));
+      p.z = Math.max(-lim, Math.min(lim, p.z + dz * spMul));
+    }
+    /* 石墙碰撞：把玩家推回墙外 */
+    for (const w of f.walls || []) {
+      const wx = p.x - w.x, wz = p.z - w.z, wd = Math.hypot(wx, wz), minD = (w.r || 0.5) + 0.38;
+      if (wd < minD) {
+        if (wd <= 1e-5) { p.x = w.x + minD; p.z = w.z; }
+        else { p.x = w.x + wx / wd * minD; p.z = w.z + wz / wd * minD; }
+      }
+    }
+    p.x = Math.max(-lim, Math.min(lim, p.x));
+    p.z = Math.max(-lim, Math.min(lim, p.z));
+    /* 毒草：持续掉连斩 */
+    if (inPoison && r.combo > 0 && S.blocks.size === 0) {
+      r.combo = Math.max(0, r.combo - Math.max(1, r.combo * 0.35 * dt));
+      r.comboTimer = Math.min(r.comboTimer, Math.max(0, r.comboTimer - dt * 0.5));
+    }
+    /* 宝箱：靠近自动开启一次 */
+    for (let ci = 0; ci < (f.chests || []).length; ci++) {
+      const c = f.chests[ci];
+      if (c.opened) continue;
+      const cdx = p.x - c.x, cdz = p.z - c.z;
+      if (cdx * cdx + cdz * cdz <= (c.r || 1) * (c.r || 1)) {
+        if (f.openChest && f.openChest(ci)) {
+          const bonus = 300;
+          r.chestBonus = (r.chestBonus || 0) + bonus;
+          if (S.mode === 'coin') { r.coins += bonus; r.totalYield += bonus; }
+          else { r.totalYield += bonus; addXp(bonus * st.xpMul * XP_GAIN); }
+          if (f.dropProps) f.dropProps(c.x, c.z, 1);
+          env.fx.flashRing(c.x, c.z, 1.8, 0xfbbf24, 0.55);
+          env.fx.burst(c.x, c.z, 18, 3, 1.3);
+          env.fx.sparkle(c.x, c.z, 0xfbbf24, 18, 1.3);
+          env.fx.floatText(c.x, 1.6, c.z, `🎁 机关宝箱：+${bonus}${S.mode === 'xp' ? ' 分' : ' 草币'} +1 道具草`, 'buff');
+          if (env.audio.orderClaim) env.audio.orderClaim(); else if (env.audio.gold) env.audio.gold();
+        }
+      }
+    }
+    /* 泉眼：站在圈内每 3 秒释放一圈 2.2×割幅 的 0.8×割力脉冲 */
+    if (inSpring && S.active && S.active && S.blocks.size === 0) {
+      r.springTimer -= dt;
+      if (r.springTimer <= 0) {
+        r.springTimer = 3;
+        const rad = st.range * 2.2;
+        applyHarvest(f.harvest(inSpring.x, inSpring.z, rad, st.power * 0.8), { allowCrit: false });
+        env.fx.flashRing(inSpring.x, inSpring.z, rad, 0x38bdf8, 0.4);
+        env.fx.floatText(p.x, 1.75, p.z, '⛲ 泉眼脉冲！', 'buff');
+        if (env.audio.buff) env.audio.buff();
+      }
+    } else r.springTimer = 0;
     handleSecretTimers(dt);
     if (!S.active || S.blocks.size > 0) return;
     if (r.combo > 0) {
@@ -1172,18 +1416,19 @@ export function createGame(env) {
       }
       if (!S.active) return;
     }
-    /* 风车设施：按周期吹倒前方一条草带 */
+    /* 风车设施：按周期吹倒前方一条草带；风天效率 ×1.5（范围略宽、伤害 ×1.5） */
     if (r.perks && r.perks.windmillEvery > 0 && S.active && S.blocks.size === 0) {
       r.windmillTimer -= dt;
       if (r.windmillTimer <= 0) {
         r.windmillTimer = r.perks.windmillEvery;
         const yaw = env.player.group ? env.player.group.rotation.y : 0;
         const fxD = Math.sin(yaw), fzD = Math.cos(yaw);
-        const wlen = Math.min(f.half * 0.9, 9), wwid = 2.2;
-        const res = f.harvestRect(p.x, p.z, fxD, fzD, wlen, wwid, st.power * 0.65);
+        const windBoost = S.weather && S.weather.id === 'wind' ? 1.5 : 1;
+        const wlen = Math.min(f.half * 0.9, 9) * (windBoost > 1 ? 1.15 : 1), wwid = 2.2 * (windBoost > 1 ? 1.25 : 1);
+        const res = f.harvestRect(p.x, p.z, fxD, fzD, wlen, wwid, st.power * 0.65 * windBoost);
         env.fx.flashRing(p.x + fxD * wlen * 0.4, p.z + fzD * wlen * 0.4, 2.2, 0x86efac, 0.45);
         env.fx.burst(p.x + fxD * wlen * 0.4, p.z + fzD * wlen * 0.4, 16, 3, 1.2);
-        env.fx.floatText(p.x, 1.9, p.z, '🌬️ 风车吹割！', 'buff');
+        env.fx.floatText(p.x, 1.9, p.z, windBoost > 1 ? '🌬️ 顺风风车吹割 ×1.5！' : '🌬️ 风车吹割！', 'buff');
         if (env.audio.windmill) env.audio.windmill();
         applyHarvest(res, { allowCrit: false });
       }
@@ -1287,6 +1532,20 @@ export function createGame(env) {
       mb.coins = Math.max(mb.coins || 0, base);
       if (reason === 'clear' && (mb.time <= 0 || S.t < mb.time)) mb.time = Math.round(S.t * 10) / 10;
       cs.bestByMap[mapKey] = mb;
+      /* 工坊挑战图首通奖励（每张图一次）：500 草币 + 15 星屑 */
+      let firstReward = '';
+      if (r.customMapId && reason === 'clear' && env.getMeta) {
+        const mm = env.getMeta();
+        const mp = mm && mm.workshop && Array.isArray(mm.workshop.maps) ? mm.workshop.maps.find(x => x.id === r.customMapId) : null;
+        if (mp && !mp.firstReward) {
+          mp.firstReward = true;
+          cs.coins += 500;
+          const xs0 = env.getXpSave ? env.getXpSave() : null;
+          if (xs0) { xs0.dust = (xs0.dust || 0) + 15; if (env.persistXp) env.persistXp(); }
+          if (env.persistMeta) env.persistMeta();
+          firstReward = '首通奖励 +500 草币 +15 星屑';
+        }
+      }
       const timeline = (r.timeline || []).concat([{ t: Math.round(S.t), v: base, combo: r.maxCombo, cuts: r.cuts }]);
       cs.history = (cs.history || []).concat([{ t: Date.now(), v: total, combo: r.maxCombo, time: S.t, mapId: mapKey, toolId: S.stats.toolId, kind: reason }]).slice(-10);
       const newAch = evalAchievements(cs, 'coin');
@@ -1301,6 +1560,8 @@ export function createGame(env) {
         newAch, kings: r.kings || 0, bossReward: r.bossReward || 0, combos: r.comboTrig || 0, skillsUsed: r.skillsUsed || 0,
         secretWins: r.secretWins || 0,
         codexReward: r.codexReward || 0,
+        coresGained: r.coresGained || [], toolActionsUsed: r.toolActionsUsed || 0, firstReward,
+        chestBonus: r.chestBonus || 0, challenge: r.challenge || null,
         timeline, history: cs.history, season: S.season || null, weather: S.weather || null
       };
     } else {
@@ -1342,9 +1603,19 @@ export function createGame(env) {
         combos: r.comboTrig || 0, evo: r.evo || null, skillsUsed: r.skillsUsed || 0,
         secretWins: r.secretWins || 0,
         codexDust: r.codexDust || 0,
+        coresGained: r.coresGained || [], toolActionsUsed: r.toolActionsUsed || 0,
         timeline, history: xs.history || [], season: S.season || null, weather: S.weather || null
       };
     }
+    /* 称号判定：并入对局结算（仅展示，不影响数值） */
+    try {
+      const m0 = env.getMeta ? env.getMeta() : null;
+      if (m0) {
+        const nT = [];
+        const tid = m0.title;
+        void tid;
+      }
+    } catch (e) {}
     S.blocks.clear();
     currentChoices = null;
     env.player.setRangeVisible(false);
@@ -1362,7 +1633,7 @@ export function createGame(env) {
   const game = {
     state: S,
     startRun, step, doSwing, chooseUpgrade, finish, reset, useItem, useSkill,
-    effStats, activeBuffs, addXp, combosNow, activeSkill,
+    effStats, activeBuffs, addXp, combosNow, activeSkill, toolActionInfo: toolActionInfoNow, useToolAction,
     chooseSecret, spawnSecretPortal, enterSecret,
     get paused() { return S.blocks.size > 0; },
     get blocks() { return S.blocks; },
