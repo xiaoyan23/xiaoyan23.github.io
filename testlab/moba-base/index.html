@@ -12,11 +12,19 @@
 <body>
   <canvas id="scene" aria-label="3D 场景"></canvas>
 
+  <div id="loading">
+    <div class="load-box">
+      <span>正在加载 3D 场景</span>
+      <div class="load-track"><i id="loadBar"></i></div>
+    </div>
+  </div>
+
   <div id="hud">
     <div class="hud-title">MOBA 3D 底座</div>
-    <div class="hud-hint" id="hint">点地面移动 · 点敌人攻击 · 拖拽框选蓝方单位 · 左下摇杆移动 · WASD 移相机 · 滚轮/双指缩放 · 技能键 1 / 2（或 Q / E）</div>
+    <div class="hud-hint" id="hint">点地面移动 · 点敌人攻击 · 拖拽框选蓝方单位 · 左下摇杆移动（双击闪避） · WASD 移相机 · 滚轮/双指缩放 · 技能 1 / 2（Q / E）· C 补刀</div>
     <div class="hud-stats" id="stats">FPS -- · tick -- · 位置 --</div>
     <div class="hud-stats score" id="score">击杀 0 · 死亡 0 · 补刀 0</div>
+    <div class="hud-stats extra" id="hudExtra">金币 <b id="goldTxt">0</b> · 时间 <b id="timeTxt">00:00</b> · 英雄 <b id="heroTxt">战士</b> · AI <b id="diffTxt">普通</b></div>
   </div>
 
   <div id="scoreboard" aria-label="比分">
@@ -24,25 +32,132 @@
   </div>
 
   <div id="topLinks">
+    <button id="menuBtn" type="button">菜单</button>
     <a id="aboutBtn" href="./about.html">ⓘ 关于</a>
     <a id="back" href="../">← 测试合集</a>
   </div>
+
+  <canvas id="minimap" width="132" height="132" aria-label="小地图"></canvas>
+  <button id="camBtn" type="button">镜头：跟随</button>
 
   <div id="stickZone" aria-label="移动摇杆">
     <div id="stickKnob"></div>
   </div>
 
+  <div id="lastHitWrap">
+    <button id="lastHitBtn" type="button" aria-label="补刀">补刀<em>C</em></button>
+  </div>
+
   <div id="skills" aria-label="技能">
-    <button id="sk1" class="skill" type="button" aria-label="突进斩">
-      <b>1</b><em>突进斩</em><span class="cd" id="cd1"></span>
+    <button id="sk1" class="skill" type="button" aria-label="技能 1">
+      <b>1</b><em id="sk1Name">突进斩</em><span class="cd" id="cd1"></span>
     </button>
-    <button id="sk2" class="skill" type="button" aria-label="震地">
-      <b>2</b><em>震地</em><span class="cd" id="cd2"></span>
+    <button id="sk2" class="skill" type="button" aria-label="技能 2">
+      <b>2</b><em id="sk2Name">震地</em><span class="cd" id="cd2"></span>
     </button>
+  </div>
+  <div id="cancelZone" hidden>松手取消</div>
+
+  <div id="tutorial" hidden>
+    <span id="tutorialText"></span>
+    <button id="tutorialSkip" type="button">跳过</button>
   </div>
 
   <div id="box" hidden></div>
   <div id="floats" aria-hidden="true"></div>
+
+  <div id="panel" hidden role="dialog" aria-label="菜单">
+    <div class="panel-head"><b>菜单</b><button id="panelClose" type="button">关闭</button></div>
+    <div class="panel-body">
+      <section class="psec">
+        <h3>对局设置</h3>
+        <div class="row">
+          <label>AI 难度
+            <select id="difficultySel">
+              <option value="easy">简单</option>
+              <option value="normal" selected>普通</option>
+              <option value="hard">困难</option>
+            </select>
+          </label>
+          <label>画质档位
+            <select id="qualitySel">
+              <option value="low">低</option>
+              <option value="mid">中</option>
+              <option value="high">高</option>
+            </select>
+          </label>
+        </div>
+        <div class="row">
+          <label class="chk"><input type="checkbox" id="soundChk" checked> 音效</label>
+          <label class="chk"><input type="checkbox" id="smartChk" checked> 智能施法（自动朝最近敌人）</label>
+        </div>
+        <div class="muted" id="qualityInfo">画质：中</div>
+      </section>
+
+      <section class="psec">
+        <h3>英雄选择</h3>
+        <div id="heroCards" class="cards"></div>
+        <div class="muted" id="heroInfo"></div>
+      </section>
+
+      <section class="psec">
+        <h3>装备商店 <span class="muted">金币 <b id="shopGold">0</b></span></h3>
+        <div id="shopList" class="shop"></div>
+        <div class="muted" id="shopInfo">击杀 / 补刀 / 野怪 / 推塔获得金币，三件装备各只能买一次</div>
+      </section>
+
+      <section class="psec">
+        <h3>回放</h3>
+        <div class="row">
+          <button id="recBtn" type="button">停止录制</button>
+          <button id="replayPlay" type="button">播放</button>
+          <button id="replayStep" type="button">单步</button>
+          <button id="replayStop" type="button">退出回放</button>
+        </div>
+        <div class="row">
+          <button class="replay-speed" data-speed="0.5" type="button">0.5×</button>
+          <button class="replay-speed" data-speed="1" type="button">1×</button>
+          <button class="replay-speed" data-speed="2" type="button">2×</button>
+          <button id="replayExport" type="button">导出 JSON</button>
+          <label class="filebtn">导入<input id="replayImport" type="file" accept=".json,application/json"></label>
+        </div>
+        <div class="muted" id="replayInfo">录制中</div>
+      </section>
+
+      <section class="psec">
+        <h3>联机打 AI</h3>
+        <div class="row">
+          <label>模式
+            <select id="onlineMode">
+              <option value="duel">1v1（房主蓝 / 访客红）</option>
+              <option value="coop">2 人同队打 AI</option>
+            </select>
+          </label>
+          <label>房间码 <input id="roomCode" inputmode="numeric" maxlength="8" placeholder="6 位数字"></label>
+        </div>
+        <div class="row">
+          <button id="roomCreate" type="button">创建房间</button>
+          <button id="roomJoin" type="button">加入房间</button>
+          <button id="roomLeave" type="button">离开房间</button>
+        </div>
+        <div class="muted" id="onlineStatus">离线 · 点创建/加入后才会联网</div>
+      </section>
+
+      <section class="psec">
+        <h3>战绩与成就</h3>
+        <div class="muted" id="statsLine">暂无战绩</div>
+        <ul id="achList" class="ach"></ul>
+      </section>
+    </div>
+  </div>
+
+  <div id="result" hidden>
+    <div class="result-card">
+      <h2 id="resultTitle">胜利</h2>
+      <div id="resultStats"></div>
+      <button id="againBtn" type="button">再来一局</button>
+    </div>
+  </div>
 
   <div id="fallback" hidden>
     <h2>此设备不支持 WebGL</h2>
