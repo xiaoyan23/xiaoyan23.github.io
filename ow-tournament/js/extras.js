@@ -379,6 +379,83 @@ var Extras = (function () {
      formats: ['single','double','rr','swiss','bridge']，trials 次随机模拟。
      随机模型：种子越靠前越强，单场强队胜率 = 0.5 + 0.6*(种子差/(N-1))（上限 ~0.85）；非淘汰赛 15% 平局。
      指标：平均场次 / 平均推进波次 / 平均每队打场 / 热门（种子靠前者）胜率 / 爆冷率 / 头号种子夺冠率 / 前4种子夺冠率。 */
+  function simulateFmt(fmt, n, trials) {
+    var agg = { name: fmt.name, matches: 0, waves: 0, decisive: 0, favWin: 0, top1: 0, top4: 0, ok: 0, fail: 0, perTeamLoad: {} };
+    for (var tr = 0; tr < trials; tr++) {
+      var teams = [];
+      for (var i = 0; i < n; i++) teams.push({ id: 'sim' + (i + 1), name: '种子' + (i + 1), seed: i + 1 });
+      var tSim = { id: 'lab', name: 'lab', teams: teams, stages: [] };
+      var def = { name: 'lab', type: fmt.type, kind: 'final', src: { mode: 'all' }, bo: fmt.bo || 3,
+        config: Object.assign({}, fmt.config) };
+      if (fmt.lab) def.lab = 1;
+      var st = Stage.create(tSim, def);
+      if (fmt.lab) st.lab = 1;
+      try { Stage.start(tSim, st); } catch (e) { agg.fail++; continue; }
+      var guard = 0, waves = 0;
+      while (guard++ < 600) {
+        var ready = st.matches.filter(function (m) { return m.status === 'ready'; });
+        if (!ready.length) break;
+        waves++;
+        ready.forEach(function (m) {
+          if (!m.t1 || !m.t2) return;
+          var i1 = parseInt(String(m.t1).replace('sim', ''), 10) || 1;
+          var i2 = parseInt(String(m.t2).replace('sim', ''), 10) || 1;
+          var p1 = 0.5 + 0.6 * (i2 - i1) / Math.max(1, n - 1);
+          p1 = Math.max(0.15, Math.min(0.85, p1));
+          var isElim = st.type === 'single' || st.type === 'double' || st.type === 'triple' || st.type === 'quad' || st.type === 'bridge' || st.lab === 1;
+          if (!isElim && Math.random() < 0.15) {
+            m.sa = 1; m.sb = 1; m.status = 'done'; return;
+          }
+          var firstWins = Math.random() < p1;
+          m.sa = firstWins ? 3 : Math.floor(Math.random() * 2);
+          m.sb = firstWins ? Math.floor(Math.random() * 2) : 3;
+          m.status = 'done';
+          if (m.sa === m.sb) { m.sa = 3; m.sb = 2; } // 保底分胜负（避免淘汰赛平局）
+          agg.decisive++;
+          agg.perTeamLoad[m.t1] = (agg.perTeamLoad[m.t1] || 0) + 1;
+          agg.perTeamLoad[m.t2] = (agg.perTeamLoad[m.t2] || 0) + 1;
+          var fav = i1 < i2 ? 1 : 2;
+          var winSide = m.sa > m.sb ? 1 : 2;
+          if (winSide === fav) agg.favWin++;
+        });
+        FT.resolve(st.matches, st);
+        Stage.afterChange(st);
+      }
+      var played = st.matches.filter(function (m) { return m.status === 'done'; }).length;
+      agg.matches += played;
+      agg.waves += waves;
+      var pl = null;
+      try { pl = FT.placements(st); } catch (e) { pl = null; }
+      var champ = pl && pl.length ? pl[0] : null;
+      if (champ) {
+        var idx = parseInt(String(champ).replace('sim', ''), 10);
+        if (idx >= 1 && idx <= n) {
+          agg.ok++;
+          if (idx === 1) agg.top1++;
+          if (idx <= 4) agg.top4++;
+        }
+      }
+    }
+    var doneN = Math.max(1, agg.ok);
+    var minLoad = 1e9, maxLoad = 0;
+    for (var s = 1; s <= n; s++) {
+      var ld = agg.perTeamLoad['sim' + s] || 0;
+      if (ld < minLoad) minLoad = ld;
+      if (ld > maxLoad) maxLoad = ld;
+    }
+    return {
+      name: fmt.name,
+      matches: Math.round(10 * agg.matches / doneN) / 10,
+      perTeam: Math.round(100 * agg.matches / doneN / n) / 100,
+      waves: Math.round(10 * agg.waves / doneN) / 10,
+      favRate: agg.decisive ? Math.round(1000 * agg.favWin / agg.decisive) / 10 : 0,
+      upsetRate: agg.decisive ? Math.round(1000 * (agg.decisive - agg.favWin) / agg.decisive) / 10 : 0,
+      top1Rate: Math.round(1000 * agg.top1 / doneN) / 10,
+      top4Rate: Math.round(1000 * agg.top4 / doneN) / 10,
+      loadSpread: Math.round(10 * (maxLoad - minLoad) / doneN) / 10,
+      trials: doneN, fail: agg.fail
+    };
+  }
   function formatLab(n, trials, formats) {
     n = Math.max(4, Math.min(32, parseInt(n, 10) || 8));
     trials = Math.max(10, Math.min(500, parseInt(trials, 10) || 100));
@@ -390,79 +467,26 @@ var Extras = (function () {
       bridge: { name: '全员名次排定', type: 'bridge', bo: 3, config: { groups: 1, bridgeMain: 'single' } }
     };
     var keys = (formats && formats.length ? formats : ['single', 'double', 'rr', 'swiss', 'bridge']).filter(function (k) { return FMTS[k]; });
-    var out = [];
-    keys.forEach(function (key) {
-      var fmt = FMTS[key];
-      var agg = { key: key, name: fmt.name, matches: 0, waves: 0, decisive: 0, favWin: 0, top1: 0, top4: 0, ok: 0 };
-      for (var tr = 0; tr < trials; tr++) {
-        var teams = [];
-        for (var i = 0; i < n; i++) teams.push({ id: 'sim' + (i + 1), name: '种子' + (i + 1), seed: i + 1 });
-        var tSim = { id: 'lab', name: 'lab', teams: teams, stages: [] };
-        var st = Stage.create(tSim, { name: 'lab', type: fmt.type, kind: 'final', src: { mode: 'all' }, bo: fmt.bo,
-          config: Object.assign({}, fmt.config) });
-        try { Stage.start(tSim, st); } catch (e) { continue; }
-        var guard = 0, waves = 0;
-        while (guard++ < 600) {
-          var ready = st.matches.filter(function (m) { return m.status === 'ready'; });
-          if (!ready.length) break;
-          waves++;
-          ready.forEach(function (m) {
-            if (!m.t1 || !m.t2) return;
-            var i1 = parseInt(String(m.t1).replace('sim', ''), 10) || 1;
-            var i2 = parseInt(String(m.t2).replace('sim', ''), 10) || 1;
-            var p1 = 0.5 + 0.6 * (i2 - i1) / Math.max(1, n - 1);
-            p1 = Math.max(0.15, Math.min(0.85, p1));
-            var isElim = st.type === 'single' || st.type === 'double' || st.type === 'triple' || st.type === 'quad' || st.type === 'bridge';
-            if (!isElim && Math.random() < 0.15) {
-              m.sa = 1; m.sb = 1; m.status = 'done'; return;
-            }
-            var firstWins = Math.random() < p1;
-            m.sa = firstWins ? 3 : Math.floor(Math.random() * 2);
-            m.sb = firstWins ? Math.floor(Math.random() * 2) : 3;
-            m.status = 'done';
-            if (m.sa === m.sb) { m.sa = 3; m.sb = 2; } // 保底分胜负（避免淘汰赛平局）
-            agg.decisive++;
-            var fav = i1 < i2 ? 1 : 2;
-            var winSide = m.sa > m.sb ? 1 : 2;
-            if (winSide === fav) agg.favWin++;
-          });
-          FT.resolve(st.matches, st);
-          Stage.afterChange(st);
-        }
-        var played = st.matches.filter(function (m) { return m.status === 'done'; }).length;
-        agg.matches += played;
-        agg.waves += waves;
-        var pl = null;
-        try { pl = FT.placements(st); } catch (e) { pl = null; }
-        var champ = pl && pl.length ? pl[0] : null;
-        if (champ) {
-          var idx = parseInt(String(champ).replace('sim', ''), 10);
-          if (idx >= 1 && idx <= n) {
-            agg.ok++;
-            if (idx === 1) agg.top1++;
-            if (idx <= 4) agg.top4++;
-          }
-        }
-      }
-      var doneN = Math.max(1, agg.ok);
-      out.push({
-        key: key, name: fmt.name,
-        matches: Math.round(10 * agg.matches / doneN) / 10,
-        perTeam: Math.round(100 * agg.matches / doneN / n) / 100,
-        waves: Math.round(10 * agg.waves / doneN) / 10,
-        favRate: agg.decisive ? Math.round(1000 * agg.favWin / agg.decisive) / 10 : 0,
-        upsetRate: agg.decisive ? Math.round(1000 * (agg.decisive - agg.favWin) / agg.decisive) / 10 : 0,
-        top1Rate: Math.round(1000 * agg.top1 / doneN) / 10,
-        top4Rate: Math.round(1000 * agg.top4 / doneN) / 10,
-        trials: doneN
-      });
-    });
+    var out = keys.map(function (k) { return Object.assign({ key: k }, simulateFmt(FMTS[k], n, trials)); });
     return { n: n, trials: trials, rows: out };
+  }
+  /* 新点子1：标准双败 vs 实验室自定义入口，同随机模型对比公平性 */
+  function labCompare(entries, dropOrder, n, trials) {
+    n = Math.max(4, Math.min(10, parseInt(n, 10) || 6));
+    trials = Math.max(10, Math.min(300, parseInt(trials, 10) || 100));
+    var ids = [];
+    for (var i = 0; i < n; i++) ids.push('sim' + (i + 1));
+    var cfg = Object.assign({}, Stage.defaultConfig('double'), {
+      labMode: 'entries', labEntries: entries || {}, labDropOrder: dropOrder || 'seq'
+    });
+    var std = simulateFmt({ name: '标准双败', type: 'double', bo: 3, config: Stage.defaultConfig('double') }, n, trials);
+    var cus = simulateFmt({ name: '自定义入口', type: 'double', bo: 3, lab: 1, config: cfg }, n, trials);
+    return { n: n, trials: trials, rows: [std, cus] };
   }
 
   return {
     parseBatchScores: parseBatchScores, hashSeed: hashSeed, mulberry32: mulberry32, drawGroups: drawGroups,
     guessStats: guessStats, diffArchives: diffArchives, posterHTML: posterHTML, scriptFactory: scriptFactory,
-    formatLab: formatLab
+    formatLab: formatLab, labCompare: labCompare
   };
 })();
