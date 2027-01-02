@@ -621,6 +621,7 @@ export function createUi(G) {
 
   /* ---- 关于页：项目介绍、版本、联系我与更新日志 ---- */
   function openAbout() {
+    const bonusPct = Math.round(CLEAR_BONUS_RATE * 100), clearPct = Math.round(CLEAR_THRESHOLD * 100), radarPct = Math.round((RADAR_AT || 0) * 100);
     setSheet(
       `<div class="sheet-head"><h2>${ic('info')} 关于</h2><button class="btn ghost" data-act="close-sheet" type="button" aria-label="关闭">${ic('close')}</button></div>
       <div class="about-block">
