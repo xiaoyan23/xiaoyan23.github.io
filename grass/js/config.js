@@ -19,9 +19,9 @@ export const RADAR_AT = 0.80;
 export const MAPS = [
   { id: 'xs', name: '迷你田', w: 16, unlock: 0,     desc: '16×16 · 起步' },
   { id: 's',  name: '小田',   w: 24, unlock: 0,     desc: '24×24 · 试手' },
-  { id: 'm',  name: '标准田', w: 36, unlock: 1500,  desc: '36×36 · 推荐' },
-  { id: 'l',  name: '大田',   w: 48, unlock: 18000, desc: '48×48 · 进阶' },
-  { id: 'xl', name: '超级田', w: 62, unlock: 120000, desc: '62×62 · 割草机主场' }
+  { id: 'm',  name: '标准田', w: 36, unlock: 20000,   desc: '36×36 · 推荐' },
+  { id: 'l',  name: '大田',   w: 48, unlock: 180000,  desc: '48×48 · 进阶' },
+  { id: 'xl', name: '超级田', w: 62, unlock: 1000000, desc: '62×62 · 割草机主场' }
 ];
 
 /* 草的大小：mul 控制草株高宽，yieldMul 控制单株收益 */
@@ -61,17 +61,17 @@ export const PROP_DENSITY = 0.0016;
 
 /* ---------- 工具（5 把，金币玩法里逐把解锁并单独强化到 TOOL_MAX_LV 级） ---------- */
 export const TOOLS = [
-  { id: 'sickle', name: '小镰刀',     icon: '🌾', unlock: 0,       xpUnlock: 0,     upBase: 120,   power: 1.3,  rate: 2.3, range: 1.5,  speedMul: 1.0,  desc: '一把顺手的小镰刀，轻快灵活，适合起步。' },
-  { id: 'scythe', name: '镰刀',       icon: '⚔️', unlock: 90000,   xpUnlock: 400,   upBase: 480,   power: 2.7,  rate: 2.7, range: 1.95, speedMul: 1.0,  desc: '更长的刃口，割得更快、范围更宽。' },
-  { id: 'long',   name: '长柄大镰',   icon: '🌀', unlock: 520000,  xpUnlock: 3500,  upBase: 1800,  power: 4.8,  rate: 2.5, range: 2.8,  speedMul: 0.97, desc: '抡一圈割一片，长草也扛不住。' },
-  { id: 'twin',   name: '双刃回旋镰', icon: '✳️', unlock: 2400000, xpUnlock: 15000, upBase: 5200,  power: 8.0,  rate: 3.6, range: 3.5,  speedMul: 1.0,  desc: '双刃绕身旋转，走到哪削到哪。' },
-  { id: 'mower',  name: '割草机',     icon: '🛻', unlock: 10000000, xpUnlock: 60000, upBase: 13000, power: 14.0, rate: 5.8, range: 4.4,  speedMul: 1.06, desc: '引擎一响，荆棘草也成片倒下。' }
+  { id: 'sickle', name: '小镰刀',     icon: '🌾', unlock: 0,       xpUnlock: 0,     upBase: 360,   power: 1.3,  rate: 2.3, range: 1.5,  speedMul: 1.0,  desc: '一把顺手的小镰刀，轻快灵活，适合起步。' },
+  { id: 'scythe', name: '镰刀',       icon: '⚔️', unlock: 90000,   xpUnlock: 400,   upBase: 1440,  power: 2.7,  rate: 2.7, range: 1.95, speedMul: 1.0,  desc: '更长的刃口，割得更快、范围更宽。' },
+  { id: 'long',   name: '长柄大镰',   icon: '🌀', unlock: 520000,  xpUnlock: 3500,  upBase: 5400,  power: 4.8,  rate: 2.5, range: 2.8,  speedMul: 0.97, desc: '抡一圈割一片，长草也扛不住。' },
+  { id: 'twin',   name: '双刃回旋镰', icon: '✳️', unlock: 2400000, xpUnlock: 15000, upBase: 15600, power: 8.0,  rate: 3.6, range: 3.5,  speedMul: 1.0,  desc: '双刃绕身旋转，走到哪削到哪。' },
+  { id: 'mower',  name: '割草机',     icon: '🛻', unlock: 10000000, xpUnlock: 60000, upBase: 39000, power: 14.0, rate: 5.8, range: 4.4,  speedMul: 1.06, desc: '引擎一响，荆棘草也成片倒下。' }
 ];
 /* V0.1.1.2：工具最高 Lv52（含 Lv1），Lv1→Lv52 共 51 次强化；每次强化花费 = upBase × 1.18^(lv-1)（lv 为当前等级） */
 export const TOOL_MAX_LV = 52;
 export const TOOL_UP_RATE = 1.18;
-/* 每比 1 级多 1 级带来的加成 */
-export const TOOL_LV = { power: 0.12, rate: 0.05, range: 0.03 };
+/* 每比 1 级多 1 级带来的加成（成长放缓：Lv52 时割力 ×4.06、攻速 ×2.275、割幅 ×1.612） */
+export const TOOL_LV = { power: 0.06, rate: 0.025, range: 0.012 };
 /* 当前等级 lv → lv+1 的强化花费（lv 1..51） */
 export function toolUpCost(tool, lv) {
   return Math.round(tool.upBase * Math.pow(TOOL_UP_RATE, lv - 1));
@@ -83,15 +83,15 @@ export function toolUpTotal(tool) {
   return s;
 }
 
-/* 金币玩法的永久属性（含道具草掉落概率） */
+/* 金币玩法的永久属性（含道具草掉落概率）——V0.1.3.3 成长放缓：单项属性每级加成约减半、基础价 ×2.5、成长 1.48~1.50 */
 export const ATTRS = [
-  { id: 'power', name: '割力',   icon: '⚔️', max: 20, base: 180, growth: 1.45, step: 1.0,  effect: v => `割力 +${(v * 1.0).toFixed(0)}` },
-  { id: 'rate',  name: '攻速',   icon: '⚡', max: 20, base: 195, growth: 1.45, step: 0.07, effect: v => `攻速 +${Math.round(v * 7)}%` },
-  { id: 'range', name: '割幅',   icon: '⭕', max: 20, base: 180, growth: 1.45, step: 0.05, effect: v => `割草范围 +${Math.round(v * 5)}%` },
-  { id: 'speed', name: '脚步',   icon: '👟', max: 15, base: 150, growth: 1.42, step: 0.04, effect: v => `移动速度 +${Math.round(v * 4)}%` },
-  { id: 'crit',  name: '暴击',   icon: '💥', max: 15, base: 270, growth: 1.45, step: 0.03, effect: v => `暴击率 +${Math.round(v * 3)}%（暴击：一刀更狠、收益×2）` },
-  { id: 'luck',  name: '财运',   icon: '🍀', max: 20, base: 210, growth: 1.45, step: 0.10, effect: v => `草币收益 +${Math.round(v * 10)}%` },
-  { id: 'drop',  name: '道具草', icon: '🌱', max: 20, base: 450, growth: 1.45, step: 0.10, effect: v => `道具草掉落概率 +${Math.round(v * 10)}%（同一块田里出现更多道具草）` }
+  { id: 'power', name: '割力',   icon: '⚔️', max: 20, base: 450,  growth: 1.50, step: 0.4,   effect: v => `割力 +${(v * 0.4).toFixed(1)}` },
+  { id: 'rate',  name: '攻速',   icon: '⚡', max: 20, base: 490,  growth: 1.50, step: 0.035, effect: v => `攻速 +${Math.round(v * 3.5)}%` },
+  { id: 'range', name: '割幅',   icon: '⭕', max: 20, base: 450,  growth: 1.50, step: 0.02,  effect: v => `割草范围 +${Math.round(v * 2)}%` },
+  { id: 'speed', name: '脚步',   icon: '👟', max: 15, base: 380,  growth: 1.48, step: 0.02,  effect: v => `移动速度 +${Math.round(v * 2)}%` },
+  { id: 'crit',  name: '暴击',   icon: '💥', max: 15, base: 680,  growth: 1.50, step: 0.015, effect: v => `暴击率 +${(v * 1.5).toFixed(1)}%（暴击：一刀更狠、收益×2）` },
+  { id: 'luck',  name: '财运',   icon: '🍀', max: 20, base: 530,  growth: 1.50, step: 0.05,  effect: v => `草币收益 +${Math.round(v * 5)}%` },
+  { id: 'drop',  name: '道具草', icon: '🌱', max: 20, base: 1125, growth: 1.50, step: 0.05,  effect: v => `道具草掉落概率 +${Math.round(v * 5)}%（同一块田里出现更多道具草）` }
 ];
 /* 当前等级 lv → lv+1 的花费 */
 export function attrCost(attr, lv) {
@@ -874,9 +874,10 @@ export function findProp(id) { return PROPS.find(p => p.id === id); }
 export function propOfBuff(buff) { return PROPS.find(p => p.buff === buff); }
 export function xpDurValid(sec) { return XP_DURATIONS.some(d => d.sec === Number(sec)); }
 
-/* 道具草掉落倍率（0.10 / 级，1 级 = 1.1 倍） */
+/* 道具草掉落倍率（每级按 ATTRS.drop.step，1 级 = 1.05 倍） */
 export function dropMulOf(save) {
-  return 1 + ((save && save.attrs && save.attrs.drop) || 0) * 0.10;
+  const step = ATTRS.find(a => a.id === 'drop').step;
+  return 1 + ((save && save.attrs && save.attrs.drop) || 0) * step;
 }
 
 /* 金币玩法：由存档计算当前属性（含技能树加成；active 为当前激活技能树的主动技能，没点时 null） */
@@ -888,15 +889,16 @@ export function computeCoinStats(save) {
   const lv = Math.max(1, tl) - 1;
   const s = skillMods(save, tool.id);
   const se = seasonOf(new Date());
+  const attr = {}; for (const x of ATTRS) attr[x.id] = x;
   return {
     toolId: tool.id, toolLv: Math.max(1, tl),
-    power: (tool.power * (1 + TOOL_LV.power * lv) + (a.power || 0) * 1.0) * s.powerMul * rb.powerMul,
-    rate: tool.rate * (1 + TOOL_LV.rate * lv) * (1 + (a.rate || 0) * 0.07) * s.rateMul * rb.rateMul,
-    range: tool.range * (1 + TOOL_LV.range * lv) * (1 + (a.range || 0) * 0.05) * s.rangeMul,
-    speed: BASE_SPEED * tool.speedMul * (1 + (a.speed || 0) * 0.04) * s.speedMul * se.speedMul,
-    crit: Math.min(0.9, (a.crit || 0) * 0.03 + s.critAdd),
-    luck: (1 + (a.luck || 0) * 0.10) * s.luckMul * rb.coinMul * se.yieldMul,
-    drop: 1 + (a.drop || 0) * 0.10 + s.dropAdd,
+    power: (tool.power * (1 + TOOL_LV.power * lv) + (a.power || 0) * attr.power.step) * s.powerMul * rb.powerMul,
+    rate: tool.rate * (1 + TOOL_LV.rate * lv) * (1 + (a.rate || 0) * attr.rate.step) * s.rateMul * rb.rateMul,
+    range: tool.range * (1 + TOOL_LV.range * lv) * (1 + (a.range || 0) * attr.range.step) * s.rangeMul,
+    speed: BASE_SPEED * tool.speedMul * (1 + (a.speed || 0) * attr.speed.step) * s.speedMul * se.speedMul,
+    crit: Math.min(0.9, (a.crit || 0) * attr.crit.step + s.critAdd),
+    luck: (1 + (a.luck || 0) * attr.luck.step) * s.luckMul * rb.coinMul * se.yieldMul,
+    drop: 1 + (a.drop || 0) * attr.drop.step + s.dropAdd,
     xpMul: 1,
     comboBonus: s.comboBonus,
     comboHold: s.comboHold,
