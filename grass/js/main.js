@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import {
   APP, MAPS, TOOLS, GRASS_SIZES, XP_MODE, CLEAR_BONUS_RATE, PROPS, ITEMS, findMap, findGrass, findXpDiff, findItem, computeCoinStats, dropMulOf,
-  seasonOf, rollWeather, findSeason, findTheme, THEMES, rebirthOf, skillFeatureOf
+  seasonOf, rollWeather, findSeason, findWeather, findTheme, THEMES, rebirthOf, skillFeatureOf
 } from './config.js';
 import {
   COIN_SLOTS, defaultSettings, loadSettings, saveSettings, loadCoinSave, saveCoinSave, coinSlotExists, clearCoinSlot,
@@ -12,7 +12,10 @@ import {
   FACILITIES, SPIRITS, NPCS, WORKSHOP_MAX_MAPS, WORKSHOP_GRID, WORKSHOP_SIZES, WORKSHOP_CHARS, workshopCharName,
   facilityActionInfo, buyFacility, spiritActionInfo, upgradeSpirit, repInfo, ensureOrders, recordOrderResult,
   claimOrder, refreshOrders, ordersRefreshState, encodeWorkshop, decodeWorkshop, saveWorkshopMap, deleteWorkshopMap, workshopMap,
-  blankWorkshopGrid, runPerks, fmtInt
+  blankWorkshopGrid, runPerks, fmtInt,
+  TITLES, CORE_BONUS, MAX_SOCKETS, socketCores, unsocketCore, evalTitles, titleOf,
+  GUIDE_STEPS, guideActive, guideProgressValue, advanceGuide, claimGuideReward, WORKSHOP_MECH_CHARS, WORKSHOP_MAX_MECH,
+  WORKSHOP_CHALLENGE_TIMES, WORKSHOP_CHALLENGE_WEATHERS, workshopMechName, defaultWorkshopChallenge
 } from './meta.js';
 import { audio } from './audio.js';
 import { createField, createPropMesh, FOG_COLOR } from './field.js';
@@ -182,10 +185,20 @@ const game = createGame({
         metaChanged = true;
       }
     }
+    /* 称号判定（仅展示）+ 新手引导链推进（完成一步发一步奖励） */
+    const newTitles = evalTitles(meta, coinSave(), xpSave);
+    if (newTitles.length) metaChanged = true;
+    const gd = advanceGuide(meta, coinSave());
+    if (gd) {
+      metaChanged = true;
+      setTimeout(() => ui.toast(`新手引导 ${gd.index}/${GUIDE_STEPS.length} 完成：${gd.step.name}，+${gd.reward} 草币待领取（开始界面 / 说明里领取）${gd.done ? ' · 全部完成！' : ''}`), 900);
+      audio.orderClaim && audio.orderClaim();
+    }
     if (metaChanged) persistMeta();
     view = 'result';
     ui.setScreen('result');
     ui.showResult(result);
+    if (newTitles.length) setTimeout(() => ui.toast(`解锁称号：${newTitles.map(t => t.icon + t.name).join('、')}`), 1400);
     if (newlyDone > 0) { ui.toast(`${newlyDone} 个村庄订单已完成，回主界面领取奖励`); audio.orderComplete(); }
     if (result.newAch && result.newAch.length) setTimeout(() => audio.achievement(), 380);
     else if (result.rec && Object.values(result.rec).some(Boolean)) setTimeout(() => audio.record(), 380);
@@ -242,12 +255,14 @@ function beginRun(mode) {
   const grass = findGrass(settings.grassId);
   const seed = (Date.now() & 0xffff) + 17;
   const season = seasonOf(new Date());
-  const weather = rollWeather(Math.random);
+  const wsMap = mode === 'coin' && workshopRun ? workshopMap(meta, workshopRun) : null;
+  const wsCh = wsMap && wsMap.challenge ? wsMap.challenge : null;
+  const weather = (wsCh && wsCh.weather && wsCh.weather !== 'auto') ? findWeather(wsCh.weather) : rollWeather(Math.random);
+  const challenge = wsCh ? { time: wsCh.time || 0, noItems: !!wsCh.noItems } : null;
   const perks = runPerks(meta, mode === 'coin');
   let customId = null, customName = null;
   if (mode === 'coin') {
     const cs = coinSave();
-    const wsMap = workshopRun ? workshopMap(meta, workshopRun) : null;
     if (!wsMap) workshopRun = null;
     const map = wsMap ? { id: 'custom', name: wsMap.name, w: wsMap.w } : findMap(cs.mapId);
     if (wsMap) { customId = wsMap.id; customName = wsMap.name; }
@@ -280,7 +295,7 @@ function beginRun(mode) {
   lastResult = null;
   aiming = null;
   view = 'hud';
-  game.startRun(mode, f, { season, weather, perks, customMapId: customId, customMapName: customName });
+  game.startRun(mode, f, { season, weather, perks, customMapId: customId, customMapName: customName, challenge });
   ui.setScreen('hud');
   ui.showHud();
   ui.updateHud();
@@ -402,10 +417,15 @@ const G = {
       maps: meta.workshop.maps.map(m => ({
         ...m,
         grass: m.grid.split('').filter(c => c >= '0' && c <= '7').length,
-        props: m.grid.split('').filter(c => c >= 'a' && c <= 'f').length
+        props: m.grid.split('').filter(c => c >= 'a' && c <= 'f').length,
+        mech: m.grid.split('').filter(c => WORKSHOP_MECH_CHARS.indexOf(c) >= 0).length,
+        challenge: m.challenge || defaultWorkshopChallenge()
       })),
       max: WORKSHOP_MAX_MAPS, sizes: WORKSHOP_SIZES, chars: WORKSHOP_CHARS, gridSize: WORKSHOP_GRID,
-      charName: workshopCharName, blankGrid: blankWorkshopGrid()
+      charName: workshopCharName, blankGrid: blankWorkshopGrid(), mechChars: WORKSHOP_MECH_CHARS,
+      mechNames: { g: '石墙', h: '风道', i: '宝箱', j: '泉眼', k: '毒草' }, mechMax: WORKSHOP_MAX_MECH,
+      challengeTimes: WORKSHOP_CHALLENGE_TIMES, challengeWeathers: WORKSHOP_CHALLENGE_WEATHERS,
+      defaultChallenge: defaultWorkshopChallenge(), blankChallenge: defaultWorkshopChallenge()
     };
   },
   saveWorkshopMap(raw) {
@@ -425,7 +445,7 @@ const G = {
     const d = decodeWorkshop(code);
     if (!d.ok) { audio.deny(); ui.toast(d.msg); return d; }
     const name = '导入图' + (meta.workshop.maps.length + 1);
-    const r = saveWorkshopMap(meta, { id: 'w' + Date.now().toString(36) + Math.floor(Math.random() * 999), name, w: d.w, grid: d.grid });
+    const r = saveWorkshopMap(meta, { id: 'w' + Date.now().toString(36) + Math.floor(Math.random() * 999), name, w: d.w, grid: d.grid, challenge: d.challenge });
     if (r.ok) { persistMeta(); audio.unlock(); ui.toast(`已导入为「${r.map.name}」（${d.w} 格田）`); }
     else { audio.deny(); ui.toast(r.msg); }
     return r;
@@ -646,6 +666,12 @@ const G = {
   useItemSlot(slotIdx, dir) {
     const S = game.state;
     if (!S.active || !S.run) return { ok: false, msg: '当前不在对局中' };
+    if (S.run.challenge && S.run.challenge.noItems) {
+      audio.deny();
+      const msg = '本工坊挑战禁用一次性道具';
+      ui.toast(msg);
+      return { ok: false, msg };
+    }
     const kind = S.mode;
     const save = kind === 'xp' ? xpSave : coinSave();
     const bar = Array.isArray(save.itemBar) ? save.itemBar : [];
@@ -744,6 +770,88 @@ const G = {
     ui.closeSheet();
     if (statsCtx === 'xp') { view = 'xp'; ui.setScreen('xp'); ui.refreshXpHub(); }
     else { view = 'coin'; ui.setScreen('coin'); ui.refreshCoinHub(); }
+  },
+
+  /* ---- 工具自带基础动作（右键 / 空格 / HUD 按钮） ---- */
+  toolActionInfo() { return game.toolActionInfo ? game.toolActionInfo() : null; },
+  useToolAction() {
+    const r = game.useToolAction();
+    if (!r.ok) { audio.deny(); ui.toast(r.msg); } else { audio.unlock(); ui.toast(r.msg); }
+    ui.updateHud();
+    return r;
+  },
+
+  /* ---- 草王词缀核心镶嵌（设施面板内） ---- */
+  coresInfo() {
+    return {
+      cores: Object.keys(CORE_BONUS).map(id => ({ id, ...CORE_BONUS[id], count: (meta.cores && meta.cores[id]) || 0 })),
+      sockets: (meta.sockets || []).map((id, idx) => ({ idx, id, ...(CORE_BONUS[id] || {}) })),
+      max: MAX_SOCKETS
+    };
+  },
+  socketCore(id) {
+    const r = socketCores(meta, id);
+    if (r.ok) { persistMeta(); audio.equip && audio.equip(); } else audio.deny();
+    ui.toast(r.msg);
+    if (ui.refreshFacilities) ui.refreshFacilities();
+    return r;
+  },
+  unsocketCore(idx) {
+    const r = unsocketCore(meta, Number(idx));
+    if (r.ok) { persistMeta(); audio.click && audio.click(); } else audio.deny();
+    ui.toast(r.msg);
+    if (ui.refreshFacilities) ui.refreshFacilities();
+    return r;
+  },
+
+  /* ---- 称号与新手引导 ---- */
+  titleInfo() {
+    const cur = titleOf(meta);
+    const unlocked = Array.isArray(meta.titles) ? meta.titles : [];
+    return {
+      current: cur,
+      list: TITLES.map(t => ({ id: t.id, name: t.name, icon: t.icon, desc: t.desc, done: unlocked.includes(t.id), on: cur && cur.id === t.id }))
+    };
+  },
+  setTitle(id) {
+    if (id !== '' && !(meta.titles || []).includes(id)) { audio.deny(); return { ok: false, msg: '该称号尚未解锁' }; }
+    meta.title = id || '';
+    persistMeta();
+    audio.equip && audio.equip();
+    ui.toast(id ? `已佩戴称号：${titleOf(meta).icon} ${titleOf(meta).name}` : '已卸下称号');
+    ui.refreshStart(); ui.refreshCoinHub();
+    if (ui.getSheetType() === 'stats') ui.openStats();
+    return { ok: true, msg: '已切换称号' };
+  },
+  guideInfo() {
+    const g = meta.guide || { step: 0, done: false, off: false };
+    const cs = coinSave();
+    return {
+      active: guideActive(meta), off: !!g.off, done: !!g.done, step: g.step, total: GUIDE_STEPS.length,
+      pending: Math.max(0, Math.floor(Number(g.pending) || 0)),
+      claimable: Math.max(0, Math.floor(Number(g.pending) || 0)) > 0,
+      steps: GUIDE_STEPS.map((s, i) => ({
+        idx: i, name: s.name, hint: s.hint, reward: s.reward,
+        done: i < g.step, current: guideActive(meta) && i === g.step,
+        ready: i === g.step && guideProgressValue(meta, i, cs)
+      }))
+    };
+  },
+  claimGuideReward() {
+    const r = claimGuideReward(meta, coinSave());
+    if (r.ok) { persistMeta(); persistCoin(); audio.orderClaim && audio.orderClaim(); } else audio.deny();
+    ui.toast(r.msg);
+    ui.refreshStart(); ui.refreshCoinHub();
+    return r;
+  },
+  setGuideOff(off) {
+    if (!meta.guide) meta.guide = { step: 0, done: false, off: false };
+    meta.guide.off = !!off;
+    persistMeta();
+    audio.click && audio.click();
+    ui.toast(off ? '已关闭新手引导（可在说明里重新开启）' : '已重新开启新手引导');
+    ui.refreshStart(); ui.refreshCoinHub();
+    return { ok: true, off: meta.guide.off };
   },
 
   /* ---- 主动技能（HUD 技能按钮 / 键盘 E） ---- */
@@ -1093,7 +1201,20 @@ window.GRASS = {
     secretPortal: () => G.spawnSecretDebug(),
     secretStart: type => G.startSecretDebug(type),
     chooseSecret: i => G.chooseSecret(i),
-    secretState: () => (game.state.run ? game.state.run.secret : null)
+    secretState: () => (game.state.run ? game.state.run.secret : null),
+    /* V0.1.3.10 新增测试 / 调试入口 */
+    toolActionInfo: () => G.toolActionInfo(),
+    useToolAction: () => G.useToolAction(),
+    coresInfo: () => G.coresInfo(),
+    socketCore: id => G.socketCore(id),
+    unsocketCore: idx => G.unsocketCore(idx),
+    titleInfo: () => G.titleInfo(),
+    setTitle: id => G.setTitle(id),
+    guideInfo: () => G.guideInfo(),
+    setGuideOff: off => G.setGuideOff(off),
+    claimGuideReward: () => G.claimGuideReward(),
+    finishRun: reason => game.finish(reason || 'early'),
+    startChallenge: mapId => { workshopRun = mapId; ui.closeSheet(); beginRun('coin'); return true; }
   },
   get settings() { return settings; },
   get meta() { return meta; },
