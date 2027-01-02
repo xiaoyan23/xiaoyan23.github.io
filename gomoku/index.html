@@ -9,10 +9,10 @@
 <body>
 <div id="app"></div>
 
-<div id="toast" class="toast"></div>
+<div id="toast" class="toast" role="status" aria-live="polite"></div>
 
 <div id="modalMask" class="modal-mask" hidden>
-  <div class="modal">
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
     <h3 id="modalTitle"></h3>
     <div id="modalBody"></div>
     <div class="modal-btns" id="modalBtns">
