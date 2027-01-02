@@ -2,7 +2,7 @@
 
 export const APP = {
   name: '割草',
-  version: 'V0.1.3.2',
+  version: 'V0.1.3.6',
   subtitle: '3D 割草模拟 · 越割越快',
   author: '小严23',
   bilibili: 'https://b23.tv/B35VmGK',
