@@ -52,9 +52,36 @@
       .map(function (p) { return '<p>' + p.replace(/\n/g, '<br>') + '</p>'; })
       .join('');
   }
+  function richInline(t) {
+    return esc(t).replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>');
+  }
   function pad2(n) { return (n < 10 ? '0' : '') + n; }
   function songsOf(a) {
     return a.songIds.map(function (id) { return D.songs[id]; }).filter(Boolean);
+  }
+  /* 解析既支持旧版纯字符串，也支持 [{k:'ai'|'user', t:'…'}] 分段：
+     ai = 解析，user = 合解析（用户观点）。 */
+  function noteParts(n) {
+    if (!n) { return []; }
+    if (typeof n === 'string') {
+      var t = n.trim();
+      return t ? [{ k: 'ai', t: t }] : [];
+    }
+    if (!Array.isArray(n)) { return []; }
+    return n.filter(function (p) { return p && p.t && String(p.t).trim(); }).map(function (p) {
+      return { k: p.k === 'user' ? 'user' : 'ai', t: String(p.t) };
+    });
+  }
+  function hasNote(n) { return noteParts(n).length > 0; }
+  function notePlain(n) {
+    return noteParts(n).map(function (p) { return p.t.replace(/\*\*/g, ''); }).join(' ');
+  }
+  function partsHtml(n) {
+    return noteParts(n).map(function (p) {
+      var k = p.k === 'user' ? 'user' : 'ai';
+      return '<div class="np np-' + k + '"><span class="np-tag">' + (k === 'user' ? '合解析' : '解析') + '</span>' +
+        '<div class="np-body note-body">' + rich(p.t) + '</div></div>';
+    }).join('');
   }
   function getIndexed(song) {
     var flat = [];
@@ -62,13 +89,13 @@
     (song.lyrics || []).forEach(function (st, si) {
       (st.lines || []).forEach(function (ln, li) {
         g += 1;
-        flat.push({ no: g, stanza: si, idx: li, text: ln.text || '', note: String(ln.note || '').trim(), id: 'l' + g });
+        flat.push({ no: g, stanza: si, idx: li, text: ln.text || '', note: ln.note || '', id: 'l' + g });
       });
     });
     return flat;
   }
   function notesCount(song) {
-    return getIndexed(song).filter(function (x) { return x.note; }).length;
+    return getIndexed(song).filter(function (x) { return hasNote(x.note); }).length;
   }
   function parsedSongsList() {
     return Object.keys(D.songs).map(function (k) { return D.songs[k]; })
@@ -245,7 +272,12 @@
         }).join('') +
         '</div>';
     }
-    return '<div class="analysis-head"><div><h2>歌词与解析</h2><p class="analysis-hint">' + esc(hint) + '</p></div>' + seg + '</div>';
+    var jump = '';
+    if (s && s.fullAnalysis && s.fullAnalysis.sections && s.fullAnalysis.sections.length) {
+      jump = '<button type="button" class="btn-ghost fa-jump" data-fa="fullAnalysis">完整解析' + IC.down + '</button>';
+    }
+    var tools = (seg || jump) ? '<div class="analysis-tools">' + seg + jump + '</div>' : '';
+    return '<div class="analysis-head"><div><h2>歌词与解析</h2><p class="analysis-hint">' + esc(hint) + '</p></div>' + tools + '</div>';
   }
 
   function emptyAnalysisHtml() {
@@ -259,19 +291,102 @@
     '</div>';
   }
 
+  /* ---------- 段落标题 / 完整解析内容块 ---------- */
+  function stanzaHead(st) {
+    if (!st || (!st.label && !st.tag)) { return ''; }
+    return '<div class="stanza-head">' +
+      (st.label ? '<span class="stanza-label">' + esc(st.label) + '</span>' : '') +
+      (st.tag ? '<span class="stanza-tag">' + esc(st.tag) + '</span>' : '') +
+      '</div>';
+  }
+  function stanzaIntroHtml(st) {
+    if (!st || !st.intro || !noteParts(st.intro).length) { return ''; }
+    return '<div class="stanza-intro">' + partsHtml(st.intro) + '</div>';
+  }
+  function tableHtml(b) {
+    var rows = b.rows || [];
+    if (!rows.length) { return ''; }
+    var head = b.head !== false;
+    var bodyRows = head ? rows.slice(1) : rows;
+    var h = '<div class="fa-table-wrap"><table class="fa-table' + (b.kv ? ' is-kv' : '') + '">';
+    if (head) {
+      h += '<thead><tr>' + rows[0].map(function (c) { return '<th scope="col">' + richInline(c) + '</th>'; }).join('') + '</tr></thead>';
+    }
+    h += '<tbody>' + bodyRows.map(function (r) {
+      return '<tr>' + r.map(function (c, ci) {
+        return (ci === 0 && !head)
+          ? '<th scope="row">' + richInline(c) + '</th>'
+          : '<td>' + richInline(c) + '</td>';
+      }).join('') + '</tr>';
+    }).join('') + '</tbody></table></div>';
+    return h;
+  }
+  function blockHtml(b) {
+    if (!b) { return ''; }
+    switch (b.t) {
+      case 'p': return '<div class="fa-p">' + rich(b.x) + '</div>';
+      case 'u':
+        return '<div class="fa-user np np-user"><span class="np-tag">合解析</span>' +
+          '<div class="np-body note-body">' + rich(b.x) + '</div></div>';
+      case 'h': return '<h4 class="fa-h">' + esc(b.x) + '</h4>';
+      case 'callout':
+        return '<div class="fa-callout">' + (b.title ? '<b class="fa-callout-t">' + esc(b.title) + '</b>' : '') +
+          '<div class="fa-callout-b">' + rich(b.x) + '</div></div>';
+      case 'quote':
+        return '<blockquote class="fa-quote">' + (b.lead ? '<span class="fa-quote-lead">' + esc(b.lead) + '</span>' : '') +
+          rich(b.x) + '</blockquote>';
+      case 'ul':
+        return '<ul class="fa-list">' + (b.items || []).map(function (it) { return '<li>' + richInline(it) + '</li>'; }).join('') + '</ul>';
+      case 'table': return tableHtml(b);
+      default: return '';
+    }
+  }
+  function extraHtml(ex) {
+    if (!ex) { return ''; }
+    var inner = (ex.blocks || []).map(blockHtml).join('');
+    if (!inner) { return ''; }
+    return '<div class="stanza-extra">' +
+      '<div class="stanza-extra-head"><span>' + esc(ex.title || '补充解析') + '</span></div>' + inner + '</div>';
+  }
+  function fullAnalysisHtml(song) {
+    var fa = song.fullAnalysis;
+    if (!fa || !fa.sections || !fa.sections.length) { return ''; }
+    var html = '<section class="full-section" id="fullAnalysis">';
+    html += '<div class="full-head"><p class="eyebrow">FULL NOTES</p><h2>完整解析</h2>' +
+      (fa.subtitle ? '<p class="full-sub">' + esc(fa.subtitle) + '</p>' : '') + '</div>';
+    if (fa.meta && fa.meta.length) {
+      html += '<div class="fa-meta"><table class="fa-table is-kv"><tbody>' + fa.meta.map(function (r) {
+        return '<tr><th scope="row">' + esc(r[0]) + '</th><td>' + richInline(r[1]) + '</td></tr>';
+      }).join('') + '</tbody></table></div>';
+    }
+    if (fa.origin) { html += '<p class="fa-origin">' + esc(fa.origin) + '</p>'; }
+    html += '<div class="fa-toc" role="navigation" aria-label="完整解析章节">' + fa.sections.map(function (sec, i) {
+      return '<button type="button" class="fa-chip" data-fa="fa-sec-' + (i + 1) + '">' + esc(sec.no) + '、' + esc(sec.title) + '</button>';
+    }).join('') + '</div>';
+    fa.sections.forEach(function (sec, i) {
+      html += '<section class="fa-sec" id="fa-sec-' + (i + 1) + '">' +
+        '<h3 class="fa-title"><span class="fa-no">' + esc(sec.no) + '</span><span>' + esc(sec.title) + '</span></h3>' +
+        (sec.sub ? '<p class="fa-sub">' + esc(sec.sub) + '</p>' : '') +
+        (sec.blocks || []).map(blockHtml).join('') + '</section>';
+    });
+    html += '</section>';
+    return html;
+  }
+
   function renderLines(song) {
     var flat = getIndexed(song);
     var k = 0;
     var html = '';
     (song.lyrics || []).forEach(function (st) {
-      html += '<div class="stanza">';
+      html += '<div class="stanza">' + stanzaHead(st) + stanzaIntroHtml(st);
       (st.lines || []).forEach(function () {
         var o = flat[k]; k += 1;
         html += '<div class="line-item">' +
           '<div class="lyric-line"><span class="line-no">' + pad2(o.no) + '</span><p class="lyric-text">' + esc(o.text) + '</p></div>' +
-          (o.note ? '<div class="note-block"><span class="note-tag">解析</span><div class="note-body">' + rich(o.note) + '</div></div>' : '') +
+          (hasNote(o.note) ? '<div class="note-block">' + partsHtml(o.note) + '</div>' : '') +
           '</div>';
       });
+      html += extraHtml(st.extra);
       html += '</div>';
     });
     return html;
@@ -279,12 +394,20 @@
 
   function renderSplit(song) {
     var flat = getIndexed(song);
+    var k = 0;
     var html = '<div class="split"><div class="split-head"><span>歌词</span><span>解析</span></div>';
-    flat.forEach(function (o) {
-      html += '<div class="split-row">' +
-        '<div class="split-lyric"><span class="line-no">' + pad2(o.no) + '</span><p class="lyric-text">' + esc(o.text) + '</p></div>' +
-        '<div class="split-note' + (o.note ? '' : ' empty') + '">' + (o.note ? rich(o.note) : '—') + '</div>' +
-        '</div>';
+    (song.lyrics || []).forEach(function (st) {
+      if (st.label || st.tag) { html += '<div class="split-stanza">' + stanzaHead(st) + '</div>'; }
+      if (st.intro && noteParts(st.intro).length) { html += '<div class="split-intro">' + partsHtml(st.intro) + '</div>'; }
+      (st.lines || []).forEach(function () {
+        var o = flat[k]; k += 1;
+        var has = hasNote(o.note);
+        html += '<div class="split-row">' +
+          '<div class="split-lyric"><span class="line-no">' + pad2(o.no) + '</span><p class="lyric-text">' + esc(o.text) + '</p></div>' +
+          '<div class="split-note' + (has ? '' : ' empty') + '">' + (has ? partsHtml(o.note) : '—') + '</div>' +
+          '</div>';
+      });
+      if (st.extra) { html += '<div class="split-extra">' + extraHtml(st.extra) + '</div>'; }
     });
     html += '</div>';
     return html;
@@ -295,12 +418,15 @@
     var noteNo = 0;
     var noteIndex = {};
     flat.forEach(function (o) {
-      if (o.note) { noteNo += 1; noteIndex[o.id] = noteNo; }
+      if (hasNote(o.note)) { noteNo += 1; noteIndex[o.id] = noteNo; }
     });
     var lyr = '';
+    var notes = '';
     var k = 0;
+    var m = 0;
     (song.lyrics || []).forEach(function (st) {
-      lyr += '<div class="stanza">';
+      lyr += '<div class="stanza">' + stanzaHead(st);
+      var stNotes = '';
       (st.lines || []).forEach(function () {
         var o = flat[k]; k += 1;
         var n = noteIndex[o.id];
@@ -308,21 +434,29 @@
           '<p class="lyric-text">' + esc(o.text) + '</p>' +
           (n ? '<button class="anchor-ref" type="button" data-note="n' + n + '" aria-label="查看第 ' + o.no + ' 句的解析">' + n + '</button>' : '') +
           '</div>';
+        if (hasNote(o.note)) {
+          m += 1;
+          stNotes += '<article class="anchor-card" id="note-n' + m + '" data-line="' + o.id + '" tabindex="0" role="button" aria-label="第 ' + o.no + ' 句的解析，点击定位歌词">' +
+            '<header><span>第 ' + o.no + ' 句的解析</span><span class="up">↑ 定位歌词</span></header>' +
+            '<p class="anchor-quote">' + esc(o.text) + '</p>' +
+            '<div class="note-body">' + partsHtml(o.note) + '</div>' +
+            '</article>';
+        }
       });
       lyr += '</div>';
+      if (st.intro && noteParts(st.intro).length) {
+        notes += '<article class="anchor-card anchor-block-card"><header><span>' + esc(st.label || '段落') + ' · 段落导读</span></header>' +
+          '<div class="note-body">' + partsHtml(st.intro) + '</div></article>';
+      }
+      notes += stNotes;
+      if (st.extra) {
+        var exInner = (st.extra.blocks || []).map(blockHtml).join('');
+        if (exInner) {
+          notes += '<article class="anchor-card anchor-block-card"><header><span>' + esc(st.extra.title || '补充解析') + '</span></header>' + exInner + '</article>';
+        }
+      }
     });
-    var notes = '';
-    var m = 0;
-    flat.forEach(function (o) {
-      if (!o.note) { return; }
-      m += 1;
-      notes += '<article class="anchor-card" id="note-n' + m + '" data-line="' + o.id + '" tabindex="0" role="button" aria-label="第 ' + o.no + ' 句的解析，点击定位歌词">' +
-        '<header><span>第 ' + o.no + ' 句的解析</span><span class="up">↑ 定位歌词</span></header>' +
-        '<p class="anchor-quote">' + esc(o.text) + '</p>' +
-        '<div class="note-body">' + rich(o.note) + '</div>' +
-        '</article>';
-    });
-    if (!m) { notes = '<div class="anchor-empty">这首歌还没有写解析。</div>'; }
+    if (!m && !notes) { notes = '<div class="anchor-empty">这首歌还没有写解析。</div>'; }
     return '<div class="anchor-wrap"><div class="anchor-lyrics" aria-label="歌词全文">' + lyr + '</div><aside class="anchor-notes" aria-label="解析列表">' + notes + '</aside></div>';
   }
 
@@ -350,7 +484,7 @@
   function renderSongLike(s, a, isPreview) {
     curSong = s;
     var flat = getIndexed(s);
-    var noteCount = flat.filter(function (x) { return x.note; }).length;
+    var noteCount = flat.filter(function (x) { return hasNote(x.note); }).length;
     var hasLyrics = flat.length > 0;
     var glyph = isPreview ? '预' : String(a.title || '').slice(0, 1);
     var html = '<div class="song-view">';
@@ -381,6 +515,7 @@
       analysisHead(s, noteCount, flat.length, hasLyrics, isPreview) +
       '<div id="analysisBody">' + (hasLyrics ? renderMode(s, mode) : emptyAnalysisHtml()) + '</div>' +
       '</section>';
+    html += fullAnalysisHtml(s);
     if (!isPreview) { html += pager(s); }
     html += '</div>';
     return html;
@@ -394,7 +529,7 @@
     var flat = getIndexed(s);
     var firstNote = '';
     for (var i = 0; i < flat.length; i++) {
-      if (flat[i].note) { firstNote = flat[i].note.replace(/\*\*/g, '').replace(/\s+/g, ' '); break; }
+      if (hasNote(flat[i].note)) { firstNote = notePlain(flat[i].note).replace(/\s+/g, ' '); break; }
     }
     var ex = firstNote.length > 76 ? firstNote.slice(0, 76) + '…' : firstNote;
     return '<a class="recent-item" href="#/song/' + s.id + '">' +
@@ -683,10 +818,21 @@
     el = t.closest('.seg [data-mode]');
     if (el) { setMode(el.getAttribute('data-mode')); return; }
 
+    el = t.closest('[data-fa]');
+    if (el) {
+      var faTarget = document.getElementById(el.getAttribute('data-fa'));
+      if (faTarget) {
+        var reduceFa = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+        var faY = faTarget.getBoundingClientRect().top + window.scrollY - jumpOffset() - 4;
+        window.scrollTo({ top: Math.max(0, faY), behavior: reduceFa ? 'auto' : 'smooth' });
+      }
+      return;
+    }
+
     el = t.closest('.anchor-ref');
     if (el) { jumpToNote(el.getAttribute('data-note')); return; }
 
-    el = t.closest('.anchor-card');
+    el = t.closest('.anchor-card[data-line]');
     if (el) { jumpToLine(el.getAttribute('data-line')); return; }
 
     el = t.closest('#brandHome');
@@ -699,7 +845,7 @@
 
   app.addEventListener('keydown', function (e) {
     if (e.key !== 'Enter' && e.key !== ' ') { return; }
-    var card = e.target && e.target.closest ? e.target.closest('.anchor-card') : null;
+    var card = e.target && e.target.closest ? e.target.closest('.anchor-card[data-line]') : null;
     if (card) {
       e.preventDefault();
       jumpToLine(card.getAttribute('data-line'));
