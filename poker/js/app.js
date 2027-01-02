@@ -7,7 +7,7 @@ var App = (function () {
   var HIST_KEY = 'xy23poker.history.v1';
   var ACH_KEY = 'xy23poker.ach.v1';
 
-  var VERSION = 'V0.2.16.1';
+  var VERSION = 'V0.2.16.2';
   var THEME_IDS = ['classic', 'ocean', 'plum', 'sand', 'celadon', 'moss', 'clay', 'slate'];
   var VARIANTS = ['holdem', 'omaha', 'omaha5'];
   var HISTORY_MAX = 30;
@@ -37,21 +37,21 @@ var App = (function () {
     };
   }
 
-  /* 成就定义（id / 图标 / 名称 / 说明） */
+  /* 成就定义（id / 图标键名 / 名称 / 说明；图标由界面层渲染为 1.5px 线性图标） */
   var ACH_DEFS = [
-    { id: 'first_win', icon: '🎉', name: '首胜', desc: '赢下第一手牌' },
-    { id: 'streak3', icon: '🔥', name: '三连胜', desc: '连续赢下 3 手牌' },
-    { id: 'royal', icon: '👑', name: '皇家同花顺', desc: '用皇家同花顺赢下底池' },
-    { id: 'sf', icon: '🌈', name: '同花顺', desc: '用同花顺赢下底池' },
-    { id: 'quads', icon: '💎', name: '四条', desc: '用四条赢下底池' },
-    { id: 'multi', icon: '🧺', name: '多池通吃', desc: '同一手赢下 2 个及以上底池（含边池）' },
-    { id: 'allin', icon: '🚀', name: '全下制胜', desc: '全下后赢下底池' },
-    { id: 'bigpot', icon: '💰', name: '巨池', desc: '单手底池 ≥ 20 倍大盲' },
-    { id: 'double', icon: '📈', name: '翻倍离场', desc: '现金桌离场筹码 ≥ 起始的 2 倍' },
-    { id: 'itm', icon: '🥉', name: '进圈', desc: '锦标赛 / Sit & Go 进入前三名' },
-    { id: 'champ', icon: '🏆', name: '夺冠', desc: '赢得一次锦标赛 / Sit & Go 冠军' },
-    { id: 'hands100', icon: '🎯', name: '百手牌', desc: '累计打满 100 手' },
-    { id: 'fourstyle', icon: '🧭', name: '全能选手', desc: '德州、奥马哈、5 张奥马哈各打至少 1 手' }
+    { id: 'first_win', icon: 'flag', name: '首胜', desc: '赢下第一手牌' },
+    { id: 'streak3', icon: 'flame', name: '三连胜', desc: '连续赢下 3 手牌' },
+    { id: 'royal', icon: 'crown', name: '皇家同花顺', desc: '用皇家同花顺赢下底池' },
+    { id: 'sf', icon: 'sparkle', name: '同花顺', desc: '用同花顺赢下底池' },
+    { id: 'quads', icon: 'diamond', name: '四条', desc: '用四条赢下底池' },
+    { id: 'multi', icon: 'layers', name: '多池通吃', desc: '同一手赢下 2 个及以上底池（含边池）' },
+    { id: 'allin', icon: 'bolt', name: '全下制胜', desc: '全下后赢下底池' },
+    { id: 'bigpot', icon: 'coins', name: '巨池', desc: '单手底池 ≥ 20 倍大盲' },
+    { id: 'double', icon: 'trend', name: '翻倍离场', desc: '现金桌离场筹码 ≥ 起始的 2 倍' },
+    { id: 'itm', icon: 'medal', name: '进圈', desc: '锦标赛 / Sit & Go 进入前三名' },
+    { id: 'champ', icon: 'trophy', name: '夺冠', desc: '赢得一次锦标赛 / Sit & Go 冠军' },
+    { id: 'hands100', icon: 'target', name: '百手牌', desc: '累计打满 100 手' },
+    { id: 'fourstyle', icon: 'compass', name: '全能选手', desc: '德州、奥马哈、5 张奥马哈各打至少 1 手' }
   ];
 
   var S = {}, stats = {}, history = [], ach = { got: {} };
