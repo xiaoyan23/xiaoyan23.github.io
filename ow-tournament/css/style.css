@@ -526,13 +526,13 @@ table.stand.career td.l { text-align: left; }
 .plbox { margin-top: 14px; background: var(--panel2); border: 1px solid var(--line); border-radius: 10px; padding: 12px 16px; }
 .plbox h4 { font-size: 13px; color: var(--dim); margin-bottom: 8px; display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .plbox h4 .btn-mini { font-weight: 400; }
-.plist { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.plist { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
 .plist li {
   display: flex; align-items: center; gap: 10px;
-  padding: 7px 12px; font-size: 13px;
+  padding: 5px 12px; font-size: 13px;
   background: var(--panel); border: 1px solid var(--line); border-radius: 8px;
 }
-.plist li.podium { padding: 11px 14px; }
+.plist li.podium { padding: 8px 12px; }
 .plist li.top1 { border-color: #9a7a1e; background: linear-gradient(90deg, #2e2710, var(--panel2)); }
 .plist li.top2 { border-color: #5f6b84; background: linear-gradient(90deg, var(--surface5), var(--panel2)); }
 .plist li.top3 { border-color: #8a5732; background: linear-gradient(90deg, #2c2318, var(--panel2)); }
@@ -697,8 +697,8 @@ table.stand.career td.l { text-align: left; }
 .standbox { background: var(--panel2); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; }
 .standbox h4 { font-size: 13px; color: var(--accent2); margin-bottom: 8px; }
 .stand { width: 100%; border-collapse: collapse; font-size: 13px; }
-.stand th { color: var(--dim); font-weight: 600; text-align: center; padding: 5px 6px; border-bottom: 1px solid var(--line2); font-size: 12px; white-space: nowrap; }
-.stand td { text-align: center; padding: 6px; border-bottom: 1px solid var(--rowline); }
+.stand th { color: var(--dim); font-weight: 600; text-align: center; padding: 4px 6px; border-bottom: 1px solid var(--line2); font-size: 12px; white-space: nowrap; }
+.stand td { text-align: center; padding: 4px 6px; border-bottom: 1px solid var(--rowline); }
 .stand td.l { text-align: left; }
 .stand tr:last-child td { border-bottom: none; }
 
@@ -852,6 +852,11 @@ table.stand.career td.l { text-align: left; }
 [hidden] { display: none !important; }
 
 /* ================= 移动端适配（V0.29.6） ================= */
+/* 紧凑度（方案 A，2027-01-02）：队伍种子顺位行 / 排名列表 / 表格略收紧 */
+.list { gap: 4px; }
+.trow, .srow { padding: 5px 10px; gap: 8px; }
+.trow .seed { width: 22px; height: 22px; }
+
 /* ============================================================
  * 去 AI 味 · 设计秩序（de-ai-ui）：字体与等宽数字 / 8px 间距栅格 /
  * 同心圆角阶梯 / 降噪与焦点态。仅调整排版与控件秩序，
@@ -883,8 +888,7 @@ h1, h2, h3, h4 { letter-spacing: .01em; }
 .card { border-radius: var(--r-card); padding: 16px; border-color: color-mix(in srgb, var(--line) 78%, transparent); }
 .tcard-main h3 { font-size: 16px; font-weight: 600; margin-bottom: 8px; }
 .tcard .meta { margin-top: 4px; }
-.list { gap: 8px; }
-.trow, .srow { padding: 8px 12px; gap: 12px; border-radius: var(--r-ctrl); border-color: color-mix(in srgb, var(--line) 78%, transparent); }
+.trow, .srow { border-radius: var(--r-ctrl); border-color: color-mix(in srgb, var(--line) 78%, transparent); }
 .row-acts { gap: 4px; }
 .addbar { gap: 8px; margin-bottom: 12px; }
 .hint { margin: 8px 0 0; line-height: 1.7; }
