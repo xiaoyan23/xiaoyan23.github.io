@@ -8,8 +8,11 @@ var Engine = (function () {
   var MAX_FRAMES = 600;
   var G = null;
 
-  var DIRS = { up: { x: 0, y: -1 }, down: { x: 0, y: 1 }, left: { x: -1, y: 0 }, right: { x: 1, y: 0 } };  var MODES = ['solo', 'ai', 'pvp', 'challenge', 'daily'];
+  var DIRS = { up: { x: 0, y: -1 }, down: { x: 0, y: 1 }, left: { x: -1, y: 0 }, right: { x: 1, y: 0 } };  var MODES = ['solo', 'ai', 'pvp', 'challenge', 'daily', 'sprint'];
+  var AI_STYLES = ['rush', 'safe', 'follow'];
   var TERRAINS = ['none', 'corners', 'cross', 'ring', 'maze', 'corridor', 'custom'];
+  var SPRINT_SEC = 60;
+  var MAX_LEVEL = 20;
   var DEFAULT_COLOR = { name: '竹青', light: '#78e396', dark: '#34a853' };
   var ALT_COLOR = { name: '琥珀', light: '#f0c078', dark: '#c28336' };
 
@@ -57,6 +60,7 @@ var Engine = (function () {
       grid: clampInt(c.grid, 10, 30, 20, 2),
       appleChance: clampInt(c.appleChance, 0, 100, 35, 5),
       difficulty: ['easy', 'normal', 'hard'].indexOf(c.difficulty) >= 0 ? c.difficulty : 'normal',
+      aiStyle: AI_STYLES.indexOf(c.aiStyle) >= 0 ? c.aiStyle : 'safe',
       speed: ['slow', 'normal', 'fast'].indexOf(c.speed) >= 0 ? c.speed : 'normal',
       wrapWall: !!c.wrapWall,
       items: !!c.items,
@@ -159,6 +163,102 @@ var Engine = (function () {
     return out;
   }
 
+  /* 闯关 11–20 关追加的障碍布局（按关卡索引取用；函数返回坐标数组，越界由外层过滤） */
+  var LEVEL_PATTERNS = [
+    /* 11 四角双柱 */ function (N) {
+      var c = Math.floor(N * 0.22), out = [];
+      [[c, c], [N - 2 - c, c], [c, N - 2 - c], [N - 2 - c, N - 2 - c]].forEach(function (o) {
+        for (var dy = 0; dy < 2; dy++) for (var dx = 0; dx < 2; dx++) out.push({ x: o[0] + dx, y: o[1] + dy });
+      });
+      return out;
+    },
+    /* 12 十字短墙 */ function (N) {
+      var c = Math.floor(N / 2), out = [];
+      for (var x = 3; x <= N - 4; x++) if (Math.abs(x - c) > 1) out.push({ x: x, y: c - 3 });
+      for (var y = 3; y <= N - 4; y++) if (Math.abs(y - c) > 1) out.push({ x: c + 3, y: y });
+      return out;
+    },
+    /* 13 菱形环 */ function (N) {
+      var c = Math.floor(N / 2), r = 4, out = [];
+      [[r, 0], [0, r], [-r, 0], [0, -r]].forEach(function (d) {
+        for (var k = -2; k <= 2; k++) {
+          if (d[0] === 0) out.push({ x: c + k, y: c + d[1] });
+          else out.push({ x: c + d[0], y: c + k });
+        }
+      });
+      return out;
+    },
+    /* 14 左右门柱 */ function (N) {
+      var c = Math.floor(N / 2), out = [];
+      for (var k = -3; k <= 3; k++) {
+        if (Math.abs(k) > 1) { out.push({ x: 3, y: c + k }); out.push({ x: N - 4, y: c + k }); }
+      }
+      return out;
+    },
+    /* 15 上下横梁 */ function (N) {
+      var c = Math.floor(N / 2), out = [];
+      for (var x = 3; x <= N - 4; x++) if (Math.abs(x - c) > 1) { out.push({ x: x, y: c - 4 }); out.push({ x: x, y: c + 4 }); }
+      return out;
+    },
+    /* 16 斜阶 */ function (N) {
+      var out = [], base = Math.floor(N * 0.25);
+      for (var k = 0; k < 5; k++) {
+        out.push({ x: base + k, y: base + k });
+        out.push({ x: N - 1 - base - k, y: base + k });
+      }
+      return out;
+    },
+    /* 17 棋盘柱 */ function (N) {
+      var out = [];
+      for (var y = 4; y <= N - 5; y += 6) for (var x = 4; x <= N - 5; x += 6) {
+        if ((x + y) % 4 === 0) out.push({ x: x, y: y });
+        out.push({ x: x + 1, y: y + 1 });
+      }
+      return out;
+    },
+    /* 18 双盾 */ function (N) {
+      var c = Math.floor(N / 2), out = [], dx = Math.floor(N * 0.22);
+      for (var k = -2; k <= 2; k++) {
+        out.push({ x: c - dx + k, y: c - 3 }); out.push({ x: c - dx + k, y: c + 3 });
+      }
+      out.push({ x: c - dx - 2, y: c - 2 }); out.push({ x: c - dx - 2, y: c - 1 }); out.push({ x: c - dx - 2, y: c }); out.push({ x: c - dx - 2, y: c + 1 }); out.push({ x: c - dx - 2, y: c + 2 });
+      for (var k2 = -2; k2 <= 2; k2++) {
+        out.push({ x: c + dx + k2, y: c - 3 }); out.push({ x: c + dx + k2, y: c + 3 });
+      }
+      out.push({ x: c + dx + 2, y: c - 2 }); out.push({ x: c + dx + 2, y: c - 1 }); out.push({ x: c + dx + 2, y: c }); out.push({ x: c + dx + 2, y: c + 1 }); out.push({ x: c + dx + 2, y: c + 2 });
+      return out;
+    },
+    /* 19 回字缺口 */ function (N) {
+      var c = Math.floor(N / 2), r = 4, out = [];
+      for (var k = -r; k <= r; k++) {
+        if (Math.abs(k) <= 1) continue;
+        out.push({ x: c + k, y: c - r }); out.push({ x: c + k, y: c + r });
+        out.push({ x: c - r, y: c + k }); out.push({ x: c + r, y: c + k });
+      }
+      return out;
+    },
+    /* 20 终局十字 */ function (N) {
+      var c = Math.floor(N / 2), out = [];
+      for (var k = -3; k <= 3; k++) {
+        out.push({ x: c + k, y: c });
+        out.push({ x: c, y: c + k });
+      }
+      [[-5, -5], [5, -5], [-5, 5], [5, 5]].forEach(function (d) { out.push({ x: c + d[0], y: c + d[1] }); });
+      return out;
+    }
+  ];
+  function buildLevelObstacles(cfg, level) {
+    var N = cfg.grid;
+    var base = buildObstacles(cfg.terrain, N, cfg.customObstacles);
+    if (cfg.mode === 'challenge' && level >= 11 && level <= MAX_LEVEL) {
+      var extra = LEVEL_PATTERNS[Math.min(LEVEL_PATTERNS.length - 1, level - 11)](N) || [];
+      extra.forEach(function (p) {
+        if (p.x >= 1 && p.y >= 1 && p.x <= N - 2 && p.y <= N - 2 && !hasXY(base, p.x, p.y)) base.push({ x: p.x, y: p.y });
+      });
+    }
+    return base;
+  }
+
   function occupied(G) {
     var set = Object.create(null);
     G.snakes.forEach(function (s) {
@@ -172,8 +272,9 @@ var Engine = (function () {
   function pickKind(G) {
     if (!G.cfg.items || rnd() >= 0.24) return 'normal';
     var r = rnd();
-    return r < 0.34 ? 'gold' : r < 0.52 ? 'ice' : r < 0.66 ? 'shrink'
-      : r < 0.80 ? 'shield' : r < 0.91 ? 'slow' : 'magnet';
+    return r < 0.20 ? 'gold' : r < 0.33 ? 'ice' : r < 0.45 ? 'shrink'
+      : r < 0.57 ? 'shield' : r < 0.68 ? 'slow' : r < 0.78 ? 'magnet'
+      : r < 0.90 ? 'double' : 'freeze';
   }
 
   function spawnApple(G, canItem) {
@@ -202,6 +303,7 @@ var Engine = (function () {
       queue: [],                      /* 转向预输入队列（最多 2 步） */
       alive: true, frozen: 0, score: 0, apples: 0, items: 0,
       shield: 0, magnet: 0, slow: 0,  /* 护盾层数 / 磁铁剩余步数 / 沙漏减速剩余拍 */
+      doubleUntil: 0,                 /* 双倍苹果：截止时间戳，期间吃苹果得分 ×2 */
       combo: 0, comboUntil: 0, multiplier: 1, crash: null, crashBy: null
     };
   }
@@ -283,7 +385,7 @@ var Engine = (function () {
       margin: 0,
       snakes: [],
       apples: [],
-      obstacles: buildObstacles(cfg.terrain, N, cfg.customObstacles),
+      obstacles: buildLevelObstacles(cfg, 1),
       obsSet: Object.create(null),
       frames: [],
       logs: [],
@@ -292,8 +394,10 @@ var Engine = (function () {
       levelTarget: cfg.challenge.target,
       totalScore: 0,
       nextShrinkScore: cfg.challenge.shrinkEvery,
+      stars: [],
       deadline: cfg.mode === 'challenge' && cfg.challenge.timeLimit > 0
-        ? Date.now() + cfg.challenge.timeLimit * 1000 : null,
+        ? Date.now() + cfg.challenge.timeLimit * 1000
+        : cfg.mode === 'sprint' ? Date.now() + SPRINT_SEC * 1000 : null,
       overBy: null,
       winner: null,
       recorded: false,
@@ -307,7 +411,7 @@ var Engine = (function () {
       log(G, '闯关开始：第 1 关，目标 ' + G.levelTarget + ' 分' +
         (cfg.challenge.timeLimit ? '，限时 ' + cfg.challenge.timeLimit + ' 秒' : '，不限时'));
     } else {
-      var mname = { solo: '单人经典', ai: 'AI 对战', pvp: '双人热座', daily: '每日挑战' }[cfg.mode];
+      var mname = { solo: '单人经典', ai: 'AI 对战', pvp: '双人热座', daily: '每日挑战', sprint: '60 秒冲刺' }[cfg.mode];
       log(G, (cfg.mode === 'daily' ? '每日挑战（' + (cfg.date || '今日') + '）开局：' : '开局：') + mname + '，方格 ' + N + '×' + N +
         (cfg.wrapWall ? '，边界穿行' : '') + (cfg.terrain !== 'none' ? '，地形已启用' : ''));
     }
@@ -409,7 +513,7 @@ var Engine = (function () {
 
   function applyItem(s, apple) {
     var kind = apple.kind || 'normal';
-    var base = kind === 'gold' ? 30 : kind === 'normal' ? 10 : 15;
+    var base = kind === 'gold' ? 30 : kind === 'normal' ? 10 : kind === 'double' ? 20 : 15;
     var mult = 1;
     if (G.cfg.combo) {
       s.combo = (Date.now() <= s.comboUntil) ? s.combo + 1 : 1;
@@ -417,7 +521,8 @@ var Engine = (function () {
       s.multiplier = Math.min(3, s.combo);
       mult = s.multiplier;
     }
-    var pts = base * mult;
+    var dbl = !!(s.doubleUntil && Date.now() < s.doubleUntil);
+    var pts = base * mult * (dbl ? 2 : 1);
     s.score += pts;
     s.apples++;
     if (kind !== 'normal') s.items++;
@@ -426,9 +531,24 @@ var Engine = (function () {
       G.totalScore += pts;
     }
     var suffix = mult > 1 ? '，连击 ×' + mult : '';
+    if (dbl) suffix += '，双倍';
     if (kind === 'shrink') {
       while (s.body.length > 3) s.body.pop();
       log(G, s.name + ' 吃到缩身苹果（+' + pts + ' 分' + suffix + '）', s.id === 'player');
+    } else if (kind === 'double') {
+      s.doubleUntil = Date.now() + 10000;
+      log(G, s.name + ' 吃到双倍苹果（+' + pts + ' 分' + suffix + '，10 秒内得分 ×2）', true);
+    } else if (kind === 'freeze') {
+      var frozen = 0;
+      G.snakes.forEach(function (o) {
+        if (o !== s && o.alive) {
+          o.frozen = Math.max(o.frozen || 0, 3);
+          frozen++;
+          if (o.shield > 0) { o.shield--; log(G, o.name + ' 的护盾被霜冻击碎（剩 ' + o.shield + ' 层）', true); }
+        }
+      });
+      log(G, s.name + ' 吃到霜冻苹果（+' + pts + ' 分' + suffix +
+        (frozen ? '，对手冻结 3 步' : '，当前无对手可冻结') + '）', true);
     } else {
       if (kind === 'ice') {
         G.snakes.forEach(function (o) {
@@ -462,10 +582,10 @@ var Engine = (function () {
   function step() {
     if (!G || G.phase !== 'playing') return null;
 
-    /* 闯关限时判定 */
+    /* 闯关限时 / 冲刺倒计时判定 */
     if (G.deadline && Date.now() >= G.deadline) {
       finish('timeout', null);
-      log(G, '时间到，闯关失败', true);
+      log(G, G.cfg.mode === 'sprint' ? '60 秒时间到，冲刺结束' : '时间到，闯关失败', true);
       recordFrame();
       return { timeout: true, eaten: false, deaths: [] };
     }
@@ -686,8 +806,15 @@ var Engine = (function () {
           : '游戏结束';
       log(G, msg, true);
     } else if (G.cfg.mode === 'challenge' && G.levelScore >= G.levelTarget) {
-      G.phase = 'levelup';
-      log(G, '🎉 通过第 ' + G.level + ' 关！', true);
+      var st = evalLevelStars(G);
+      G.stars.push({ level: G.level, stars: st });
+      if (G.level >= MAX_LEVEL) {
+        finish('clear', 'player');
+        log(G, '通过第 ' + G.level + ' 关，全部通关', true);
+      } else {
+        G.phase = 'levelup';
+        log(G, '通过第 ' + G.level + ' 关，评价 ' + st + ' 星', true);
+      }
     } else if (!G.apples.length && occupied(G)) {
       finish('full', null);
       log(G, '棋盘已满，平局', true);
@@ -695,6 +822,21 @@ var Engine = (function () {
 
     recordFrame();
     return { eaten: eatenAny, item: itemEaten, deaths: deaths };
+  }
+
+  /* 闯关单关 1–3 星：过关 1 星 + 限时余量 ≥ 1/3（不限时直接给）+ 本关得分 ≥ 目标 1.5 倍 */
+  function evalLevelStars(G) {
+    if (!G) return 1;
+    var ch = G.cfg.challenge, n = 0;
+    if (ch.timeLimit > 0) {
+      if (G.deadline && (G.deadline - Date.now()) >= ch.timeLimit * 1000 / 3) n++;
+    } else n++;
+    if (G.levelScore >= G.levelTarget * 1.5) n++;
+    return Math.min(3, 1 + n);
+  }
+  function totalStars(G) {
+    if (!G || !G.stars) return 0;
+    return G.stars.reduce(function (a, s) { return a + (s.stars || 0); }, 0);
   }
 
   function nextLevel() {
@@ -709,6 +851,8 @@ var Engine = (function () {
     if (si < order.length - 1) G.cfg.speed = order[si + 1];
     G.deadline = G.cfg.challenge.timeLimit > 0 ? Date.now() + G.cfg.challenge.timeLimit * 1000 : null;
     G.slowUntil = 0;
+    G.obstacles = buildLevelObstacles(G.cfg, G.level);
+    rebuildObsSet(G);
     resetSnakes(G);
     G.snakes[0].name = '你';
     G.phase = 'playing';
@@ -721,9 +865,11 @@ var Engine = (function () {
   }
 
   return {
-    DIRS: DIRS, MODES: MODES, TERRAINS: TERRAINS,
+    DIRS: DIRS, MODES: MODES, TERRAINS: TERRAINS, AI_STYLES: AI_STYLES,
     MAX_APPLES: MAX_APPLES, COMBO_MS: COMBO_MS, MAX_FRAMES: MAX_FRAMES,
-    normalizeCfg: normalizeCfg, buildObstacles: buildObstacles,
+    SPRINT_SEC: SPRINT_SEC, MAX_LEVEL: MAX_LEVEL,
+    normalizeCfg: normalizeCfg, buildObstacles: buildObstacles, buildLevelObstacles: buildLevelObstacles,
+    evalLevelStars: evalLevelStars, totalStars: totalStars,
     newGame: newGame, state: state, replayData: replayData, snapshot: snapshot,
     snakeById: snakeById, setDir: setDir, setPhase: setPhase,
     step: step, nextLevel: nextLevel, end: end, log: log,
