@@ -1,7 +1,10 @@
 /* 知未社区 · 界面与交互（原生 JS，无依赖） */
 (function () {
-  var L = window.ZW_LIBRARY, A = window.ZW_ARCH, E = window.ZW_ENGINE, T = window.ZW_TEXT;
-  var KEY = 'zw_community_save_v1';
+  var L = window.ZW_LIBRARY, A = window.ZW_ARCH, E = window.ZW_ENGINE, T = window.ZW_TEXT, AI = window.ZW_AI;
+  var LEGACY_KEY = 'zw_community_save_v1';
+  var IDX_KEY = 'zw_community_idx_v1';
+  var SAVE_PREFIX = 'zw_community_save_v1::';
+  var saveIdx = { active: null, slots: [] };
   var state = null;
   var modalKind = null;
   var ui = {
@@ -9,7 +12,9 @@
     feedIdx: null,
     lineupFilter: 'all', lineupQ: '',
     libTab: 'models', libVol: 'all', libStatus: 'all', libQ: '',
-    deskGuide: false
+    aiBusy: null, aiErr: '',
+    worldDraft: null,
+    packErr: ''
   };
 
   var $app = document.getElementById('app');
@@ -27,10 +32,11 @@
   }
   var toastTimer = null;
   function toast(msg) {
+    if (!$toast) return;
     $toast.textContent = msg;
     $toast.classList.add('show');
     clearTimeout(toastTimer);
-    toastTimer = setTimeout(function () { $toast.classList.remove('show'); }, 2200);
+    toastTimer = setTimeout(function () { $toast.classList.remove('show'); }, 2600);
   }
   function download(filename, text, mime) {
     try {
@@ -54,25 +60,150 @@
       navigator.clipboard.writeText(text).then(function () { toast(okMsg || '已复制'); }, fallback);
     } else fallback();
   }
-
-  // ---------- 存档 ----------
-  function loadState() {
+  function splitLevels(s) {
+    return String(s || '').split(/[\/,，、|]+/).map(function (x) { return x.trim(); }).filter(Boolean);
+  }
+  function splitLines(s) {
+    return String(s || '').split(/\n+/).map(function (x) { return x.trim(); }).filter(Boolean);
+  }
+  function fmtTime(ts) {
     try {
-      var raw = localStorage.getItem(KEY);
-      if (!raw) { state = null; return; }
+      var d = new Date(ts || Date.now());
+      function p(n) { return (n < 10 ? '0' : '') + n; }
+      return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()) + ' ' + p(d.getHours()) + ':' + p(d.getMinutes());
+    } catch (e) { return ''; }
+  }
+  function readFileText(file, cb) {
+    try {
+      var r = new FileReader();
+      r.onload = function () { cb(String(r.result || '')); };
+      r.onerror = function () { toast('读取文件失败'); };
+      r.readAsText(file);
+    } catch (e) { toast('读取文件失败：' + e.message); }
+  }
+
+  // ---------- 多存档 ----------
+  function newId() { return 's' + Date.now().toString(36) + Math.floor(Math.random() * 1296).toString(36); }
+  function readIdx() {
+    var idx = null;
+    try { idx = JSON.parse(localStorage.getItem(IDX_KEY) || 'null'); } catch (e) { idx = null; }
+    if (!idx || typeof idx !== 'object' || !Array.isArray(idx.slots)) idx = { slots: [] };
+    return idx;
+  }
+  function writeIdx() {
+    try { localStorage.setItem(IDX_KEY, JSON.stringify(saveIdx)); } catch (e) { toast('存档索引写入失败：' + e.message); }
+  }
+  function readSlot(id) {
+    try {
+      var s = JSON.parse(localStorage.getItem(SAVE_PREFIX + id) || 'null');
+      return (s && s.v === 1 && s.world && s.cal) ? s : null;
+    } catch (e) { return null; }
+  }
+  function writeSlot(id, s) {
+    try { localStorage.setItem(SAVE_PREFIX + id, JSON.stringify(s)); return true; }
+    catch (e) { toast('存档写入失败：' + e.message); return false; }
+  }
+  function slotById(id) {
+    for (var i = 0; i < saveIdx.slots.length; i++) if (saveIdx.slots[i].id === id) return saveIdx.slots[i];
+    return null;
+  }
+  function normalizeState(s) {
+    if (!s.world.rules) s.world.rules = [];
+    if (!s.world.customChips) s.world.customChips = { self: [], buy: [] };
+    if (!s.world.customChips.self) s.world.customChips.self = [];
+    if (!s.world.customChips.buy) s.world.customChips.buy = [];
+    if (s.world.rivalOn == null) s.world.rivalOn = true;
+    if (!Array.isArray(s.rivals)) s.rivals = [];
+    if (s.rivalSeq == null) s.rivalSeq = s.rivals.length;
+    if (!Array.isArray(s.rivalMoves)) s.rivalMoves = [];
+    if (!Array.isArray(s.reports)) s.reports = [];
+  }
+  function migrateLegacy() {
+    var raw = null;
+    try { raw = localStorage.getItem(LEGACY_KEY); } catch (e) { }
+    if (!raw) return;
+    try {
       var s = JSON.parse(raw);
-      if (s && s.v === 1 && s.world && s.cal) state = s; else state = null;
-    } catch (e) { state = null; }
+      if (s && s.v === 1 && s.world && s.cal) {
+        var id = newId();
+        writeSlot(id, s);
+        saveIdx.slots.push({ id: id, name: (s.world.company || '知未') + ' 宇宙', updatedAt: s.updatedAt || Date.now() });
+        saveIdx.active = id;
+        writeIdx();
+      }
+      localStorage.removeItem(LEGACY_KEY);
+    } catch (e) { /* 旧档损坏就不动 */ }
+  }
+  function loadAll() {
+    saveIdx = readIdx();
+    if (!saveIdx.slots.length) migrateLegacy();
+    if (!saveIdx.slots.length) saveIdx.active = null;
+    else if (saveIdx.active === undefined) saveIdx.active = saveIdx.slots[saveIdx.slots.length - 1].id;
+    else if (saveIdx.active !== null && !slotById(saveIdx.active)) saveIdx.active = null;
+    state = saveIdx.active ? readSlot(saveIdx.active) : null;
+    if (state) { normalizeState(state); E.syncPack(state); }
   }
   function saveState() {
-    if (!state) return;
-    try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) { toast('存档写入失败：' + e.message); }
+    if (!state || !saveIdx.active) return;
+    state.updatedAt = Date.now();
+    writeSlot(saveIdx.active, state);
+    var sl = slotById(saveIdx.active);
+    if (sl) sl.updatedAt = state.updatedAt;
+    writeIdx();
+  }
+  function startNewSlot(world) {
+    var cur = slotById(saveIdx.active);
+    var id;
+    if (cur && !readSlot(cur.id)) { id = cur.id; cur.name = world.company + ' 宇宙'; cur.updatedAt = Date.now(); }
+    else { id = newId(); saveIdx.slots.push({ id: id, name: world.company + ' 宇宙', updatedAt: Date.now() }); }
+    saveIdx.active = id;
+    state = E.newState(world);
+    normalizeState(state);
+    E.syncPack(state);
+    writeSlot(id, state);
+    writeIdx();
+    ui.feedIdx = null; ui.worldDraft = null;
+  }
+  function switchSlot(id) {
+    if (saveIdx.active === id && state) return;
+    if (state && saveIdx.active) saveState();
+    var s = readSlot(id);
+    if (!s) { toast('这个存档读不出来'); return; }
+    saveIdx.active = id;
+    state = s; normalizeState(state); E.syncPack(state);
+    writeIdx();
+    ui.feedIdx = null; ui.worldDraft = null; ui.aiErr = ''; ui.packErr = '';
+    render();
+  }
+  function exportSlotFile(id) {
+    var s = readSlot(id);
+    if (!s) { toast('这个存档读不出来'); return; }
+    var sl = slotById(id);
+    var obj = { kind: 'zhiwei-save', v: 1, name: sl ? sl.name : (s.world.company + ' 宇宙'), exportedAt: new Date().toISOString(), state: s };
+    download('知未社区-存档-' + (sl ? sl.name : '存档').replace(/[\\/:*?"<>|]/g, '_') + '.json', JSON.stringify(obj, null, 1), 'application/json;charset=utf-8');
+    toast('已导出存档文件');
+  }
+  function importSaveText(text) {
+    var obj = null;
+    try { obj = JSON.parse(String(text || '').trim()); } catch (e) { return { ok: false, error: '不是有效的 JSON：' + e.message }; }
+    var s = obj && obj.state ? obj.state : obj;
+    if (!s || s.v !== 1 || !s.world || !s.cal || !Array.isArray(s.models)) return { ok: false, error: '不像知未社区的存档（缺少 world / cal / models）' };
+    normalizeState(s);
+    var id = newId();
+    var name = String((obj && obj.name) || (s.world.company || '知未') + ' 宇宙').slice(0, 30);
+    writeSlot(id, s);
+    saveIdx.slots.push({ id: id, name: name, updatedAt: s.updatedAt || Date.now() });
+    saveIdx.active = id;
+    state = s; E.syncPack(state);
+    writeIdx();
+    ui.feedIdx = null; ui.worldDraft = null; ui.aiErr = ''; ui.packErr = '';
+    return { ok: true, name: name };
   }
 
   // ---------- 路由 ----------
   function parseHash() {
     var h = (location.hash || '').replace(/^#\/?/, '').split('?')[0];
-    var views = ['desk', 'feed', 'lineup', 'library', 'archive'];
+    var views = ['desk', 'feed', 'lineup', 'library', 'archive', 'config'];
     return views.indexOf(h) >= 0 ? h : 'desk';
   }
   function setNav(view) {
@@ -91,6 +222,7 @@
     else if (ui.view === 'feed') html = renderFeed();
     else if (ui.view === 'lineup') html = renderLineup();
     else if (ui.view === 'library') html = renderLibrary();
+    else if (ui.view === 'config') html = renderSettings();
     else html = renderArchive();
     $app.innerHTML = '<div class="view">' + html + '</div>';
     if (aid) {
@@ -104,6 +236,7 @@
   // ============================================================
   function renderWelcome() {
     var lv = A.LEVELS.join(' / ');
+    var hint = saveIdx.slots.length ? '<p class="welcome-saves">已有 ' + saveIdx.slots.length + ' 个存档（可在「设置 → 存档管理」切换，或直接在这里开一个新宇宙）。</p>' : '';
     return '' +
       '<div class="welcome-hero">' +
         '<h1>知未社区</h1>' +
@@ -128,13 +261,13 @@
           '<div class="field wide"><label>等级体系（从低到高，用 / 分隔）</label>' +
             '<textarea class="textarea" name="levels" rows="2">' + esc(lv) + '</textarea></div>' +
         '</div>' +
-        '<p class="form-hint" style="margin-top:10px">每月 10 周；停产后进入清库，含停产周第 6 个周期结束时下架。口碑 / 热度 / 销量 / 排名只是读数，没有输赢；现实友商参考到 2027 年。</p>' +
+        '<p class="form-hint" style="margin-top:10px">每月 10 周；停产后进入清库，含停产周第 6 个周期结束时下架。口碑 / 热度 / 销量 / 排名只是读数，没有输赢；现实友商参考到 2027 年，可用数据包把终点往后推。创世后品牌、等级、规则等都能在「设置 → 自定义体系」继续改。</p>' +
         '<div class="form-foot"><button type="submit" class="btn primary big">开始这个宇宙</button></div>' +
-      '</form>';
+      '</form>' + hint;
   }
   function yearOptions(sel) { var o = ''; for (var y = 18; y <= 35; y++) o += '<option value="' + y + '"' + (y === sel ? ' selected' : '') + '>' + y + '年</option>'; return o; }
   function monthOptions(sel) { var o = ''; for (var m = 1; m <= 12; m++) o += '<option value="' + m + '"' + (m === sel ? ' selected' : '') + '>' + m + '月</option>'; return o; }
-  function weekOptions(sel) { var o = ''; for (var w = 1; w <= 10; w++) o += '<option value="' + w + '"' + (w === sel ? ' selected' : '') + '>第' + w + '周</option>'; return o; }
+  function weekOptions(sel) { var o = ''; for (var w = 1; w <= 10; w++) o += '<option value="' + w + '"' + (w === sel ? ' selected' : '') + '>' + '第' + w + '周</option>'; return o; }
 
   function actionIcon(kind) {
     var p = '';
@@ -160,11 +293,29 @@
       return '现价 ¥' + now + ' → ¥' + after + (d.mode === 'percent' ? '（-' + d.value + '%）' : '（直降 ' + d.value + ' 元）');
     }
     if (a.type === 'discontinue') {
-      var m2 = state && state.models.filter(function (x) { return x.id === d.modelId; })[0];
       var left = state ? E.calIdx(state.cal) + 5 : 0;
       return '本周记停产，' + E.calLabel(E.idxToCal(left)) + ' 清库到期下架（含本周共 6 周）';
     }
     return '';
+  }
+
+  function rivalOn() { return !(state && state.world && state.world.rivalOn === false); }
+
+  function renderRivalMoves() {
+    if (!state || !rivalOn() || !state.rivalMoves.length) return '';
+    var html = '<section class="panel rival-moves"><h2 class="sec-title">友商反制 · 待回应 <span class="sub">已影响上周销量；跟降会加入本周待结算</span></h2><div class="rm-list">';
+    state.rivalMoves.forEach(function (mv, i) {
+      var typeTxt = mv.type === 'cut' ? '降价' : mv.type === 'promo' ? '促销' : '新机';
+      html += '<div class="rm-row"><div class="rm-main">' +
+        '<div class="rm-text"><span class="rm-tag rm-' + mv.type + '">' + typeTxt + '</span>' + esc(mv.text) + '</div>' +
+        '<div class="rm-sub">' + (mv.targetModelId ? ('同价位在售：' + esc(mv.targetName) + '（¥' + (state.models.filter(function (m) { return m.id === mv.targetModelId; })[0] || {}).price + '）') : '同价位暂无在售机型') + '</div></div>' +
+        '<div class="rm-ops">' +
+        (mv.targetModelId ? '<button class="btn sm" data-act="rival-respond" data-i="' + i + '">跟降 ' + mv.suggestedCut + '%</button>' : '<button class="btn sm" data-act="rival-respond" data-i="' + i + '">发新机回应</button>') +
+        '<button class="btn sm" data-act="rival-dismiss" data-i="' + i + '">不回应</button>' +
+        '</div></div>';
+    });
+    html += '</div></section>';
+    return html;
   }
 
   function renderDesk() {
@@ -175,15 +326,17 @@
     var disc = state.models.filter(function (m) { return m.status === 'discontinued'; })
       .sort(function (a, b) { return a.clearIdx - b.clearIdx; });
     var curIdx = E.calIdx(state.cal);
+    var rOn = rivalOn();
 
     var html = '<div class="desk-top">' +
       '<span class="desk-date">' + esc(curLabel) + '</span>' +
       '<span class="badge acc">第 ' + (state.round + 1) + ' 期待结算</span>' +
       '<span class="badge">本月还剩 ' + (E.WEEKS_PER_MONTH - state.cal.w) + ' 周</span>' +
       '<span class="spacer"></span>' +
+      '<button class="btn sm" data-act="toggle-rival" title="点击切换友商反制开关">友商反制 · ' + (rOn ? '开' : '关') + '</button>' +
       '<button class="btn sm danger" data-act="reset">重置存档</button>' +
       '</div>';
-    if (horizon) html += '<div class="notice">已进入 2027 年：现实友商参考数据到这里用完，之后的友商动态只作泛化描述；你可以继续更新友商数据包往后推进。</div>';
+    if (horizon) html += '<div class="notice">已到友商参考终点（' + esc(E.horizonLabel()) + '）：现实友商参考到这里用完，之后的友商动态只作泛化描述；可在「设置 → 数据包」导入新友商并把终点往后推。</div>';
 
     html += '<div class="stat-grid">' +
       '<div class="stat"><div class="num">' + st.onSale + '<small>款</small></div><div class="lbl">在售机型</div></div>' +
@@ -217,6 +370,8 @@
         '<button class="btn primary big" data-act="settle">结算并推进一周 →</button>' +
       '</div>' +
       '</section>';
+
+    html += renderRivalMoves();
 
     // 本周销量排行
     html += '<section class="panel"><h2 class="sec-title">本周销量排行 <span class="sub">' + (st.top.length ? '按最近一周销量' : '暂无在售机型') + '</span></h2>';
@@ -279,13 +434,16 @@
     var opts = '';
     for (var i = len - 1; i >= 0; i--) {
       var r = state.reports[i];
-      opts += '<option value="' + i + '"' + (i === ui.feedIdx ? ' selected' : '') + '>第 ' + r.round + ' 期 · ' + esc(r.label) + '</option>';
+      opts += '<option value="' + i + '"' + (i === ui.feedIdx ? ' selected' : '') + '>第 ' + r.round + ' 期 · ' + esc(r.label) + (r.ai ? ' · AI' : '') + '</option>';
     }
+    var busy = ui.aiBusy === ui.feedIdx;
     var html = '<div class="feed-top">' +
       '<select class="select grow" id="feedSelect" aria-label="选择期数">' + opts + '</select>' +
       '<button class="btn sm" data-act="export-md">导出 .md</button>' +
       '<button class="btn sm" data-act="copy-md">复制全文</button>' +
+      '<button class="btn sm' + (busy ? '' : ' primary') + '" data-act="ai-enhance"' + (busy ? ' disabled' : '') + '>' + (busy ? 'AI 增强中…' : (rep.ai ? 'AI 重新增强' : 'AI 增强本期')) + '</button>' +
       '</div>';
+    if (ui.aiErr) html += '<div class="notice">AI 增强失败：' + esc(ui.aiErr) + ' ｜ 本期仍显示本地引擎文本（离线保底）。</div>';
     html += renderReport(rep);
     return html;
   }
@@ -293,7 +451,9 @@
   function reviewItemsHtml(items) {
     var h = '<ol class="rv-list">';
     items.forEach(function (it) {
-      h += '<li class="' + (it.kind === '对比友商' ? 'cmp' : '') + '"><span class="rv-kind">' + (it.kind === '对比友商' ? '对比友商' : '体验') + '</span>' +
+      var cls = it.kind === '对比友商' ? 'cmp' : (it.kind === 'AI 补评' ? 'ai' : '');
+      var label = it.kind === '对比友商' ? '对比友商' : (it.kind === 'AI 补评' ? 'AI 补评' : '体验');
+      h += '<li class="' + cls + '"><span class="rv-kind">' + label + '</span>' +
         '<span class="rv-handle">@' + esc(it.handle) + '</span>：' + esc(it.text) + '</li>';
     });
     return h + '</ol>';
@@ -307,8 +467,10 @@
       var num = n < 10 ? '0' + n : '' + n;
       return '<section class="panel rp-sec"><h3 class="rp-h"><span class="k">' + num + '</span><span class="t">' + title + '</span>' + (more ? '<span class="more">' + more + '</span>' : '') + '</h3>' + body + '</section>';
     }
+    var ai = rep.ai || null;
     var h = '<div class="rp-head"><span class="rp-no">第 ' + rep.round + ' 期</span><span class="rp-date">' + esc(rep.label) + '</span>' +
-      '<span class="rp-tag">知未社区 · 运营战报 · 本地引擎生成</span></div>';
+      '<span class="rp-tag">知未社区 · 运营战报 · ' + (ai ? '本地引擎 + AI 增强（' + esc(ai.model) + '）' : '本地引擎生成') + '</span></div>';
+    if (ai) h += '<div class="notice info ai-banner">AI 增强：' + esc(ai.provider || 'AI') + ' · ' + esc(ai.model) + ' ｜ 失败或关闭时自动使用本地保底文本</div>';
 
     // 01 官方口径
     var b1 = '';
@@ -325,17 +487,21 @@
     var b2 = '';
     if (rep.reviews.length) {
       rep.reviews.forEach(function (rv) {
+        var items = rv.items.slice();
+        var extra = ai && ai.reviews && ai.reviews[rv.name];
+        if (extra && extra.length) items = items.concat(extra.map(function (x) { return { kind: 'AI 补评', handle: x.handle, text: x.text }; }));
         b2 += '<div class="rv-card"><div class="rv-head"><strong>' + esc(rv.name) + '</strong>' +
           (rv.level ? '<span class="badge">' + esc(rv.level) + '级</span>' : '') +
-          '<span class="price">' + esc(rv.priceText) + '</span><span class="badge acc" style="margin-left:auto">' + rv.items.length + ' 条</span></div>' +
-          reviewItemsHtml(rv.items) + '</div>';
+          '<span class="price">' + esc(rv.priceText) + '</span><span class="badge acc" style="margin-left:auto">' + items.length + ' 条</span></div>' +
+          reviewItemsHtml(items) + '</div>';
       });
     } else b2 = '<p class="dim" style="font-size:13px">本周没有新机发布，评价区留白。</p>';
-    h += panel('新品评价区', b2, rep.reviews.length ? '每台 24 条：18 条体验 + 6 条对比同价位友商' : '');
+    h += panel('新品评价区', b2, rep.reviews.length ? '本地 24 条：18 条体验 + 6 条对比同价位友商' + (ai ? '，另有 AI 补评' : '') : '');
 
     // 03 粉丝反响
     var b3 = '';
-    rep.reactions.forEach(function (g) {
+    var reactions = (ai && ai.reactions && ai.reactions.length) ? ai.reactions : rep.reactions;
+    reactions.forEach(function (g) {
       b3 += '<div class="grp-title">' + esc(g.title) + '</div><div class="kv">';
       g.items.forEach(function (it) {
         b3 += '<div class="kv-row"><span class="k" style="min-width:86px;color:var(--accent)">@' + esc(it.handle) + '</span><span class="v">' + esc(it.text) + '</span></div>';
@@ -369,18 +535,33 @@
 
     // 06 友商动态 + 供应链
     var b6 = '<ul class="list-dash">';
-    rep.rivals.forEach(function (x) { b6 += '<li>' + esc(x) + '</li>'; });
+    var rivalLines = (ai && ai.rivals && ai.rivals.length) ? ai.rivals : rep.rivals;
+    rivalLines.forEach(function (x) { b6 += '<li>' + esc(x) + '</li>'; });
     rep.supply.forEach(function (x) { b6 += '<li>' + esc(x) + '</li>'; });
     b6 += '</ul>';
     h += panel('友商动态 + 供应链', b6);
 
-    // 07 秘书评估
+    // 07 友商反制
+    var b7r = '';
+    if (rep.rivalOn === false) {
+      b7r = '<p class="dim" style="font-size:13px">友商反制开关已关闭：本周不模拟友商动作与竞争压力（可在运营台或设置里打开）。</p>';
+    } else if (rep.rivalMoves && rep.rivalMoves.length) {
+      b7r = '<ul class="list-dash">';
+      rep.rivalMoves.forEach(function (mv) {
+        b7r += '<li>' + esc(mv.text) + (mv.targetName ? '（同价位在售：' + esc(mv.targetName) + '，可跟降 ' + mv.suggestedCut + '% 回应）' : '（同价位暂无在售机型）') + '</li>';
+      });
+      b7r += '</ul>';
+    } else b7r = '<p class="dim" style="font-size:13px">本周友商没有明显动作。</p>';
+    h += panel('友商反制', b7r, rep.rivalOn === false ? '开关已关闭' : '已计入本周销量');
+
+    // 08 秘书评估
     var b7 = '<ul class="list-dash">';
-    rep.secretary.forEach(function (x) { b7 += '<li>' + esc(x) + '</li>'; });
+    var secLines = (ai && ai.secretary && ai.secretary.length) ? ai.secretary : rep.secretary;
+    secLines.forEach(function (x) { b7 += '<li>' + esc(x) + '</li>'; });
     b7 += '</ul>';
     h += panel('秘书评估', b7);
 
-    // 08 下轮粉丝投稿
+    // 09 下轮粉丝投稿
     var b8 = '';
     rep.submissions.forEach(function (s) {
       b8 += '<div class="sub-item"><div class="sub-q"><b>@' + esc(s.handle) + '</b>：' + esc(s.text) + '</div><ul class="check-list">';
@@ -389,7 +570,7 @@
     });
     h += panel('下轮粉丝投稿', b8, '每轮新增，附核对清单');
 
-    // 09 清库倒计时
+    // 10 清库倒计时
     var b9 = '';
     if (rep.clearance.length) {
       b9 += '<ul class="list-dash">';
@@ -398,7 +579,7 @@
     } else b9 = '<p class="dim" style="font-size:13px">当前没有清库中的机型。</p>';
     h += panel('清库倒计时', b9);
 
-    // 10 读数 & 日期
+    // 11 读数 & 日期
     var st = rep.stats;
     var b10 = '<div class="kv">' +
       '<div class="kv-row"><span class="k">读数</span><span class="v">在售 ' + st.onSale + ' 款 ｜ 预热 ' + st.preheat + ' 款 ｜ 累计 ' + st.totalWan + ' 万台 ｜ 口碑 ' + st.rep + ' ｜ 热度 ' + st.heat + '</span></div>';
@@ -421,7 +602,7 @@
   var STATUS_TXT = { on_sale: '在售', discontinued: '停产清库', removed: '已下架' };
 
   function renderLineup() {
-    if (!state) return '<div class="panel"><div class="empty"><b>还没有存档。</b><br>先在运营台完成创世设置。<br><br><a class="btn primary" href="#/desk">去运营台 →</a></div></div>';
+    if (!state) return '<div class="panel"><div class="empty"><b>还没有存档。</b><br>先在运营台完成创世设置，或去「设置 → 存档管理」切换已有存档。<br><br><a class="btn primary" href="#/desk">去运营台 →</a></div></div>';
     var curIdx = E.calIdx(state.cal);
     var models = state.models.slice().sort(function (a, b) { return (b.releaseIdx || 0) - (a.releaseIdx || 0) || (b.id > a.id ? 1 : -1); });
     var q = ui.lineupQ.trim().toLowerCase();
@@ -492,10 +673,20 @@
   // ============================================================
   // 资料库
   // ============================================================
+  function mergedChips(kind) {
+    var base = kind === 'self' ? E.allChipsSelf() : E.allChipsBuy();
+    if (state && state.world && state.world.customChips && state.world.customChips[kind]) {
+      var seen = {}, out = base.slice();
+      base.forEach(function (c) { seen[c[0]] = 1; });
+      state.world.customChips[kind].forEach(function (c) { if (!seen[c[0]]) { out.push(c); seen[c[0]] = 1; } });
+      return out;
+    }
+    return base;
+  }
   function renderLibrary() {
     var html = '<div class="panel">' +
       '<h2 class="sec-title">资料库 <span class="sub">《全系配置合并》· ' + esc(L.period) + ' · ' + L.allModels.length + ' 款参考机型（仅查阅，不进存档）</span></h2>' +
-      '<p class="lib-summary">这是旧存档里「知未宇宙」的在售机型合并档案，作为参考字典与设定灵感放在这里；你的新宇宙从零开始，不受它影响。</p>' +
+      '<p class="lib-summary">这是旧存档里「知未宇宙」的在售机型合并档案，作为参考字典与设定灵感放在这里；你的新宇宙从零开始，不受它影响。芯片锚点表会叠加数据包与存档里的自定义芯片。</p>' +
       '<div class="filter-bar">' +
         '<button class="f-btn' + (ui.libTab === 'models' ? ' on' : '') + '" data-act="lib-tab" data-t="models">机型（' + L.allModels.length + '）</button>' +
         '<button class="f-btn' + (ui.libTab === 'chips' ? ' on' : '') + '" data-act="lib-tab" data-t="chips">芯片锚点</button>' +
@@ -509,7 +700,7 @@
 
   function renderLibModels() {
     var vols = [{ id: 'all', name: '全部四卷' }];
-    L.volumes.forEach(function (v, i) { vols.push({ id: v.id, name: v.title.split('·')[0].trim() + ' ' + (v.title.split('·')[1] || '').trim() }); });
+    L.volumes.forEach(function (v) { vols.push({ id: v.id, name: v.title.split('·')[0].trim() + ' ' + (v.title.split('·')[1] || '').trim() }); });
     var html = '<div class="toolbar">' +
       '<select class="select" id="libVol" aria-label="卷">' + vols.map(function (v) { return '<option value="' + v.id + '"' + (ui.libVol === v.id ? ' selected' : '') + '>' + esc(v.name) + '</option>'; }).join('') + '</select>' +
       '<select class="select" id="libStatus" aria-label="状态">' + [['all', '全部状态'], ['on_sale', '在售'], ['discontinued', '停产清库']].map(function (s) { return '<option value="' + s[0] + '"' + (ui.libStatus === s[0] ? ' selected' : '') + '>' + s[1] + '</option>'; }).join('') + '</select>' +
@@ -561,10 +752,11 @@
     var h = '';
     if (anchor) h += '<p class="lib-summary">唯一锚点：' + anchor + '</p>';
     if (L.levels) h += '<p class="lib-summary">等级阶梯：' + stripMd(L.levels) + '</p>';
-    h += '<div class="lib-vol-title">知芯（自研）</div><div class="chip-grid">';
-    A.CHIPS_SELF.forEach(function (c) { h += '<div class="chip-cell"><span>' + esc(c[0]) + '</span><b>' + c[1] + '%</b></div>'; });
-    h += '</div><div class="lib-vol-title">外购芯片对照（常用锚点）</div><div class="chip-grid">';
-    A.CHIPS_BUY.forEach(function (c) { h += '<div class="chip-cell"><span>' + esc(c[0]) + '</span><b>' + c[1] + '%</b></div>'; });
+    var self = mergedChips('self'), buy = mergedChips('buy');
+    h += '<div class="lib-vol-title">知芯（自研）' + (self.length > A.CHIPS_SELF.length ? ' · 含自定义 ' + (self.length - A.CHIPS_SELF.length) + ' 个' : '') + '</div><div class="chip-grid">';
+    self.forEach(function (c) { h += '<div class="chip-cell"><span>' + esc(c[0]) + '</span><b>' + c[1] + '%</b></div>'; });
+    h += '</div><div class="lib-vol-title">外购芯片对照（常用锚点）' + (buy.length > A.CHIPS_BUY.length ? ' · 含自定义 ' + (buy.length - A.CHIPS_BUY.length) + ' 个' : '') + '</div><div class="chip-grid">';
+    buy.forEach(function (c) { h += '<div class="chip-cell"><span>' + esc(c[0]) + '</span><b>' + c[1] + '%</b></div>'; });
     h += '</div>';
     if (L.chipsText) h += '<p class="lib-summary" style="margin-top:12px;font-size:12px">原档案：' + stripMd(L.chipsText) + '</p>';
     return h;
@@ -579,6 +771,7 @@
   // 档案
   // ============================================================
   function renderArchive() {
+    E.syncPack(state);
     var kv = '';
     if (L.levels) kv += '<div class="kv-row"><span class="k">等级图</span><span class="v">' + stripMd(L.levels) + '</span></div>';
     if (L.phoneRank) kv += '<div class="kv-row"><span class="k">手机排名</span><span class="v">' + stripMd(L.phoneRank) + '</span></div>';
@@ -590,21 +783,180 @@
     var html = '<section class="panel"><h2 class="sec-title">档案 <span class="sub">等级图 · 永久规则 · 友商库</span></h2>' +
       '<div class="kv">' + kv + '</div></section>';
 
-    html += '<section class="panel"><h2 class="sec-title">永久规则 <span class="sub">' + A.RULES.length + ' 条 · 来自归档，作为写作口径参考</span></h2><div class="rules-list">';
+    var extras = E.getExtras();
+    var customRules = (state && state.world && state.world.rules) ? state.world.rules : [];
+    var totalRules = A.RULES.length + customRules.length + extras.rules.length;
+    html += '<section class="panel"><h2 class="sec-title">永久规则 <span class="sub">' + totalRules + ' 条 · 归档 ' + A.RULES.length + (customRules.length ? ' + 自定义 ' + customRules.length : '') + (extras.rules.length ? ' + 数据包 ' + extras.rules.length : '') + ' · 作为写作口径参考</span></h2><div class="rules-list">';
     A.RULES.forEach(function (r, i) {
       var del = /^已删/.test(r);
       html += '<div class="rule' + (del ? ' deleted' : '') + '"><span class="no">' + (i + 1) + '</span><span class="tx">' + esc(r) + '</span></div>';
     });
+    var no = A.RULES.length;
+    customRules.forEach(function (r) { no++; html += '<div class="rule custom"><span class="no">' + no + '</span><span class="tx">' + esc(r) + '</span><span class="rule-tag">自定义</span></div>'; });
+    extras.rules.forEach(function (r) { no++; html += '<div class="rule custom"><span class="no">' + no + '</span><span class="tx">' + esc(r) + '</span><span class="rule-tag">数据包</span></div>'; });
     html += '</div></section>';
 
-    html += '<section class="panel"><h2 class="sec-title">友商库 <span class="sub">' + A.COMPETITORS.length + ' 款现实机型 · 用于「对比友商」与「友商动态」</span></h2>' +
+    var comps = E.allComps();
+    html += '<section class="panel"><h2 class="sec-title">友商库 <span class="sub">' + comps.length + ' 款机型（内置 ' + A.COMPETITORS.length + (extras.competitors.length ? ' + 数据包 ' + extras.competitors.length : '') + '）· 用于「对比友商」「友商动态」与「友商反制」</span></h2>' +
       '<div class="rival-scroll"><table class="rival-table"><thead><tr><th>机型</th><th>芯片</th><th class="r">锚点%</th><th class="r">起售价</th><th>定位</th></tr></thead><tbody>';
-    A.COMPETITORS.forEach(function (c) {
+    comps.forEach(function (c) {
       html += '<tr><td>' + esc(c.name) + '</td><td>' + esc(c.chip) + '</td><td class="r">' + c.pct + '%</td><td class="r">¥' + c.price + '</td><td>' + esc(c.tag) + '</td></tr>';
     });
     html += '</tbody></table></div></section>';
 
-    html += '<section class="panel"><h2 class="sec-title">关于</h2><p class="dim" style="font-size:13px">玩法、更新日志与联系方式见 <a href="about.html">关于页</a>。</p></section>';
+    html += '<section class="panel"><h2 class="sec-title">关于</h2><p class="dim" style="font-size:13px">玩法、更新日志与联系方式见 <a href="about.html">关于页</a>；AI、数据包与存档在「设置」里管理。</p></section>';
+    return html;
+  }
+
+  // ============================================================
+  // 设置（存档 / 友商反制 / AI / 数据包 / 自定义体系）
+  // ============================================================
+  function draftFromWorld() {
+    var w = state.world;
+    return {
+      company: w.company || '',
+      brands: (w.brands || []).map(function (b) { return { id: b.id || '', name: b.name || '', role: b.role || '' }; }),
+      levelsText: (w.levels || A.LEVELS).join(' / '),
+      anchorName: w.anchorName || '骁龙870',
+      anchorPct: w.anchorPct || 100,
+      chipsSelf: ((w.customChips && w.customChips.self) || []).map(function (c) { return [c[0], c[1]]; }),
+      chipsBuy: ((w.customChips && w.customChips.buy) || []).map(function (c) { return [c[0], c[1]]; }),
+      rulesText: (w.rules || []).join('\n')
+    };
+  }
+  function syncDraftFromDom() {
+    var d = ui.worldDraft; if (!d) return;
+    function val(sel) { var el = $app.querySelector(sel); return el ? el.value : null; }
+    var v;
+    v = val('[data-draft="company"]'); if (v != null) d.company = v;
+    v = val('[data-draft="anchorName"]'); if (v != null) d.anchorName = v;
+    v = val('[data-draft="anchorPct"]'); if (v != null) d.anchorPct = v;
+    v = val('[data-draft="levels"]'); if (v != null) d.levelsText = v;
+    v = val('[data-draft="rules"]'); if (v != null) d.rulesText = v;
+    var bs = $app.querySelectorAll('[data-draft-brand]');
+    for (var i = 0; i < bs.length; i++) {
+      var bi = Number(bs[i].getAttribute('data-draft-brand')), bk = bs[i].getAttribute('data-k');
+      if (d.brands[bi]) d.brands[bi][bk] = bs[i].value;
+    }
+  }
+
+  function renderSettings() {
+    var html = '';
+    // ----- 1) 存档管理 -----
+    html += '<section class="panel"><h2 class="sec-title">存档管理 <span class="sub">本地多存档 · 存在当前浏览器（localStorage）</span></h2>';
+    html += '<div class="row-btns">' +
+      '<button class="btn sm" data-act="new-save">新建空存档（去创世）</button>' +
+      '<button class="btn sm" data-act="import-save-paste">粘贴 JSON 导入存档</button>' +
+      '<label class="btn sm file-btn">导入存档文件<input type="file" id="saveFile" accept=".json,application/json" hidden></label>' +
+      '</div>';
+    if (!saveIdx.slots.length) html += '<p class="dim" style="font-size:13px;margin-top:10px">还没有存档。</p>';
+    else {
+      html += '<div class="save-list">';
+      saveIdx.slots.forEach(function (sl) {
+        var s = readSlot(sl.id);
+        var meta = '';
+        if (s) meta = '第 ' + (s.round + 1) + ' 期待结算 · 在售 ' + E.stats(s).onSale + ' 款 · ' + E.calLabel(s.cal) + ' · 更新于 ' + fmtTime(sl.updatedAt);
+        else meta = '空槽位（尚未创世）· 更新于 ' + fmtTime(sl.updatedAt);
+        var cur = saveIdx.active === sl.id && state;
+        html += '<div class="save-row' + (cur ? ' on' : '') + '"><div class="save-main"><div class="save-name">' + esc(sl.name) + (cur ? ' <span class="badge acc">当前</span>' : '') + '</div><div class="save-meta">' + esc(meta) + '</div></div>' +
+          '<div class="save-ops">' +
+          (cur ? '' : '<button class="btn sm" data-act="slot-switch" data-id="' + sl.id + '">切换</button>') +
+          '<button class="btn sm" data-act="slot-rename" data-id="' + sl.id + '">重命名</button>' +
+          '<button class="btn sm" data-act="slot-export" data-id="' + sl.id + '">导出</button>' +
+          '<button class="btn sm danger" data-act="slot-delete" data-id="' + sl.id + '">删除</button>' +
+          '</div></div>';
+      });
+      html += '</div>';
+    }
+    html += '</section>';
+
+    // ----- 2) 友商反制开关 -----
+    if (state) {
+      var on = rivalOn();
+      var rivals = state.rivals || [];
+      html += '<section class="panel"><h2 class="sec-title">友商反制与竞争压力 <span class="sub">开关 · 默认开</span></h2>' +
+        '<div class="switch-row"><div class="switch-info"><div class="switch-t">' + (on ? '已开启' : '已关闭') + '</div>' +
+        '<div class="switch-d">开启后：每周结算时友商按价位降价 / 促销 / 发新机；同价位性价比更强的友商会压低你的周销量（每个约 -9%，最多 -45%，弱于你的对手则 +4% 最多 +12%）；运营台会出现「友商反制 · 待回应」，可跟降或不理会。关闭后不模拟任何友商动作与压力，回到自由杀。</div></div>' +
+        '<button type="button" class="switch' + (on ? ' on' : '') + '" data-act="toggle-rival" role="switch" aria-checked="' + on + '" aria-label="友商反制开关"><span class="knob"></span></button></div>' +
+        (rivals.length ? '<div class="rm-roster"><div class="lib-vol-title" style="margin-top:12px">当前友商阵容（' + rivals.length + ' 家，下次结算按此模拟）</div><div class="roster-list">' +
+          rivals.slice(0, 12).map(function (r) { return '<span class="roster-item">' + esc(r.name) + ' <b>¥' + r.price + '</b> · ' + r.pct + '%</span>'; }).join('') +
+          (rivals.length > 12 ? '<span class="roster-item dim">等 ' + rivals.length + ' 家</span>' : '') +
+          '</div><button class="btn sm" style="margin-top:8px" data-act="rival-reset">重置友商阵容（下次结算按内置友商重选）</button></div>' : '<p class="dim" style="font-size:12.5px;margin-top:8px">还没有生成友商阵容：下次结算时按价位从友商库选出初始阵容。</p>') +
+        '</section>';
+    }
+
+    // ----- 3) AI 增强 -----
+    var cfg = AI.load();
+    var statusTxt = cfg.enabled ? (cfg.key ? '已开启：使用 ' + esc(AI.presetName(cfg.preset)) + ' · ' + esc(cfg.model) : '已开启但还没填 Key：仍走本地引擎') : '未开启：全程本地引擎（离线可玩）';
+    html += '<section class="panel"><h2 class="sec-title">AI 增强 <span class="sub">自带免费 Key · 可随时关闭 · 失败自动回退本地文本</span></h2>' +
+      '<form data-form="ai-save">' +
+      '<div class="switch-row"><div class="switch-info"><div class="switch-t">' + (cfg.enabled ? 'AI 增强已启用' : 'AI 增强未启用') + '</div><div class="switch-d">开启后，结算完会自动请求 AI 重写「秘书评估 / 友商动态 / 粉丝反响」，并给新机追加 4 条「AI 补评」；结果写入存档，可随时点「AI 重新增强」。关闭、超时、报错、跨域被拦、没填 Key 时都自动使用本地引擎文本，不填 Key 也能完整玩。</div></div>' +
+      '<button type="button" class="switch' + (cfg.enabled ? ' on' : '') + '" data-act="toggle-ai" role="switch" aria-checked="' + cfg.enabled + '" aria-label="AI 增强开关"><span class="knob"></span></button></div>' +
+      '<p class="ai-status">当前状态：' + statusTxt + '</p>' +
+      '<div class="form-grid" style="margin-top:10px">' +
+        '<div class="field wide"><label>服务商预设（都是 OpenAI 兼容接口，免费额度与可用模型服务商随时会变）</label><select class="select" id="aiPreset" name="preset">' +
+          AI.PRESETS.map(function (p) { return '<option value="' + p.id + '"' + (cfg.preset === p.id ? ' selected' : '') + '>' + esc(p.name) + '</option>'; }).join('') +
+        '</select></div>' +
+        '<div class="field wide"><label>接口地址（POST chat/completions）</label><input class="input" name="base" value="' + esc(cfg.base) + '" placeholder="https://…/chat/completions" autocomplete="off"></div>' +
+        '<div class="field"><label>模型名</label><input class="input" name="model" value="' + esc(cfg.model) + '" placeholder="例：glm-4-flash" autocomplete="off"></div>' +
+        '<div class="field"><label>API Key（只存在本机浏览器）</label><input class="input" name="key" type="password" value="' + esc(cfg.key) + '" placeholder="粘贴你的 Key" autocomplete="off"></div>' +
+      '</div>' +
+      '<p class="form-hint" style="margin-top:8px">Key 不会写入网页代码、不经过任何中间服务器，只由你的浏览器直接发给你选的服务商。公用电脑建议用完清空；若浏览器提示跨域（Failed to fetch），换一家预设或用「自定义」填可用地址即可。免费档通常有速率与次数限制。</p>' +
+      '<div class="row-btns" style="margin-top:6px"><button type="submit" class="btn sm primary">保存 AI 设置</button><button type="button" class="btn sm" data-act="ai-test">测试连接</button></div>' +
+      '</form></section>';
+
+    // ----- 4) 数据包 -----
+    var extras = E.getExtras();
+    html += '<section class="panel"><h2 class="sec-title">数据包 <span class="sub">追加友商 / 芯片 / 规则，并把 2027 参考终点往后推</span></h2>';
+    if (!state) html += '<p class="dim" style="font-size:13px">先到运营台创世或切换一个存档，才能给当前宇宙导入数据包。</p>';
+    else {
+      html += '<div class="kv">' +
+        '<div class="kv-row"><span class="k">参考终点</span><span class="v"><b>' + esc(E.horizonLabel()) + '</b>' + (extras.horizonLabel ? '（已由数据包推进；内置参考到 2027年1月第1周）' : '（内置参考到 2027年1月第1周）') + '</span></div>' +
+        '<div class="kv-row"><span class="k">当前数据包</span><span class="v">' + (extras.name ? esc(extras.name) + (extras.version ? ' · v' + esc(extras.version) : '') : '未导入') + '</span></div>' +
+        '<div class="kv-row"><span class="k">已追加内容</span><span class="v">友商 ' + extras.competitors.length + ' 款 ｜ 外购芯片 ' + extras.chipsBuy.length + ' ｜ 知芯 ' + extras.chipsSelf.length + ' ｜ 规则 ' + extras.rules.length + ' 条' + (extras.competitors.length ? '（' + esc(extras.competitors.slice(0, 6).map(function (c) { return c.name; }).join('、')) + (extras.competitors.length > 6 ? ' 等' : '') + '）' : '') + '</span></div>' +
+        '</div>';
+      html += '<div class="row-btns" style="margin-top:10px">' +
+        '<label class="btn sm primary file-btn">导入数据包文件（.json）<input type="file" id="packFile" accept=".json,application/json" hidden></label>' +
+        '<button class="btn sm" data-act="pack-paste">粘贴 JSON 导入</button>' +
+        '<button class="btn sm" data-act="pack-export">导出当前数据包模板</button>' +
+        '<button class="btn sm danger" data-act="pack-clear"' + (state.world.pack ? '' : ' disabled') + '>清空数据包</button>' +
+        '</div>';
+      if (ui.packErr) html += '<div class="notice" style="margin-top:10px">导入失败：' + esc(ui.packErr) + '</div>';
+      html += '<p class="form-hint" style="margin-top:10px">数据包格式（zhiwei-community-pack/1）：competitors: [{name, price, chip, pct, tag}]，chipsBuy / chipsSelf: [[名称, 百分比]]，rules: ["规则文字"]，horizon: "28年1月第1周"（不能早于 2027年1月第1周）。导入按名称去重合并，不改当前存档已有的机型与战报。导出模板里带 examples 示例，照着改即可。</p>';
+    }
+    html += '</section>';
+
+    // ----- 5) 自定义体系 -----
+    html += '<section class="panel"><h2 class="sec-title">自定义体系 <span class="sub">品牌 / 等级 / 锚点 / 芯片 / 规则，默认沿用知未那套，都可增删改</span></h2>';
+    if (!state) html += '<p class="dim" style="font-size:13px">先到运营台创世或切换一个存档，才能编辑当前宇宙的体系。</p>';
+    else {
+      if (!ui.worldDraft) ui.worldDraft = draftFromWorld();
+      var d = ui.worldDraft;
+      html += '<form data-form="world"><div class="form-grid">' +
+        '<div class="field"><label>公司名</label><input class="input" data-draft="company" value="' + esc(d.company) + '" maxlength="12"></div>' +
+        '<div class="field"><label>芯片锚点（100% 对照）</label><div class="field-row">' +
+          '<input class="input" data-draft="anchorName" value="' + esc(d.anchorName) + '" maxlength="16" aria-label="锚点芯片名">' +
+          '<input class="input" data-draft="anchorPct" type="number" min="1" step="1" value="' + esc(d.anchorPct) + '" style="max-width:88px" aria-label="锚点百分比">' +
+        '</div></div>' +
+        '<div class="field wide"><label>品牌（名称 + 定位；改名不影响已发布机型的归属文字）</label><div class="brand-rows">';
+      d.brands.forEach(function (b, i) {
+        html += '<div class="brand-row"><input class="input" data-draft-brand="' + i + '" data-k="name" value="' + esc(b.name) + '" maxlength="10" aria-label="品牌名 ' + (i + 1) + '">' +
+          '<input class="input" data-draft-brand="' + i + '" data-k="role" value="' + esc(b.role) + '" maxlength="12" aria-label="定位 ' + (i + 1) + '">' +
+          '<button type="button" class="btn sm danger" data-act="brand-del" data-i="' + i + '"' + (d.brands.length <= 1 ? ' disabled' : '') + ' aria-label="删除品牌">删</button></div>';
+      });
+      html += '</div><button type="button" class="btn sm" data-act="brand-add" style="margin-top:6px">+ 添加品牌</button></div>' +
+        '<div class="field wide"><label>等级体系（从低到高，用 / 分隔）</label><textarea class="textarea" data-draft="levels" rows="2">' + esc(d.levelsText) + '</textarea></div>' +
+        '<div class="field wide"><label>自定义知识芯片（知芯 · [名称, 百分比]）</label><div class="chips-edit">' +
+          (d.chipsSelf.length ? d.chipsSelf.map(function (c, i) { return '<span class="chip-pill">' + esc(c[0]) + ' <b>' + c[1] + '%</b><button type="button" class="x-mini" data-act="chip-del" data-kind="self" data-i="' + i + '" aria-label="删除芯片">×</button></span>'; }).join('') : '<span class="dim" style="font-size:12.5px">暂无</span>') +
+          '</div><button type="button" class="btn sm" data-act="chip-add" data-kind="self" style="margin-top:6px">+ 添加知芯</button></div>' +
+        '<div class="field wide"><label>自定义外购芯片</label><div class="chips-edit">' +
+          (d.chipsBuy.length ? d.chipsBuy.map(function (c, i) { return '<span class="chip-pill">' + esc(c[0]) + ' <b>' + c[1] + '%</b><button type="button" class="x-mini" data-act="chip-del" data-kind="buy" data-i="' + i + '" aria-label="删除芯片">×</button></span>'; }).join('') : '<span class="dim" style="font-size:12.5px">暂无</span>') +
+          '</div><button type="button" class="btn sm" data-act="chip-add" data-kind="buy" style="margin-top:6px">+ 添加外购芯片</button></div>' +
+        '<div class="field wide"><label>自定义规则（一行一条，追加到档案规则列表，同时发给 AI 作口径参考）</label><textarea class="textarea" data-draft="rules" rows="3" placeholder="例：每年 3 月固定开一次粉丝见面会">' + esc(d.rulesText) + '</textarea></div>' +
+        '</div>' +
+        '<div class="row-btns" style="margin-top:10px"><button type="submit" class="btn sm primary">保存体系</button><button type="button" class="btn sm" data-act="world-reset">还原未保存改动</button></div></form>';
+    }
+    html += '</section>';
     return html;
   }
 
@@ -629,10 +981,11 @@
   }
   function chipPresetOptions() {
     var o = '<option value="">— 从预设选（也可手填） —</option>';
+    var self = mergedChips('self'), buy = mergedChips('buy');
     o += '<optgroup label="知芯（自研）">';
-    A.CHIPS_SELF.forEach(function (c) { o += '<option value="' + esc(c[0]) + '|' + c[1] + '">' + esc(c[0]) + '（' + c[1] + '%）</option>'; });
+    self.forEach(function (c) { o += '<option value="' + esc(c[0]) + '|' + c[1] + '">' + esc(c[0]) + '（' + c[1] + '%）</option>'; });
     o += '</optgroup><optgroup label="外购芯片">';
-    A.CHIPS_BUY.forEach(function (c) { o += '<option value="' + esc(c[0]) + '|' + c[1] + '">' + esc(c[0]) + '（' + c[1] + '%）</option>'; });
+    buy.forEach(function (c) { o += '<option value="' + esc(c[0]) + '|' + c[1] + '">' + esc(c[0]) + '（' + c[1] + '%）</option>'; });
     return o + '</optgroup>';
   }
   function brandOptions(sel) {
@@ -648,7 +1001,7 @@
     var html = '';
     if (kind === 'launch') {
       html = modalHead('发布新机') +
-        '<p class="form-hint">发布即上市：本周结算时计入首销（3 周内带「首销」），并生成 24 条评价区。</p>' +
+        '<p class="form-hint">发布即上市：本周结算时计入首销（3 周内带「首销」），并生成 24 条本地评价（开启 AI 时再追加 AI 补评）。</p>' +
         '<form data-form="launch"><div class="form-grid">' +
           '<div class="field"><label>机型名称 <b>*</b></label><input class="input" name="name" maxlength="24" placeholder="例：知值Note 5 Pro" required></div>' +
           '<div class="field"><label>品牌 <b>*</b></label><select class="select" name="brand">' + brandOptions(state.world.brands[0].name) + '</select></div>' +
@@ -738,6 +1091,17 @@
     if (el) el.textContent = msg || '';
   }
 
+  function importPackText(text) {
+    if (!state) { toast('先创世或切换一个存档'); return false; }
+    var obj = null;
+    try { obj = JSON.parse(String(text || '').trim()); } catch (e) { ui.packErr = '不是有效的 JSON：' + e.message; return { ok: false, errors: [ui.packErr] }; }
+    var res = E.importPack(state, obj);
+    if (!res.ok) { ui.packErr = (res.errors || ['导入失败']).join('；'); return res; }
+    ui.packErr = '';
+    saveState();
+    return res;
+  }
+
   function handleSubmit(e) {
     var form = e.target;
     if (!form || !form.dataset || !form.dataset.form) return;
@@ -745,8 +1109,8 @@
     var kind = form.dataset.form;
     if (kind === 'create') {
       var b = [fieldVal(form, 'b_main') || '知未', fieldVal(form, 'b_sub') || '知值', fieldVal(form, 'b_intl') || '知优', fieldVal(form, 'b_perf') || '知竞'];
-      var levels = fieldVal(form, 'levels').split(/[\/,，、|]+/).map(function (s) { return s.trim(); }).filter(Boolean);
-      if (!levels.length) levels = A.LEVELS.slice();
+      var levels = splitLevels(fieldVal(form, 'levels'));
+      if (levels.length < 2) levels = A.LEVELS.slice();
       var world = {
         company: b[0],
         brands: [
@@ -757,16 +1121,98 @@
         anchorName: fieldVal(form, 'anchorName') || '骁龙870',
         anchorPct: Number(fieldVal(form, 'anchorPct')) || 100,
         start: { y: Number(fieldVal(form, 'startY')) || 24, m: Number(fieldVal(form, 'startM')) || 4, w: Number(fieldVal(form, 'startW')) || 1 },
-        rulesOn: true
+        rulesOn: true, rivalOn: true, rules: [], customChips: { self: [], buy: [] }, pack: null
       };
-      state = E.newState(world);
-      saveState();
+      startNewSlot(world);
       toast('宇宙已创立：' + E.calLabel(state.cal));
+      render();
+      return;
+    }
+    // AI 设置（不依赖存档）
+    if (kind === 'ai-save') {
+      var cfg = AI.load();
+      cfg.preset = fieldVal(form, 'preset') || cfg.preset;
+      cfg.base = fieldVal(form, 'base');
+      cfg.model = fieldVal(form, 'model');
+      cfg.key = fieldVal(form, 'key');
+      AI.save(cfg);
+      toast('AI 设置已保存');
+      render();
+      return;
+    }
+    if (kind === 'import-save') {
+      var r = importSaveText(fieldVal(form, 'json'));
+      if (!r.ok) { showFormError(form, r.error); return; }
+      closeModal(); toast('已导入存档：' + r.name); if (parseHash() !== 'desk') location.hash = '#/desk'; render();
+      return;
+    }
+    if (kind === 'pack-paste') {
+      var pr = importPackText(fieldVal(form, 'json'));
+      if (!pr.ok) { showFormError(form, (pr.errors || ['导入失败']).join('；')); return; }
+      closeModal();
+      toast('数据包已导入：友商 +' + pr.added.competitors + '，规则 +' + pr.added.rules + (pr.added.horizon ? '，终点推进至 ' + pr.added.horizonLabel : ''));
       render();
       return;
     }
     if (!state) return;
     var res = null;
+    if (kind === 'rename-slot') {
+      var rid = fieldVal(form, 'id'), rname = fieldVal(form, 'name');
+      if (!rname) { showFormError(form, '名称不能为空'); return; }
+      var sl = slotById(rid);
+      if (sl) { sl.name = rname.slice(0, 30); writeIdx(); }
+      closeModal(); toast('已重命名'); render();
+      return;
+    }
+    if (kind === 'chip-add') {
+      syncDraftFromDom();
+      var ck = fieldVal(form, 'kind'), cn = fieldVal(form, 'cname'), cp = Number(fieldVal(form, 'cpct'));
+      if (!ui.worldDraft) ui.worldDraft = draftFromWorld();
+      if (!cn) { showFormError(form, '请填写芯片名称'); return; }
+      if (!(cp > 0)) { showFormError(form, '百分比必须大于 0'); return; }
+      var list = ck === 'buy' ? ui.worldDraft.chipsBuy : ui.worldDraft.chipsSelf;
+      var dup = list.filter(function (c) { return c[0] === cn; })[0];
+      if (dup) dup[1] = cp; else list.push([cn, cp]);
+      closeModal(); render();
+      return;
+    }
+    if (kind === 'world') {
+      syncDraftFromDom();
+      var d = ui.worldDraft;
+      if (!d) { render(); return; }
+      var errs = [];
+      var company = String(d.company || '').trim();
+      if (!company) errs.push('公司名不能为空');
+      var brands = [];
+      (d.brands || []).forEach(function (b) {
+        var nm = String(b.name || '').trim(), rl = String(b.role || '').trim() || '品牌';
+        if (!nm) return;
+        if (brands.some(function (x) { return x.name === nm; })) { errs.push('品牌名重复：' + nm); return; }
+        brands.push({ id: b.id || ('b' + (brands.length + 1) + Date.now().toString(36)), name: nm, role: rl });
+      });
+      if (!brands.length) errs.push('至少保留一个品牌');
+      var lvls = splitLevels(d.levelsText);
+      if (lvls.length < 2) errs.push('等级体系至少要有 2 级（用 / 分隔）');
+      var ap = Number(d.anchorPct);
+      if (!(ap > 0)) errs.push('锚点百分比必须大于 0');
+      if (errs.length) { toast(errs[0]); return; }
+      state.world.company = company;
+      state.world.brands = brands;
+      state.world.levels = lvls;
+      state.world.anchorName = String(d.anchorName || '').trim() || '骁龙870';
+      state.world.anchorPct = ap;
+      state.world.rules = splitLines(d.rulesText);
+      state.world.customChips = {
+        self: (d.chipsSelf || []).filter(function (c) { return c[0] && Number(c[1]) > 0; }).map(function (c) { return [String(c[0]), Number(c[1])]; }),
+        buy: (d.chipsBuy || []).filter(function (c) { return c[0] && Number(c[1]) > 0; }).map(function (c) { return [String(c[0]), Number(c[1])]; })
+      };
+      E.syncPack(state);
+      saveState();
+      ui.worldDraft = null;
+      toast('体系已保存');
+      render();
+      return;
+    }
     if (kind === 'launch') {
       var data = {
         name: fieldVal(form, 'name'), brand: fieldVal(form, 'brand'), series: fieldVal(form, 'series'), level: fieldVal(form, 'level'),
@@ -811,9 +1257,9 @@
       E.removeAction(state, i); saveState(); render(); return;
     }
     if (act === 'reset') {
-      confirmModal('重置存档', '确定清空当前宇宙的存档吗？所有机型、预热、战报都会删除，无法恢复。', '清空存档', function () {
-        try { localStorage.removeItem(KEY); } catch (err) { }
-        state = null; ui.feedIdx = null; toast('存档已清空'); render();
+      confirmModal('重置存档', '确定清空当前宇宙的存档吗？所有机型、预热、战报都会删除，无法恢复（其他存档槽不受影响）。', '清空存档', function () {
+        if (saveIdx.active) { try { localStorage.removeItem(SAVE_PREFIX + saveIdx.active); } catch (err) { } }
+        state = null; ui.feedIdx = null; ui.worldDraft = null; toast('存档已清空'); render();
       }, true);
       return;
     }
@@ -833,6 +1279,171 @@
     if (act === 'lineup-filter') { ui.lineupFilter = t.getAttribute('data-f'); render(); return; }
     if (act === 'lib-tab') { ui.libTab = t.getAttribute('data-t'); render(); return; }
     if (act === 'goto-desk') { location.hash = '#/desk'; return; }
+
+    // ---- 友商反制 ----
+    if (act === 'toggle-rival') {
+      if (!state) return;
+      var was = rivalOn();
+      state.world.rivalOn = !was;
+      if (!was) {
+        E.ensureRivals(state);
+        toast('友商反制已开启：已生成 ' + state.rivals.length + ' 家友商，下次结算开始模拟');
+      } else { state.rivalMoves = []; toast('友商反制已关闭：不再模拟友商动作与竞争压力'); }
+      saveState(); render(); return;
+    }
+    if (act === 'rival-reset') {
+      if (!state) return;
+      state.rivals = []; state.rivalSeq = 0; state.rivalMoves = [];
+      saveState(); toast('友商阵容已重置，下次结算重新生成'); render(); return;
+    }
+    if (act === 'rival-dismiss') {
+      var di = Number(t.getAttribute('data-i'));
+      if (state.rivalMoves[di]) state.rivalMoves.splice(di, 1);
+      saveState(); render(); return;
+    }
+    if (act === 'rival-respond') {
+      var ri = Number(t.getAttribute('data-i'));
+      var mv = state.rivalMoves[ri];
+      if (!mv) return;
+      if (!mv.targetModelId) { openActionModal('launch'); return; }
+      var rr = E.addAction(state, { type: 'pricecut', data: { modelId: mv.targetModelId, mode: 'percent', value: mv.suggestedCut } });
+      if (rr && rr.ok === false) { toast(rr.error); return; }
+      state.rivalMoves.splice(ri, 1);
+      saveState(); toast('已加入待结算：' + mv.targetName + ' 跟降 ' + mv.suggestedCut + '%'); render(); return;
+    }
+
+    // ---- 存档 ----
+    if (act === 'new-save') {
+      if (state) saveState();
+      saveIdx.active = null; writeIdx();
+      state = null; ui.feedIdx = null; ui.worldDraft = null; ui.aiErr = ''; ui.packErr = '';
+      toast('已切到新建：在创世表单里开一个新宇宙');
+      if (parseHash() !== 'desk') location.hash = '#/desk'; else render();
+      return;
+    }
+    if (act === 'slot-switch') { switchSlot(t.getAttribute('data-id')); return; }
+    if (act === 'slot-export') { exportSlotFile(t.getAttribute('data-id')); return; }
+    if (act === 'slot-rename') {
+      var sid = t.getAttribute('data-id'), sl = slotById(sid);
+      if (!sl) return;
+      openModal(modalHead('重命名存档') + '<form data-form="rename-slot"><input type="hidden" name="id" value="' + esc(sid) + '">' +
+        '<div class="field"><label>存档名称</label><input class="input" name="name" value="' + esc(sl.name) + '" maxlength="30" required></div>' +
+        '<div class="form-error" data-err></div>' +
+        '<div class="form-foot"><button type="button" class="btn" data-act="modal-close">取消</button><button type="submit" class="btn primary">保存</button></div></form>', 'rename-slot');
+      return;
+    }
+    if (act === 'slot-delete') {
+      var did = t.getAttribute('data-id'), dsl = slotById(did);
+      if (!dsl) return;
+      confirmModal('删除存档', '确定删除存档「' + esc(dsl.name) + '」吗？该存档的机型与战报会一起删除，无法恢复。', '删除存档', function () {
+        try { localStorage.removeItem(SAVE_PREFIX + did); } catch (err) { }
+        saveIdx.slots = saveIdx.slots.filter(function (x) { return x.id !== did; });
+        if (saveIdx.active === did) {
+          saveIdx.active = saveIdx.slots.length ? saveIdx.slots[saveIdx.slots.length - 1].id : null;
+          state = saveIdx.active ? readSlot(saveIdx.active) : null;
+          if (state) { normalizeState(state); E.syncPack(state); }
+          ui.feedIdx = null; ui.worldDraft = null;
+        }
+        writeIdx(); toast('存档已删除'); render();
+      }, true);
+      return;
+    }
+    if (act === 'import-save-paste') {
+      openModal(modalHead('粘贴 JSON 导入存档') + '<form data-form="import-save"><div class="field"><label>存档 JSON（导出的存档文件内容）</label>' +
+        '<textarea class="textarea" name="json" rows="8" placeholder="把「导出」得到的 JSON 全文粘贴到这里" required></textarea></div>' +
+        '<div class="form-error" data-err></div>' +
+        '<div class="form-foot"><button type="button" class="btn" data-act="modal-close">取消</button><button type="submit" class="btn primary">导入为新存档</button></div></form>', 'import-save');
+      return;
+    }
+
+    // ---- AI ----
+    if (act === 'toggle-ai') {
+      var c = AI.load();
+      c.enabled = !c.enabled;
+      AI.save(c);
+      toast(c.enabled ? (AI.isReady(c) ? 'AI 增强已开启' : 'AI 增强已开启：还需填 Key 才会联网，否则继续本地引擎') : 'AI 增强已关闭：全程本地引擎');
+      render(); return;
+    }
+    if (act === 'ai-test') {
+      var form = t.closest('form');
+      var tc = AI.load();
+      if (form) {
+        tc.preset = form.elements.preset ? form.elements.preset.value : tc.preset;
+        tc.base = form.elements.base ? form.elements.base.value.trim() : tc.base;
+        tc.model = form.elements.model ? form.elements.model.value.trim() : tc.model;
+        tc.key = form.elements.key ? form.elements.key.value.trim() : tc.key;
+      }
+      if (!tc.base || !tc.model || !tc.key) { toast('先填好接口地址、模型名和 Key 再测试'); return; }
+      toast('正在测试连接…');
+      AI.request(tc, [{ role: 'user', content: '请只回复四个字：连接正常' }]).then(function (c2) {
+        toast('连接成功：' + String(c2).replace(/\s+/g, ' ').slice(0, 30));
+      }).catch(function (err) {
+        toast('连接失败：' + String((err && err.message) || err).slice(0, 46) + '（本地引擎不受影响）');
+      });
+      return;
+    }
+    if (act === 'ai-enhance') {
+      runAIEnhance(ui.feedIdx == null ? (state.reports.length - 1) : ui.feedIdx);
+      return;
+    }
+
+    // ---- 数据包 ----
+    if (act === 'pack-paste') {
+      if (!state) return;
+      openModal(modalHead('粘贴 JSON 导入数据包') + '<form data-form="pack-paste"><div class="field"><label>数据包 JSON</label>' +
+        '<textarea class="textarea" name="json" rows="8" placeholder=\'{"schema":"zhiwei-community-pack/1","name":"2028 新友商","horizon":"28年1月第1周","competitors":[{"name":"友商 A1","price":1999,"chip":"芯片","pct":150,"tag":"性能"}]}\' required></textarea></div>' +
+        '<div class="form-error" data-err></div>' +
+        '<div class="form-foot"><button type="button" class="btn" data-act="modal-close">取消</button><button type="submit" class="btn primary">导入</button></div></form>', 'pack-paste');
+      return;
+    }
+    if (act === 'pack-export') {
+      if (!state) return;
+      download('知未社区-数据包模板.json', JSON.stringify(E.packTemplate(state), null, 2), 'application/json;charset=utf-8');
+      toast('已导出数据包模板');
+      return;
+    }
+    if (act === 'pack-clear') {
+      if (!state || !state.world.pack) return;
+      confirmModal('清空数据包', '确定清空当前存档的数据包吗？追加的友商、芯片、规则会被移除，参考终点回到 2027年1月第1周（已生成的战报不变）。', '清空数据包', function () {
+        E.clearPack(state); ui.packErr = ''; saveState(); toast('数据包已清空'); render();
+      }, true);
+      return;
+    }
+
+    // ---- 自定义体系 ----
+    if (act === 'brand-add') {
+      if (!state) return;
+      syncDraftFromDom();
+      if (!ui.worldDraft) ui.worldDraft = draftFromWorld();
+      ui.worldDraft.brands.push({ id: 'b' + Date.now().toString(36), name: '', role: '自定义' });
+      render(); return;
+    }
+    if (act === 'brand-del') {
+      syncDraftFromDom();
+      var bi = Number(t.getAttribute('data-i'));
+      if (ui.worldDraft && ui.worldDraft.brands.length > 1) ui.worldDraft.brands.splice(bi, 1);
+      render(); return;
+    }
+    if (act === 'chip-add') {
+      var ckind = t.getAttribute('data-kind');
+      openModal(modalHead(ckind === 'buy' ? '添加外购芯片' : '添加知芯') +
+        '<form data-form="chip-add"><input type="hidden" name="kind" value="' + esc(ckind) + '">' +
+        '<div class="form-grid"><div class="field"><label>芯片名称</label><input class="input" name="cname" maxlength="24" placeholder="例：知芯O5" required></div>' +
+        '<div class="field"><label>锚点 %（骁龙870＝100）</label><input class="input" name="cpct" type="number" min="1" step="0.1" placeholder="例：450" required></div>' +
+        '<div class="form-error" data-err style="grid-column:1/-1"></div></div>' +
+        '<div class="form-foot"><button type="button" class="btn" data-act="modal-close">取消</button><button type="submit" class="btn primary">添加（记得保存体系）</button></div></form>', 'chip-add');
+      return;
+    }
+    if (act === 'chip-del') {
+      syncDraftFromDom();
+      var dkind = t.getAttribute('data-kind'), dci = Number(t.getAttribute('data-i'));
+      if (ui.worldDraft) {
+        var arr = dkind === 'buy' ? ui.worldDraft.chipsBuy : ui.worldDraft.chipsSelf;
+        arr.splice(dci, 1);
+      }
+      render(); return;
+    }
+    if (act === 'world-reset') { ui.worldDraft = state ? draftFromWorld() : null; toast('已还原未保存的改动'); render(); return; }
   }
 
   function doSettle() {
@@ -840,8 +1451,36 @@
     var rep = E.settle(state);
     saveState();
     ui.feedIdx = state.reports.length - 1;
+    ui.aiErr = '';
     toast('第 ' + rep.round + ' 期战报已生成');
     if (parseHash() === 'feed') render(); else location.hash = '#/feed';
+    var cfg = AI.load();
+    if (AI.isReady(cfg)) runAIEnhance(ui.feedIdx, true);
+  }
+
+  function runAIEnhance(idx, auto) {
+    if (!state || !state.reports[idx]) return;
+    var cfg = AI.load();
+    if (!AI.isReady(cfg)) {
+      if (!auto) toast('AI 未就绪：到「设置 → AI 增强」开启并填写 Key；当前继续用本地引擎');
+      return;
+    }
+    var rep = state.reports[idx];
+    ui.aiBusy = idx; ui.aiErr = ''; ui.view = 'feed'; setNav('feed'); render();
+    AI.enhance(state, rep, cfg).then(function (res) {
+      if (state && state.reports[idx] === rep) {
+        rep.ai = { secretary: res.secretary, rivals: res.rivals, reviews: res.reviews, reactions: res.reactions, model: cfg.model, provider: res.provider, at: res.at };
+        saveState();
+      }
+      ui.aiBusy = null;
+      toast('AI 增强完成');
+      render();
+    }).catch(function (err) {
+      ui.aiBusy = null;
+      ui.aiErr = String((err && err.message) || err || '请求失败');
+      toast('AI 增强失败，已回退本地文本');
+      render();
+    });
   }
 
   function currentReport() {
@@ -865,7 +1504,10 @@
   var searchTimer = null;
   function handleInput(e) {
     var el = e.target;
-    if (!el || !el.id) return;
+    if (!el) return;
+    if (el.hasAttribute && el.hasAttribute('data-draft')) { syncDraftFromDom(); return; }
+    if (el.hasAttribute && el.hasAttribute('data-draft-brand')) { syncDraftFromDom(); return; }
+    if (!el.id) return;
     if (el.id === 'lineupSearch') {
       ui.lineupQ = el.value;
       clearTimeout(searchTimer); searchTimer = setTimeout(render, 160);
@@ -877,16 +1519,44 @@
   function handleChange(e) {
     var el = e.target;
     if (!el) return;
-    if (el.id === 'feedSelect') { ui.feedIdx = Number(el.value); render(); return; }
+    if (el.id === 'feedSelect') { ui.feedIdx = Number(el.value); ui.aiErr = ''; render(); return; }
     if (el.id === 'libVol') { ui.libVol = el.value; render(); return; }
     if (el.id === 'libStatus') { ui.libStatus = el.value; render(); return; }
+    if (el.id === 'aiPreset') {
+      var p = AI.presetOf(el.value);
+      var form = el.closest('form');
+      if (form) { if (form.elements.base) form.elements.base.value = p.base; if (form.elements.model) form.elements.model.value = p.model; }
+      return;
+    }
+    if (el.id === 'saveFile' && el.files && el.files[0]) {
+      var f = el.files[0];
+      readFileText(f, function (text) {
+        var r = importSaveText(text);
+        if (!r.ok) { toast('导入失败：' + r.error); return; }
+        toast('已导入存档：' + r.name);
+        if (parseHash() !== 'desk') location.hash = '#/desk'; else render();
+      });
+      el.value = '';
+      return;
+    }
+    if (el.id === 'packFile' && el.files && el.files[0]) {
+      var pf = el.files[0];
+      readFileText(pf, function (text) {
+        var r = importPackText(text);
+        if (!r.ok) { toast('数据包导入失败：' + (r.errors ? r.errors[0] : '格式不对')); render(); return; }
+        toast('数据包已导入：友商 +' + r.added.competitors + '，规则 +' + r.added.rules + (r.added.horizon ? '，终点推进至 ' + r.added.horizonLabel : ''));
+        render();
+      });
+      el.value = '';
+      return;
+    }
     if (el.hasAttribute && el.hasAttribute('data-chip-preset')) {
       var v = el.value; if (!v) return;
       var parts = v.split('|');
-      var form = el.closest('form');
-      if (form && form.elements.chip && form.elements.chipPct) {
-        form.elements.chip.value = parts[0];
-        form.elements.chipPct.value = parts[1];
+      var form2 = el.closest('form');
+      if (form2 && form2.elements.chip && form2.elements.chipPct) {
+        form2.elements.chip.value = parts[0];
+        form2.elements.chipPct.value = parts[1];
       }
     }
   }
@@ -896,7 +1566,7 @@
 
   // ---------- 启动 ----------
   function boot() {
-    loadState();
+    loadAll();
     if ('scrollRestoration' in history) history.scrollRestoration = 'manual';
     window.addEventListener('hashchange', function () { render(); window.scrollTo(0, 0); });
     document.addEventListener('click', handleClick);
@@ -906,5 +1576,11 @@
     document.addEventListener('keydown', handleKey);
     render();
   }
+  // 测试钩子（自动化测试用，不影响正常使用）
+  window.ZW_APP_TEST = {
+    activeSlot: function () { return saveIdx.active; },
+    slots: function () { return saveIdx.slots.slice(); },
+    state: function () { return state; }
+  };
   boot();
 })();
