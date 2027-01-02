@@ -70,13 +70,33 @@ export const WORKSHOP_SIZES = [
   { w: 48, name: '大田 48' },
   { w: 62, name: '超级田 62' }
 ];
-export const WORKSHOP_CHARS = '.01234567abcdef';
+export const WORKSHOP_CHARS = '.01234567abcdefghijk';
+export const WORKSHOP_MECH_CHARS = 'ghijk';   /* g 石墙 h 风道 i 宝箱 j 泉眼 k 毒草 */
+export const WORKSHOP_MAX_MECH = 8;
+export const WORKSHOP_CHALLENGE_TIMES = [0, 60, 120, 180];
+export const WORKSHOP_CHALLENGE_WEATHERS = ['auto', 'clear', 'rain', 'wind', 'dusk'];
+export function workshopMechName(ch) {
+  if (ch === 'g') return '石墙';
+  if (ch === 'h') return '风道';
+  if (ch === 'i') return '宝箱';
+  if (ch === 'j') return '泉眼';
+  if (ch === 'k') return '毒草';
+  return '';
+}
 export function workshopCharName(ch) {
   if (ch === '.') return '空地';
   if (ch >= '0' && ch <= '7') return ['嫩草', '长草', '花穗草', '招财草', '硬叶草', '香茅草', '露珠草', '月光草'][+ch] || '草';
   if (ch >= 'a' && ch <= 'f') return ['攻速草', '暴击草', '移速草', '割幅草', '割力草', '招财草'][ch.charCodeAt(0) - 97] || '道具草';
-  return '空地';
+  const m = workshopMechName(ch);
+  return m || '空地';
 }
+export function normalizeWorkshopChallenge(raw) {
+  const r = raw && typeof raw === 'object' ? raw : {};
+  const time = WORKSHOP_CHALLENGE_TIMES.includes(Number(r.time)) ? Number(r.time) : 0;
+  const weather = WORKSHOP_CHALLENGE_WEATHERS.includes(r.weather) ? r.weather : 'auto';
+  return { time, weather, noItems: !!r.noItems };
+}
+export function defaultWorkshopChallenge() { return { time: 0, weather: 'auto', noItems: false }; }
 
 /* ---------------- 草丛秘境奇遇：局内每 15% 进度有概率刷传送门，30 秒小关，成功三选一 ---------------- */
 export const SECRET_GAMES = [
@@ -91,12 +111,132 @@ function rngFrom(str) {
   return function () { a |= 0; a = (a + 0x6D2B79F5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
 }
 
+/* ---------------- 草王词缀核心（最多镶嵌 3 个，小幅常驻加成） ---------------- */
+export const MAX_SOCKETS = 3;
+export const CORE_BONUS = {
+  stone:  { name: '磐石核心', icon: '🪨', desc: '割力 +5%', mods: { powerMul: 1.05 } },
+  regen:  { name: '再生核心', icon: '💚', desc: '连斩保持 +0.15 秒', mods: { comboHoldAdd: 0.15 } },
+  bounty: { name: '丰饶核心', icon: '🎁', desc: '道具草数量 +3%', mods: { propCountMul: 1.03 } },
+  swift:  { name: '疾行核心', icon: '👣', desc: '移速 +3%', mods: { speedMul: 1.03 } }
+};
+export function socketCores(meta, id) {
+  const m = meta;
+  if (!m.cores) m.cores = { stone: 0, regen: 0, bounty: 0, swift: 0 };
+  if (!Array.isArray(m.sockets)) m.sockets = [];
+  if (!(id in CORE_BONUS)) return { ok: false, msg: '未知核心' };
+  if ((m.cores[id] || 0) <= 0) return { ok: false, msg: `${CORE_BONUS[id].name}数量不足，割倒草王可获得词缀核心` };
+  if (m.sockets.length >= MAX_SOCKETS) return { ok: false, msg: `镶嵌孔已满（最多 ${MAX_SOCKETS} 个），请先卸下一个` };
+  m.cores[id] -= 1; m.sockets.push(id);
+  return { ok: true, msg: `已镶嵌 ${CORE_BONUS[id].icon} ${CORE_BONUS[id].name}：${CORE_BONUS[id].desc}` };
+}
+export function unsocketCore(meta, idx) {
+  const i = Number(idx);
+  if (!meta.sockets || i < 0 || i >= meta.sockets.length) return { ok: false, msg: '没有这个镶嵌孔' };
+  const id = meta.sockets.splice(i, 1)[0];
+  meta.cores[id] = (meta.cores[id] || 0) + 1;
+  return { ok: true, msg: `已卸下 ${CORE_BONUS[id].name}` };
+}
+export function grantCore(meta, id) {
+  if (!(id in CORE_BONUS)) return false;
+  if (!meta.cores) meta.cores = { stone: 0, regen: 0, bounty: 0, swift: 0 };
+  meta.cores[id] = (meta.cores[id] || 0) + 1;
+  return true;
+}
+
+/* ---------------- 称号（仅展示不影响数值） + 庄园名片数据 ---------------- */
+export const TITLES = [
+  { id: 't_new',      name: '新手上路', icon: '🌱', desc: '完成第一次收割', cond: (m, s) => (s.coin.harvests || 0) >= 1 },
+  { id: 't_cut',      name: '千丛割手', icon: '🌿', desc: '累计割草 1,000 丛', cond: (m, s) => (s.coin.totalCut || 0) >= 1000 },
+  { id: 't_combo',    name: '连斩达人', icon: '🔥', desc: '单局最高连斩达到 200', cond: (m, s) => Math.max(s.coin.maxCombo || 0, s.xp.bestCombo || 0) >= 200 },
+  { id: 't_combo600', name: '千连霸主', icon: '🌋', desc: '单局最高连斩达到 600', cond: (m, s) => Math.max(s.coin.maxCombo || 0, s.xp.bestCombo || 0) >= 600 },
+  { id: 't_king',     name: '草王猎手', icon: '👑', desc: '累计割倒 5 只草王', cond: (m, s) => (s.coin.totalKings || 0) >= 5 },
+  { id: 't_king30',   name: '屠王宗师', icon: '🏆', desc: '累计割倒 30 只草王', cond: (m, s) => (s.coin.totalKings || 0) >= 30 },
+  { id: 't_workshop', name: '工坊大师', icon: '🧱', desc: '工坊地图累计清场 5 次', cond: (m, s) => ((m.stats && m.stats.workshopClears) || 0) >= 5 },
+  { id: 't_secret',   name: '秘境旅人', icon: '🌀', desc: '完成 3 次草丛秘境', cond: (m, s) => ((m.stats && m.stats.secretDone) || 0) >= 3 },
+  { id: 't_codex',    name: '图鉴收藏家', icon: '📖', desc: '图鉴收录 30 项以上', cond: (m, s) => codexCount(s.coin) >= 30 },
+  { id: 't_rich',     name: '草币富翁', icon: '🪙', desc: '累计获得 100 万草币', cond: (m, s) => (s.coin.totalCoins || 0) >= 1000000 },
+  { id: 't_rebirth',  name: '田契传人', icon: '🌾', desc: '完成 1 次转生', cond: (m, s) => (s.coin.rebirth || 0) >= 1 },
+  { id: 't_order',    name: '名望庄园', icon: '📜', desc: '领取 10 个村庄订单', cond: (m, s) => ((m.stats && m.stats.ordersDone) || 0) >= 10 }
+];
+function codexCount(save) {
+  const cx = save && save.codex; if (!cx) return 0;
+  let n = 0;
+  for (const k of Object.keys(cx)) if (cx[k] && typeof cx[k] === 'object') n += Object.keys(cx[k]).length;
+  return n;
+}
+export function evalTitles(meta, coinSave, xpSave) {
+  const got = Array.isArray(meta.titles) ? meta.titles : (meta.titles = []);
+  const list = [];
+  const env = { coin: coinSave || {}, xp: xpSave || {} };
+  for (const t of TITLES) {
+    if (got.includes(t.id)) continue;
+    let ok = false; try { ok = !!t.cond(meta, env); } catch (e) {}
+    if (!ok) continue;
+    got.push(t.id);
+    list.push({ id: t.id, name: t.name, icon: t.icon, desc: t.desc });
+  }
+  if (!meta.title && got.length) meta.title = got[got.length - 1];
+  return list;
+}
+export function titleOf(meta) {
+  const id = meta && meta.title;
+  return TITLES.find(t => t.id === id) || null;
+}
+
+/* ---------------- 新手 6 步引导链（新账号触发，完成一步领一步小奖励；总额 6200 草币 < 小镰刀 Lv1→Lv3 成本） ---------------- */
+export const GUIDE_STEPS = [
+  { id: 'g_harvest', name: '进入金币玩法并完成第一次收割', hint: '回到开始界面进入金币玩法，走进草丛割草直到结算', reward: 200 },
+  { id: 'g_tool',    name: '把工具强化到 Lv2', hint: '进入金币玩法 → 升级与工具 → 强化小镰刀', reward: 400 },
+  { id: 'g_clear',   name: '首次清场一块田', hint: '走进草田割到 95%，触发自动清场', reward: 800 },
+  { id: 'g_skill',   name: '在技能树点亮 1 个节点', hint: '金币主界面 → 工具技能树 → 点亮第 1 个节点', reward: 1200 },
+  { id: 'g_spirit',  name: '孵化 1 只草灵伙伴', hint: '金币主界面 → 草灵伙伴 → 养活任意一只', reward: 1600 },
+  { id: 'g_secret',  name: '完成 1 次草丛秘境', hint: '对局中进入传送门并完成 30 秒小关', reward: 2000 }
+];
+export function guideActive(meta) {
+  const g = meta && meta.guide;
+  return !!g && !g.done && !g.off;
+}
+export function guideProgressValue(meta, stepIdx, coinSave) {
+  const m = meta || {}; const cs = coinSave || {};
+  switch (stepIdx) {
+    case 0: return (cs.harvests || 0) >= 1;
+    case 1: return Object.values(cs.tools || {}).some(v => (v || 1) >= 2);
+    case 2: return (cs.clears || 0) >= 1;
+    case 3: w_skill: { const sk = cs.skills || {}; return Object.values(sk).some(t => { let n = 0; for (const p of ['edge', 'gale', 'harvest']) n += (t[p] || []).filter(Boolean).length; return n > 0 || t.ult; }); }
+    case 4: return Object.values(m.spirits || {}).some(v => (v || 0) >= 1);
+    case 5: return ((m.stats && m.stats.secretDone) || 0) >= 1;
+  }
+  return false;
+}
+/* 推进引导：只完成当前一步，奖励累计到待领取，回到开始界面点「领取奖励」入账（不自动改草币，避免打乱结算数额） */
+export function advanceGuide(meta, coinSave) {
+  const g = meta && meta.guide;
+  if (!g || g.off || g.done) return null;
+  if (!guideProgressValue(meta, g.step, coinSave)) return null;
+  const st = GUIDE_STEPS[g.step];
+  g.step += 1;
+  g.pending = Math.max(0, Math.floor(Number(g.pending) || 0)) + st.reward;
+  if (g.step >= GUIDE_STEPS.length) { g.done = true; g.step = GUIDE_STEPS.length; }
+  return { index: g.step, done: g.done, step: st, reward: st.reward, pending: g.pending };
+}
+export function claimGuideReward(meta, coinSave) {
+  const g = meta && meta.guide;
+  const n = g ? Math.max(0, Math.floor(Number(g.pending) || 0)) : 0;
+  if (!n) return { ok: false, msg: '没有待领取的引导奖励', amount: 0 };
+  g.pending = 0;
+  coinSave.coins = (coinSave.coins || 0) + n;
+  return { ok: true, msg: `领取新手引导奖励 +${n} 草币`, amount: n };
+}
+
 export function defaultMeta() {
   const facilities = {}; for (const f of FACILITIES) facilities[f.id] = 0;
   const spirits = {}; for (const s of SPIRITS) spirits[s.id] = 0;
   const rep = {}; for (const n of NPCS) rep[n.id] = 0;
   return { v: 1, facilities, spirits, rep, orders: { week: '', list: [], refreshDay: '', nonce: 0 }, workshop: { maps: [] },
-    stats: { ordersDone: 0, secretDone: 0, workshopClears: 0 } };
+    stats: { ordersDone: 0, secretDone: 0, workshopClears: 0 },
+    cores: { stone: 0, regen: 0, bounty: 0, swift: 0 }, sockets: [],
+    titles: [], title: '',
+    guide: { step: 0, done: false, off: false, pending: 0 } };
 }
 
 export function normalizeMeta(raw) {
@@ -127,6 +267,18 @@ export function normalizeMeta(raw) {
     }
   }
   if (m.stats && typeof m.stats === 'object') for (const k of Object.keys(d.stats)) d.stats[k] = Math.max(0, Math.floor(Number(m.stats[k]) || 0));
+  /* 草王词缀核心：背包计数 + 最多 3 个镶嵌孔 */
+  if (m.cores && typeof m.cores === 'object') for (const id of Object.keys(d.cores)) d.cores[id] = Math.max(0, Math.floor(Number(m.cores[id]) || 0));
+  if (Array.isArray(m.sockets)) d.sockets = m.sockets.filter(id => id in d.cores).slice(0, 3);
+  /* 称号与新手引导 */
+  if (Array.isArray(m.titles)) d.titles = Array.from(new Set(m.titles.filter(id => TITLES.some(t => t.id === id))));
+  if (typeof m.title === 'string' && (m.title === '' || d.titles.includes(m.title))) d.title = m.title;
+  if (m.guide && typeof m.guide === 'object') {
+    d.guide.step = Math.max(0, Math.min(GUIDE_STEPS.length, Math.floor(Number(m.guide.step) || 0)));
+    d.guide.done = !!m.guide.done || d.guide.step >= GUIDE_STEPS.length;
+    d.guide.off = !!m.guide.off;
+    d.guide.pending = Math.max(0, Math.floor(Number(m.guide.pending) || 0));
+  }
   return d;
 }
 
@@ -226,6 +378,15 @@ export function runPerks(meta, includeFacilities = true) {
     p.comboHoldAdd += 0.04 * th;
     if (spiritStage(th) >= 2) p.rangeMul *= 1.02;
     if (spiritStage(th) >= 3) p.skillCdMul *= 0.95;
+  }
+  /* 草王词缀核心镶嵌（最多 3 个，小幅常驻） */
+  for (const id of (m.sockets || [])) {
+    const cb = CORE_BONUS[id]; if (!cb) continue;
+    const md = cb.mods || {};
+    if (md.powerMul) p.powerMul *= md.powerMul;
+    if (md.comboHoldAdd) p.comboHoldAdd += md.comboHoldAdd;
+    if (md.propCountMul) p.propCountMul *= md.propCountMul;
+    if (md.speedMul) p.speedMul *= md.speedMul;
   }
   p.propRespawnMul = Math.max(0.45, Math.min(1.2, p.propRespawnMul));
   return p;
@@ -343,33 +504,47 @@ export function normalizeWorkshopMap(raw) {
   if (!validGrid(raw.grid)) return null;
   const grass = raw.grid.split('').filter(c => c >= '0' && c <= '7').length;
   if (grass < 8) return null;
+  const mechRaw = raw.grid.split('').filter(c => WORKSHOP_MECH_CHARS.indexOf(c) >= 0).length;
+  if (mechRaw > WORKSHOP_MAX_MECH) return null;
   return {
     id: String(raw.id || ('w' + Date.now().toString(36))).slice(0, 24),
     name: String(raw.name || '未命名草田').slice(0, 12),
     w, grid: raw.grid,
-    bestClear: Math.max(0, Number(raw.bestClear) || 0)
+    bestClear: Math.max(0, Number(raw.bestClear) || 0),
+    firstReward: !!raw.firstReward,
+    challenge: normalizeWorkshopChallenge(raw.challenge)
   };
 }
 export function encodeWorkshop(map) {
-  return 'GR1.' + btoa(`${map.w}|${map.grid}`);
+  const c = normalizeWorkshopChallenge(map.challenge);
+  const plain = c.time === 0 && c.weather === 'auto' && !c.noItems;
+  if (plain) return 'GR1.' + btoa(`${map.w}|${map.grid}`);
+  return 'GR2.' + btoa(`${map.w}|${map.grid}|${c.time}|${c.weather}|${c.noItems ? 1 : 0}`);
 }
 export function decodeWorkshop(code) {
   try {
     const s = String(code || '').trim();
-    if (!s.startsWith('GR1.')) return { ok: false, msg: '分享码格式不对（应以 GR1. 开头）' };
+    const is2 = s.startsWith('GR2.');
+    if (!is2 && !s.startsWith('GR1.')) return { ok: false, msg: '分享码格式不对（应以 GR1. 或 GR2. 开头）' };
     const raw = atob(s.slice(4));
     const p = raw.indexOf('|'); if (p < 0) return { ok: false, msg: '分享码内容损坏' };
-    const w = Number(raw.slice(0, p)), grid = raw.slice(p + 1);
+    const w = Number(raw.slice(0, p));
+    const parts = raw.slice(p + 1).split('|');
+    const grid = parts[0];
     if (!WORKSHOP_SIZES.some(x => x.w === w)) return { ok: false, msg: '分享码里的田地尺寸不支持' };
     if (!validGrid(grid)) return { ok: false, msg: '分享码里的地图网格无效' };
-    const grass = grid.split('').filter(c => c !== '.').length;
+    const grass = grid.split('').filter(c => c >= '0' && c <= '7').length;
+    const mech = grid.split('').filter(c => WORKSHOP_MECH_CHARS.indexOf(c) >= 0).length;
     if (grass < 8) return { ok: false, msg: '地图至少需要 8 格草' };
-    return { ok: true, w, grid };
+    if (mech > WORKSHOP_MAX_MECH) return { ok: false, msg: `机关格最多 ${WORKSHOP_MAX_MECH} 个` };
+    let challenge = defaultWorkshopChallenge();
+    if (is2 && parts.length >= 4) challenge = normalizeWorkshopChallenge({ time: parts[1], weather: parts[2], noItems: parts[3] === '1' });
+    return { ok: true, w, grid, challenge };
   } catch (e) { return { ok: false, msg: '分享码无法解析' }; }
 }
 export function saveWorkshopMap(meta, raw) {
   const mp = normalizeWorkshopMap(raw);
-  if (!mp) return { ok: false, msg: '地图无效：至少 8 格草，12×12 网格' };
+  if (!mp) return { ok: false, msg: `地图无效：至少 8 格草、机关最多 ${WORKSHOP_MAX_MECH} 格、12×12 网格` };
   const maps = meta.workshop.maps;
   const idx = maps.findIndex(x => x.id === mp.id);
   if (idx >= 0) { maps[idx] = Object.assign({}, maps[idx], mp); return { ok: true, msg: `已保存「${mp.name}」`, map: maps[idx] }; }
