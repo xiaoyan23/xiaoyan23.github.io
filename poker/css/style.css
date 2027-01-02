@@ -181,9 +181,10 @@ a { color: var(--blue); }
 
 .form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px 20px; }
 .field { display: flex; flex-direction: column; gap: 5px; }
+.field.span2 { grid-column: 1 / -1; }
 .field > label { font-size: 13px; color: var(--dim); display: flex; justify-content: space-between; gap: 8px; }
 .field > label b { color: var(--text); font-family: var(--mono); font-weight: 600; }
-.field .fhint { font-size: 11.5px; color: #5f6a78; }
+.field .fhint { font-size: 11.5px; color: var(--dim); opacity: .72; }
 input[type="number"], input[type="text"], select {
   background: var(--input-bg); border: 1px solid var(--line-2); color: var(--text);
   border-radius: 8px; padding: 8px 10px; font-size: 14px; width: 100%;
@@ -194,6 +195,11 @@ input[type="range"] { width: 100%; accent-color: var(--gold); }
 .seg { display: flex; gap: 6px; flex-wrap: wrap; }
 .seg .btn { padding: 6px 12px; font-size: 13px; }
 .seg .btn.on { background: var(--gold); border-color: var(--gold); color: var(--on-accent); font-weight: 700; }
+.seg.variant-seg { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 6px; }
+.seg.variant-seg .btn { padding: 7px 6px; text-align: center; white-space: nowrap; font-size: 12.5px; }
+@media (max-width: 900px) {
+  .seg.variant-seg { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
 
 .stat-grid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; }
 .stat {
@@ -368,7 +374,7 @@ input[type="range"] { width: 100%; accent-color: var(--gold); }
 }
 .modal h3 { margin: 0 0 12px; font-size: 17px; }
 .modal-btns { display: flex; gap: 10px; justify-content: flex-end; margin-top: 16px; }
-.res-line { display: flex; gap: 8px; align-items: baseline; padding: 5px 0; border-bottom: 1px dashed #222933; font-size: 13.5px; }
+.res-line { display: flex; gap: 8px; align-items: baseline; padding: 5px 0; border-bottom: 1px dashed var(--line); font-size: 13.5px; }
 .res-line .who { font-weight: 700; min-width: 76px; }
 .res-line .cards { display: flex; gap: 3px; align-items: center; }
 .res-title { font-size: 12px; color: var(--gold); letter-spacing: 1px; margin-bottom: 6px; }
@@ -376,7 +382,7 @@ input[type="range"] { width: 100%; accent-color: var(--gold); }
 .res-line .hand-desc { color: var(--dim); font-size: 12.5px; }
 .res-line .win-amt { margin-left: auto; color: var(--gold); font-family: var(--mono); font-weight: 700; }
 .stand-table { width: 100%; border-collapse: collapse; font-size: 13.5px; }
-.stand-table td, .stand-table th { padding: 6px 8px; border-bottom: 1px solid #222933; text-align: left; }
+.stand-table td, .stand-table th { padding: 6px 8px; border-bottom: 1px solid var(--line); text-align: left; }
 .stand-table th { color: var(--dim); font-weight: 400; font-size: 12.5px; }
 .stand-table .num { font-family: var(--mono); text-align: right; }
 
@@ -394,7 +400,7 @@ input[type="range"] { width: 100%; accent-color: var(--gold); }
 
 /* ---------- 牌型概率页 ---------- */
 .odds-table { width: 100%; border-collapse: collapse; font-size: 13.5px; }
-.odds-table th, .odds-table td { padding: 8px 10px; border-bottom: 1px solid #222933; text-align: left; }
+.odds-table th, .odds-table td { padding: 8px 10px; border-bottom: 1px solid var(--line); text-align: left; }
 .odds-table th { color: var(--dim); font-weight: 400; font-size: 12.5px; }
 .odds-table td.n { font-family: var(--mono); text-align: right; white-space: nowrap; }
 .odds-table tr:last-child td { border-bottom: none; }
@@ -434,7 +440,7 @@ input[type="range"] { width: 100%; accent-color: var(--gold); }
 /* ---------- 开关行 ---------- */
 .switch-row {
   display: flex; align-items: center; justify-content: space-between; gap: 12px;
-  padding: 9px 0; border-bottom: 1px dashed #222933;
+  padding: 9px 0; border-bottom: 1px dashed var(--line);
 }
 .switch-row:last-child { border-bottom: none; }
 .switch-row .sr-t { font-size: 13.5px; }
@@ -862,3 +868,15 @@ button, input, select, textarea { font-family: inherit; }
   .board.six .pcard { width: 40px; height: 56px; font-size: 13px; }
 }
 .board.six .pcard .suit { font-size: 14px; }
+
+/* ============ 松果扑克 / 每日挑战 / 坏牌累积奖池 ============ */
+.discard-row { display: flex; gap: 12px; justify-content: center; margin: 14px 0 6px; }
+.discard-row .pcard { width: 54px; height: 76px; font-size: 18px; }
+.discard-row .pcard .suit { font-size: 16px; }
+.daily-strip { display: flex; flex-wrap: wrap; gap: 6px 18px; margin: 4px 0 12px; font-size: 13px; color: var(--dim); }
+.daily-strip b { color: var(--text); font-family: var(--mono); font-weight: 600; }
+.daily-strip b.gold-t { color: var(--gold); }
+.jackpot-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin-top: 12px; padding-top: 12px; border-top: 1px dashed var(--line); font-size: 13px; color: var(--dim); }
+.jackpot-bar b { color: var(--gold); font-family: var(--mono); font-size: 15px; }
+.daily-result-score { font-size: 30px; font-weight: 700; font-family: var(--mono); text-align: center; margin: 6px 0 2px; }
+.daily-result-rating { text-align: center; color: var(--gold); font-size: 13px; margin-bottom: 10px; }
