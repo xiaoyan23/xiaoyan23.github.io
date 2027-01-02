@@ -113,6 +113,19 @@
     if (!s.world.customChips.self) s.world.customChips.self = [];
     if (!s.world.customChips.buy) s.world.customChips.buy = [];
     if (s.world.rivalOn == null) s.world.rivalOn = true;
+    if (s.world.rivalLevel == null) s.world.rivalLevel = 1;
+    if (s.world.eventOn == null) s.world.eventOn = true;
+    if (!s.mods || typeof s.mods !== 'object') s.mods = { rep: 0, heat: 0, nextSales: 1 };
+    if (s.mods.rep == null) s.mods.rep = 0;
+    if (s.mods.heat == null) s.mods.heat = 0;
+    if (!(Number(s.mods.nextSales) > 0)) s.mods.nextSales = 1;
+    if (!s.fans || typeof s.fans !== 'object') s.fans = { activity: 55 };
+    if (s.fans.activity == null) s.fans.activity = 55;
+    (s.models || []).forEach(function (m) {
+      if (!(Number(m.launchPrice) > 0)) m.launchPrice = Number(m.price) || 0;
+      if (!(Number(m.minPrice) > 0)) m.minPrice = Math.min(Number(m.price) || 0, Number(m.launchPrice) || 0);
+      if (!m.launchScale) m.launchScale = 'online';
+    });
     if (!Array.isArray(s.rivals)) s.rivals = [];
     if (s.rivalSeq == null) s.rivalSeq = s.rivals.length;
     if (!Array.isArray(s.rivalMoves)) s.rivalMoves = [];
@@ -281,7 +294,8 @@
   function describePending(a) {
     var d = a.data || {};
     if (a.type === 'launch') {
-      return '起售 ¥' + d.price + ' ｜ ' + E.chipShort(d.chip) + (d.chipPct != null && d.chipPct !== '' ? ' ' + d.chipPct + '%' : '') + ' ｜ ' + (d.battery || 5500) + 'mAh ｜ ' + (d.screenSize || 6.7) + ' 寸 ' + (d.screenMat || 'OLED') + ' ' + (d.refresh || 120) + 'Hz ｜ ' + (d.mainMP || 50) + 'MP' + (d.tele && d.tele !== '无' ? ' + ' + d.tele : '');
+      var sc = E.LAUNCH_SCALE[d.launchScale] || E.LAUNCH_SCALE.online;
+      return '起售 ¥' + d.price + ' ｜ ' + E.chipShort(d.chip) + (d.chipPct != null && d.chipPct !== '' ? ' ' + d.chipPct + '%' : '') + ' ｜ ' + (d.battery || 5500) + 'mAh ｜ ' + (d.screenSize || 6.7) + ' 寸 ' + (d.screenMat || 'OLED') + ' ' + (d.refresh || 120) + 'Hz ｜ ' + (d.mainMP || 50) + 'MP' + (d.tele && d.tele !== '无' ? ' + ' + d.tele : '') + ' ｜ ' + sc.name + '（首销 ×' + sc.mult + '）';
     }
     if (a.type === 'preheat') {
       return d.hype + ' ｜ ' + (d.teaser || '') + (d.unknown ? ' ｜ 未公布：' + d.unknown : '');
@@ -295,6 +309,11 @@
     if (a.type === 'discontinue') {
       var left = state ? E.calIdx(state.cal) + 5 : 0;
       return '本周记停产，' + E.calLabel(E.idxToCal(left)) + ' 清库到期下架（含本周共 6 周）';
+    }
+    if (a.type === 'promo') {
+      var pm = d.modelId && state ? state.models.filter(function (x) { return x.id === d.modelId; })[0] : null;
+      var tier = E.PROMO_TIERS[Number(d.power)] || E.PROMO_TIERS[1];
+      return (pm ? '「' + pm.name + '」' : '全系在售机型') + ' ｜ ' + tier.name + '档：本周周销量 ×' + tier.mult + '，热度 +' + tier.heat + (tier.rep ? '，口碑 ' + tier.rep : '');
     }
     return '';
   }
@@ -318,6 +337,32 @@
     return html;
   }
 
+  function eventCardHtml(rep, idx) {
+    if (!rep || !rep.event) return '';
+    var ev = rep.event;
+    var h = '<div class="ev-card"><div class="ev-head"><span class="ev-tag">' + esc(ev.tag || '行业') + '</span><span class="ev-title">' + esc(ev.title) + '</span></div><div class="ev-body">' + esc(ev.body) + '</div>';
+    if (ev.chosen) {
+      var ef = ev.chosen.effects || {};
+      h += '<div class="ev-chosen">官方回应：<b>' + esc(ev.chosen.label) + '</b> —— ' + esc(ev.chosen.result) + '<div class="ev-eff">效果：下周销量 ×' + (ef.sales || 1) + ' ｜ 口碑 ' + (ef.rep >= 0 ? '+' : '') + (ef.rep || 0) + ' ｜ 热度 ' + (ef.heat >= 0 ? '+' : '') + (ef.heat || 0) + '</div></div>';
+    } else {
+      h += '<div class="ev-opts">';
+      ev.options.forEach(function (o) {
+        var e2 = o.effects || {};
+        var tip = '销量 ×' + (e2.sales || 1) + ' · 口碑 ' + (e2.rep >= 0 ? '+' : '') + (e2.rep || 0) + ' · 热度 ' + (e2.heat >= 0 ? '+' : '') + (e2.heat || 0);
+        h += '<button class="btn sm" data-act="event-choose" data-i="' + idx + '" data-opt="' + esc(o.id) + '" title="' + esc(tip) + '">' + esc(o.label) + '</button>';
+      });
+      h += '</div><div class="ev-hint">选择一项应对：效果写入存档（下周销量倍率下次结算生效，口碑 / 热度长期生效）；不回应视为观望。</div>';
+    }
+    return h + '</div>';
+  }
+  function renderEventCard() {
+    if (!state || !state.reports.length) return '';
+    var idx = state.reports.length - 1;
+    var rep = state.reports[idx];
+    if (!rep || !rep.event || rep.event.chosen) return '';
+    return '<section class="panel event-panel"><h2 class="sec-title">行业事件 · 待回应 <span class="sub">' + esc(rep.label) + ' 发生</span></h2>' + eventCardHtml(rep, idx) + '</section>';
+  }
+
   function renderDesk() {
     if (!state) return renderWelcome();
     var st = E.stats(state);
@@ -333,10 +378,15 @@
       '<span class="badge acc">第 ' + (state.round + 1) + ' 期待结算</span>' +
       '<span class="badge">本月还剩 ' + (E.WEEKS_PER_MONTH - state.cal.w) + ' 周</span>' +
       '<span class="spacer"></span>' +
-      '<button class="btn sm" data-act="toggle-rival" title="点击切换友商反制开关">友商反制 · ' + (rOn ? '开' : '关') + '</button>' +
+      '<button class="btn sm" data-act="toggle-rival" title="点击切换友商反制开关">友商反制 · ' + (rOn ? '开 · ' + E.rivalLevel(state).name : '关') + '</button>' +
       '<button class="btn sm danger" data-act="reset">重置存档</button>' +
       '</div>';
     if (horizon) html += '<div class="notice">已到友商参考终点（' + esc(E.horizonLabel()) + '）：现实友商参考到这里用完，之后的友商动态只作泛化描述；可在「设置 → 数据包」导入新友商并把终点往后推。</div>';
+    var seaNow = E.promoSeasonOf(state.cal);
+    var seaNext = E.nextPromoSeason(state.cal);
+    if (seaNow) html += '<div class="notice info season-notice">本周是「' + esc(seaNow.name) + '」：全系在售机型周销量 ×' + seaNow.mult + '，热度 +' + seaNow.heat + '，适合叠加促销冲量。</div>';
+    else if (seaNext && seaNext.weeksLeft > 0 && seaNext.weeksLeft <= 6) html += '<div class="notice season-soon">距「' + esc(seaNext.name) + '」还有 ' + seaNext.weeksLeft + ' 周（' + esc(seaNext.label) + '）：全系周销量 ×1.15，可提前备货。</div>';
+    html += renderEventCard();
 
     html += '<div class="stat-grid">' +
       '<div class="stat"><div class="num">' + st.onSale + '<small>款</small></div><div class="lbl">在售机型</div></div>' +
@@ -364,6 +414,7 @@
       '<button class="btn" data-act="open-action" data-kind="preheat">预热</button>' +
       '<button class="btn" data-act="open-action" data-kind="pricecut"' + (st.onSale ? '' : ' disabled') + '>降价 / 调价</button>' +
       '<button class="btn" data-act="open-action" data-kind="discontinue"' + (st.onSale ? '' : ' disabled') + '>停产清库</button>' +
+      '<button class="btn" data-act="open-action" data-kind="promo"' + (st.onSale ? '' : ' disabled') + '>促销活动</button>' +
       '</div>' +
       '<div class="settle-bar">' +
         '<div class="hint">结算后：' + esc(curLabel) + ' 的战报写入「社区」，周期推进到 <b>' + esc(E.calLabel(E.nextCal(state.cal))) + '</b>。</div>' +
@@ -444,23 +495,52 @@
       '<button class="btn sm' + (busy ? '' : ' primary') + '" data-act="ai-enhance"' + (busy ? ' disabled' : '') + '>' + (busy ? 'AI 增强中…' : (rep.ai ? 'AI 重新增强' : 'AI 增强本期')) + '</button>' +
       '</div>';
     if (ui.aiErr) html += '<div class="notice">AI 增强失败：' + esc(ui.aiErr) + ' ｜ 本期仍显示本地引擎文本（离线保底）。</div>';
-    html += renderReport(rep);
+    html += renderReport(rep, ui.feedIdx);
     return html;
   }
 
-  function reviewItemsHtml(items) {
+  function reviewItemsHtml(items, rvName, repIdx) {
+    var list = items.map(function (it, i) { return { it: it, i: i }; });
+    list.sort(function (a, b) { return ((b.it.fb && b.it.fb.pinned) ? 1 : 0) - ((a.it.fb && a.it.fb.pinned) ? 1 : 0) || a.i - b.i; });
     var h = '<ol class="rv-list">';
-    items.forEach(function (it) {
+    list.forEach(function (pair) {
+      var it = pair.it, i = pair.i;
       var cls = it.kind === '对比友商' ? 'cmp' : (it.kind === 'AI 补评' ? 'ai' : '');
       var label = it.kind === '对比友商' ? '对比友商' : (it.kind === 'AI 补评' ? 'AI 补评' : '体验');
+      var fb = it.fb || {};
+      var isAiItem = it.kind === 'AI 补评';
       h += '<li class="' + cls + '"><span class="rv-kind">' + label + '</span>' +
-        '<span class="rv-handle">@' + esc(it.handle) + '</span>：' + esc(it.text) + '</li>';
+        '<span class="rv-handle">@' + esc(it.handle) + '</span>：' + esc(it.text);
+      if (fb.pinned) h += ' <span class="badge acc">置顶</span>';
+      if (repIdx != null && rvName && !isAiItem) {
+        h += '<span class="rv-fb">' +
+          '<button type="button" class="fb-btn' + (fb.read ? ' on' : '') + '" data-act="fb-read" data-rep="' + repIdx + '" data-rv="' + esc(rvName) + '" data-i="' + i + '">' + (fb.read ? '已阅' : '已阅') + '</button>' +
+          '<button type="button" class="fb-btn' + (fb.pinned ? ' on' : '') + '" data-act="fb-pin" data-rep="' + repIdx + '" data-rv="' + esc(rvName) + '" data-i="' + i + '">' + (fb.pinned ? '取消置顶' : '置顶') + '</button>' +
+          '<button type="button" class="fb-btn' + (fb.reply ? ' on' : '') + '" data-act="fb-reply" data-rep="' + repIdx + '" data-rv="' + esc(rvName) + '" data-i="' + i + '">' + (fb.reply ? '改回复' : '回复') + '</button>' +
+          '</span>';
+      }
+      if (fb.reply) h += '<div class="rv-reply"><b>官方回复</b>：' + esc(fb.reply) + '</div>';
+      h += '</li>';
     });
     return h + '</ol>';
   }
 
+  // 评价互动统计
+  function fbStats(rep) {
+    var read = 0, pin = 0, reply = 0;
+    (rep.reviews || []).forEach(function (rv) {
+      (rv.items || []).forEach(function (it) {
+        if (!it.fb) return;
+        if (it.fb.read) read++;
+        if (it.fb.pinned) pin++;
+        if (it.fb.reply) reply++;
+      });
+    });
+    return { read: read, pin: pin, reply: reply };
+  }
+
   // 分块渲染（把每个 section 做成独立的 panel，更清爽）
-  function renderReport(rep) {
+  function renderReport(rep, repIdx) {
     var n = 0;
     function panel(title, body, more) {
       n++;
@@ -483,9 +563,13 @@
     } else b1 += '<p class="dim" style="font-size:13px">本周官方没有新动作（空周结算）。</p>';
     h += panel('官方口径', b1);
 
+    // 01.5 行业事件卡
+    if (rep.event) h += panel('行业事件卡', eventCardHtml(rep, repIdx != null ? repIdx : (state && state.reports ? state.reports.indexOf(rep) : 0)), '待回应 / 已回应');
+
     // 02 新品评价区
     var b2 = '';
     if (rep.reviews.length) {
+      var fbs = fbStats(rep);
       rep.reviews.forEach(function (rv) {
         var items = rv.items.slice();
         var extra = ai && ai.reviews && ai.reviews[rv.name];
@@ -493,10 +577,11 @@
         b2 += '<div class="rv-card"><div class="rv-head"><strong>' + esc(rv.name) + '</strong>' +
           (rv.level ? '<span class="badge">' + esc(rv.level) + '级</span>' : '') +
           '<span class="price">' + esc(rv.priceText) + '</span><span class="badge acc" style="margin-left:auto">' + items.length + ' 条</span></div>' +
-          reviewItemsHtml(items) + '</div>';
+          reviewItemsHtml(items, rv.name, repIdx) + '</div>';
       });
+      if (fbs.read || fbs.pin || fbs.reply) b2 += '<p class="fb-summary">本期互动：已阅 ' + fbs.read + ' 条 ｜ 置顶 ' + fbs.pin + ' 条 ｜ 回复 ' + fbs.reply + ' 条 ｜ 粉丝活跃度 ' + (rep.fansActivity != null ? rep.fansActivity : E.fansActivity(state)) + '/100</p>';
     } else b2 = '<p class="dim" style="font-size:13px">本周没有新机发布，评价区留白。</p>';
-    h += panel('新品评价区', b2, rep.reviews.length ? '本地 24 条：18 条体验 + 6 条对比同价位友商' + (ai ? '，另有 AI 补评' : '') : '');
+    h += panel('新品评价区', b2, rep.reviews.length ? '本地 24 条：18 条体验 + 6 条对比同价位友商' + (ai ? '，另有 AI 补评' : '') + ' ｜ 可已阅 / 置顶 / 回复' : '');
 
     // 03 粉丝反响
     var b3 = '';
@@ -508,7 +593,7 @@
       });
       b3 += '</div>';
     });
-    h += panel('粉丝反响', b3, '官方回复后附粉丝反响');
+    h += panel('粉丝反响', b3, '官方回复后附粉丝反响 · 粉丝活跃度 ' + (rep.fansActivity != null ? rep.fansActivity : E.fansActivity(state)) + '/100');
 
     // 04 预热区
     var b4 = '';
@@ -563,12 +648,16 @@
 
     // 09 下轮粉丝投稿
     var b8 = '';
-    rep.submissions.forEach(function (s) {
+    var subs = E.submissionsOf(rep);
+    var subSrc = (rep.ai && rep.ai.submissions && rep.ai.submissions.length) ? 'AI 代写' : (rep.subsLocal && rep.subsLocal.items && rep.subsLocal.items.length ? '本地换一批' : '本地引擎');
+    subs.forEach(function (s) {
       b8 += '<div class="sub-item"><div class="sub-q"><b>@' + esc(s.handle) + '</b>：' + esc(s.text) + '</div><ul class="check-list">';
-      s.checklist.forEach(function (c) { b8 += '<li>' + esc(c) + '</li>'; });
+      (s.checklist || []).forEach(function (c) { b8 += '<li>' + esc(c) + '</li>'; });
       b8 += '</ul></div>';
     });
-    h += panel('下轮粉丝投稿', b8, '每轮新增，附核对清单');
+    b8 += '<div class="row-btns" style="margin-top:8px"><button class="btn sm" data-act="subs-ai">' + (ui.aiBusy === 'subs' ? 'AI 代写中…' : 'AI 代写投稿') + '</button><button class="btn sm" data-act="subs-local">本地换一批</button></div>';
+    if (ui.aiErr && ui.aiErr.indexOf('投稿') >= 0) b8 += '<div class="notice" style="margin-top:8px">' + esc(ui.aiErr) + '</div>';
+    h += panel('下轮粉丝投稿', b8, '每轮新增，附核对清单 · 当前：' + subSrc);
 
     // 10 清库倒计时
     var b9 = '';
@@ -582,7 +671,7 @@
     // 11 读数 & 日期
     var st = rep.stats;
     var b10 = '<div class="kv">' +
-      '<div class="kv-row"><span class="k">读数</span><span class="v">在售 ' + st.onSale + ' 款 ｜ 预热 ' + st.preheat + ' 款 ｜ 累计 ' + st.totalWan + ' 万台 ｜ 口碑 ' + st.rep + ' ｜ 热度 ' + st.heat + '</span></div>';
+      '<div class="kv-row"><span class="k">读数</span><span class="v">在售 ' + st.onSale + ' 款 ｜ 预热 ' + st.preheat + ' 款 ｜ 累计 ' + st.totalWan + ' 万台 ｜ 口碑 ' + st.rep + ' ｜ 热度 ' + st.heat + ' ｜ 性价比排名 ' + (st.rank ? st.rank + '/' + st.rankTotal : '—') + ' ｜ 粉丝活跃度 ' + (rep.fansActivity != null ? rep.fansActivity : st.fansActivity || 55) + '/100</span></div>';
     if (st.top.length) {
       b10 += '<div class="kv-row"><span class="k">本周榜</span><span class="v">' + st.top.map(function (t, i) { return (i + 1) + '. ' + esc(t.name) + '（+' + t.weekSales + ' 万）'; }).join(' ｜ ') + '</span></div>';
     }
@@ -664,6 +753,7 @@
           (m.status === 'on_sale' ? '<span>累计 ' + (m.cumulative || 0) + ' 万台</span><span>周销 +' + (m.weekSales || 0) + ' 万</span>' :
             m.status === 'discontinued' ? '<span>累计 ' + (m.cumulative || 0) + ' 万台</span><span>' + esc(m.clearLabel || '') + ' 下架（' + (m.clearIdx - curIdx) + ' 周）</span>' :
               '<span>累计 ' + (m.cumulative || 0) + ' 万台</span><span>' + esc(m.removedLabel || '') + ' 下架</span>') +
+          (m.status === 'on_sale' ? '<button class="btn sm" data-act="benchmark" data-id="' + m.id + '" style="margin-left:auto">竞品对标</button>' : '') +
         '</div></article>';
     });
     html += '</div></div>';
@@ -767,6 +857,65 @@
     return '<div class="lib-vol-title">知联生态与配件（原档案）</div><div class="pre-text">' + (t || '（无）') + '</div>';
   }
 
+  function sparkSvg(vals, opts) {
+    var w = 220, h = 56, pad = 4;
+    if (!vals.length) return '';
+    var min = Math.min.apply(null, vals), max = Math.max.apply(null, vals);
+    if (max === min) max = min + 1;
+    var n = vals.length;
+    var pts = vals.map(function (v, i) {
+      var x = n === 1 ? w / 2 : pad + (w - pad * 2) * i / (n - 1);
+      var y = pad + (h - pad * 2) * (1 - (v - min) / (max - min));
+      return Math.round(x * 10) / 10 + ',' + Math.round(y * 10) / 10;
+    }).join(' ');
+    return '<svg class="spark" viewBox="0 0 ' + w + ' ' + h + '" width="100%" height="' + h + '" preserveAspectRatio="none" aria-hidden="true"><polyline fill="none" stroke="' + ((opts && opts.color) || '#e8c35a') + '" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" points="' + pts + '"/></svg>';
+  }
+  function renderCurves() {
+    var reps = (state && state.reports) || [];
+    var head = '<h2 class="sec-title">读数曲线 <span class="sub">每期读数 · SVG 折线（不引第三方库）· 排名按越靠前越高画</span></h2>';
+    if (!state) return '<section class="panel">' + head + '<p class="dim" style="font-size:13px">先有存档与战报才会出现曲线。</p></section>';
+    if (reps.length < 2) return '<section class="panel">' + head + '<p class="dim" style="font-size:13px">至少结算 2 期后才会有折线。</p></section>';
+    var series = [
+      { name: '累计销量', unit: '万台', color: '#e8c35a', vals: reps.map(function (r) { return Number(r.stats.totalWan) || 0; }), show: function (r) { return r.stats.totalWan; } },
+      { name: '口碑', unit: '/100', color: '#6fc3a5', vals: reps.map(function (r) { return Number(r.stats.rep) || 0; }), show: function (r) { return r.stats.rep; } },
+      { name: '热度', unit: '/100', color: '#e58e6b', vals: reps.map(function (r) { return Number(r.stats.heat) || 0; }), show: function (r) { return r.stats.heat; } },
+      { name: '性价比排名', unit: '', color: '#8fa8e8', vals: reps.map(function (r) { return r.stats.rank ? (r.stats.rankTotal + 1 - r.stats.rank) : 0; }), show: function (r) { return r.stats.rank ? (r.stats.rank + '/' + r.stats.rankTotal) : '—'; } }
+    ];
+    var h = '<section class="panel">' + head + '<div class="curve-grid">';
+    series.forEach(function (s) {
+      var last = reps[reps.length - 1];
+      h += '<div class="curve-card"><div class="curve-head"><span class="curve-name">' + s.name + '</span><span class="curve-val">' + esc(s.show(last)) + ' ' + s.unit + '</span></div>' +
+        sparkSvg(s.vals, { color: s.color }) +
+        '<div class="curve-foot"><span>' + esc(reps[0].label) + '</span><span>' + esc(last.label) + '</span></div></div>';
+    });
+    return h + '</div></section>';
+  }
+  function renderAwards() {
+    if (!state) return '';
+    var aw = E.awards(state);
+    var head = '<h2 class="sec-title">年度 / 季度榜单与奖项 <span class="sub">自动汇总已上市机型</span></h2>';
+    if (!aw.years.length) return '<section class="panel">' + head + '<p class="dim" style="font-size:13px">还没有上市机型，暂无榜单。</p></section>';
+    var h = '<section class="panel">' + head + '<div class="award-grid">';
+    aw.years.forEach(function (y) {
+      h += '<div class="award-card"><div class="award-year">' + y.year + ' 年度 <span class="dim">共上市 ' + y.count + ' 款</span></div><div class="award-list">';
+      if (y.bestSeller) h += '<div class="award-row"><span class="aw-tag">年度畅销机</span><b>' + esc(y.bestSeller.name) + '</b><span class="dim">累计 ' + y.bestSeller.value + ' 万台</span></div>';
+      if (y.diver) h += '<div class="award-row"><span class="aw-tag">年度跳水王</span><b>' + esc(y.diver.name) + '</b><span class="dim">¥' + y.diver.launchPrice + ' → ¥' + y.diver.minPrice + '（降 ¥' + y.diver.cut + '）</span></div>';
+      if (y.valueKing) h += '<div class="award-row"><span class="aw-tag">年度性价比王</span><b>' + esc(y.valueKing.name) + '</b><span class="dim">性价比系数 ' + y.valueKing.score + '</span></div>';
+      if (y.topBrand) h += '<div class="award-row"><span class="aw-tag">年度机海品牌</span><b>' + esc(y.topBrand.name) + '</b><span class="dim">' + y.topBrand.count + ' 款</span></div>';
+      h += '</div><div class="aw-rank"><div class="lib-vol-title" style="margin-top:8px">年度销量榜</div>' + y.ranking.map(function (r, i) { return '<div class="rank-row"><span class="rank-no">' + (i + 1) + '</span><span class="rank-name">' + esc(r.name) + '</span><span class="rank-cum">' + r.cumulative + ' 万台</span></div>'; }).join('') + '</div></div>';
+    });
+    h += '</div>';
+    if (aw.quarters.length) {
+      h += '<div class="lib-vol-title" style="margin-top:12px">季度销量榜</div><div class="quarter-list">';
+      aw.quarters.slice(0, 8).forEach(function (q) {
+        h += '<div class="quarter-row"><b>' + esc(q.quarter) + '</b><span>' + q.ranking.map(function (r, i) { return (i + 1) + '. ' + esc(r.name) + '（' + r.cumulative + ' 万）'; }).join(' ｜ ') + '</span></div>';
+      });
+      h += '</div>';
+    }
+    h += '<div class="row-btns" style="margin-top:10px"><button class="btn sm primary" data-act="export-awards">导出榜单与奖项（.md）</button></div></section>';
+    return h;
+  }
+
   // ============================================================
   // 档案
   // ============================================================
@@ -782,6 +931,9 @@
 
     var html = '<section class="panel"><h2 class="sec-title">档案 <span class="sub">等级图 · 永久规则 · 友商库</span></h2>' +
       '<div class="kv">' + kv + '</div></section>';
+
+    html += renderCurves();
+    html += renderAwards();
 
     var extras = E.getExtras();
     var customRules = (state && state.world && state.world.rules) ? state.world.rules : [];
@@ -878,11 +1030,21 @@
         '<div class="switch-row"><div class="switch-info"><div class="switch-t">' + (on ? '已开启' : '已关闭') + '</div>' +
         '<div class="switch-d">开启后：每周结算时友商按价位降价 / 促销 / 发新机；同价位性价比更强的友商会压低你的周销量（每个约 -9%，最多 -45%，弱于你的对手则 +4% 最多 +12%）；运营台会出现「友商反制 · 待回应」，可跟降或不理会。关闭后不模拟任何友商动作与压力，回到自由杀。</div></div>' +
         '<button type="button" class="switch' + (on ? ' on' : '') + '" data-act="toggle-rival" role="switch" aria-checked="' + on + '" aria-label="友商反制开关"><span class="knob"></span></button></div>' +
+        '<div class="lv-row"><div class="lv-t">友商难度</div><div class="seg">' +
+          E.RIVAL_LEVELS.map(function (l) { return '<button type="button" class="seg-btn' + (E.rivalLevel(state).id === l.id ? ' on' : '') + '" data-act="rival-level" data-lv="' + l.id + '">' + l.name + '</button>'; }).join('') +
+        '</div><div class="lv-d">' + esc(E.rivalLevel(state).desc) + '：竞争压力 0.5x / 1x / 1.5x 按档缩放，友商降价 / 促销 / 发新机的频率也随档变化。</div></div>' +
         (rivals.length ? '<div class="rm-roster"><div class="lib-vol-title" style="margin-top:12px">当前友商阵容（' + rivals.length + ' 家，下次结算按此模拟）</div><div class="roster-list">' +
-          rivals.slice(0, 12).map(function (r) { return '<span class="roster-item">' + esc(r.name) + ' <b>¥' + r.price + '</b> · ' + r.pct + '%</span>'; }).join('') +
-          (rivals.length > 12 ? '<span class="roster-item dim">等 ' + rivals.length + ' 家</span>' : '') +
+          rivals.slice(0, 24).map(function (r) { return '<span class="roster-item">' + esc(r.name) + ' <b>¥' + r.price + '</b> · ' + esc(r.chip || '') + ' ' + r.pct + '%' + (r.point ? ' · ' + esc(r.point) : '') + '</span>'; }).join('') +
+          (rivals.length > 24 ? '<span class="roster-item dim">等 ' + rivals.length + ' 家</span>' : '') +
           '</div><button class="btn sm" style="margin-top:8px" data-act="rival-reset">重置友商阵容（下次结算按内置友商重选）</button></div>' : '<p class="dim" style="font-size:12.5px;margin-top:8px">还没有生成友商阵容：下次结算时按价位从友商库选出初始阵容。</p>') +
         '</section>';
+
+      // ----- 2.5) 行业事件卡开关 -----
+      var evOn = !(state.world && state.world.eventOn === false);
+      html += '<section class="panel"><h2 class="sec-title">行业事件卡 <span class="sub">开关 · 默认开</span></h2>' +
+        '<div class="switch-row"><div class="switch-info"><div class="switch-t">' + (evOn ? '已开启' : '已关闭') + '</div>' +
+        '<div class="switch-d">开启后：每周结算有 15% 概率抽 1 张事件卡（16 张事件池：芯片涨价、缺货、拆机质疑、平台补贴、降价潮、粉丝见面会等），每张带 2~3 个应对选项；选项会改变下周销量倍率、口碑与热度并写入战报。本周有事件时，运营台会出现「行业事件 · 待回应」。关闭后不再触发事件卡。</div></div>' +
+        '<button type="button" class="switch' + (evOn ? ' on' : '') + '" data-act="toggle-event" role="switch" aria-checked="' + evOn + '" aria-label="行业事件卡开关"><span class="knob"></span></button></div></section>';
     }
 
     // ----- 3) AI 增强 -----
@@ -900,6 +1062,12 @@
         '<div class="field wide"><label>接口地址（POST chat/completions）</label><input class="input" name="base" value="' + esc(cfg.base) + '" placeholder="https://…/chat/completions" autocomplete="off"></div>' +
         '<div class="field"><label>模型名</label><input class="input" name="model" value="' + esc(cfg.model) + '" placeholder="例：glm-4-flash" autocomplete="off"></div>' +
         '<div class="field"><label>API Key（只存在本机浏览器）</label><input class="input" name="key" type="password" value="' + esc(cfg.key) + '" placeholder="粘贴你的 Key" autocomplete="off"></div>' +
+      '</div>' +
+      '<p class="form-hint" style="margin-top:8px">扩展子功能（勾选后才会请求 AI，未勾选 / 失败均回退本地生成）：</p>' +
+      '<div class="checks">' +
+        '<label class="chk"><input type="checkbox" name="sub_names"' + (AI.subOn(cfg, 'names') ? ' checked' : '') + '> AI 一键起名（发布弹窗）</label>' +
+        '<label class="chk"><input type="checkbox" name="sub_replies"' + (AI.subOn(cfg, 'replies') ? ' checked' : '') + '> AI 代写官方回复（评价回复弹窗）</label>' +
+        '<label class="chk"><input type="checkbox" name="sub_submissions"' + (AI.subOn(cfg, 'submissions') ? ' checked' : '') + '> AI 代写粉丝投稿（战报投稿区）</label>' +
       '</div>' +
       '<p class="form-hint" style="margin-top:8px">Key 不会写入网页代码、不经过任何中间服务器，只由你的浏览器直接发给你选的服务商。公用电脑建议用完清空；若浏览器提示跨域（Failed to fetch），换一家预设或用「自定义」填可用地址即可。免费档通常有速率与次数限制。</p>' +
       '<div class="row-btns" style="margin-top:6px"><button type="submit" class="btn sm primary">保存 AI 设置</button><button type="button" class="btn sm" data-act="ai-test">测试连接</button></div>' +
@@ -920,6 +1088,10 @@
         '<button class="btn sm" data-act="pack-paste">粘贴 JSON 导入</button>' +
         '<button class="btn sm" data-act="pack-export">导出当前数据包模板</button>' +
         '<button class="btn sm danger" data-act="pack-clear"' + (state.world.pack ? '' : ' disabled') + '>清空数据包</button>' +
+        '</div>' +
+        '<div class="row-btns" style="margin-top:8px">' +
+          A.PACKS.map(function (p) { return '<button class="btn sm" data-act="pack-preset" data-id="' + p.id + '">导入示例包 · ' + esc(p.label) + '</button>'; }).join('') +
+          '<button class="btn sm" data-act="pack-export-world">把当前自定义体系导出为数据包</button>' +
         '</div>';
       if (ui.packErr) html += '<div class="notice" style="margin-top:10px">导入失败：' + esc(ui.packErr) + '</div>';
       html += '<p class="form-hint" style="margin-top:10px">数据包格式（zhiwei-community-pack/1）：competitors: [{name, price, chip, pct, tag}]，chipsBuy / chipsSelf: [[名称, 百分比]]，rules: ["规则文字"]，horizon: "28年1月第1周"（不能早于 2027年1月第1周）。导入按名称去重合并，不改当前存档已有的机型与战报。导出模板里带 examples 示例，照着改即可。</p>';
@@ -1003,11 +1175,12 @@
       html = modalHead('发布新机') +
         '<p class="form-hint">发布即上市：本周结算时计入首销（3 周内带「首销」），并生成 24 条本地评价（开启 AI 时再追加 AI 补评）。</p>' +
         '<form data-form="launch"><div class="form-grid">' +
-          '<div class="field"><label>机型名称 <b>*</b></label><input class="input" name="name" maxlength="24" placeholder="例：知值Note 5 Pro" required></div>' +
+          '<div class="field"><label>机型名称 <b>*</b> <button type="button" class="mini-link" data-act="ai-names">AI 起名</button></label><input class="input" name="name" maxlength="24" placeholder="例：知值Note 5 Pro" required><div class="sug-box" data-sugs></div></div>' +
           '<div class="field"><label>品牌 <b>*</b></label><select class="select" name="brand">' + brandOptions(state.world.brands[0].name) + '</select></div>' +
           '<div class="field"><label>系列</label><input class="input" name="series" maxlength="24" placeholder="例：知值Note 系列"></div>' +
           '<div class="field"><label>等级</label><select class="select" name="level">' + levelOptions('标准') + '</select></div>' +
           '<div class="field"><label>品类</label><select class="select" name="kind"><option value="phone">手机</option><option value="tablet">平板</option></select></div>' +
+          '<div class="field"><label>发布会规模</label><select class="select" name="launchScale"><option value="online">线上发布（首销 ×1.0）</option><option value="live">直播发布（首销 ×1.12，热度 +3）</option><option value="offline">线下发布会（首销 ×1.25，热度 +6，口碑 +1）</option></select></div>' +
           '<div class="field"><label>芯片预设</label><select class="select" data-chip-preset>' + chipPresetOptions() + '</select></div>' +
           '<div class="field"><label>芯片名称</label><input class="input" name="chip" value="骁龙870" maxlength="30"></div>' +
           '<div class="field"><label>锚点 %（870＝100）</label><input class="input" name="chipPct" type="number" step="0.1" min="1" value="100"></div>' +
@@ -1068,8 +1241,59 @@
           '<div class="form-error" data-err style="grid-column:1/-1"></div>' +
         '</div>' +
         '<div class="form-foot"><button type="button" class="btn" data-act="modal-close">取消</button><button type="submit" class="btn danger">确认停产，加入待结算</button></div></form>';
+    } else if (kind === 'promo') {
+      var onsale3 = state.models.filter(function (m) { return m.status === 'on_sale'; });
+      var hasPromo = state.pending.some(function (a) { return a.type === 'promo'; });
+      html = modalHead('促销活动') +
+        '<p class="form-hint">促销是官方动作：本周结算时对全系或指定在售机型生效，同一周只能有一个促销。轻档适合日常冲量，重档拉销量但会伤一点口碑。</p>' +
+        (hasPromo ? '<div class="notice">本周已经安排了一个促销活动，移除后可以重新安排。</div>' : '') +
+        '<form data-form="promo"><div class="form-grid">' +
+          '<div class="field wide"><label>适用范围</label><select class="select" name="modelId"><option value="">全系在售机型（' + onsale3.length + ' 款）</option>' +
+            onsale3.map(function (m) { return '<option value="' + m.id + '">' + esc(m.name) + '（¥' + m.price + ' 起）</option>'; }).join('') + '</select></div>' +
+          '<div class="field wide"><label>力度</label><select class="select" name="power">' +
+            '<option value="1">轻 · 周销 ×1.08，热度 +2，口碑不变</option>' +
+            '<option value="2" selected>中 · 周销 ×1.16，热度 +4，口碑 -1</option>' +
+            '<option value="3">重 · 周销 ×1.24，热度 +6，口碑 -2</option>' +
+          '</select></div>' +
+          '<div class="form-error" data-err style="grid-column:1/-1"></div>' +
+        '</div>' +
+        '<div class="form-foot"><button type="button" class="btn" data-act="modal-close">取消</button><button type="submit" class="btn primary">加入本周待结算</button></div></form>';
     }
     openModal(html, kind);
+  }
+
+  function openBenchmarkModal(modelId) {
+    if (!state) return;
+    var bm = E.benchmark(state, modelId);
+    if (!bm) { toast('这款机型当前没有有效定价，无法对标'); return; }
+    var html = modalHead('竞品对标 · ' + esc(bm.name)) +
+      '<div class="bm-sum">本机：¥' + bm.price + ' 起 ｜ ' + esc(bm.chip) + ' ' + bm.chipPct + '% ｜ 每千元性能 ' + bm.power + ' ｜ 同档共 ' + bm.peers.length + ' 款友商 ｜ 性价比超过 <b>' + bm.percentile + '%</b> 的同档对手</div>' +
+      '<div class="rival-scroll"><table class="rival-table bm-table"><thead><tr><th>机型</th><th>芯片</th><th class="r">锚点%</th><th class="r">起售价</th><th class="r">每千元性能</th><th>对比</th></tr></thead><tbody>' +
+      '<tr class="bm-self"><td><b>' + esc(bm.name) + '</b>（本机）</td><td>' + esc(bm.chip) + '</td><td class="r">' + bm.chipPct + '</td><td class="r">¥' + bm.price + '</td><td class="r">' + bm.power + '</td><td>—</td></tr>' +
+      bm.peers.map(function (p) {
+        return '<tr><td>' + esc(p.name) + '</td><td>' + esc(p.chip) + '</td><td class="r">' + p.pct + '</td><td class="r">¥' + p.price + '</td><td class="r">' + p.power + '</td><td>' + esc(p.verdict) + '（' + (p.ratio >= 1 ? '×' + p.ratio : '×' + p.ratio) + '）</td></tr>';
+      }).join('') +
+      '</tbody></table></div>' +
+      '<div class="bm-verdict bm-' + (bm.verdict === '合理' ? 'ok' : 'warn') + '"><b>结论：定价' + esc(bm.verdict) + '</b>（建议区间 ¥' + bm.low + '–' + bm.high + '，理想价 ¥' + bm.ideal + '）<br>' + esc(bm.advice) + '</div>' +
+      '<div class="form-foot"><button type="button" class="btn" data-act="modal-close">关闭</button></div>';
+    openModal(html, 'benchmark');
+  }
+
+  function openReplyModal(repIdx, rvName, itemIdx) {
+    var rep = state && state.reports ? state.reports[repIdx] : null;
+    if (!rep) return;
+    var rv = null;
+    (rep.reviews || []).forEach(function (r) { if (r.name === rvName) rv = r; });
+    if (!rv || !rv.items[itemIdx]) return;
+    var it = rv.items[itemIdx], fb = it.fb || {};
+    var html = modalHead('回复粉丝 @' + esc(it.handle)) +
+      '<div class="reply-quote"><b>' + esc(rv.name) + '</b>：' + esc(it.text) + '</div>' +
+      '<form data-form="fb-reply"><input type="hidden" name="rep" value="' + repIdx + '"><input type="hidden" name="rv" value="' + esc(rvName) + '"><input type="hidden" name="i" value="' + itemIdx + '">' +
+      '<div class="field"><label>官方回复（最多 200 字，会显示在评价下方并写入导出战报）</label><textarea class="textarea" name="text" rows="3" maxlength="200" placeholder="真诚、具体，不编造未公布的信息">' + esc(fb.reply || '') + '</textarea></div>' +
+      '<div class="row-btns" style="margin-top:6px"><button type="button" class="btn sm" data-act="reply-local">本地生成回复</button><button type="button" class="btn sm" data-act="reply-ai">AI 代写回复</button></div>' +
+      '<div class="form-error" data-err></div>' +
+      '<div class="form-foot"><button type="button" class="btn" data-act="modal-close">取消</button><button type="submit" class="btn primary">发布回复</button></div></form>';
+    openModal(html, 'fb-reply');
   }
 
   function confirmModal(title, msg, okText, onOk, danger) {
@@ -1135,6 +1359,11 @@
       cfg.base = fieldVal(form, 'base');
       cfg.model = fieldVal(form, 'model');
       cfg.key = fieldVal(form, 'key');
+      cfg.sub = {
+        names: !!(form.elements.sub_names && form.elements.sub_names.checked),
+        replies: !!(form.elements.sub_replies && form.elements.sub_replies.checked),
+        submissions: !!(form.elements.sub_submissions && form.elements.sub_submissions.checked)
+      };
       AI.save(cfg);
       toast('AI 设置已保存');
       render();
@@ -1221,9 +1450,19 @@
         battery: Number(fieldVal(form, 'battery')), chargeW: Number(fieldVal(form, 'chargeW')), wirelessW: Number(fieldVal(form, 'wirelessW')),
         screenSize: Number(fieldVal(form, 'screenSize')), screenMat: fieldVal(form, 'screenMat'), resolution: fieldVal(form, 'resolution'),
         refresh: Number(fieldVal(form, 'refresh')), peakNit: Number(fieldVal(form, 'peakNit')), mainMP: Number(fieldVal(form, 'mainMP')),
-        tele: fieldVal(form, 'tele'), ip: fieldVal(form, 'ip'), weight: Number(fieldVal(form, 'weight')), note: fieldVal(form, 'note')
+        tele: fieldVal(form, 'tele'), ip: fieldVal(form, 'ip'), weight: Number(fieldVal(form, 'weight')), note: fieldVal(form, 'note'),
+        launchScale: fieldVal(form, 'launchScale') || 'online'
       };
       res = E.addAction(state, { type: 'launch', data: data });
+    } else if (kind === 'promo') {
+      res = E.addAction(state, { type: 'promo', data: { modelId: fieldVal(form, 'modelId'), power: Number(fieldVal(form, 'power')) } });
+    } else if (kind === 'fb-reply') {
+      var fri = Number(fieldVal(form, 'rep')), frv = fieldVal(form, 'rv'), fit = Number(fieldVal(form, 'i')), ftext = fieldVal(form, 'text');
+      var fr = E.applyFeedback(state, fri, frv, fit, 'reply', ftext);
+      if (!fr.ok) { showFormError(form, fr.error || '回复失败'); return; }
+      saveState(); closeModal(); toast('官方回复已发布，粉丝活跃度 ' + fr.activity + '/100');
+      render();
+      return;
     } else if (kind === 'preheat') {
       res = E.addAction(state, { type: 'preheat', data: {
         name: fieldVal(form, 'name'), brand: fieldVal(form, 'brand'), series: fieldVal(form, 'series'), level: fieldVal(form, 'level'),
@@ -1310,6 +1549,158 @@
       if (rr && rr.ok === false) { toast(rr.error); return; }
       state.rivalMoves.splice(ri, 1);
       saveState(); toast('已加入待结算：' + mv.targetName + ' 跟降 ' + mv.suggestedCut + '%'); render(); return;
+    }
+    if (act === 'rival-level') {
+      if (!state) return;
+      var lvn = Number(t.getAttribute('data-lv'));
+      state.world.rivalLevel = E.clamp(lvn, 0, 2);
+      saveState();
+      var lvObj = E.rivalLevel(state);
+      toast('友商难度已切换：' + lvObj.name + '（' + lvObj.desc + '）');
+      render(); return;
+    }
+    if (act === 'toggle-event') {
+      if (!state) return;
+      var evWas = !(state.world.eventOn === false);
+      state.world.eventOn = !evWas;
+      saveState();
+      toast(state.world.eventOn ? '行业事件卡已开启：结算时 15% 概率触发' : '行业事件卡已关闭：不再触发事件卡');
+      render(); return;
+    }
+    if (act === 'event-choose') {
+      if (!state) return;
+      var ei = Number(t.getAttribute('data-i')), optId = t.getAttribute('data-opt');
+      var er = E.chooseEvent(state, ei, optId);
+      if (!er.ok) { toast(er.error || '回应失败'); return; }
+      saveState();
+      var ef = er.chosen.effects || {};
+      toast('已回应「' + er.chosen.label + '」：下周销量 ×' + (ef.sales || 1) + '，口碑 ' + (ef.rep >= 0 ? '+' : '') + (ef.rep || 0) + '，热度 ' + (ef.heat >= 0 ? '+' : '') + (ef.heat || 0));
+      render(); return;
+    }
+
+    // ---- 竞品对标 ----
+    if (act === 'benchmark') {
+      if (!state) return;
+      openBenchmarkModal(t.getAttribute('data-id'));
+      return;
+    }
+
+    // ---- 评价互动 ----
+    if (act === 'fb-read' || act === 'fb-pin') {
+      if (!state) return;
+      var fr2 = E.applyFeedback(state, Number(t.getAttribute('data-rep')), t.getAttribute('data-rv'), Number(t.getAttribute('data-i')), act === 'fb-read' ? 'read' : 'pin');
+      if (!fr2.ok) { toast(fr2.error || '操作失败'); return; }
+      saveState();
+      toast((act === 'fb-read' ? (fr2.fb.read ? '已标记已阅' : '已取消已阅') : (fr2.fb.pinned ? '已置顶这条评价' : '已取消置顶')) + ' ｜ 粉丝活跃度 ' + fr2.activity + '/100');
+      render(); return;
+    }
+    if (act === 'fb-reply') {
+      if (!state) return;
+      openReplyModal(Number(t.getAttribute('data-rep')), t.getAttribute('data-rv'), Number(t.getAttribute('data-i')));
+      return;
+    }
+    if (act === 'reply-local' || act === 'reply-ai') {
+      var rform = t.closest('form');
+      if (!rform) return;
+      var rrep = state.reports[Number(rform.elements.rep.value)] || {};
+      var rrv = rform.elements.rv.value, ri2 = Number(rform.elements.i.value);
+      var rvObj = null;
+      (rrep.reviews || []).forEach(function (r) { if (r.name === rrv) rvObj = r; });
+      var itObj = rvObj && rvObj.items[ri2];
+      if (!itObj) { toast('找不到这条评价'); return; }
+      var ta = rform.elements.text;
+      if (act === 'reply-local') {
+        ta.value = T.localReply(itObj.text, itObj.handle, rrv);
+        ta.focus();
+        toast('已用本地引擎生成回复，可继续修改');
+        return;
+      }
+      if (ui.aiBusy === 'reply') return;
+      ui.aiBusy = 'reply'; toast('AI 正在代写回复…');
+      AI.genReply(AI.load(), { comment: itObj.text, handle: itObj.handle, modelName: rrv, price: (state.models.filter(function (m) { return m.name === rrv; })[0] || {}).price }).then(function (res) {
+        ui.aiBusy = null;
+        if (ta) { ta.value = res.text; ta.focus(); }
+        toast(res.local ? ('AI 未就绪或已关闭，已用本地引擎生成' + (res.err ? '（' + res.err.slice(0, 24) + '）' : '')) : 'AI 已代写回复，可继续修改');
+      });
+      return;
+    }
+
+    // ---- AI 起名 / 投稿 ----
+    if (act === 'ai-names') {
+      var lform = t.closest('form');
+      if (!lform) return;
+      if (ui.aiBusy === 'names') return;
+      var reqInfo = {
+        brand: lform.elements.brand ? lform.elements.brand.value : '',
+        series: lform.elements.series ? lform.elements.series.value : '',
+        level: lform.elements.level ? lform.elements.level.value : '',
+        kind: lform.elements.kind ? lform.elements.kind.value : 'phone',
+        price: lform.elements.price ? Number(lform.elements.price.value) || 1999 : 1999
+      };
+      var box = lform.querySelector('[data-sugs]');
+      if (box) box.innerHTML = '<span class="dim">起名中…</span>';
+      if (ui.aiBusy === 'names') return;
+      ui.aiBusy = 'names';
+      AI.suggestNames(AI.load(), reqInfo).then(function (res) {
+        ui.aiBusy = null;
+        var box2 = lform.querySelector('[data-sugs]');
+        if (box2) {
+          box2.innerHTML = (res.items || []).map(function (nm) { return '<button type="button" class="sug-chip" data-act="pick-name" data-name="' + esc(nm) + '">' + esc(nm) + '</button>'; }).join('') +
+            '<div class="sug-src">' + (res.local ? ('本地生成' + (res.err ? '（AI 不可用：' + esc(res.err.slice(0, 30)) + '）' : '')) : 'AI 生成（' + esc(AI.load().model) + '）') + '，点一下填入</div>';
+        }
+        toast(res.local ? '已用本地引擎起名' : 'AI 起名完成');
+      });
+      return;
+    }
+    if (act === 'pick-name') {
+      var pform = t.closest('form');
+      if (pform && pform.elements.name) {
+        pform.elements.name.value = t.getAttribute('data-name') || '';
+        pform.elements.name.focus();
+      }
+      return;
+    }
+    if (act === 'subs-local') {
+      var repL = currentReport(); if (!repL) return;
+      repL.subsVariant = (Number(repL.subsVariant) || 0) + 1;
+      var items = T.localSubmissions(state, repL, repL.subsVariant);
+      repL.subsLocal = { items: items, variant: repL.subsVariant };
+      if (repL.ai && repL.ai.submissions) delete repL.ai.submissions;
+      saveState(); toast('已用本地引擎换一批投稿'); render(); return;
+    }
+    if (act === 'subs-ai') {
+      var repA = currentReport(); if (!repA) return;
+      if (ui.aiBusy === 'subs') return;
+      var cfgS = AI.load();
+      if (!AI.subOn(cfgS, 'submissions') || !AI.isReady(cfgS)) {
+        toast('AI 未开启或未勾选投稿子功能：已用本地引擎换一批');
+        ui.aiBusy = null;
+        var idxA = (ui.feedIdx == null || ui.feedIdx < 0) ? state.reports.length - 1 : ui.feedIdx;
+        repA.subsVariant = (Number(repA.subsVariant) || 0) + 1;
+        repA.subsLocal = { items: T.localSubmissions(state, repA, repA.subsVariant), variant: repA.subsVariant };
+        if (repA.ai && repA.ai.submissions) delete repA.ai.submissions;
+        saveState(); render();
+        return;
+      }
+      ui.aiBusy = 'subs'; render();
+      AI.genSubmissions(cfgS, state, repA, (Number(repA.subsVariant) || 0) + 1).then(function (res) {
+        ui.aiBusy = null;
+        if (res.local) {
+          repA.subsVariant = (Number(repA.subsVariant) || 0) + 1;
+          repA.subsLocal = { items: res.items || T.localSubmissions(state, repA, repA.subsVariant), variant: repA.subsVariant };
+          if (repA.ai && repA.ai.submissions) delete repA.ai.submissions;
+          ui.aiErr = '投稿 AI 失败已回退本地：' + (res.err || '');
+          toast('AI 代写失败，已用本地引擎换一批');
+        } else {
+          repA.ai = repA.ai || {};
+          repA.ai.submissions = res.items;
+          delete repA.subsLocal;
+          ui.aiErr = '';
+          toast('AI 已代写 ' + res.items.length + ' 条下期投稿');
+        }
+        saveState(); render();
+      });
+      return;
     }
 
     // ---- 存档 ----
@@ -1400,6 +1791,31 @@
       if (!state) return;
       download('知未社区-数据包模板.json', JSON.stringify(E.packTemplate(state), null, 2), 'application/json;charset=utf-8');
       toast('已导出数据包模板');
+      return;
+    }
+    if (act === 'pack-preset') {
+      if (!state) return;
+      var pid = t.getAttribute('data-id'), preset = null;
+      (A.PACKS || []).forEach(function (p) { if (p.id === pid) preset = p; });
+      if (!preset) return;
+      var pres = E.importPack(state, JSON.parse(JSON.stringify(preset.pack)));
+      if (!pres.ok) { ui.packErr = (pres.errors || ['导入失败']).join('；'); render(); return; }
+      ui.packErr = '';
+      saveState();
+      toast('已导入示例包「' + preset.label + '」：友商 +' + pres.added.competitors + '，规则 +' + pres.added.rules + (pres.added.horizon ? '，终点推进至 ' + pres.added.horizonLabel : ''));
+      render(); return;
+    }
+    if (act === 'pack-export-world') {
+      if (!state) return;
+      var wp = E.exportWorldPack(state);
+      download('知未社区-自定义体系包.json', JSON.stringify(wp, null, 2), 'application/json;charset=utf-8');
+      toast('已把当前自定义体系导出为数据包（可分享 / 重新导入）');
+      return;
+    }
+    if (act === 'export-awards') {
+      if (!state) return;
+      download('知未社区-年度季度榜单.md', E.awardsToMarkdown(state), 'text/markdown;charset=utf-8');
+      toast('已导出榜单与奖项');
       return;
     }
     if (act === 'pack-clear') {
