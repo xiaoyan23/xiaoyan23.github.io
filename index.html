@@ -92,6 +92,17 @@
   .upd .name { color:#dbe3ed; font-weight:600; }
   .upd .ver { color:var(--gold); font-size:12px; font-weight:600; }
   .upd .date { margin-left:auto; color:var(--faint); font-size:12px; font-variant-numeric:tabular-nums; white-space:nowrap; }
+  .sizes { list-style:none; margin:0; padding:0; }
+  .sizes li { display:flex; align-items:baseline; gap:8px; padding:5px 0; font-size:13px; }
+  .sizes li.main { margin-top:8px; padding-top:8px; border-top:1px solid rgba(255,255,255,.05); }
+  .sizes li.main:first-child { margin-top:0; padding-top:0; border-top:none; }
+  .sizes .pname { color:#dbe3ed; font-weight:600; }
+  .sizes li.sub { padding:3px 0 3px 12px; margin-left:2px; border-left:1px solid rgba(255,255,255,.08); }
+  .sizes li.sub .pname { color:var(--dim); font-weight:500; font-size:12.5px; }
+  .sizes .psize { margin-left:auto; color:var(--gold); font-size:12px; font-weight:600;
+                  white-space:nowrap; font-variant-numeric:tabular-nums; }
+  .sizes li.sub .psize { color:#9fb0c3; font-weight:500; }
+  .size-note { margin:10px 0 0; font-size:11.5px; color:var(--faint); }
   .side-foot { color:var(--faint); font-size:12px; text-align:center; }
 
   @media (min-width: 820px) {
@@ -103,7 +114,8 @@
   }
   @media (min-width: 1024px) {
     .layout { grid-template-columns:minmax(0,1fr) 300px; }
-    .side { position:sticky; top:32px; }
+    .side { position:sticky; top:24px; max-height:calc(100vh - 48px); overflow-y:auto;
+            scrollbar-width:thin; padding-right:4px; }
   }
 </style>
 </head>
@@ -127,7 +139,7 @@
       </a>
       <a class="card pk" href="poker/">
         <div class="head"><h2>德州扑克</h2><span class="badge">V0.3.1.3</span></div>
-        <p>单机现金桌 / 锦标赛 / Sit &amp; Go，德州 / 奥马哈 / 5 张奥马哈 / 短牌 6+ / 自研六张，AI 对手、边池结算、炸弹底池、侧边局与实时胜率。</p>
+        <p>现金桌 / 锦标赛 / Sit &amp; Go，德州、奥马哈与短牌，AI 对手、边池结算与实时胜率。</p>
         <span class="go">打开 →</span>
       </a>
       <a class="card mini" href="games/">
@@ -155,6 +167,28 @@
       <a class="contact-link" href="https://b23.tv/B35VmGK" target="_blank" rel="noopener">
         <span>B 站个人空间</span><span class="arrow">↗</span>
       </a>
+    </section>
+    <section class="side-card" aria-label="项目大小">
+      <h2>项目大小</h2>
+      <ul class="sizes">
+        <li class="main"><span class="pname">赛事模拟器</span><span class="psize">4.39 MB</span></li>
+        <li class="main"><span class="pname">手机时代</span><span class="psize">825 KB</span></li>
+        <li class="main"><span class="pname">德州扑克</span><span class="psize">230 KB</span></li>
+        <li class="main"><span class="pname">小游戏合集</span><span class="psize">2.61 MB</span></li>
+        <li class="sub"><span class="pname">中国象棋</span><span class="psize">235 KB</span></li>
+        <li class="sub"><span class="pname">五子棋</span><span class="psize">203 KB</span></li>
+        <li class="sub"><span class="pname">贪吃蛇</span><span class="psize">174 KB</span></li>
+        <li class="sub"><span class="pname">国际象棋</span><span class="psize">212 KB</span></li>
+        <li class="sub"><span class="pname">斗地主</span><span class="psize">558 KB</span></li>
+        <li class="sub"><span class="pname">割草</span><span class="psize">1.25 MB</span></li>
+        <li class="main"><span class="pname">工具合集</span><span class="psize">1.24 MB</span></li>
+        <li class="sub"><span class="pname">轮盘</span><span class="psize">135 KB</span></li>
+        <li class="sub"><span class="pname">赵雷歌曲个人解析</span><span class="psize">1.10 MB</span></li>
+        <li class="main"><span class="pname">测试合集</span><span class="psize">1.41 MB</span></li>
+        <li class="sub"><span class="pname">MOBA 3D 底座</span><span class="psize">871 KB</span></li>
+        <li class="sub"><span class="pname">知未社区</span><span class="psize">569 KB</span></li>
+      </ul>
+      <p class="size-note">按线上实际部署文件统计</p>
     </section>
     <section class="side-card" aria-label="最近更新">
       <h2>最近更新</h2>
