@@ -5,16 +5,16 @@
    V0.1.3.3 成长放缓：每级效果约减半，基础价 ×2.5、统一成长 ×1.50 ---------------- */
 export const FACILITY_MAX_LV = 12;
 export const FACILITIES = [
-  { id: 'whetstone', name: '磨刀石', icon: '🪨', base: 3750, growth: 1.50, desc: '每级割力 +0.8%，满级 +9.6%' },
-  { id: 'compost', name: '堆肥坑', icon: '🌱', base: 4500, growth: 1.50, desc: '每级草币收益 +1%，满级 +12%' },
-  { id: 'irrigation', name: '灌溉渠', icon: '💧', base: 4000, growth: 1.50, desc: '每级道具草复生间隔 -1.5%，满级 -18%' },
-  { id: 'barn', name: '草料仓', icon: '🏚️', base: 3500, growth: 1.50, desc: '每级连斩保持 +0.1 秒，满级 +1.2 秒' },
-  { id: 'lantern', name: '石灯', icon: '🏮', base: 4250, growth: 1.50, desc: '每级割幅 +0.6%，满级 +7.2%' },
-  { id: 'cart', name: '运输车', icon: '🛒', base: 4750, growth: 1.50, desc: '每级道具草增益时长 +1%，满级 +12%' },
-  { id: 'windmill', name: '风车', icon: '🌬️', base: 5500, growth: 1.50, desc: 'Lv1 起每 40.5 秒吹倒前方一片草（0.65×割力），满级 24 秒一次' },
-  { id: 'beehive', name: '蜂箱', icon: '🐝', base: 5000, growth: 1.50, desc: '每级道具草数量 +1.5%，满级 +18%' },
-  { id: 'scaretape', name: '驱鸟幡', icon: '🎏', base: 6000, growth: 1.50, desc: '每级草王赏金 +1.5%，满级 +18%' },
-  { id: 'threshing', name: '晒谷场', icon: '🌾', base: 5250, growth: 1.50, desc: '每级清场奖励 +0.25%，满级 +3%' }
+  { id: 'whetstone', name: '磨刀石', icon: '🪨', base: 6000, growth: 1.50, desc: '每级割力 +0.8%，满级 +9.6%' },
+  { id: 'compost', name: '堆肥坑', icon: '🌱', base: 7200, growth: 1.50, desc: '每级草币收益 +1%，满级 +12%' },
+  { id: 'irrigation', name: '灌溉渠', icon: '💧', base: 6400, growth: 1.50, desc: '每级道具草复生间隔 -1.5%，满级 -18%' },
+  { id: 'barn', name: '草料仓', icon: '🏚️', base: 5600, growth: 1.50, desc: '每级连斩保持 +0.1 秒，满级 +1.2 秒' },
+  { id: 'lantern', name: '石灯', icon: '🏮', base: 6800, growth: 1.50, desc: '每级割幅 +0.6%，满级 +7.2%' },
+  { id: 'cart', name: '运输车', icon: '🛒', base: 7600, growth: 1.50, desc: '每级道具草增益时长 +1%，满级 +12%' },
+  { id: 'windmill', name: '风车', icon: '🌬️', base: 8800, growth: 1.50, desc: 'Lv1 起每 40.5 秒吹倒前方一片草（0.65×割力），满级 24 秒一次' },
+  { id: 'beehive', name: '蜂箱', icon: '🐝', base: 8000, growth: 1.50, desc: '每级道具草数量 +1.5%，满级 +18%' },
+  { id: 'scaretape', name: '驱鸟幡', icon: '🎏', base: 9600, growth: 1.50, desc: '每级草王赏金 +1.5%，满级 +18%' },
+  { id: 'threshing', name: '晒谷场', icon: '🌾', base: 8400, growth: 1.50, desc: '每级清场奖励 +0.25%，满级 +3%' }
 ];
 
 /* ---------------- 草灵伙伴：4 系 × 3 阶 × 最高 Lv20；Lv1~10 花草币，Lv11 起可改用星屑 ----------------
