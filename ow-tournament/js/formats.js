@@ -6514,10 +6514,94 @@ var FT = (function () {
     return genLabEntries(tids, cfg.labEntries || {}, st.type, cfg.labDropOrder);
   }
 
+  /* ---------------- 比赛编号（动态计算，不入库；2027-01-03） ----------------
+   * 规则（用户定稿）：
+   *  · 多组阶段每组独立编号，均从 1 起；交叉淘汰阶段一按组、阶段二单池单独起编；
+   *  · 循环/瑞士/特殊瑞士/擂台/交叉阶段一：按生成顺序（轮次升序，轮内从上到下，附加赛区在后）；
+   *  · 淘汰赛：胜者组 → 败者组 / 一败组 → 二败组 → 三败组 → 名次附加 → 败者组决赛 → 总决赛；
+   *    单败（无独立总决赛 stage）把胜者组最后一轮当总决赛排最后（季军赛/名次战排其前）；
+   *  · 加赛（reset / 续场 / 条件加赛）紧跟主赛之后顺延占号；未触发的加赛（非 ready/done）不占号；
+   *  · 轮空（bye）与跳过（skipped）不占号；
+   *  · 四败挑战链：F1 挑战者决赛 → F2 败者组决赛 → F3 总决赛（自然成为倒数第三 / 倒数第二 / 最后）。
+   * 返回 { byMid: {mid: 编号}, max }。 */
+  function matchNumCondExtra(m) {
+    return !!(m && m.cond && (m.cond.prev || m.cond.series || m.cond.mustWinSide));
+  }
+  function matchNumCountable(m) {
+    if (!m) return false;
+    if (m.status === 'bye' || m.status === 'skipped') return false;
+    if (matchNumCondExtra(m) && m.status !== 'ready' && m.status !== 'done') return false;
+    return true;
+  }
+  function matchNumbers(st) {
+    var out = { byMid: {}, max: 0 };
+    if (!st || !Array.isArray(st.matches) || !st.matches.length) return out;
+    var type = st.type || '';
+    var cr = (st.config && st.config.cross) || {};
+    function domainOf(m) {
+      if (type === 'crossover') return (isP1Match(m) || m.stage === 'xpi') ? 'p1:' + (m.group == null ? '' : m.group) : 'p2';
+      return m.group == null ? '' : 'g' + m.group;
+    }
+    function elimOf(dk) {
+      if (type === 'crossover') {
+        if (dk !== 'p2') return '';
+        return (cr.elimType === 'double' || cr.elimType === 'triple' || cr.elimType === 'quad' || cr.elimType === 'ladder') ? cr.elimType : 'single';
+      }
+      if (type === 'single' || type === 'double' || type === 'triple' || type === 'quad' || type === 'ladder') return type;
+      if (type === 'bridge') return 'bridge';
+      return '';
+    }
+    var domains = {};
+    st.matches.forEach(function (m, i) {
+      var dk = domainOf(m);
+      (domains[dk] = domains[dk] || []).push({ m: m, i: i });
+    });
+    Object.keys(domains).forEach(function (dk) {
+      var arr = domains[dk];
+      var elim = elimOf(dk);
+      var ordered;
+      if (!elim) {
+        // 循环 / 瑞士 / 擂台 / 交叉阶段一：生成顺序即轮次升序、轮内从上到下
+        ordered = arr.slice().sort(function (a, b) { return a.i - b.i; });
+      } else {
+        var hasFinal = false, wbMax = -1;
+        arr.forEach(function (it) {
+          var s = it.m.stage;
+          if (s === 'gf' || s === 'gf2' || s === 'lf') hasFinal = true;
+          if (s === 'wb') { var r = it.m.round || 0; if (r > wbMax) wbMax = r; }
+        });
+        function laneOf(m) {
+          var s = m.stage || '', r = m.round || 0;
+          if (s === 'wb') return (!hasFinal && r === wbMax) ? 50 : 0;
+          if (s === 'lb' || s === 'lb1') return 10;
+          if (s === 'lb2') return 20;
+          if (s === 'lb3') return 30;
+          if (s === 'lf') return 40;
+          if (s === 'gf' || s === 'gf2') return 50;
+          return 35; // 季军赛 / 精确名次战 pN / 名次桥 brN 等附加赛区：排在终局之前
+        }
+        ordered = arr.map(function (it) {
+          return { it: it, lane: laneOf(it.m), r: it.m.round || 0, i: it.i };
+        }).sort(function (a, b) {
+          return (a.lane - b.lane) || (a.r - b.r) || (a.i - b.i);
+        }).map(function (x) { return x.it; });
+      }
+      var n = 0;
+      ordered.forEach(function (it) {
+        if (!matchNumCountable(it.m)) return;
+        n++;
+        out.byMid[it.m.id] = n;
+      });
+      if (n > out.max) out.max = n;
+    });
+    return out;
+  }
+
   return {
     LAB_PORTS: LAB_PORTS, labPortsOf: labPortsOf, labDefaultEntries: labDefaultEntries,
     labValidateEntries: labValidateEntries, labRRBaseOrder: labRRBaseOrder, labAudit: labAudit,
     labValidateRR: labValidateRR, genLab: genLab,
+    matchNumbers: matchNumbers, matchNumCountable: matchNumCountable,
     side: side, mkMatch: mkMatch, seedOrder: seedOrder, pow2: pow2,
     seedPoolSlots: seedPoolSlots, seedPoolSpec: seedPoolSpec,
     seedPoolOK: seedPoolOK, seedPoolSolve: seedPoolSolve,
