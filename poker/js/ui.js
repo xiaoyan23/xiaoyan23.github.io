@@ -255,7 +255,7 @@ var UI = (function () {
       '<section class="panel"><h2>开局设置 <span class="dim">（会记住为默认值）</span></h2>' +
       '<div class="form-grid">' +
       field('玩法',
-        '<div class="seg">' + seg('variant', [['holdem', '德州扑克'], ['omaha', '奥马哈'], ['omaha5', '5 张奥马哈'], ['shortdeck', '短牌 6+'], ['six', '自研六张']], S.variant) + '</div>',
+        '<div class="seg variant-seg">' + seg('variant', [['holdem', '德州扑克'], ['omaha', '奥马哈'], ['omaha5', '5 张奥马哈'], ['shortdeck', '短牌 6+'], ['six', '自研六张']], S.variant) + '</div>',
         S.variant === 'shortdeck'
           ? '短牌 6+：36 张牌（去掉 2–5），同花大于葫芦，A-6-7-8-9 为最小顺子；全员前注 + 按钮盲注'
           : S.variant === 'six'
@@ -264,8 +264,8 @@ var UI = (function () {
             ? '5 张奥马哈：5 张底牌，必须用其中恰好 2 张 + 3 张公共牌'
             : S.variant === 'omaha'
               ? '奥马哈：4 张底牌，必须用其中恰好 2 张 + 3 张公共牌'
-              : '经典德州：2 张底牌 + 5 张公共牌，每条街各一轮下注') +
-      field('联机数量（含你）',
+              : '经典德州：2 张底牌 + 5 张公共牌，每条街各一轮下注', 'span2') +
+      field('同桌人数（含你）',
         '<input type="range" min="2" max="9" step="1" value="' + S.players + '" data-set="players" data-live="players">' +
         '<b id="v-players">' + S.players + '</b>',
         '本作为单机，AI 模拟多人同桌：2–9 人', true) +
@@ -314,8 +314,8 @@ var UI = (function () {
     return '<button class="btn good big" data-act="resume-game" style="margin-right:8px">' +
       ico('play') + '继续牌局（' + modeName + ' · 第 ' + G.handNo + ' 手）</button>';
   }
-  function field(label, control, hint) {
-    return '<div class="field"><label>' + label + '</label>' + control +
+  function field(label, control, hint, cls) {
+    return '<div class="field' + (typeof cls === 'string' ? ' ' + cls : '') + '"><label>' + label + '</label>' + control +
       (hint ? '<div class="fhint">' + hint + '</div>' : '') + '</div>';
   }
   function seg(key, opts, cur) {
@@ -527,9 +527,9 @@ var UI = (function () {
       '<section class="panel"><h2>开局默认参数 <span class="dim">（开始菜单同款，改这里也一样）</span></h2>' +
       '<div class="form-grid">' +
       field('玩法',
-        '<div class="seg">' + seg('variant', [['holdem', '德州扑克'], ['omaha', '奥马哈'], ['omaha5', '5 张奥马哈'], ['shortdeck', '短牌 6+'], ['six', '自研六张']], S.variant) + '</div>',
-        '影响之后开的所有局；短牌 6+ = 36 张牌（去掉 2–5），同花 > 葫芦，全员前注 + 按钮盲注；自研六张 = 6 张公共牌多一条「第六街」+ 8 种新牌型') +
-      field('联机数量（含你）',
+        '<div class="seg variant-seg">' + seg('variant', [['holdem', '德州扑克'], ['omaha', '奥马哈'], ['omaha5', '5 张奥马哈'], ['shortdeck', '短牌 6+'], ['six', '自研六张']], S.variant) + '</div>',
+        '影响之后开的所有局；短牌 6+ = 36 张牌（去掉 2–5），同花 > 葫芦，全员前注 + 按钮盲注；自研六张 = 6 张公共牌多一条「第六街」+ 8 种新牌型', 'span2') +
+      field('同桌人数（含你）',
         '<input type="range" min="2" max="9" step="1" value="' + S.players + '" data-set="players" data-live="players">' +
         '<b id="v-players">' + S.players + '</b>',
         '2–9 人，AI 模拟同桌', true) +
