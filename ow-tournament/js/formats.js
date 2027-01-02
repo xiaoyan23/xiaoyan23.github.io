@@ -6235,7 +6235,154 @@ var FT = (function () {
     return { rank: ri + 1, seed: si + 1, diff: (ri + 1) - (si + 1) };
   }
 
+  /* ================= 实验室开放式自定义（st.lab === 1 时 opt-in，既有引擎零改动） =================
+   * 两种模式：
+   *   entries：双败入口槽位拖拽 —— 队伍可放到 WB/LB 各轮入口与决赛等待位；
+   *            未绑定槽位由上游胜/负方或败者掉落队列自动填充，最终汇入 GF。
+   *   rrExtra：单循环 + 指定种子与对手的额外加赛轮次，按正式比赛口径计分。
+   * 仅生成显式比赛列表，复用 FT.resolve / Stage.submit / 现有榜单与录分通路。 */
+  var LAB_PORTS = [
+    { key: 'W1a', label: '胜者组首轮 · 席位 1', side: 'wb' },
+    { key: 'W1b', label: '胜者组首轮 · 席位 2', side: 'wb' },
+    { key: 'W2a', label: '胜者组首轮 · 席位 3', side: 'wb' },
+    { key: 'W2b', label: '胜者组首轮 · 席位 4', side: 'wb' },
+    { key: 'WF', label: '胜者组决赛 · 等待位', side: 'wb' },
+    { key: 'L1a', label: '败者组首轮 · 席位 1', side: 'lb' },
+    { key: 'L1b', label: '败者组首轮 · 席位 2', side: 'lb' },
+    { key: 'L2', label: '败者组第 2 轮 · 等待位', side: 'lb' },
+    { key: 'L3', label: '败者组第 3 轮 · 等待位', side: 'lb' },
+    { key: 'LF', label: '败者组决赛 · 等待位', side: 'lb' }
+  ];
+  function labDefaultEntries(tids) {
+    var E = {}, n = (tids || []).length;
+    ['W1a', 'W1b', 'W2a', 'W2b', 'L1a', 'L1b', 'L2', 'L3'].forEach(function (k, i) {
+      if (i < n) E[k] = tids[i];
+    });
+    return E;
+  }
+  function labValidateEntries(tids, E) {
+    E = E || {};
+    var validKeys = {};
+    LAB_PORTS.forEach(function (p) { validKeys[p.key] = 1; });
+    var seen = {}, cnt = 0;
+    var keys = Object.keys(E);
+    for (var i = 0; i < keys.length; i++) {
+      var k = keys[i], tid = E[k];
+      if (!tid) continue;
+      if (!validKeys[k]) return '未知入口槽位：' + k;
+      if ((tids || []).indexOf(tid) < 0) return '入口槽位 ' + k + ' 绑定了非本阶段队伍';
+      if (seen[tid]) return '队伍 ' + tid + ' 被重复绑定到多个入口';
+      seen[tid] = 1; cnt++;
+    }
+    if (cnt !== (tids || []).length) return '每支队伍都必须恰好绑定一个入口（已绑定 ' + cnt + '/' + (tids || []).length + '）';
+    if (E.WF && E.W1a && E.W1b && E.W2a && E.W2b) return '胜者组决赛等待位与两场首轮同时满员会让胜者无席位，需留一个首轮轮空位';
+    return '';
+  }
+  function genLabEntries(tids, E) {
+    var err = labValidateEntries(tids, E);
+    if (err) throw new Error(err);
+    var ms = [];
+    function add(stage, s1, s2, round) {
+      var m = mkMatch({ round: round, stage: stage, s1: s1, s2: s2 });
+      ms.push(m); return m;
+    }
+    function port(key) { return E[key] ? side(E[key]) : null; }
+
+    /* 胜者组：两场首轮（可只开一场，另一场轮空直通 WF） */
+    var w1w = null, w1l = null, w2w = null, w2l = null;
+    if (E.W1a || E.W1b) {
+      var a = port('W1a'), b = port('W1b');
+      if (a && b) { var m1 = add('wb', a, b, 0); w1w = side(null, m1.id, 'w'); w1l = side(null, m1.id, 'l'); }
+      else w1w = a || b;
+    }
+    if (E.W2a || E.W2b) {
+      var c = port('W2a'), d = port('W2b');
+      if (c && d) { var m2 = add('wb', c, d, 0); w2w = side(null, m2.id, 'w'); w2l = side(null, m2.id, 'l'); }
+      else w2w = c || d;
+    }
+    var wfA = w1w, wfB = w2w, wfp = port('WF');
+    if (wfp) { if (!wfA) wfA = wfp; else wfB = wfp; }
+    var wfw, wfl = null;
+    if (wfA && wfB) { var wf = add('wb', wfA, wfB, 1); wfw = side(null, wf.id, 'w'); wfl = side(null, wf.id, 'l'); }
+    else wfw = wfA || wfB;
+
+    /* 败者掉落队列：胜者组首轮败者按序补入败者组空席 */
+    var drops = [w1l, w2l].filter(Boolean), di = 0;
+    function nextDrop() { return di < drops.length ? drops[di++] : null; }
+
+    var l1a = port('L1a') || nextDrop(), l1b = port('L1b') || nextDrop(), l1w;
+    if (l1a && l1b) { var l1 = add('lb', l1a, l1b, 2); l1w = side(null, l1.id, 'w'); }
+    else l1w = l1a || l1b;
+    var l2b = port('L2') || nextDrop(), l2w;
+    if (l1w && l2b) { var l2m = add('lb', l1w, l2b, 3); l2w = side(null, l2m.id, 'w'); }
+    else l2w = l1w || l2b;
+    var l3b = port('L3') || nextDrop(), l3w;
+    if (l2w && l3b) { var l3m = add('lb', l2w, l3b, 4); l3w = side(null, l3m.id, 'w'); }
+    else l3w = l2w || l3b;
+    var lfb = port('LF') || wfl, lfw;
+    if (l3w && lfb) { var lfm = add('lb', l3w, lfb, 5); lfw = side(null, lfm.id, 'w'); }
+    else lfw = l3w || lfb;
+
+    if (!wfw || !lfw) throw new Error('当前入口配置无法形成完整的胜者组/败者组决赛路径');
+    add('gf', wfw, lfw, 0);
+    resolve(ms, null);
+    return ms;
+  }
+  /* 基础单循环（不含加赛）的积分榜名次序：实验室加轮只允许相邻种子对打 */
+  function labRRBaseOrder(st) {
+    var baseMs = genRR(Object.assign({}, st, { matches: [] }));
+    var virt = Object.assign({}, st, { matches: baseMs });
+    var rows = (rrRows(virt)[0]) || [];
+    return rows.map(function (r) { return r.tid; });
+  }
+  function labValidateRR(tids, pairs, baseOrder) {
+    pairs = Array.isArray(pairs) ? pairs : [];
+    var pos = null;
+    if (Array.isArray(baseOrder) && baseOrder.length > 1) {
+      pos = {};
+      baseOrder.forEach(function (tid, i) { pos[tid] = i; });
+    }
+    for (var i = 0; i < pairs.length; i++) {
+      var p = pairs[i];
+      if (!p || (tids || []).indexOf(p.t1) < 0 || (tids || []).indexOf(p.t2) < 0) return '加赛第 ' + (i + 1) + ' 对含非本阶段队伍';
+      if (p.t1 === p.t2) return '加赛第 ' + (i + 1) + ' 对不能同队对打';
+      if (pos) {
+        var a = pos[p.t1], b = pos[p.t2];
+        if (a == null || b == null) return '加赛第 ' + (i + 1) + ' 对含非本阶段队伍';
+        if (Math.abs(a - b) !== 1) {
+          return '加赛第 ' + (i + 1) + ' 对不是基础名次相邻种子（第 ' + (a + 1) + ' 名 vs 第 ' + (b + 1) +
+            ' 名）；只允许 1v2、2v3 这类相邻对阵，不能跨名次越级';
+        }
+      }
+    }
+    return '';
+  }
+  function genLab(st) {
+    var cfg = st.config || {}, tids = st.teamIds || [];
+    var mode = cfg.labMode === 'entries' ? 'entries' : 'rrExtra';
+    if (mode === 'entries') return genLabEntries(tids, cfg.labEntries || {});
+    if (st.type === 'rr') {
+      var baseOrder = labRRBaseOrder(st);
+      var baseMs = genRR(st);
+      var extra = Array.isArray(cfg.labExtraPairs) ? cfg.labExtraPairs : [];
+      var err = labValidateRR(tids, extra, baseOrder);
+      if (err) throw new Error(err);
+      var baseRound = -1;
+      baseMs.forEach(function (m) { if (m.round > baseRound) baseRound = m.round; });
+      var out = baseMs.slice();
+      extra.forEach(function (p, i) {
+        out.push(mkMatch({ round: baseRound + 1 + i, stage: 'rr', group: 0, s1: side(p.t1), s2: side(p.t2) }));
+      });
+      resolve(out, null);
+      return out;
+    }
+    return genLabEntries(tids, cfg.labEntries || {});
+  }
+
   return {
+    LAB_PORTS: LAB_PORTS, labDefaultEntries: labDefaultEntries,
+    labValidateEntries: labValidateEntries, labRRBaseOrder: labRRBaseOrder,
+    labValidateRR: labValidateRR, genLab: genLab,
     side: side, mkMatch: mkMatch, seedOrder: seedOrder, pow2: pow2,
     seedPoolSlots: seedPoolSlots, seedPoolSpec: seedPoolSpec,
     seedPoolOK: seedPoolOK, seedPoolSolve: seedPoolSolve,
